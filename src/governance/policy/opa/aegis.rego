@@ -80,6 +80,23 @@ candidate contains entry if {
 	}
 }
 
+# The agent must hold a scope for the tool: "*", "<tool>:*" or
+# "<tool>:<action>". Outranks every allow and approval rule; budget and rate
+# limits still come first. System admins keep full access.
+candidate contains entry if {
+	input.agent.role != "system_admin"
+	not tool_scope_allowed
+	entry := {
+		"priority": 850,
+		"result": {
+			"allow": false,
+			"decision": "DENY",
+			"reason": sprintf("Agent %s has no scope for %s:%s", [input.agent.id, input.action.tool, input.action.action]),
+			"matched_rule": "missing-tool-scope",
+		},
+	}
+}
+
 # Restricted role can only read
 candidate contains entry if {
 	input.agent.role == "restricted"

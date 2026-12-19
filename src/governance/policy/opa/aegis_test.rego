@@ -11,7 +11,7 @@ base_input := {
 		"id": "agent-1",
 		"tenant_id": "tenant-a",
 		"role": "operator",
-		"scopes": ["aws:*"],
+		"scopes": ["*"],
 	},
 	"action": {
 		"tool": "aws",
@@ -54,7 +54,7 @@ test_rate_limited_deny if {
 test_restricted_deny_writes if {
 	action := {"tool": "aws", "action": "create-instance", "parameters": {}}
 	decision := data.aegis.authz.decision with input as object.union(base_input, {
-		"agent": {"id": "r1", "tenant_id": "t", "role": "restricted", "scopes": []},
+		"agent": {"id": "r1", "tenant_id": "t", "role": "restricted", "scopes": ["aws:*"]},
 		"action": action,
 	})
 	decision.decision == "DENY"
@@ -98,7 +98,7 @@ test_default_deny if {
 # Decision identity: every decision names its policy and rule (F8)
 # =============================================================================
 
-with_agent(role) := object.union(base_input, {"agent": {"id": "a", "tenant_id": "t", "role": role, "scopes": []}})
+with_agent(role) := object.union(base_input, {"agent": {"id": "a", "tenant_id": "t", "role": role, "scopes": ["*"]}})
 
 with_action(inp, tool, action) := object.union(inp, {"action": {"tool": tool, "action": action, "parameters": {}}})
 
@@ -389,4 +389,60 @@ test_audit_context_fields if {
 		"timestamp": "2026-09-15T00:00:00Z",
 		"correlation_id": "test-1",
 	}
+}
+
+# =============================================================================
+# Tool scope enforcement (F7)
+# =============================================================================
+
+scoped(role, scopes, tool, action) := with_action(
+	object.union(base_input, {"agent": {"id": "a", "tenant_id": "t", "role": role, "scopes": scopes}}),
+	tool,
+	action,
+)
+
+test_no_scopes_denied if {
+	d := data.aegis.authz.decision with input as scoped("operator", [], "aws", "create-instance")
+	d.decision == "DENY"
+	d.rule_id == "missing-tool-scope"
+}
+
+test_other_tool_scope_denied if {
+	d := data.aegis.authz.decision with input as scoped("operator", ["gcp:*"], "aws", "describe-instances")
+	d.rule_id == "missing-tool-scope"
+}
+
+test_tool_wildcard_scope_allows if {
+	d := data.aegis.authz.decision with input as scoped("operator", ["aws:*"], "aws", "create-instance")
+	d.rule_id == "cloud-create-operations"
+}
+
+test_exact_action_scope_allows_only_that_action if {
+	scopes := ["aws:describe-instances"]
+	allowed := data.aegis.authz.decision with input as scoped("readonly", scopes, "aws", "describe-instances")
+	allowed.decision == "ALLOW"
+	other := data.aegis.authz.decision with input as scoped("readonly", scopes, "aws", "describe-volumes")
+	other.rule_id == "missing-tool-scope"
+}
+
+test_missing_scope_outranks_approval if {
+	d := data.aegis.authz.decision with input as scoped("operator", [], "aws", "delete-bucket")
+	d.decision == "DENY"
+	d.rule_id == "missing-tool-scope"
+}
+
+test_reads_need_scope_too if {
+	d := data.aegis.authz.decision with input as scoped("operator", ["aws:*"], "filesystem", "read")
+	d.rule_id == "missing-tool-scope"
+}
+
+test_system_admin_needs_no_scope if {
+	d := data.aegis.authz.decision with input as scoped("system_admin", [], "aws", "delete-bucket")
+	d.rule_id == "system-admin-full-access"
+}
+
+test_budget_and_rate_outrank_missing_scope if {
+	inp := object.union(scoped("operator", [], "aws", "create-instance"), {"context": {"rate_status": {"rate_limited": true}}})
+	d := data.aegis.authz.decision with input as inp
+	d.rule_id == "rate-limited"
 }
