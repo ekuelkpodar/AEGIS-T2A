@@ -10,6 +10,7 @@ import { getConfig } from '../core/config.js';
 import { runMigrations } from '../core/database.js';
 import { setKeystore } from '../core/crypto.js';
 import { bootstrapKeystore, Keystore, KeystoreError, resolveKek } from '../core/keystore.js';
+import { issueDevToken, resolveAuthSettings, ROLES, type Role } from '../api/auth.js';
 
 // Component imports
 import { initializeGateway, getGateway } from '../gateway/index.js';
@@ -367,6 +368,34 @@ keys
   .action(() => {
     try {
       printKeys(Keystore.open(getConfig().keystoreDir, requireKek()));
+    } catch (error) {
+      console.error('Error:', error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+// Development tokens (F9): HS256 only, refused in production
+program
+  .command('token')
+  .description('Development API tokens')
+  .command('issue')
+  .description('Mint an HS256 bearer token for local use (not in production)')
+  .requiredOption('--sub <id>', 'principal id (the token subject)')
+  .requiredOption('--role <roles...>', `one or more of: ${ROLES.join(', ')}`)
+  .option('--ttl <ttl>', 'lifetime, e.g. 15m, 1h, 8h', '1h')
+  .action((options: { sub: string; role: string[]; ttl: string }) => {
+    try {
+      const unknown = options.role.filter((r) => !(ROLES as readonly string[]).includes(r));
+      if (unknown.length > 0) {
+        throw new Error(`Unknown role(s): ${unknown.join(', ')}`);
+      }
+      const config = getConfig();
+      const token = issueDevToken(resolveAuthSettings(config), config.nodeEnv, {
+        sub: options.sub,
+        roles: options.role as Role[],
+        ttl: options.ttl,
+      });
+      console.log(token);
     } catch (error) {
       console.error('Error:', error instanceof Error ? error.message : error);
       process.exit(1);

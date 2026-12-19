@@ -54,6 +54,16 @@ const ConfigSchema = z.object({
   // Authentication
   jwtSecret: z.string().min(32),
   jwtExpiresIn: z.string().default('1h'),
+  // API auth (F9): production verifies RS256/ES256 tokens from an IdP
+  jwtAlgorithm: z.enum(['HS256', 'RS256', 'ES256']).default('HS256'),
+  jwtPublicKeyFile: z.string().optional(),
+  jwtIssuer: z.string().min(1).optional(),
+  jwtAudience: z.string().min(1).optional(),
+  // Comma-separated allowed browser origins; empty means same-origin only
+  corsOrigins: z
+    .string()
+    .default('')
+    .transform((v) => v.split(',').map((o) => o.trim()).filter(Boolean)),
 
   // LLM
   llmProvider: z.enum(['anthropic', 'openai', 'openrouter', 'ollama', 'gemini']).default('anthropic'),
@@ -153,6 +163,11 @@ function loadConfig(): Config {
     databasePath: process.env['DATABASE_PATH'],
     jwtSecret: process.env['JWT_SECRET'] ?? 'development-secret-change-in-production-minimum-32-chars',
     jwtExpiresIn: process.env['JWT_EXPIRES_IN'],
+    jwtAlgorithm: process.env['JWT_ALGORITHM'],
+    jwtPublicKeyFile: process.env['JWT_PUBLIC_KEY_FILE'],
+    jwtIssuer: process.env['JWT_ISSUER'],
+    jwtAudience: process.env['JWT_AUDIENCE'],
+    corsOrigins: process.env['CORS_ORIGINS'],
     llmProvider: process.env['LLM_PROVIDER'],
     anthropicApiKey: process.env['ANTHROPIC_API_KEY'],
     openaiApiKey: process.env['OPENAI_API_KEY'],

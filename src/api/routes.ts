@@ -28,6 +28,7 @@ import {
 } from '../providers/llm/index.js';
 import { getIdentitySystemHealth } from '../identity/initialization.js';
 import { PdpError } from '../core/pdp.js';
+import { authenticate, principalOf, requireRole, type AuthSettings } from './auth.js';
 
 /** One entry in the GET /settings/models response. */
 interface ModelInfo {
@@ -50,11 +51,13 @@ const IntentRequestSchema = z.object({
   environment: z.enum(['development', 'staging', 'production']).optional(),
 });
 
-const ApprovalRequestSchema = z.object({
-  decision: z.enum(['approved', 'rejected']),
-  approverId: z.string(),
-  rationale: z.string().optional(),
-});
+// The approver is the authenticated principal, never a body field (F9).
+const ApprovalRequestSchema = z
+  .object({
+    decision: z.enum(['approved', 'rejected']),
+    rationale: z.string().optional(),
+  })
+  .strict();
 
 const IntegrationSearchSchema = z.object({
   q: z.string().min(1),
@@ -84,7 +87,7 @@ const FeatureFlagSchema = z.object({
 // Router Setup
 // =============================================================================
 
-export function createRouter(): Router {
+export function createRouter(auth: AuthSettings): Router {
   const router = Router();
 
   // ==========================================================================
@@ -99,13 +102,16 @@ export function createRouter(): Router {
     });
   });
 
-  router.get('/metrics', async (_req: Request, res: Response) => {
+  // Every route below needs a bearer token (F9)
+  router.use(authenticate(auth));
+
+  router.get('/metrics', requireRole('admin'), async (_req: Request, res: Response) => {
     const metrics = getMetricsRegistry();
     res.setHeader('Content-Type', 'text/plain; version=0.0.4');
     res.send(metrics.renderPrometheus());
   });
 
-  router.get('/health/identity', async (_req: Request, res: Response) => {
+  router.get('/health/identity', requireRole('admin'), async (_req: Request, res: Response) => {
     try {
       const health = await getIdentitySystemHealth();
       res.json(health);
@@ -122,10 +128,10 @@ export function createRouter(): Router {
   // Intents
   // ==========================================================================
 
-  router.post('/intents', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/intents', requireRole('operator'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = IntentRequestSchema.parse(req.body);
-      const userId = req.headers['x-user-id'] as string ?? 'anonymous';
+      const userId = principalOf(res).sub;
 
       const gateway = getGateway();
       const result = await gateway.processRequest({
@@ -167,7 +173,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/intents/:intentId', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/intents/:intentId', requireRole('operator', 'approver', 'assessor'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const gateway = getGateway();
       const intent = await gateway.getIntent(req.params['intentId']!);
@@ -187,7 +193,7 @@ export function createRouter(): Router {
   // Plans
   // ==========================================================================
 
-  router.post('/intents/:intentId/plan', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/intents/:intentId/plan', requireRole('operator'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const gateway = getGateway();
       const intent = await gateway.getIntent(req.params['intentId']!);
@@ -228,7 +234,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/plans/:planId', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/plans/:planId', requireRole('operator', 'approver', 'assessor'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const planner = getPlanner();
       const plan = await planner.getPlan(req.params['planId']!);
@@ -248,7 +254,7 @@ export function createRouter(): Router {
   // Simulations
   // ==========================================================================
 
-  router.post('/plans/:planId/simulate', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/plans/:planId/simulate', requireRole('operator'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const planner = getPlanner();
       const plan = await planner.getPlan(req.params['planId']!);
@@ -280,7 +286,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/simulations/:simulationId', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/simulations/:simulationId', requireRole('operator', 'approver', 'assessor'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const simulator = getSimulator();
       const simulation = await simulator.getSimulation(req.params['simulationId']!);
@@ -300,7 +306,7 @@ export function createRouter(): Router {
   // Workflows
   // ==========================================================================
 
-  router.post('/plans/:planId/execute', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/plans/:planId/execute', requireRole('operator'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const planner = getPlanner();
       const plan = await planner.getPlan(req.params['planId']!);
@@ -319,7 +325,7 @@ export function createRouter(): Router {
         eventType: EventType.WORKFLOW_STARTED,
         planId: plan.planId,
         workflowId: workflow.workflowId,
-        actorId: req.headers['x-user-id'] as string ?? 'anonymous',
+        actorId: principalOf(res).sub,
         actorType: ActorType.USER,
         action: 'create_workflow',
         inputs: { planId: plan.planId },
@@ -341,7 +347,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/workflows/:workflowId', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/workflows/:workflowId', requireRole('operator', 'approver', 'assessor'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const workflowEngine = getWorkflowEngine();
       const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);
@@ -357,9 +363,14 @@ export function createRouter(): Router {
     }
   });
 
-  router.post('/workflows/:workflowId/approve', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/workflows/:workflowId/approve', requireRole('approver'), async (req: Request, res: Response, next: NextFunction) => {
     try {
+      if (req.body && typeof req.body === 'object' && 'approverId' in req.body) {
+        res.status(400).json({ error: 'approverId is taken from the bearer token, not the request body' });
+        return;
+      }
       const body = ApprovalRequestSchema.parse(req.body);
+      const approverId = principalOf(res).sub;
 
       const workflowEngine = getWorkflowEngine();
       const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);
@@ -371,13 +382,36 @@ export function createRouter(): Router {
 
       const auditLedger = getAuditLedger();
 
+      // Separation of duties: nobody approves their own request. If the
+      // requester cannot be determined, refuse rather than guess.
       if (body.decision === 'approved') {
-        await workflowEngine.approveWorkflow(workflow.workflowId, body.approverId);
+        const intent = await getGateway().getIntent(workflow.intentId);
+        if (!intent) {
+          res.status(409).json({ error: 'Cannot determine who requested this workflow; approval refused' });
+          return;
+        }
+        if (intent.userId === approverId) {
+          await auditLedger.record({
+            eventType: EventType.APPROVAL_DENIED,
+            workflowId: workflow.workflowId,
+            actorId: approverId,
+            actorType: ActorType.USER,
+            action: 'self_approval_refused',
+            inputs: { decision: body.decision },
+            success: false,
+          });
+          res.status(403).json({ error: 'Approver must not be the requester' });
+          return;
+        }
+      }
+
+      if (body.decision === 'approved') {
+        await workflowEngine.approveWorkflow(workflow.workflowId, approverId);
 
         await auditLedger.record({
           eventType: EventType.APPROVAL_GRANTED,
           workflowId: workflow.workflowId,
-          actorId: body.approverId,
+          actorId: approverId,
           actorType: ActorType.USER,
           action: 'approve_workflow',
           inputs: { decision: body.decision, rationale: body.rationale },
@@ -394,12 +428,12 @@ export function createRouter(): Router {
           await workflowEngine.startWorkflow(workflow.workflowId, plan);
         }
       } else {
-        await workflowEngine.rejectWorkflow(workflow.workflowId, body.approverId, body.rationale ?? 'Rejected');
+        await workflowEngine.rejectWorkflow(workflow.workflowId, approverId, body.rationale ?? 'Rejected');
 
         await auditLedger.record({
           eventType: EventType.APPROVAL_DENIED,
           workflowId: workflow.workflowId,
-          actorId: body.approverId,
+          actorId: approverId,
           actorType: ActorType.USER,
           action: 'reject_workflow',
           inputs: { decision: body.decision, rationale: body.rationale },
@@ -414,7 +448,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.post('/workflows/:workflowId/cancel', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/workflows/:workflowId/cancel', requireRole('operator'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const workflowEngine = getWorkflowEngine();
       await workflowEngine.cancelWorkflow(req.params['workflowId']!);
@@ -430,7 +464,7 @@ export function createRouter(): Router {
   // Audit
   // ==========================================================================
 
-  router.get('/audit/events', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/audit/events', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const auditLedger = getAuditLedger();
       const events = await auditLedger.query({
@@ -448,7 +482,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/audit/verify', async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/audit/verify', requireRole('assessor'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const auditLedger = getAuditLedger();
       const result = await auditLedger.verifyChain();
@@ -463,7 +497,7 @@ export function createRouter(): Router {
   // Registry
   // ==========================================================================
 
-  router.get('/registry/adapters', async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/registry/adapters', requireRole('operator', 'approver'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const registry = getRegistry();
       const adapters = registry.getAllAdapters();
@@ -474,7 +508,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/registry/adapters/:adapterId', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/registry/adapters/:adapterId', requireRole('operator', 'approver'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const registry = getRegistry();
       const adapter = registry.getAdapter(req.params['adapterId']!);
@@ -494,7 +528,7 @@ export function createRouter(): Router {
   // Integrations
   // ==========================================================================
 
-  router.get('/integrations/tools', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/tools', requireRole('operator', 'approver'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const catalog = getIntegrationCatalog();
       const limit = req.query['limit'] ? parseInt(req.query['limit'] as string, 10) : undefined;
@@ -505,7 +539,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/integrations/tools/:toolId', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/tools/:toolId', requireRole('operator', 'approver'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const catalog = getIntegrationCatalog();
       const tool = catalog.getTool(req.params['toolId']!);
@@ -519,7 +553,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/integrations/search', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/search', requireRole('operator', 'approver'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = IntegrationSearchSchema.safeParse(req.query);
       if (!parsed.success) {
@@ -535,7 +569,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/integrations/fallbacks', async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/fallbacks', requireRole('operator', 'approver'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const catalog = getIntegrationCatalog();
       const fallbacks = catalog.listFallbacks();
@@ -545,7 +579,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/integrations/health', async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/health', requireRole('operator', 'approver'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const health = getIntegrationHealth().list();
       res.json({ health, count: health.length });
@@ -558,7 +592,7 @@ export function createRouter(): Router {
   // Feature Flags
   // ==========================================================================
 
-  router.get('/feature-flags', async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/feature-flags', requireRole('admin'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const flags = getFeatureFlags();
       const entries = flags.listFlags();
@@ -568,7 +602,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.post('/feature-flags', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/feature-flags', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = FeatureFlagSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -587,7 +621,7 @@ export function createRouter(): Router {
   // Compliance
   // ==========================================================================
 
-  router.get('/compliance/controls', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/compliance/controls', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const framework = req.query['framework'] as string | undefined;
       const mappings = framework
@@ -599,7 +633,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.post('/compliance/ropa', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/compliance/ropa', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = RopaRequestSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -613,7 +647,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/compliance/ropa', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/compliance/ropa', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = req.query['tenantId'] as string | undefined;
       const records = listRopaRecords(tenantId);
@@ -623,7 +657,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/compliance/ropa/:ropaId', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/compliance/ropa/:ropaId', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const record = getRopaRecord(req.params['ropaId']!);
       if (!record) {
@@ -636,7 +670,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/compliance/dpia/templates', async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/compliance/dpia/templates', requireRole('assessor'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       ensureDefaultTemplate();
       const templates = listDpiaTemplates();
@@ -646,7 +680,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/compliance/dpia/templates/:templateId', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/compliance/dpia/templates/:templateId', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const template = getDpiaTemplate(req.params['templateId']!);
       if (!template) {
@@ -663,7 +697,7 @@ export function createRouter(): Router {
   // Policy
   // ==========================================================================
 
-  router.get('/policy/rules', async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/policy/rules', requireRole('operator', 'approver', 'assessor'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const gateway = getGateway();
       const rules = await gateway.getPolicyEngine().getRules();
@@ -682,7 +716,7 @@ export function createRouter(): Router {
   // Settings & Configuration
   // ==========================================================================
 
-  router.get('/settings', async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings', requireRole('admin'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       // Return current settings (from environment, safe to expose)
       const provider = getLLMProvider();
@@ -710,7 +744,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.post('/settings/test-llm', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/settings/test-llm', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { provider, apiKey, model, ollamaUrl, geminiUrl } = req.body;
 
@@ -734,7 +768,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/settings/ollama/models', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/ollama/models', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = (req.query['url'] as string) || process.env['OLLAMA_BASE_URL'] || 'http://localhost:11434';
 
@@ -748,7 +782,7 @@ export function createRouter(): Router {
   });
 
   // Enhanced Ollama discovery endpoint with full model details
-  router.get('/settings/ollama/discover', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/ollama/discover', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = (req.query['url'] as string) || process.env['OLLAMA_BASE_URL'] || 'http://localhost:11434';
 
@@ -762,7 +796,7 @@ export function createRouter(): Router {
   });
 
   // Get detailed info for a specific Ollama model
-  router.get('/settings/ollama/models/:modelName', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/ollama/models/:modelName', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = (req.query['url'] as string) || process.env['OLLAMA_BASE_URL'] || 'http://localhost:11434';
       const modelName = req.params['modelName']!;
@@ -782,7 +816,7 @@ export function createRouter(): Router {
   });
 
   // Pull an Ollama model
-  router.post('/settings/ollama/pull', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/settings/ollama/pull', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { model, url } = req.body;
 
@@ -804,7 +838,7 @@ export function createRouter(): Router {
   });
 
   // Delete an Ollama model
-  router.delete('/settings/ollama/models/:modelName', async (req: Request, res: Response, next: NextFunction) => {
+  router.delete('/settings/ollama/models/:modelName', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = (req.query['url'] as string) || process.env['OLLAMA_BASE_URL'] || 'http://localhost:11434';
       const modelName = req.params['modelName']!;
@@ -823,7 +857,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/settings/models', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/models', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const provider = (req.query['provider'] as string) || process.env['LLM_PROVIDER'] || 'anthropic';
 
@@ -877,7 +911,7 @@ export function createRouter(): Router {
   // Cloud Provider Testing & Validation
   // ==========================================================================
 
-  router.post('/cloud/test', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/cloud/test', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { provider, config } = req.body;
 
@@ -915,7 +949,7 @@ export function createRouter(): Router {
   });
 
   // Get cloud provider status - checks all configured providers
-  router.get('/cloud/status', async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/cloud/status', requireRole('admin'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const awsStatus: { configured: boolean; connected?: boolean; error?: string } = { configured: false };
       const azureStatus: { configured: boolean; connected?: boolean; error?: string } = { configured: false };
@@ -1379,7 +1413,7 @@ export function createRouter(): Router {
   // Channel Testing
   // ==========================================================================
 
-  router.post('/channels/test', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/channels/test', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { channel, config } = req.body;
 
@@ -1421,7 +1455,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/channels/status', async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/channels/status', requireRole('admin'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({
         channels: {
@@ -1468,7 +1502,7 @@ export function createRouter(): Router {
     containerId?: string;
   }>();
 
-  router.post('/build', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/build', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = BuildRequestSchema.parse(req.body);
       const buildId = `build-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
@@ -1508,7 +1542,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/build/:buildId', async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/build/:buildId', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const build = activeBuilds.get(req.params['buildId']!);
 
@@ -1523,7 +1557,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.get('/builds', async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/builds', requireRole('admin'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const builds = Array.from(activeBuilds.values())
         .sort((a, b) => b.startTime.getTime() - a.startTime.getTime());
@@ -1534,7 +1568,7 @@ export function createRouter(): Router {
     }
   });
 
-  router.post('/build/:buildId/stop', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/build/:buildId/stop', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const build = activeBuilds.get(req.params['buildId']!);
 

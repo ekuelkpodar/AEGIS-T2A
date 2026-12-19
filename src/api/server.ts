@@ -10,6 +10,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { createRouter } from './routes.js';
+import { resolveAuthSettings, type AuthSettings } from './auth.js';
 import { getConfig } from '../core/config.js';
 import { componentLogger, requestLogger } from '../core/logger.js';
 import { generateId } from '../core/ids.js';
@@ -91,7 +92,7 @@ function errorHandler(err: Error, req: Request, res: Response, _next: NextFuncti
 // Server Factory
 // =============================================================================
 
-export function createServer(): Express {
+export function createServer(auth: AuthSettings = resolveAuthSettings(getConfig())): Express {
   const app = express();
   const config = getConfig();
 
@@ -108,7 +109,9 @@ export function createServer(): Express {
       },
     },
   }));
-  app.use(cors());
+  // Only configured origins get CORS headers; with none, browsers are limited
+  // to the same origin (F9).
+  app.use(cors({ origin: config.corsOrigins.length > 0 ? config.corsOrigins : false }));
 
   // Rate limiting
   const limiter = rateLimit({
@@ -128,7 +131,7 @@ export function createServer(): Express {
   app.use(loggingMiddleware);
 
   // API routes
-  app.use('/api/v1', createRouter());
+  app.use('/api/v1', createRouter(auth));
 
   // Serve static frontend files
   const frontendPath = path.join(process.cwd(), 'frontend');

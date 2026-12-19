@@ -1,0 +1,323 @@
+/**
+ * F9: every API route except GET /health needs a bearer token, each route is
+ * guarded by the agreed role matrix, nobody approves their own request, and
+ * CORS headers go only to configured origins.
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { randomUUID } from 'crypto';
+import { existsSync, unlinkSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import type { Server } from 'http';
+import type { AddressInfo } from 'net';
+import { createServer } from '../../src/api/server.js';
+import { createRouter } from '../../src/api/routes.js';
+import { issueDevToken, resolveAuthSettings, ROLES, type Role, type AuthSettings } from '../../src/api/auth.js';
+import { resetConfig } from '../../src/core/config.js';
+import { closeDatabase, execute, queryAll, runMigrations } from '../../src/core/database.js';
+import { generateIntentId, generatePlanId } from '../../src/core/ids.js';
+import { getWorkflowEngine } from '../../src/workflow/index.js';
+import type { PlanManifest } from '../../src/core/types.js';
+
+const SECRET = 'route-test-secret-that-is-at-least-32-chars';
+const dbPath = join(tmpdir(), `aegis-routes-auth-${randomUUID()}.db`);
+const ALLOWED_ORIGIN = 'https://console.example.test';
+
+/** The role matrix agreed for F9 (admin passes every guard as well). */
+const MATRIX: Record<string, Role[]> = {
+  'GET /metrics': ['admin'],
+  'GET /health/identity': ['admin'],
+  'POST /intents': ['operator'],
+  'GET /intents/:intentId': ['operator', 'approver', 'assessor'],
+  'POST /intents/:intentId/plan': ['operator'],
+  'GET /plans/:planId': ['operator', 'approver', 'assessor'],
+  'POST /plans/:planId/simulate': ['operator'],
+  'GET /simulations/:simulationId': ['operator', 'approver', 'assessor'],
+  'POST /plans/:planId/execute': ['operator'],
+  'GET /workflows/:workflowId': ['operator', 'approver', 'assessor'],
+  'POST /workflows/:workflowId/approve': ['approver'],
+  'POST /workflows/:workflowId/cancel': ['operator'],
+  'GET /audit/events': ['assessor'],
+  'GET /audit/verify': ['assessor'],
+  'GET /registry/adapters': ['operator', 'approver'],
+  'GET /registry/adapters/:adapterId': ['operator', 'approver'],
+  'GET /integrations/tools': ['operator', 'approver'],
+  'GET /integrations/tools/:toolId': ['operator', 'approver'],
+  'GET /integrations/search': ['operator', 'approver'],
+  'GET /integrations/fallbacks': ['operator', 'approver'],
+  'GET /integrations/health': ['operator', 'approver'],
+  'GET /feature-flags': ['admin'],
+  'POST /feature-flags': ['admin'],
+  'GET /compliance/controls': ['assessor'],
+  'POST /compliance/ropa': ['admin'],
+  'GET /compliance/ropa': ['assessor'],
+  'GET /compliance/ropa/:ropaId': ['assessor'],
+  'GET /compliance/dpia/templates': ['assessor'],
+  'GET /compliance/dpia/templates/:templateId': ['assessor'],
+  'GET /policy/rules': ['operator', 'approver', 'assessor'],
+  'GET /settings': ['admin'],
+  'POST /settings/test-llm': ['admin'],
+  'GET /settings/ollama/models': ['admin'],
+  'GET /settings/ollama/discover': ['admin'],
+  'GET /settings/ollama/models/:modelName': ['admin'],
+  'POST /settings/ollama/pull': ['admin'],
+  'DELETE /settings/ollama/models/:modelName': ['admin'],
+  'GET /settings/models': ['admin'],
+  'POST /cloud/test': ['admin'],
+  'GET /cloud/status': ['admin'],
+  'POST /channels/test': ['admin'],
+  'GET /channels/status': ['admin'],
+  'POST /build': ['admin'],
+  'GET /build/:buildId': ['admin'],
+  'GET /builds': ['admin'],
+  'POST /build/:buildId/stop': ['admin'],
+};
+
+interface RouteInfo {
+  key: string;
+  method: string;
+  path: string;
+  requiredRoles: readonly Role[] | null;
+}
+
+interface Layer {
+  route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: { requiredRoles?: readonly Role[] } }> };
+}
+
+function listRoutes(auth: AuthSettings): RouteInfo[] {
+  const stack = (createRouter(auth) as unknown as { stack: Layer[] }).stack;
+  return stack.flatMap((layer) => {
+    if (!layer.route) return [];
+    const route = layer.route;
+    const guard = route.stack.find((s) => Array.isArray(s.handle.requiredRoles));
+    return Object.keys(route.methods).map((m) => ({
+      key: `${m.toUpperCase()} ${route.path}`,
+      method: m.toUpperCase(),
+      path: route.path,
+      requiredRoles: guard ? guard.handle.requiredRoles! : null,
+    }));
+  });
+}
+
+let server: Server;
+let base: string;
+let auth: AuthSettings;
+const saved: Record<string, string | undefined> = {};
+
+function setEnv(name: string, value: string): void {
+  saved[name] = process.env[name];
+  process.env[name] = value;
+}
+
+function token(sub: string, roles: Role[]): string {
+  return issueDevToken(auth, 'test', { sub, roles });
+}
+
+async function call(method: string, path: string, options: { bearer?: string; body?: unknown; origin?: string } = {}) {
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (options.bearer) headers['authorization'] = `Bearer ${options.bearer}`;
+  if (options.origin) headers['origin'] = options.origin;
+  const res = await fetch(`${base}/api/v1${path}`, {
+    method,
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, json: text ? JSON.parse(text) : null };
+}
+
+const concrete = (path: string) => path.replace(/:(\w+)/g, 'x-$1');
+
+beforeAll(async () => {
+  setEnv('DATABASE_PATH', dbPath);
+  setEnv('JWT_SECRET', SECRET);
+  setEnv('RATE_LIMIT_MAX_REQUESTS', '100000');
+  setEnv('CORS_ORIGINS', ALLOWED_ORIGIN);
+  resetConfig();
+  runMigrations();
+  auth = resolveAuthSettings({
+    nodeEnv: 'test', jwtSecret: SECRET, jwtAlgorithm: 'HS256',
+    jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined,
+  });
+  server = createServer(auth).listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  closeDatabase();
+  for (const [name, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+  resetConfig();
+  for (const suffix of ['', '-wal', '-shm']) {
+    if (existsSync(dbPath + suffix)) unlinkSync(dbPath + suffix);
+  }
+});
+
+describe('route guards', () => {
+  it('guards every route but GET /health with exactly the agreed roles', () => {
+    const routes = listRoutes(auth);
+    const unguarded = routes.filter((r) => r.requiredRoles === null).map((r) => r.key);
+    expect(unguarded).toEqual(['GET /health']);
+
+    const actual = Object.fromEntries(
+      routes.filter((r) => r.requiredRoles !== null).map((r) => [r.key, [...r.requiredRoles!].sort()])
+    );
+    const expected = Object.fromEntries(Object.entries(MATRIX).map(([k, v]) => [k, [...v].sort()]));
+    expect(actual).toEqual(expected);
+  });
+
+  it('serves GET /health without a token', async () => {
+    const res = await call('GET', '/health');
+    expect(res.status).toBe(200);
+  });
+
+  it('answers 401 on every other route without a valid token', async () => {
+    const forged = issueDevToken({ ...auth, key: 'some-other-secret-that-is-32-chars-long' }, 'test', { sub: 'eve', roles: ['admin'] });
+    for (const route of listRoutes(auth).filter((r) => r.key !== 'GET /health')) {
+      for (const bearer of [undefined, 'not-a-jwt', forged]) {
+        const res = await call(route.method, concrete(route.path), { bearer, body: route.method === 'GET' ? undefined : {} });
+        expect(res.status, `${route.key} with ${bearer ? 'bad' : 'no'} token`).toBe(401);
+        expect(res.headers.get('www-authenticate')).toMatch(/^Bearer/);
+      }
+    }
+  });
+
+  it('answers 403 on every route to a principal without an allowed role', async () => {
+    let checked = 0;
+    for (const route of listRoutes(auth).filter((r) => r.key !== 'GET /health')) {
+      const allowed = MATRIX[route.key]!;
+      const denied = ROLES.filter((role) => role !== 'admin' && !allowed.includes(role));
+      for (const roles of [[], ...denied.map((role) => [role])] as Role[][]) {
+        const res = await call(route.method, concrete(route.path), {
+          bearer: token('mallory', roles),
+          body: route.method === 'GET' ? undefined : {},
+        });
+        expect(res.status, `${route.key} as [${roles.join(',')}]`).toBe(403);
+        expect(res.json.error).toBe('Forbidden');
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(100);
+  });
+
+  it('lets allowed roles and admin through on read-only routes', async () => {
+    const reads: Array<[string, Role[]]> = [
+      ['/compliance/controls', ['assessor', 'admin']],
+      ['/audit/verify', ['assessor', 'admin']],
+      ['/registry/adapters', ['operator', 'approver', 'admin']],
+      ['/feature-flags', ['admin']],
+    ];
+    for (const [path, roles] of reads) {
+      for (const role of roles) {
+        const res = await call('GET', path, { bearer: token('reader', [role]) });
+        expect(res.status, `GET ${path} as ${role}`).toBe(200);
+      }
+    }
+  });
+});
+
+describe('approval separation of duties', () => {
+  async function seedWorkflow(requester: string): Promise<string> {
+    const now = new Date().toISOString();
+    const intentId = generateIntentId();
+    const plan: PlanManifest = {
+      planId: generatePlanId(),
+      intentId,
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      steps: [],
+      totalEstimatedCost: 0,
+      totalEstimatedDuration: 0,
+      riskLevel: 'high',
+      approvalRequired: true,
+      checksum: 'test-checksum',
+    };
+    execute(
+      `INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level,
+         sensitivity, budget, confidence, created_at, updated_at)
+       VALUES (?, ?, 'test', ?, 'high', 'internal', '{}', 0.9, ?, ?)`,
+      [intentId, requester, JSON.stringify({ intentId, userId: requester }), now, now]
+    );
+    execute(
+      `INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost,
+         total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at)
+       VALUES (?, ?, 1, '[]', 0, 0, 'high', 1, 'test-checksum', ?, ?)`,
+      [plan.planId, intentId, now, now]
+    );
+    const workflow = await getWorkflowEngine().createWorkflow(plan);
+    return workflow.workflowId;
+  }
+
+  it('refuses an approverId in the body', async () => {
+    const workflowId = await seedWorkflow('alice');
+    const res = await call('POST', `/workflows/${workflowId}/approve`, {
+      bearer: token('bob', ['approver']),
+      body: { decision: 'approved', approverId: 'carol' },
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('refuses self-approval and records the refusal in the audit ledger', async () => {
+    const workflowId = await seedWorkflow('alice');
+    const res = await call('POST', `/workflows/${workflowId}/approve`, {
+      bearer: token('alice', ['operator', 'approver']),
+      body: { decision: 'approved' },
+    });
+    expect(res.status).toBe(403);
+    expect(res.json.error).toBe('Approver must not be the requester');
+
+    const rows = queryAll<{ actor_id: string; action: string; success: number }>(
+      'SELECT actor_id, action, success FROM audit_events WHERE workflow_id = ?',
+      [workflowId]
+    );
+    expect(rows).toContainEqual({ actor_id: 'alice', action: 'self_approval_refused', success: 0 });
+    const state = await getWorkflowEngine().getWorkflow(workflowId);
+    expect(state?.approvedBy).toBeUndefined();
+  });
+
+  it('refuses admin self-approval too', async () => {
+    const workflowId = await seedWorkflow('root');
+    const res = await call('POST', `/workflows/${workflowId}/approve`, {
+      bearer: token('root', ['admin']),
+      body: { decision: 'approved' },
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it('lets a different approver approve, recorded under the token subject', async () => {
+    const workflowId = await seedWorkflow('alice');
+    const res = await call('POST', `/workflows/${workflowId}/approve`, {
+      bearer: token('bob', ['approver']),
+      body: { decision: 'approved', rationale: 'reviewed' },
+    });
+    expect(res.status).toBe(200);
+    const rows = queryAll<{ actor_id: string; action: string }>(
+      'SELECT actor_id, action FROM audit_events WHERE workflow_id = ?',
+      [workflowId]
+    );
+    expect(rows).toContainEqual({ actor_id: 'bob', action: 'approve_workflow' });
+  });
+
+  it('lets requesters reject their own request', async () => {
+    const workflowId = await seedWorkflow('alice');
+    const res = await call('POST', `/workflows/${workflowId}/approve`, {
+      bearer: token('alice', ['approver']),
+      body: { decision: 'rejected', rationale: 'changed my mind' },
+    });
+    expect(res.status).toBe(200);
+  });
+});
+
+describe('CORS', () => {
+  it('sends CORS headers only to a configured origin', async () => {
+    const allowed = await call('GET', '/health', { origin: ALLOWED_ORIGIN });
+    expect(allowed.headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
+    const other = await call('GET', '/health', { origin: 'https://evil.example.test' });
+    expect(other.headers.get('access-control-allow-origin')).toBeNull();
+  });
+});
