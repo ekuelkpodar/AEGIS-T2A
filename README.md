@@ -839,7 +839,7 @@ GCP_PROJECT_ID=...
 
 # Security
 JWT_SECRET=your-secret-key
-SECRETS_ENCRYPTION_KEY=32-byte-hex-key
+AEGIS_KEK_FILE=/run/secrets/aegis-kek   # 64 hex chars; then: npm run cli -- keys init
 
 # Enterprise Security (optional)
 MEMORY_ISOLATION_ENABLED=true

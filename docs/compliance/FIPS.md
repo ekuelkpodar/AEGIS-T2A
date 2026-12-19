@@ -60,5 +60,5 @@ Environment: Node 22.23.5 (bundled OpenSSL 3.5.9), Linux x86-64, OpenSSL FIPS Pr
 
 ## Known non-FIPS crypto in the codebase
 
-- `src/core/crypto.ts` `sign()` is HMAC-SHA-256 with a process key. It is approved, but it is not a digital signature. F6 replaces it with Ed25519 or ECDSA keys from a keystore.
+- `src/core/crypto.ts` `sign()` was HMAC-SHA-256 with a process key: approved, but not a digital signature. Since F6 it signs with the keystore's Ed25519 or ECDSA P-256 key (`src/core/keystore.ts`); private keys and the data key are wrapped with AES-256-GCM under the KEK. All of these are approved in #5586. With the provider configured, the server started in FIPS mode with a persisted keystore for each algorithm.
 - `src/governance/policy/PolicyEngine.ts` used MD5 for decision-cache keys. Changed to SHA-256 in F14, because MD5 is refused in FIPS mode.
