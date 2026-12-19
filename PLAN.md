@@ -57,7 +57,7 @@ Effort scale: **S** ≈ 1 week, **M** ≈ 2–3 weeks, **L** ≈ 4+ weeks of foc
 |---|---|---|
 | **F1** | Fix boolean env parsing (`z.coerce.boolean` treats `"false"` as true) | A `envBool` helper accepts `true/false/1/0/yes/no` (case-insensitive) and rejects anything else with a config error. Unit tests cover each value, including `"false"` → false. It is applied to all boolean config keys (`src/core/config.ts:43,48,60,95,96`). |
 | ~~**F2**~~ ✅ | Make the existing test suite green | All 212 tests pass. Each of the 28 failures is fixed either in code (real bug) or in the test (wrong expectation, with the reason in the commit message). Nothing is skipped. |
-| **F3** | `tsc --noEmit` clean | 0 errors, including the Temporal `WorkflowClient` misuse (`engine.ts:158`, `schedules.ts:17`) and `@anthropic-ai/sdk` content-block typing. `strict` stays false for now; a follow-up ticket per directory turns it on. |
+| ~~**F3**~~ ✅ | `tsc --noEmit` clean | 0 errors, including the Temporal `WorkflowClient` misuse (`engine.ts:158`, `schedules.ts:17`) and `@anthropic-ai/sdk` content-block typing. `strict` stays false for now; a follow-up ticket per directory turns it on. |
 | **F4** | Lint config + CI pipeline | *Already merged:* `opa fmt` + `opa test` on `aegis.rego` in `automation-guards.yml`, a supply-chain workflow (SBOM, advisory `npm audit`) and Dependabot. *Remaining:* ESLint config committed and `npm run lint` passes. The new `.github/workflows/ci.yml` runs on every PR: `npm ci`, typecheck, lint, test with coverage, `opa fmt --fail` + `opa check` + `opa test` over **all** Rego (including `aegis.rego`). The README CI claim is corrected. |
 | **F5** ⚠️ | Canonical hashing (RFC 8785 JCS) | *Already merged:* a recursive sorted-key `canonicalize()` fixes the dropped-nested-fields bug. *Remaining:* bring it to full RFC 8785 behavior (number serialization, string escaping, rejecting `undefined`/functions/non-finite numbers instead of silently dropping them). `canonicalize()` is implemented in-house (no dependency) and passes the RFC 8785 test vectors (key ordering, number serialization, Unicode). `hashObject`/`signObject`/`verifyObjectSignature` use it. A regression test shows nested-field changes alter the hash (`{a:1,data:{secret:"x"}}` ≠ `{a:1,data:{secret:"y"}}`). Changes the hash values of existing data (D4). |
 | **F6** | Key management (Ed25519 + KEK) | A `keystore` module generates and loads Ed25519 signing keys (PKCS#8, encrypted at rest with a KEK from env/file) and assigns a stable `key_id` (SHA-256 of the SPKI). In `production` the app **refuses to start** without persisted signing and encryption keys, with no random per-process fallback. Key rotation keeps old public keys for verification. Tests cover restart persistence, a wrong KEK failing, and rotation. |
@@ -73,7 +73,7 @@ Effort scale: **S** ≈ 1 week, **M** ≈ 2–3 weeks, **L** ≈ 4+ weeks of foc
 | **F17** | Planner validators fail closed before they are wired in (AUDIT §5 item 19) | Gate: do this before any request path calls `CompensationFeasibilityValidator` or `BlastRadiusAnalyzer`. Non-strict mode no longer marks a semantic mismatch feasible; pair matching is by verb, not substring; `delete`/`remove` get inverse entries; an unidentified target defaults to the configured (not lowest) tiers; sample resources move to test fixtures. Tests for each. |
 | **F13** | Docs honesty pass | The README and `docs/` claims the audit flagged are corrected: "digital signatures", "FAIL-CLOSED", "7 frameworks", OWASP 2023 numbering, "Build PASSING", missing `LICENSE`. A license file is added only once you confirm the license. |
 
-Order: ~~F1~~ → ~~F2~~ → F3 → F4 (CI gate exists) → F5 → F14 (decides the signing profile) → F6 → F8 → F7 → F9 → F10 → F15 → F16 → F11 → F12 → F13. F17 is gated on the planner validators being wired into a request path.
+Order: ~~F1~~ → ~~F2~~ → ~~F3~~ → F4 (CI gate exists) → F5 → F14 (decides the signing profile) → F6 → F8 → F7 → F9 → F10 → F15 → F16 → F11 → F12 → F13. F17 is gated on the planner validators being wired into a request path.
 
 ---
 
@@ -211,7 +211,9 @@ All numbers are **measured, never estimated**. Each result records commit SHA, h
 
 ## 11. Immediate next step
 
-F1 and F2 are done and `roadmap-improvements` is merged: 345/345 tests pass (from 212 tests with 28 failing), and `opa test` passes 8/8. Next is **F3**: `tsc --noEmit` from 31 errors to 0.
+F1–F3 are done and `roadmap-improvements` is merged: 353/353 tests pass (from 212 tests with 28 failing), `tsc --noEmit` reports 0 errors (from 31), and `opa test` passes 8/8. F3 found two runtime bugs behind type errors: `processRequest` crashed on every intent (`matchedRules`), and the Temporal client could not start workflows or create schedules. Next is **F4**: ESLint config and the CI pipeline.
+
+Found during F3, still open (Temporal path): `startTemporalWorkflow` sets custom search attributes (`intent_id`, `plan_id`, `risk_level`, `tenant_id`, `cost_estimate`) that must be registered on the Temporal namespace or the start is rejected, and `tenant_id` is derived as `intentId.split('-')[0]`, which yields `int_<first uuid group>`, not a tenant. To fix with A5 (Temporal human-approval step).
 
 ---
 
