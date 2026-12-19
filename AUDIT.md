@@ -4,6 +4,14 @@
 
 **How this was produced:** I read the code and ran the toolchain (`npm ci`, `vitest`, `tsc --noEmit`, `eslint`, `opa check/eval` with OPA 1.23.3). Sub-audits of identity/secrets, security/compliance and the Python control plane were delegated. I re-checked their highest-impact claims by hand; each one marked ✔ below was reproduced directly. Everything carries a `file:line` reference so it can be checked.
 
+> **Corrections (added 2026-12-19, during Phase 2 F2).** While making the test suite pass I found that this audit got four things wrong about the main request path. Each is corrected in place below and marked *[corrected]*:
+> 1. §2 said the main flow works end to end. It didn't: `POST /intents` failed every time, because intent and step IDs (`int_…`, `stp_…`) were validated with `z.string().uuid()` (fixed in `07ce830`).
+> 2. The executor's input "DLP" only logs. `sanitizeInputs` returns the parameters unchanged (`src/executor/index.ts:387-397`), and the `DLPFilter` class is imported and re-exported but never called. Only outputs are redacted, by regex (`:403-416`).
+> 3. `LLM_PROVIDER` is ignored by intent parsing. `intent-parser.ts` always builds an Anthropic client (`src/gateway/intent-parser.ts:55-65`), whatever `config.llmProvider` says (`src/core/config.ts:59`).
+> 4. The gateway's heuristic fallback never runs. `parseIntent` catches its own errors and returns `{ success: false }` (`intent-parser.ts:247-254`), so the `catch` that would call `parseIntentHeuristic` (`src/gateway/index.ts:125-131`) is dead code.
+>
+> F2 also found fail-open defaults in two planner modules that aren't on the request path yet (§5 item 19).
+
 ---
 
 ## 1. Executive summary
@@ -40,7 +48,7 @@ Identity (SPIFFE/SPIRE), Vault credentials and MCP are **simulated or absent**. 
    autonomy, approval, automation services + OPA, Postgres, Vault(dev), MinIO
 ```
 
-**What actually works end to end (main app):** with an LLM key configured, `POST /intents` → `POST /intents/:id/plan` → `/simulate` → `/execute` → in-process workflow runs executor handlers and writes SQLite audit rows. Temporal runs only when `TEMPORAL_ENABLED` is set (`src/core/config.ts:60`, `src/workflow/index.ts:768`).
+**What was meant to work end to end (main app):** with an LLM key configured, `POST /intents` → `POST /intents/:id/plan` → `/simulate` → `/execute` → in-process workflow runs executor handlers and writes SQLite audit rows. *[corrected]* At `0b0c773` the first step always failed: generated IDs are prefixed (`int_<uuid>`) but the schemas required a bare UUID, so `POST /intents` returned a validation error every time (fixed in `07ce830`, with tests). Also, intent parsing uses Anthropic whatever `LLM_PROVIDER` is set to, and the heuristic fallback is unreachable (see the corrections note above). Temporal runs only when `TEMPORAL_ENABLED` is set (`src/core/config.ts:60`, `src/workflow/index.ts:768`).
 
 **What doesn't connect:** `governance/` (the only OPA client) is a separate server, excluded from `tsconfig.json:47`, so it is not even typechecked. `controlplane/` services are reachable from TS only through optional clients. `RuntimePolicyInterceptor` and memory isolation, the components behind the README's "FAIL-CLOSED" claim, are exported but never called from a request path (`src/core/index.ts:52-59`). `QueryableAuditIndex` is never fed by the app. `getLLMGuardrails` is imported but never called (`src/gateway/index.ts:18`).
 
@@ -157,6 +165,8 @@ Legend: 🟥 absent / non-functional · 🟧 partial scaffolding, not trustworth
 16. `Math.random()` for IDs in several modules (`dlp-filter.ts`, `compensation-verifier.ts`, `routes.ts:1458`). These are predictability/collision risks, not secrets.
 17. pino called as `logger.warn('msg', {obj})`, so structured fields are dropped from security logs (`prompt-injection-detector.ts:118`, `gateway/index.ts:94`).
 18. 10 MB JSON body limit with no per-route limit (`server.ts:124`).
+19. *[added in F2]* **Planner validators fail open** (`src/planner/compensation-feasibility-validator.ts`, `blast-radius-analyzer.ts`; not on the request path yet). In the default non-strict mode a semantically wrong compensation, such as undoing a create with an update, is still marked feasible. The pair table has no `delete` entry and matches by substring, so `undelete_x` counts as undoing `create_x`. A step whose target can't be identified rolls up to the lowest tier (PUBLIC / NON_CRITICAL / LIMITED). The analyzer also ships hard-coded sample resources (`auth-service`, `api-gateway`) with made-up user counts.
+20. *[corrected, see note at top]* **Executor input DLP is a no-op** and the `DLPFilter` class is unused (`src/executor/index.ts:387-397`). Sensitive data in tool parameters reaches tools and audit rows unredacted.
 
 ---
 
