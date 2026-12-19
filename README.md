@@ -110,7 +110,7 @@ Capabilities are grouped by how they are actually delivered today — **in the a
 
 - **Temporal Workflows** — Durable orchestration with signals/queries and schedules via a real `@temporalio/*` integration.
 - **Hash-chained audit ledger** — Append-only event store with tamper-evident chaining, forensic search, and export.
-- **Policy engine with OPA integration** — Evaluates against a configured OPA server (`/v1/data/aegis/authz/decision`) and falls back to a built-in evaluator when OPA is unreachable. Rego bundles ship in `src/governance/policy/opa/` and industry packs in `policies/examples/industry/`; both are evaluated by the real OPA binary in CI, and the runtime policy has `opa test` unit coverage. Policy `approval_config` (timeouts, min-approvals, auto-deny) flows through to the approval service on both OPA and local paths.
+- **Policy engine with OPA integration** — The gateway (`aegis.gateway`) and tool calls (`aegis.authz`) are decided by OPA through one policy decision point (`src/core/pdp.ts`). It **fails closed**: if OPA is unreachable, times out, errors or returns a result outside the decision contract, the request is denied and the failure recorded. There is no local fallback. Every decision names its `policy_id` and `rule_id`. Rego lives in `src/governance/policy/opa/` and industry packs in `policies/examples/industry/`. CI requires 100% rule coverage, and the decision point is also tested against the real OPA binary. Start OPA locally with `npm run opa`. Policy `approval_config` (timeouts, min-approvals, auto-deny) flows through to the approval service.
 - **Identity & lifecycle** — SPIFFE-format workload IDs (`spiffe://aegis-t2a.local/...`), attestor modules (Docker, AWS, Azure, GCP), delegation, non-human-identity lifecycle, revocation.
 - **Safety** — Pattern + statistical-anomaly prompt-injection detection with auto-blocking, Luhn-validated credit-card detection, PII/secret redaction, LLM output guardrails wired into the completion path, intent/plan alignment checks, risk-based human approvals, autonomy leases, emergency stop.
 - **Resilience** — Idempotency, per-resource circuit breakers, exponential backoff with jitter, rate limiting.
@@ -289,7 +289,7 @@ Compliance features with immutable audit logs and policy enforcement:
 |-----------|-------------|------------|
 | **Event Store** | Immutable append-only log with hash-chaining | SOC 2 CC7.2 |
 | **Queryable Audit Index** | Fast forensic search + evidence export | CC7.2 |
-| **Policy Engine** | OPA-integrated Rego policies with versioning (local fallback when OPA is unreachable) | CC6.1, CC8.1 |
+| **Policy Engine** | OPA-decided Rego policies, fail closed (no fallback when OPA is unreachable) | CC6.1, CC8.1 |
 | **SOC 2 Reporter** | Compliance report generator for 5 TSC criteria (mappings — not a certification) | All TSC |
 | **Chain Verification** | Real-time tamper detection in audit logs | CC7.3 |
 | **S3 Archival** | Long-term immutable storage with Object Lock | 🐳 Control-plane (event export to S3/MinIO via the event-store service) |
