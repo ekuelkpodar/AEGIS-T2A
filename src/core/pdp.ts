@@ -58,6 +58,18 @@ export interface PolicyDecisionPoint {
   decide(policyPath: string, input: unknown): Promise<PdpDecision>;
   /** Whether OPA answers its health endpoint. */
   checkHealth(): Promise<{ ok: boolean; detail: string }>;
+  /**
+   * Read a document that is not a decision (e.g. a rule catalog).
+   * Throws PdpError when OPA fails or the document is undefined.
+   */
+  readData(path: string): Promise<unknown>;
+}
+
+export class PdpError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PdpError';
+  }
 }
 
 const DecisionResultSchema = z
@@ -155,6 +167,28 @@ export class OpaPdp implements PolicyDecisionPoint {
       result,
       evaluationMs: Date.now() - started,
     };
+  }
+
+  async readData(path: string): Promise<unknown> {
+    if (!POLICY_PATH.test(path)) {
+      throw new PdpError(`"${path}" is not a dotted policy path`);
+    }
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}/v1/data/${path.replace(/\./g, '/')}`, {
+        signal: AbortSignal.timeout(this.options.timeoutMs),
+      });
+    } catch (error) {
+      throw new PdpError(`OPA unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!response.ok) {
+      throw new PdpError(`OPA answered HTTP ${response.status}`);
+    }
+    const body = (await response.json().catch(() => null)) as { result?: unknown } | null;
+    if (!body || !('result' in body)) {
+      throw new PdpError(`${path} is undefined`);
+    }
+    return body.result;
   }
 
   async checkHealth(): Promise<{ ok: boolean; detail: string }> {

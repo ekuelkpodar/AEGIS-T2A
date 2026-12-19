@@ -1,14 +1,30 @@
 /**
- * AEGIS-T2A Policy Engine
+ * AEGIS-T2A Gateway Policy Engine
  *
- * Evaluates intents and actions against policy rules.
+ * Decides intents and plan steps by asking OPA (policy `aegis.gateway`)
+ * through the policy decision point. Fail closed: when OPA cannot give a
+ * valid decision the intent is denied and the failure is part of the result.
+ *
+ * The former rule language (JavaScript conditions stored in `policy_rules`
+ * and run with `new Function`) is gone; the rules live in
+ * src/governance/policy/opa/gateway.rego.
  */
 
-import { TypedIntent, PolicyRule, RiskLevel, PlanStep } from '../core/types.js';
-import { queryAll, queryOne, execute, transaction } from '../core/database.js';
+import type { TypedIntent, RiskLevel, PlanStep } from '../core/types.js';
 import { componentLogger, logPolicyViolation } from '../core/logger.js';
+import {
+  getPolicyDecisionPoint,
+  type PdpDecision,
+  type PdpFailureKind,
+  type PolicyDecisionPoint,
+} from '../core/pdp.js';
 
 const logger = componentLogger('policy-engine');
+
+/** OPA path of the gateway decision. */
+export const GATEWAY_POLICY_PATH = 'aegis.gateway.decision';
+/** OPA path of the gateway rule catalog. */
+export const GATEWAY_CATALOG_PATH = 'aegis.gateway.catalog';
 
 // =============================================================================
 // Types
@@ -19,8 +35,16 @@ export interface PolicyEvaluationResult {
   requiresApproval: boolean;
   violations: PolicyViolation[];
   warnings: string[];
+  /** Rules of the deciding tier (or `pdp-failure`). */
   appliedRules: string[];
   effectiveRiskLevel: RiskLevel;
+  /** Policy package that decided; null when OPA failed. */
+  policyId: string | null;
+  /** The deciding rule. */
+  ruleId: string;
+  reason: string;
+  /** Present when OPA could not decide and the intent was denied for that. */
+  pdpFailure?: { kind: PdpFailureKind; detail: string };
 }
 
 export interface PolicyViolation {
@@ -38,209 +62,81 @@ export interface PolicyContext {
   currentTime?: Date;
 }
 
-// =============================================================================
-// Default Policy Rules
-// =============================================================================
-
-const DEFAULT_RULES: Omit<PolicyRule, 'createdAt' | 'updatedAt'>[] = [
-  {
-    ruleId: 'deny-destructive-without-approval',
-    name: 'Require approval for destructive actions',
-    description: 'All destructive actions must be approved by a human',
-    condition: 'intent.riskLevel === "destructive"',
-    action: 'require_approval',
-    riskLevel: 'destructive',
-    priority: 100,
-    enabled: true,
-  },
-  {
-    ruleId: 'deny-high-risk-without-approval',
-    name: 'Require approval for high-risk actions',
-    description: 'High-risk actions require human approval',
-    condition: 'intent.riskLevel === "high"',
-    action: 'require_approval',
-    riskLevel: 'high',
-    priority: 90,
-    enabled: true,
-  },
-  {
-    ruleId: 'deny-production-without-approval',
-    name: 'Require approval for production changes',
-    description: 'Any changes to production require approval',
-    condition: 'context.environment === "production" && intent.sideEffect === true',
-    action: 'require_approval',
-    priority: 85,
-    enabled: true,
-  },
-  {
-    ruleId: 'deny-excessive-cost',
-    name: 'Deny excessive cost operations',
-    description: 'Deny operations that exceed cost threshold',
-    condition: 'intent.budget.limit > 1000',
-    action: 'deny',
-    priority: 80,
-    enabled: true,
-  },
-  {
-    ruleId: 'require-medium-risk-approval',
-    name: 'Require approval for medium-risk with side effects',
-    description: 'Medium-risk operations with side effects need approval',
-    condition: 'intent.riskLevel === "medium" && intent.sideEffect === true',
-    action: 'require_approval',
-    riskLevel: 'medium',
-    priority: 70,
-    enabled: true,
-  },
-  {
-    ruleId: 'allow-low-risk-read',
-    name: 'Allow low-risk read operations',
-    description: 'Low-risk read-only operations are allowed',
-    condition: 'intent.riskLevel === "low" && intent.sideEffect === false',
-    action: 'allow',
-    riskLevel: 'low',
-    priority: 10,
-    enabled: true,
-  },
-  {
-    ruleId: 'deny-restricted-sensitivity-auto',
-    name: 'Deny auto-execution of restricted operations',
-    description: 'Restricted sensitivity operations cannot be auto-executed',
-    condition: 'intent.sensitivity === "restricted"',
-    action: 'require_approval',
-    priority: 95,
-    enabled: true,
-  },
-];
+/** One entry of the gateway rule catalog. */
+export interface GatewayRule {
+  id: string;
+  tier: 'deny' | 'approval' | 'allow';
+  priority: number;
+}
 
 // =============================================================================
 // Policy Engine
 // =============================================================================
 
 export class PolicyEngine {
-  private rules: PolicyRule[] = [];
-  private initialized = false;
+  /** Without one, the application's current decision point is used. */
+  constructor(private readonly pdp?: PolicyDecisionPoint) {}
+
+  private get decisionPoint(): PolicyDecisionPoint {
+    return this.pdp ?? getPolicyDecisionPoint();
+  }
 
   /**
-   * Initialize the policy engine and load rules
+   * Check that OPA answers. A failure is logged, not thrown: decisions made
+   * while OPA is down are denials, so the gateway stays safe either way.
    */
   async initialize(): Promise<void> {
-    if (this.initialized) return;
-
-    await this.loadRules();
-    this.initialized = true;
-
-    logger.info({ ruleCount: this.rules.length }, 'Policy engine initialized');
-  }
-
-  /**
-   * Load rules from database, insert defaults if none exist
-   */
-  private async loadRules(): Promise<void> {
-    const existingRules = queryAll<PolicyRule>(
-      'SELECT * FROM policy_rules WHERE enabled = 1 ORDER BY priority DESC'
-    );
-
-    if (existingRules.length === 0) {
-      logger.info('No policy rules found, inserting defaults');
-      await this.insertDefaultRules();
-      this.rules = queryAll<PolicyRule>(
-        'SELECT * FROM policy_rules WHERE enabled = 1 ORDER BY priority DESC'
-      );
+    const health = await this.decisionPoint.checkHealth();
+    if (health.ok) {
+      logger.info('Policy engine connected to OPA');
     } else {
-      this.rules = existingRules;
+      logger.error(
+        { detail: health.detail },
+        'OPA is not reachable; every intent will be denied until it is'
+      );
     }
   }
 
-  /**
-   * Insert default policy rules
-   */
-  private async insertDefaultRules(): Promise<void> {
-    const now = new Date().toISOString();
-
-    transaction(() => {
-      for (const rule of DEFAULT_RULES) {
-        execute(
-          `INSERT OR IGNORE INTO policy_rules
-           (rule_id, name, description, condition, action, risk_level, priority, enabled, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            rule.ruleId,
-            rule.name,
-            rule.description,
-            rule.condition,
-            rule.action,
-            rule.riskLevel ?? null,
-            rule.priority,
-            rule.enabled ? 1 : 0,
-            now,
-            now,
-          ]
-        );
-      }
-    });
-  }
-
-  /**
-   * Evaluate an intent against all policy rules
-   */
-  evaluateIntent(intent: TypedIntent, context: PolicyContext): PolicyEvaluationResult {
-    if (!this.initialized) {
-      throw new Error('Policy engine not initialized');
-    }
-
-    const result: PolicyEvaluationResult = {
-      allowed: true,
-      requiresApproval: false,
-      violations: [],
-      warnings: [],
-      appliedRules: [],
-      effectiveRiskLevel: intent.riskLevel,
+  /** The OPA input for an intent. */
+  static toPolicyInput(intent: TypedIntent, context: PolicyContext): Record<string, unknown> {
+    return {
+      intent: {
+        risk_level: intent.riskLevel,
+        sensitivity: intent.sensitivity,
+        side_effect: intent.sideEffect,
+        action_type: intent.actionType,
+        budget: intent.budget,
+        approval_required: intent.approvalRequired,
+        confidence: intent.confidence,
+        required_capabilities: intent.requiredCapabilities,
+      },
+      context: {
+        environment: context.environment ?? 'development',
+        user_id: context.userId,
+        user_roles: context.userRoles ?? [],
+      },
     };
+  }
 
-    // Sort rules by priority (highest first)
-    const sortedRules = [...this.rules].sort((a, b) => b.priority - a.priority);
+  /**
+   * Evaluate an intent. AWAIT_APPROVAL is reported as allowed with approval
+   * required (the intent is held as pending), DENY as not allowed.
+   */
+  async evaluateIntent(intent: TypedIntent, context: PolicyContext): Promise<PolicyEvaluationResult> {
+    const decision = await this.decisionPoint.decide(
+      GATEWAY_POLICY_PATH,
+      PolicyEngine.toPolicyInput(intent, context)
+    );
+    const result = PolicyEngine.toEvaluationResult(intent, decision);
 
-    for (const rule of sortedRules) {
-      if (!rule.enabled) continue;
-
-      const matches = this.evaluateCondition(rule.condition, intent, context);
-
-      if (matches) {
-        result.appliedRules.push(rule.ruleId);
-
-        switch (rule.action) {
-          case 'deny':
-            result.allowed = false;
-            result.violations.push({
-              ruleId: rule.ruleId,
-              ruleName: rule.name,
-              message: rule.description,
-              severity: 'critical',
-            });
-            logPolicyViolation(rule.ruleId, {
-              intentId: intent.intentId,
-              userId: intent.userId,
-              action: rule.action,
-            });
-            break;
-
-          case 'require_approval':
-            result.requiresApproval = true;
-            if (rule.riskLevel && this.isHigherRisk(rule.riskLevel, result.effectiveRiskLevel)) {
-              result.effectiveRiskLevel = rule.riskLevel;
-            }
-            break;
-
-          case 'allow':
-            // Allow rules don't change the default allow state
-            break;
-        }
-      }
-    }
-
-    // If intent requires approval based on its properties
-    if (intent.approvalRequired && !result.requiresApproval) {
-      result.requiresApproval = true;
+    if (!result.allowed) {
+      logPolicyViolation(result.ruleId, {
+        intentId: intent.intentId,
+        userId: intent.userId,
+        action: 'deny',
+        reason: result.reason,
+        pdpFailure: result.pdpFailure?.kind,
+      });
     }
 
     logger.info(
@@ -248,8 +144,11 @@ export class PolicyEngine {
         intentId: intent.intentId,
         allowed: result.allowed,
         requiresApproval: result.requiresApproval,
+        policyId: result.policyId,
+        ruleId: result.ruleId,
         appliedRules: result.appliedRules,
-        violations: result.violations.length,
+        pdpFailure: result.pdpFailure?.kind,
+        evaluationMs: decision.evaluationMs,
       },
       'Policy evaluation completed'
     );
@@ -257,60 +156,35 @@ export class PolicyEngine {
     return result;
   }
 
-  /**
-   * Evaluate a policy condition against intent and context
-   */
-  private evaluateCondition(
-    condition: string,
-    intent: TypedIntent,
-    context: PolicyContext
-  ): boolean {
-    try {
-      // Create a safe evaluation context
-      const evalContext = {
-        intent: {
-          riskLevel: intent.riskLevel,
-          sensitivity: intent.sensitivity,
-          sideEffect: intent.sideEffect,
-          actionType: intent.actionType,
-          budget: intent.budget,
-          confidence: intent.confidence,
-          requiredCapabilities: intent.requiredCapabilities,
-        },
-        context: {
-          environment: context.environment ?? 'development',
-          userId: context.userId,
-          userRoles: context.userRoles ?? [],
-        },
-      };
-
-      // Simple condition evaluation using Function constructor
-      // In production, use a proper expression evaluator for safety
-      const fn = new Function('intent', 'context', `return ${condition}`);
-      return fn(evalContext.intent, evalContext.context) === true;
-    } catch (error) {
-      logger.warn({ condition, error }, 'Failed to evaluate policy condition');
-      return false;
-    }
-  }
-
-  /**
-   * Compare risk levels
-   */
-  private isHigherRisk(a: RiskLevel, b: RiskLevel): boolean {
-    const levels: Record<RiskLevel, number> = {
-      low: 1,
-      medium: 2,
-      high: 3,
-      destructive: 4,
+  private static toEvaluationResult(intent: TypedIntent, decision: PdpDecision): PolicyEvaluationResult {
+    const allowed = decision.outcome !== 'DENY';
+    return {
+      allowed,
+      requiresApproval: decision.outcome === 'AWAIT_APPROVAL',
+      violations: allowed
+        ? []
+        : [
+            {
+              ruleId: decision.ruleId,
+              ruleName: decision.ruleId,
+              message: decision.reason,
+              severity: 'critical',
+            },
+          ],
+      warnings: [],
+      appliedRules: decision.ruleIds,
+      effectiveRiskLevel: intent.riskLevel,
+      policyId: decision.policyId,
+      ruleId: decision.ruleId,
+      reason: decision.reason,
+      ...(decision.failure ? { pdpFailure: decision.failure } : {}),
     };
-    return levels[a] > levels[b];
   }
 
   /**
    * Evaluate a plan step against policies
    */
-  evaluateStep(step: PlanStep, context: PolicyContext): PolicyEvaluationResult {
+  async evaluateStep(step: PlanStep, context: PolicyContext): Promise<PolicyEvaluationResult> {
     // Convert step to intent-like structure for evaluation
     const pseudoIntent: TypedIntent = {
       intentId: step.stepId,
@@ -332,95 +206,9 @@ export class PolicyEngine {
     return this.evaluateIntent(pseudoIntent, context);
   }
 
-  /**
-   * Add a new policy rule
-   */
-  addRule(rule: Omit<PolicyRule, 'createdAt' | 'updatedAt'>): void {
-    const now = new Date().toISOString();
-
-    execute(
-      `INSERT INTO policy_rules
-       (rule_id, name, description, condition, action, risk_level, priority, enabled, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        rule.ruleId,
-        rule.name,
-        rule.description,
-        rule.condition,
-        rule.action,
-        rule.riskLevel ?? null,
-        rule.priority,
-        rule.enabled ? 1 : 0,
-        now,
-        now,
-      ]
-    );
-
-    // Reload rules
-    this.rules = queryAll<PolicyRule>(
-      'SELECT * FROM policy_rules WHERE enabled = 1 ORDER BY priority DESC'
-    );
-
-    logger.info({ ruleId: rule.ruleId }, 'Policy rule added');
-  }
-
-  /**
-   * Update a policy rule
-   */
-  updateRule(ruleId: string, updates: Partial<PolicyRule>): void {
-    const now = new Date().toISOString();
-    const existing = queryOne<PolicyRule>('SELECT * FROM policy_rules WHERE rule_id = ?', [ruleId]);
-
-    if (!existing) {
-      throw new Error(`Rule not found: ${ruleId}`);
-    }
-
-    execute(
-      `UPDATE policy_rules SET
-       name = ?, description = ?, condition = ?, action = ?,
-       risk_level = ?, priority = ?, enabled = ?, updated_at = ?
-       WHERE rule_id = ?`,
-      [
-        updates.name ?? existing.name,
-        updates.description ?? existing.description,
-        updates.condition ?? existing.condition,
-        updates.action ?? existing.action,
-        updates.riskLevel ?? existing.riskLevel,
-        updates.priority ?? existing.priority,
-        (updates.enabled ?? existing.enabled) ? 1 : 0,
-        now,
-        ruleId,
-      ]
-    );
-
-    // Reload rules
-    this.rules = queryAll<PolicyRule>(
-      'SELECT * FROM policy_rules WHERE enabled = 1 ORDER BY priority DESC'
-    );
-
-    logger.info({ ruleId }, 'Policy rule updated');
-  }
-
-  /**
-   * Get all policy rules
-   */
-  getRules(): PolicyRule[] {
-    return [...this.rules];
-  }
-
-  /**
-   * Validate a policy condition syntax
-   */
-  validateCondition(condition: string): { valid: boolean; error?: string } {
-    try {
-      new Function('intent', 'context', `return ${condition}`);
-      return { valid: true };
-    } catch (error) {
-      return {
-        valid: false,
-        error: error instanceof Error ? error.message : 'Invalid condition syntax',
-      };
-    }
+  /** The gateway rules, read from the policy itself. Throws if OPA is down. */
+  async getRules(): Promise<GatewayRule[]> {
+    return (await this.decisionPoint.readData(GATEWAY_CATALOG_PATH)) as GatewayRule[];
   }
 }
 

@@ -154,7 +154,7 @@ export class IntentGateway {
         currentTime: new Date(),
       };
 
-      const policyResult = this.policyEngine!.evaluateIntent(intent, policyContext);
+      const policyResult = await this.policyEngine!.evaluateIntent(intent, policyContext);
       metrics.inc('aegis_policy_evaluations_total', 1);
 
       // Update intent with policy result
@@ -179,6 +179,9 @@ export class IntentGateway {
         'aegis.policy.allowed': policyResult.allowed,
         'aegis.policy.requires_approval': policyResult.requiresApproval,
         'aegis.policy.matched_rules': policyResult.appliedRules.length,
+        'aegis.policy.id': policyResult.policyId ?? 'none',
+        'aegis.policy.rule_id': policyResult.ruleId,
+        'aegis.policy.pdp_failure': policyResult.pdpFailure?.kind ?? 'none',
       });
 
       logIntent(intent.intentId, 'processed', {
@@ -286,7 +289,7 @@ export class IntentGateway {
         currentTime: new Date(),
       };
 
-      const policyResult = this.policyEngine!.evaluateIntent(parseResult.intent, policyContext);
+      const policyResult = await this.policyEngine!.evaluateIntent(parseResult.intent, policyContext);
 
       return {
         success: policyResult.allowed,

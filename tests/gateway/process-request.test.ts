@@ -16,6 +16,8 @@ vi.mock('@anthropic-ai/sdk', () => ({
 import { IntentGateway } from '../../src/gateway/index.js';
 import { resetConfig } from '../../src/core/config.js';
 import { runMigrations, closeDatabase, queryOne } from '../../src/core/database.js';
+import { OpaPdp, resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
+import { closedPort, respondResult, startFakeOpa, type FakeOpa } from '../helpers/fake-opa.js';
 
 const dbPath = join(tmpdir(), `aegis-gateway-test-${randomUUID()}.db`);
 
@@ -31,10 +33,21 @@ const llmResponse = {
   confidence: 0.9,
 };
 
+const allowDecision = {
+  decision: 'ALLOW',
+  reason: 'Low-risk read-only operations are allowed',
+  policy_id: 'aegis.gateway',
+  rule_id: 'allow-low-risk-read',
+  rule_ids: ['allow-low-risk-read'],
+};
+
 describe('IntentGateway.processRequest', () => {
   const saved: Record<string, string | undefined> = {};
+  let opa: FakeOpa;
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    opa = await startFakeOpa((_req, res) => respondResult(res, allowDecision));
+    setPolicyDecisionPoint(new OpaPdp({ url: opa.url, timeoutMs: 500 }));
     for (const key of ['ANTHROPIC_API_KEY', 'DATABASE_PATH']) saved[key] = process.env[key];
     process.env['ANTHROPIC_API_KEY'] = 'test-key-not-used';
     process.env['DATABASE_PATH'] = dbPath;
@@ -42,7 +55,9 @@ describe('IntentGateway.processRequest', () => {
     runMigrations();
   });
 
-  afterAll(() => {
+  afterAll(async () => {
+    await opa.close();
+    resetPolicyDecisionPoint();
     closeDatabase();
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
@@ -80,5 +95,107 @@ describe('IntentGateway.processRequest', () => {
       [response.intent?.intentId]
     );
     expect(row?.intent_id).toBe(response.intent?.intentId);
+  });
+
+  function parsedOnce() {
+    createMock.mockResolvedValueOnce({
+      content: [{ type: 'text', text: JSON.stringify(llmResponse) }],
+    });
+  }
+
+  async function run() {
+    parsedOnce();
+    return new IntentGateway().processRequest({
+      userId: 'user-123',
+      text: 'list all S3 buckets',
+      userRoles: ['operator'],
+      environment: 'production',
+    });
+  }
+
+  function storedStatus(intentId: string | undefined) {
+    return queryOne<{ policy_status: string }>(
+      'SELECT policy_status FROM intents WHERE intent_id = ?',
+      [intentId]
+    )?.policy_status;
+  }
+
+  it('asks OPA aegis.gateway.decision with the intent in snake_case', async () => {
+    opa.setHandler((_req, res) => respondResult(res, allowDecision));
+    const response = await run();
+    const request = opa.requests.at(-1)!;
+    expect(request.path).toBe('/v1/data/aegis/gateway/decision');
+    expect(request.body.input).toMatchObject({
+      intent: { risk_level: 'low', side_effect: false, budget: { currency: 'USD' } },
+      context: { environment: 'production', user_id: 'user-123', user_roles: ['operator'] },
+    });
+    expect(response.success).toBe(true);
+    expect(response.policyResult).toMatchObject({
+      allowed: true,
+      requiresApproval: false,
+      policyId: 'aegis.gateway',
+      ruleId: 'allow-low-risk-read',
+      appliedRules: ['allow-low-risk-read'],
+    });
+    expect(storedStatus(response.intent?.intentId)).toBe('approved');
+  });
+
+  it('holds the intent as pending on AWAIT_APPROVAL', async () => {
+    opa.setHandler((_req, res) =>
+      respondResult(res, {
+        ...allowDecision,
+        decision: 'AWAIT_APPROVAL',
+        rule_id: 'deny-production-without-approval',
+        rule_ids: ['deny-production-without-approval'],
+      })
+    );
+    const response = await run();
+    expect(response.policyResult).toMatchObject({ allowed: true, requiresApproval: true });
+    expect(response.intent?.approvalRequired).toBe(true);
+    expect(storedStatus(response.intent?.intentId)).toBe('pending');
+  });
+
+  it('denies on a DENY decision and reports the rule', async () => {
+    opa.setHandler((_req, res) =>
+      respondResult(res, {
+        ...allowDecision,
+        decision: 'DENY',
+        reason: 'Deny operations that exceed cost threshold',
+        rule_id: 'deny-excessive-cost',
+        rule_ids: ['deny-excessive-cost'],
+      })
+    );
+    const response = await run();
+    expect(response.success).toBe(false);
+    expect(response.error).toBe('Intent denied by policy');
+    expect(response.policyResult?.violations).toEqual([
+      expect.objectContaining({ ruleId: 'deny-excessive-cost', severity: 'critical' }),
+    ]);
+    expect(storedStatus(response.intent?.intentId)).toBe('denied');
+  });
+
+  it('denies every intent while OPA is unreachable, recording why', async () => {
+    setPolicyDecisionPoint(new OpaPdp({ url: `http://127.0.0.1:${await closedPort()}`, timeoutMs: 500 }));
+    try {
+      const response = await run();
+      expect(response.success).toBe(false);
+      expect(response.policyResult).toMatchObject({
+        allowed: false,
+        requiresApproval: false,
+        ruleId: 'pdp-failure',
+        policyId: null,
+        pdpFailure: { kind: 'unreachable' },
+      });
+      expect(storedStatus(response.intent?.intentId)).toBe('denied');
+    } finally {
+      setPolicyDecisionPoint(new OpaPdp({ url: opa.url, timeoutMs: 500 }));
+    }
+  });
+
+  it('denies when OPA returns a result outside the decision contract', async () => {
+    opa.setHandler((_req, res) => respondResult(res, { allow: true }));
+    const response = await run();
+    expect(response.success).toBe(false);
+    expect(response.policyResult?.pdpFailure?.kind).toBe('malformed_result');
   });
 });

@@ -153,3 +153,23 @@ describe('health', () => {
     expect((await down.checkHealth()).ok).toBe(false);
   });
 });
+
+describe('readData', () => {
+  it('returns a document, and throws PdpError when it is undefined, OPA errors or is down', async () => {
+    const { PdpError } = await import('../../src/core/pdp.js');
+    opa.setHandler((req, res) =>
+      req.path === '/v1/data/aegis/gateway/catalog'
+        ? respondResult(res, [{ id: 'allow-low-risk-read', tier: 'allow', priority: 10 }])
+        : (res.writeHead(200), res.end('{}'))
+    );
+    await expect(pdp.readData('aegis.gateway.catalog')).resolves.toEqual([
+      { id: 'allow-low-risk-read', tier: 'allow', priority: 10 },
+    ]);
+    await expect(pdp.readData('aegis.gateway.nothing')).rejects.toThrow(PdpError);
+    await expect(pdp.readData('../x')).rejects.toThrow(/not a dotted policy path/);
+    opa.setHandler((_req, res) => (res.writeHead(500), res.end('boom')));
+    await expect(pdp.readData('aegis.gateway.catalog')).rejects.toThrow(/HTTP 500/);
+    const down = new OpaPdp({ url: `http://127.0.0.1:${await closedPort()}`, timeoutMs: 500 });
+    await expect(down.readData('aegis.gateway.catalog')).rejects.toThrow(/OPA unavailable/);
+  });
+});

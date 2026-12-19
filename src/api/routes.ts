@@ -27,6 +27,7 @@ import {
   OllamaProvider
 } from '../providers/llm/index.js';
 import { getIdentitySystemHealth } from '../identity/initialization.js';
+import { PdpError } from '../core/pdp.js';
 
 /** One entry in the GET /settings/models response. */
 interface ModelInfo {
@@ -665,10 +666,14 @@ export function createRouter(): Router {
   router.get('/policy/rules', async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const gateway = getGateway();
-      const rules = gateway.getPolicyEngine().getRules();
+      const rules = await gateway.getPolicyEngine().getRules();
 
-      res.json({ rules, count: rules.length });
+      res.json({ policyId: 'aegis.gateway', rules, count: rules.length });
     } catch (error) {
+      if (error instanceof PdpError) {
+        res.status(503).json({ error: 'Policy rules unavailable', detail: error.message });
+        return;
+      }
       next(error);
     }
   });

@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import { OpaPdp } from '../../src/core/pdp.js';
+import { PolicyEngine } from '../../src/gateway/policy-engine.js';
 import { closedPort } from '../helpers/fake-opa.js';
 
 const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
@@ -77,5 +78,15 @@ describe.skipIf(!haveOpa)('PDP with a real OPA server', () => {
     const decision = await pdp.decide('aegis.nonexistent.decision', {});
     expect(decision.outcome).toBe('DENY');
     expect(decision.failure?.kind).toBe('undefined_result');
+  });
+
+  it('the gateway rule catalog is served by the policy', async () => {
+    const rules = await new PolicyEngine(pdp).getRules();
+    expect(rules.length).toBe(11);
+    expect(rules.find((r) => r.id === 'deny-malformed-intent')).toEqual({
+      id: 'deny-malformed-intent',
+      tier: 'deny',
+      priority: 200,
+    });
   });
 });
