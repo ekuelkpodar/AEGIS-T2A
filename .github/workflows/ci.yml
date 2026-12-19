@@ -76,3 +76,48 @@ jobs:
           opa test src/governance/policy/opa/ policies/examples/industry/*.rego
           opa test --coverage --format=json src/governance/policy/opa/ policies/examples/industry/*.rego \
             | python3 -c "import json,sys; print(f\"Rego coverage: {json.load(sys.stdin)['coverage']:.1f}%\")"
+
+  fips:
+    name: FIPS provider (OpenSSL 3.5.9, CMVP #5586)
+    runs-on: ubuntu-latest
+    env:
+      FIPS_PREFIX: ${{ github.workspace }}/../openssl-fips-3.5.9
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Cache FIPS provider build
+        id: fips-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.FIPS_PREFIX }}
+          key: openssl-fips-3.5.9-${{ runner.os }}-${{ hashFiles('scripts/build-fips-provider.sh') }}
+
+      - name: Build FIPS provider
+        if: steps.fips-cache.outputs.cache-hit != 'true'
+        run: scripts/build-fips-provider.sh "$FIPS_PREFIX" | tee "$FIPS_PREFIX.env"
+
+      - name: Run FIPS tests against the provider
+        run: |
+          set -euo pipefail
+          ENV_FILE="$FIPS_PREFIX.env"
+          if [ ! -f "$ENV_FILE" ]; then
+            # Cache hit: rebuild the env lines from the cached install.
+            echo "OPENSSL_CONF=$FIPS_PREFIX/ssl/nodejs-fips.cnf" > "$ENV_FILE"
+            echo "OPENSSL_MODULES=$(dirname "$(find "$FIPS_PREFIX" -name fips.so | head -n1)")" >> "$ENV_FILE"
+          fi
+          export AEGIS_FIPS_TEST_OPENSSL_CONF="$(grep '^OPENSSL_CONF=' "$ENV_FILE" | cut -d= -f2-)"
+          export AEGIS_FIPS_TEST_OPENSSL_MODULES="$(grep '^OPENSSL_MODULES=' "$ENV_FILE" | cut -d= -f2-)"
+          npx vitest run tests/core/fips.test.ts --reporter=verbose
+          # The provider-backed tests must have run, not skipped.
+          npx vitest run tests/core/fips.test.ts --reporter=json --outputFile=fips-results.json
+          node -e "const r=require('./fips-results.json'); const s=r.testResults.flatMap(t=>t.assertionResults).filter(a=>a.status!=='passed'); if(s.length){console.error(s.map(a=>a.fullName+': '+a.status).join('\n')); process.exit(1)}"
