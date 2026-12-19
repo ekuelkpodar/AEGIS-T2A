@@ -263,28 +263,25 @@ const AegisAPI = {
     });
   },
 
-  async getOllamaModels(url) {
-    const params = url ? `?url=${encodeURIComponent(url)}` : '';
-    return this.get(`/api/v1/settings/ollama/models${params}`);
+  // The server talks only to its configured OLLAMA_BASE_URL (F10).
+  async getOllamaModels() {
+    return this.get('/api/v1/settings/ollama/models');
   },
 
-  async discoverOllama(url) {
-    const params = url ? `?url=${encodeURIComponent(url)}` : '';
-    return this.get(`/api/v1/settings/ollama/discover${params}`);
+  async discoverOllama() {
+    return this.get('/api/v1/settings/ollama/discover');
   },
 
-  async getOllamaModelInfo(modelName, url) {
-    const params = url ? `?url=${encodeURIComponent(url)}` : '';
-    return this.get(`/api/v1/settings/ollama/models/${encodeURIComponent(modelName)}${params}`);
+  async getOllamaModelInfo(modelName) {
+    return this.get(`/api/v1/settings/ollama/models/${encodeURIComponent(modelName)}`);
   },
 
-  async pullOllamaModel(model, url) {
-    return this.post('/api/v1/settings/ollama/pull', { model, url });
+  async pullOllamaModel(model) {
+    return this.post('/api/v1/settings/ollama/pull', { model });
   },
 
-  async deleteOllamaModel(modelName, url) {
-    const params = url ? `?url=${encodeURIComponent(url)}` : '';
-    return this.delete(`/api/v1/settings/ollama/models/${encodeURIComponent(modelName)}${params}`);
+  async deleteOllamaModel(modelName) {
+    return this.delete(`/api/v1/settings/ollama/models/${encodeURIComponent(modelName)}`);
   },
 
   async getModelsForProvider(provider) {
