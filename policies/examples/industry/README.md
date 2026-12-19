@@ -42,10 +42,27 @@ Starter OPA/Rego templates for common enterprise control patterns.
 
 ## Decision contract
 
-Each policy returns:
+Each policy's `output` is:
 
 - `decision`: `allow`, `require_approval`, or `deny`
-- `reasons`: array of explanatory strings
+- `reasons`: explanatory strings, one per deciding rule
+- `policy_id`: the package, e.g. `aegis.industry.finance`
+- `rule_ids`: the ids of the rules that decided, sorted (`["default-deny"]` when no rule matched). Several rules of the deciding tier can apply at once, so this is a list; WS2 maps each id to framework controls.
+
+Precedence is deny > require_approval > allow > default deny. Only the deciding tier's rules are reported.
+
+Missing input fails closed:
+
+- A missing `context.approvals` counts as no approvals.
+- A missing `safety_score` (finance, logistics), `blast_radius.max_records` (logistics), payment `amount_usd` (finance) or `compliance.contains_phi` (healthcare) is a deny with its own rule id.
+
+Before F8, a missing `approvals` field skipped the approval checks. For example, a high-risk 200,000 USD payment with no `approvals` field was allowed.
+
+Every rule is covered by the `*_test.rego` files here, and CI fails below 100% rule coverage:
+
+```bash
+opa test --coverage src/governance/policy/opa/ policies/examples/industry/*.rego
+```
 
 Example evaluation command:
 
