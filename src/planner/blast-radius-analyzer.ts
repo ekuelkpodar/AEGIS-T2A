@@ -731,9 +731,8 @@ export class BlastRadiusAnalyzer extends EventEmitter {
     });
     this.resourceMetadataStore.set(metadata.resource_identifier, metadata);
 
-    if (metadata.downstream_dependencies.length > 0) {
-      this.dependencyGraph.set(metadata.resource_identifier, metadata.downstream_dependencies);
-    }
+    // Always replace: re-registering with no dependencies must clear old edges.
+    this.dependencyGraph.set(metadata.resource_identifier, metadata.downstream_dependencies);
   }
 
   /**

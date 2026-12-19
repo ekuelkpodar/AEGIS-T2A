@@ -83,6 +83,13 @@ export interface SimulationResult {
   resources_accessed: string[];
 }
 
+/** Which checks ran and passed before a step's validation stopped. */
+interface CheckOutcomes {
+  semantics: boolean;
+  parameters: boolean;
+  permissions: boolean;
+}
+
 export interface SemanticPair {
   primary_action: string;
   valid_compensations: string[];
@@ -163,6 +170,19 @@ const CRITICAL_IDENTIFIER_KEYS = [
   'topic_arn',
   'role_name',
   'policy_name',
+  // Scope identifiers: a compensation aimed at a different account, network,
+  // project or environment would undo the wrong thing.
+  'account_id',
+  'project_id',
+  'environment',
+  'vpc_id',
+  'subnet_id',
+  'security_group_id',
+  'role_arn',
+  'bucket_name',
+  'queue_url',
+  'stream_name',
+  'repository_name',
 ];
 
 // =============================================================================
@@ -362,7 +382,8 @@ export class CompensationFeasibilityValidator extends EventEmitter {
           paramResult.reason,
           timestamp,
           logs,
-          compensation.action
+          compensation.action,
+          { semantics: semanticsVerified, parameters: false, permissions: false }
         );
       }
     }
@@ -380,7 +401,8 @@ export class CompensationFeasibilityValidator extends EventEmitter {
           permResult.reason,
           timestamp,
           logs,
-          compensation.action
+          compensation.action,
+          { semantics: semanticsVerified, parameters: parametersMatched, permissions: false }
         );
       }
     }
@@ -399,7 +421,8 @@ export class CompensationFeasibilityValidator extends EventEmitter {
         sandboxResult.error_summary || 'Compensation dry-run failed in sandbox',
         timestamp,
         logs,
-        compensation.action
+        compensation.action,
+        { semantics: semanticsVerified, parameters: parametersMatched, permissions: permissionsVerified }
       );
     }
 
@@ -685,7 +708,8 @@ export class CompensationFeasibilityValidator extends EventEmitter {
     failureReason: string,
     timestamp: string,
     logs: string[],
-    compensationAction?: string
+    compensationAction?: string,
+    checks: CheckOutcomes = { semantics: false, parameters: false, permissions: false }
   ): CompensationValidationResult {
     logs.push(`FAILURE: ${failureCode} - ${failureReason}`);
 
@@ -698,9 +722,9 @@ export class CompensationFeasibilityValidator extends EventEmitter {
       sandbox_execution_log: logs.join('\n'),
       validation_timestamp: timestamp,
       validation_hash: this.computeResultHash(step.stepId, false, failureReason),
-      permissions_verified: false,
-      semantics_verified: false,
-      parameters_matched: false,
+      permissions_verified: checks.permissions,
+      semantics_verified: checks.semantics,
+      parameters_matched: checks.parameters,
     };
   }
 

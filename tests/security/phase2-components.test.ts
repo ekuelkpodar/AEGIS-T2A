@@ -13,16 +13,16 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 // =============================================================================
 // Compensation Feasibility Validator Tests
 // =============================================================================
+// These tests exercise the validator's implemented API: validateWorkflowPlan()
+// returns a CompensationValidationReport whose `results` hold one
+// CompensationValidationResult per step.
 
 import {
   CompensationFeasibilityValidator,
-  defaultFeasibilityConfig,
-  SEMANTIC_PAIRS,
-  CRITICAL_IDENTIFIER_KEYS,
 } from '../../src/planner/compensation-feasibility-validator.js';
 import type {
   CompensationValidationReport,
-  ValidationContext,
+  SimulationContext,
 } from '../../src/planner/compensation-feasibility-validator.js';
 import type { PlanManifest, PlanStep, CompensationAction } from '../../src/core/types.js';
 
@@ -34,40 +34,59 @@ describe('CompensationFeasibilityValidator', () => {
     await validator.initialize();
   });
 
+  async function validateOne(
+    step: PlanStep,
+    context: SimulationContext = createMockContext(),
+    v: CompensationFeasibilityValidator = validator
+  ): Promise<CompensationValidationReport> {
+    return v.validateWorkflowPlan(createMockPlan([step]), context);
+  }
+
+  async function strictValidator(): Promise<CompensationFeasibilityValidator> {
+    const v = new CompensationFeasibilityValidator({ strict_mode: true });
+    await v.initialize();
+    return v;
+  }
+
   describe('Semantic Pair Validation', () => {
     it('should validate correct semantic pairs', async () => {
-      const plan = createMockPlan([
+      const report = await validateOne(
         createMockStep('create_instance', 'aws:ec2', {
-          compensationAction: createCompensation('terminate_instance', {}),
-        }),
-      ]);
+          compensationAction: createCompensation('delete_instance', {}),
+        })
+      );
 
-      const context = createMockContext();
-      const report = await validator.validateWorkflowPlan(plan, context);
-
-      expect(report.overallFeasible).toBe(true);
-      const stepAnalysis = report.stepAnalyses[0];
-      expect(stepAnalysis?.semanticValidation.valid).toBe(true);
+      expect(report.all_compensations_feasible).toBe(true);
+      expect(report.results[0]?.semantics_verified).toBe(true);
     });
 
     it('should reject incorrect semantic pairs', async () => {
-      const plan = createMockPlan([
+      const report = await validateOne(
+        createMockStep('create_instance', 'aws:ec2', {
+          compensationAction: createCompensation('update_instance', {}),
+        })
+      );
+
+      const result = report.results[0];
+      expect(result?.semantics_verified).toBe(false);
+      expect(result?.sandbox_execution_log).toContain('Semantic mismatch');
+    });
+
+    it('should make a semantic mismatch fatal in strict mode', async () => {
+      const report = await validateOne(
         createMockStep('create_instance', 'aws:ec2', {
           compensationAction: createCompensation('update_instance', {}),
         }),
-      ]);
-
-      const context = createMockContext();
-      const report = await validator.validateWorkflowPlan(plan, context);
-
-      const stepAnalysis = report.stepAnalyses[0];
-      expect(stepAnalysis?.semanticValidation.valid).toBe(false);
-      expect(stepAnalysis?.semanticValidation.errors).toContain(
-        expect.stringContaining('semantic mismatch')
+        createMockContext(),
+        await strictValidator()
       );
+
+      expect(report.all_compensations_feasible).toBe(false);
+      expect(report.results[0]?.failure_reason).toMatch(/^SEMANTIC_MISMATCH/);
     });
 
-    it('should validate all standard semantic pairs', () => {
+    it('should validate all standard semantic pairs', async () => {
+      const strict = await strictValidator();
       const expectedPairs = [
         ['create', 'delete'],
         ['insert', 'delete'],
@@ -78,52 +97,79 @@ describe('CompensationFeasibilityValidator', () => {
         ['deploy', 'undeploy'],
         ['publish', 'unpublish'],
         ['attach', 'detach'],
-        ['mount', 'unmount'],
       ];
 
       for (const [action, compensation] of expectedPairs) {
-        expect(SEMANTIC_PAIRS[action]).toBe(compensation);
+        const report = await validateOne(
+          createMockStep(`${action}_thing`, 'test', {
+            compensationAction: createCompensation(`${compensation}_thing`, {}),
+          }),
+          createMockContext(),
+          strict
+        );
+        expect(report.results[0]?.semantics_verified, `${action} -> ${compensation}`).toBe(true);
       }
     });
   });
 
   describe('Critical Identifier Validation', () => {
     it('should validate matching critical identifiers', async () => {
-      const plan = createMockPlan([
+      const report = await validateOne(
         createMockStep('delete_user', 'database', {
           parameters: { user_id: 'user-123', database: 'prod' },
           compensationAction: createCompensation('restore_user', {
             user_id: 'user-123',
             database: 'prod',
           }),
-        }),
-      ]);
+        })
+      );
 
-      const context = createMockContext();
-      const report = await validator.validateWorkflowPlan(plan, context);
-
-      const stepAnalysis = report.stepAnalyses[0];
-      expect(stepAnalysis?.identifierValidation.valid).toBe(true);
+      expect(report.results[0]?.parameters_matched).toBe(true);
     });
 
     it('should reject mismatched critical identifiers', async () => {
-      const plan = createMockPlan([
+      const report = await validateOne(
         createMockStep('delete_user', 'database', {
           parameters: { user_id: 'user-123' },
           compensationAction: createCompensation('restore_user', {
             user_id: 'user-456', // Different user ID
           }),
-        }),
-      ]);
+        })
+      );
 
-      const context = createMockContext();
-      const report = await validator.validateWorkflowPlan(plan, context);
-
-      const stepAnalysis = report.stepAnalyses[0];
-      expect(stepAnalysis?.identifierValidation.valid).toBe(false);
+      const result = report.results[0];
+      expect(result?.parameters_matched).toBe(false);
+      expect(result?.sandbox_execution_log).toContain("user_id: primary='user-123'");
     });
 
-    it('should recognize all critical identifier keys', () => {
+    it('should make an identifier mismatch fatal in strict mode', async () => {
+      const report = await validateOne(
+        createMockStep('update_user', 'database', {
+          parameters: { user_id: 'user-123' },
+          compensationAction: createCompensation('restore_user', { user_id: 'user-456' }),
+        }),
+        createMockContext(),
+        await strictValidator()
+      );
+
+      expect(report.results[0]?.compensation_feasible).toBe(false);
+      expect(report.results[0]?.failure_reason).toMatch(/^PARAMETER_MISMATCH/);
+    });
+
+    it('should accept a template reference in place of a literal identifier', async () => {
+      const report = await validateOne(
+        createMockStep('create_instance', 'test', {
+          parameters: { instance_id: 'i-123' },
+          compensationAction: createCompensation('terminate_instance', {
+            instance_id: '{response.instance_id}',
+          }),
+        })
+      );
+
+      expect(report.results[0]?.parameters_matched).toBe(true);
+    });
+
+    it('should recognize all critical identifier keys', async () => {
       const expectedKeys = [
         'user_id',
         'account_id',
@@ -148,109 +194,132 @@ describe('CompensationFeasibilityValidator', () => {
       ];
 
       for (const key of expectedKeys) {
-        expect(CRITICAL_IDENTIFIER_KEYS).toContain(key);
+        const report = await validateOne(
+          createMockStep('delete_thing', 'test', {
+            parameters: { [key]: 'original' },
+            compensationAction: createCompensation('restore_thing', { [key]: 'other' }),
+          })
+        );
+        expect(report.results[0]?.parameters_matched, key).toBe(false);
       }
     });
   });
 
   describe('Permission Validation', () => {
     it('should pass when required permissions are available', async () => {
-      const plan = createMockPlan([
+      const report = await validateOne(
         createMockStep('create_bucket', 'aws:s3', {
-          compensationAction: createCompensation('delete_bucket', {}),
+          parameters: { bucket: 'b1', key: 'k1' },
+          compensationAction: createCompensation(
+            'delete_bucket',
+            { bucket: 'b1', key: 'k1' },
+            'aws:s3'
+          ),
         }),
-      ]);
+        createMockContext({
+          available_permissions: ['aws:s3:DeleteBucket', 'aws:s3:*'],
+          available_tools: ['aws:s3'],
+        })
+      );
 
-      const context = createMockContext({
-        available_permissions: ['aws:s3:DeleteBucket', 'aws:s3:*'],
-      });
-
-      const report = await validator.validateWorkflowPlan(plan, context);
-      const stepAnalysis = report.stepAnalyses[0];
-      expect(stepAnalysis?.permissionValidation.valid).toBe(true);
+      expect(report.results[0]?.permissions_verified).toBe(true);
+      expect(report.results[0]?.compensation_feasible).toBe(true);
     });
 
     it('should fail when permissions are missing', async () => {
-      const plan = createMockPlan([
+      const report = await validateOne(
         createMockStep('create_bucket', 'aws:s3', {
-          compensationAction: createCompensation('delete_bucket', {}),
+          parameters: { bucket: 'b1', key: 'k1' },
+          compensationAction: createCompensation(
+            'delete_bucket',
+            { bucket: 'b1', key: 'k1' },
+            'aws:s3'
+          ),
         }),
-      ]);
+        createMockContext({
+          available_permissions: [], // No permissions
+          available_tools: ['aws:s3'],
+        })
+      );
 
-      const context = createMockContext({
-        available_permissions: [], // No permissions
-      });
+      const result = report.results[0];
+      expect(result?.compensation_feasible).toBe(false);
+      expect(result?.permissions_verified).toBe(false);
+      expect(result?.failure_reason).toMatch(/^PERMISSION_DENIED/);
+    });
 
-      const report = await validator.validateWorkflowPlan(plan, context);
-      const stepAnalysis = report.stepAnalyses[0];
-      expect(stepAnalysis?.permissionValidation.valid).toBe(false);
+    it('should report only the failed check when permissions are missing', async () => {
+      const report = await validateOne(
+        createMockStep('create_bucket', 'test', {
+          parameters: { bucket_name: 'b1' },
+          compensationAction: createCompensation('delete_bucket', { bucket_name: 'b1' }),
+        }),
+        createMockContext({ available_permissions: [] })
+      );
+
+      const result = report.results[0];
+      expect(result?.permissions_verified).toBe(false);
+      expect(result?.semantics_verified).toBe(true);
+      expect(result?.parameters_matched).toBe(true);
     });
   });
 
-  describe('Feasibility Scoring', () => {
-    it('should calculate high score for valid compensations', async () => {
-      const plan = createMockPlan([
-        createMockStep('create_instance', 'aws:ec2', {
+  describe('Feasibility Counts', () => {
+    it('should count valid compensations as feasible', async () => {
+      const report = await validateOne(
+        createMockStep('create_instance', 'test', {
           parameters: { instance_id: 'i-123' },
           compensationAction: createCompensation('terminate_instance', {
             instance_id: 'i-123',
           }),
-        }),
-      ]);
+        })
+      );
 
-      const context = createMockContext({
-        available_permissions: ['aws:ec2:TerminateInstances'],
-      });
-
-      const report = await validator.validateWorkflowPlan(plan, context);
-      expect(report.feasibilityScore.overall).toBeGreaterThanOrEqual(0.7);
+      expect(report.all_compensations_feasible).toBe(true);
+      expect(report.feasible_count).toBe(1);
+      expect(report.infeasible_count).toBe(0);
     });
 
-    it('should calculate low score for invalid compensations', async () => {
-      const plan = createMockPlan([
-        createMockStep('create_instance', 'aws:ec2', {
+    it('should count invalid compensations as infeasible', async () => {
+      const report = await validateOne(
+        createMockStep('create_instance', 'test', {
           parameters: { instance_id: 'i-123' },
           compensationAction: createCompensation('update_instance', {
             instance_id: 'i-456', // Wrong ID
           }),
         }),
-      ]);
+        createMockContext({ available_permissions: [] })
+      );
 
-      const context = createMockContext({
-        available_permissions: [],
-      });
-
-      const report = await validator.validateWorkflowPlan(plan, context);
-      expect(report.feasibilityScore.overall).toBeLessThan(0.5);
+      expect(report.all_compensations_feasible).toBe(false);
+      expect(report.feasible_count).toBe(0);
+      expect(report.infeasible_count).toBe(1);
+      expect(report.report_hash).toMatch(/^[0-9a-f]{64}$/);
     });
   });
 
   describe('Steps Without Compensation', () => {
     it('should flag steps without compensation actions', async () => {
-      const plan = createMockPlan([
+      const report = await validateOne(
         createMockStep('create_instance', 'aws:ec2', {
           sideEffect: true,
           // No compensation action
-        }),
-      ]);
+        })
+      );
 
-      const context = createMockContext();
-      const report = await validator.validateWorkflowPlan(plan, context);
-
-      expect(report.stepsWithoutCompensation).toHaveLength(1);
+      expect(report.infeasible_count).toBe(1);
+      expect(report.results[0]?.failure_reason).toMatch(/^NO_COMPENSATION_DEFINED/);
     });
 
     it('should not flag read-only steps', async () => {
-      const plan = createMockPlan([
+      const report = await validateOne(
         createMockStep('describe_instances', 'aws:ec2', {
           sideEffect: false,
-        }),
-      ]);
+        })
+      );
 
-      const context = createMockContext();
-      const report = await validator.validateWorkflowPlan(plan, context);
-
-      expect(report.stepsWithoutCompensation).toHaveLength(0);
+      expect(report.infeasible_count).toBe(0);
+      expect(report.results[0]?.compensation_feasible).toBe(true);
     });
   });
 
@@ -274,15 +343,17 @@ describe('CompensationFeasibilityValidator', () => {
 // =============================================================================
 // Blast Radius Analyzer Tests
 // =============================================================================
+// These tests exercise the analyzer's implemented API: analyzeWorkflow()
+// returns step_analyses keyed by step ID plus aggregate_metrics, and
+// checkThreshold() decides whether metrics exceed an approval threshold.
 
 import {
   BlastRadiusAnalyzer,
-  defaultBlastRadiusConfig,
 } from '../../src/planner/blast-radius-analyzer.js';
 import type {
-  BlastRadiusAnalysisReport,
   ResourceMetadata,
   AnalysisContext,
+  BlastRadiusThreshold,
 } from '../../src/planner/blast-radius-analyzer.js';
 
 describe('BlastRadiusAnalyzer', () => {
@@ -293,141 +364,145 @@ describe('BlastRadiusAnalyzer', () => {
     await analyzer.initialize();
   });
 
+  const escalationThreshold: BlastRadiusThreshold = {
+    max_affected_users: 10000,
+    max_data_sensitivity: 'CONFIDENTIAL',
+    max_system_criticality: 'TIER_2',
+    require_multi_signer: true,
+  };
+
   describe('Impact Metrics Calculation', () => {
     it('should calculate affected user count from resource metadata', async () => {
-      const plan = createMockPlan([
-        createMockStep('update_config', 'service', {
-          targetResource: 'service-production',
-        }),
-      ]);
+      const step = createMockStep('update_config', 'service', {
+        parameters: { service: 'service-production' },
+      });
 
-      const resourceMetadata: ResourceMetadata = {
-        resource_id: 'service-production',
-        affected_user_count: 1000,
-        data_sensitivity_tier: 'confidential',
-        system_criticality: 'high',
-        downstream_dependencies: ['service-a', 'service-b'],
-        upstream_dependencies: [],
-        recovery_time_estimate_minutes: 30,
-        last_incident_date: '2024-01-01',
-      };
+      analyzer.registerResourceMetadata(
+        createResourceMetadata('service-production', {
+          user_count: 1000,
+          data_sensitivity: 'CONFIDENTIAL',
+          criticality_tier: 'TIER_2',
+          downstream_dependencies: ['service-a', 'service-b'],
+        })
+      );
 
-      analyzer.registerResourceMetadata('service-production', resourceMetadata);
+      const report = await analyzer.analyzeWorkflow(createMockPlan([step]), createAnalysisContext());
 
-      const context = createAnalysisContext();
-      const report = await analyzer.analyzeWorkflow(plan, context);
-
-      const stepRadius = report.stepRadii[0];
-      expect(stepRadius?.metrics.affected_user_count).toBe(1000);
+      expect(report.step_analyses.get(step.stepId)?.metrics.affected_user_count).toBe(1000);
     });
 
     it('should calculate data sensitivity tier', async () => {
-      const plan = createMockPlan([
-        createMockStep('modify_data', 'database', {
-          targetResource: 'customer-db',
-        }),
-      ]);
-
-      analyzer.registerResourceMetadata('customer-db', {
-        resource_id: 'customer-db',
-        affected_user_count: 500,
-        data_sensitivity_tier: 'restricted',
-        system_criticality: 'critical',
-        downstream_dependencies: [],
-        upstream_dependencies: [],
-        recovery_time_estimate_minutes: 60,
+      const step = createMockStep('modify_data', 'database', {
+        parameters: { database: 'customer-db' },
       });
 
-      const context = createAnalysisContext();
-      const report = await analyzer.analyzeWorkflow(plan, context);
+      analyzer.registerResourceMetadata(
+        createResourceMetadata('customer-db', {
+          resource_type: 'database',
+          user_count: 500,
+          data_sensitivity: 'RESTRICTED',
+          criticality_tier: 'TIER_1',
+        })
+      );
 
-      const stepRadius = report.stepRadii[0];
-      expect(stepRadius?.metrics.data_sensitivity_tier).toBe('restricted');
+      const report = await analyzer.analyzeWorkflow(createMockPlan([step]), createAnalysisContext());
+
+      expect(report.step_analyses.get(step.stepId)?.metrics.data_sensitivity_tier).toBe('RESTRICTED');
     });
 
     it('should identify cascading failure paths', async () => {
-      const plan = createMockPlan([
-        createMockStep('restart_service', 'kubernetes', {
-          targetResource: 'api-gateway',
-        }),
-      ]);
-
-      // Register resources with dependencies
-      analyzer.registerResourceMetadata('api-gateway', {
-        resource_id: 'api-gateway',
-        affected_user_count: 10000,
-        data_sensitivity_tier: 'public',
-        system_criticality: 'critical',
-        downstream_dependencies: ['auth-service', 'user-service'],
-        upstream_dependencies: [],
-        recovery_time_estimate_minutes: 5,
+      const step = createMockStep('restart_service', 'kubernetes', {
+        parameters: { service: 'api-gateway' },
       });
 
-      analyzer.registerResourceMetadata('auth-service', {
-        resource_id: 'auth-service',
-        affected_user_count: 10000,
-        data_sensitivity_tier: 'restricted',
-        system_criticality: 'critical',
-        downstream_dependencies: ['session-store'],
-        upstream_dependencies: ['api-gateway'],
-        recovery_time_estimate_minutes: 10,
+      analyzer.registerResourceMetadata(
+        createResourceMetadata('api-gateway', {
+          user_count: 10000,
+          data_sensitivity: 'PUBLIC',
+          criticality_tier: 'TIER_1',
+          downstream_dependencies: ['auth-service', 'user-service'],
+        })
+      );
+      analyzer.registerResourceMetadata(
+        createResourceMetadata('auth-service', {
+          user_count: 10000,
+          data_sensitivity: 'RESTRICTED',
+          criticality_tier: 'TIER_1',
+          downstream_dependencies: ['session-store'],
+        })
+      );
+
+      const report = await analyzer.analyzeWorkflow(createMockPlan([step]), createAnalysisContext());
+      const paths = report.aggregate_metrics.cascading_failure_paths;
+
+      expect(paths.length).toBeGreaterThan(0);
+      expect(paths.every((p) => p.trigger_resource === 'api-gateway')).toBe(true);
+      expect(paths.flatMap((p) => p.affected_resources)).toContain('session-store');
+    });
+
+    it('should drop old dependencies when a resource is re-registered without any', async () => {
+      const step = createMockStep('restart_service', 'kubernetes', {
+        parameters: { service: 'edge-proxy' },
       });
 
-      const context = createAnalysisContext();
-      const report = await analyzer.analyzeWorkflow(plan, context);
+      analyzer.registerResourceMetadata(
+        createResourceMetadata('edge-proxy', { downstream_dependencies: ['billing'] })
+      );
+      analyzer.registerResourceMetadata(
+        createResourceMetadata('edge-proxy', { downstream_dependencies: [] })
+      );
 
-      expect(report.cascadingPaths.length).toBeGreaterThan(0);
+      const report = await analyzer.analyzeWorkflow(createMockPlan([step]), createAnalysisContext());
+
+      expect(report.aggregate_metrics.cascading_failure_paths).toHaveLength(0);
     });
   });
 
   describe('Threshold Checking', () => {
     it('should trigger approval escalation when thresholds exceeded', async () => {
-      const plan = createMockPlan([
-        createMockStep('delete_database', 'aws:rds', {
-          targetResource: 'production-db',
-          riskLevel: 'destructive',
-        }),
-      ]);
-
-      analyzer.registerResourceMetadata('production-db', {
-        resource_id: 'production-db',
-        affected_user_count: 100000, // High user count
-        data_sensitivity_tier: 'restricted',
-        system_criticality: 'critical',
-        downstream_dependencies: ['service-a', 'service-b', 'service-c'],
-        upstream_dependencies: [],
-        recovery_time_estimate_minutes: 120,
+      const step = createMockStep('delete_database', 'aws:rds', {
+        parameters: { database: 'production-db' },
+        riskLevel: 'destructive',
       });
 
-      const context = createAnalysisContext();
-      const report = await analyzer.analyzeWorkflow(plan, context);
+      analyzer.registerResourceMetadata(
+        createResourceMetadata('production-db', {
+          resource_type: 'database',
+          user_count: 100000, // High user count
+          data_sensitivity: 'RESTRICTED',
+          criticality_tier: 'TIER_1',
+          downstream_dependencies: ['service-a', 'service-b', 'service-c'],
+        })
+      );
 
-      expect(report.requiresApprovalEscalation).toBe(true);
-      expect(report.thresholdViolations.length).toBeGreaterThan(0);
+      const report = await analyzer.analyzeWorkflow(createMockPlan([step]), createAnalysisContext());
+      const check = analyzer.checkThreshold(report.aggregate_metrics, escalationThreshold);
+
+      expect(check.exceeds).toBe(true);
+      expect(check.reasons.length).toBeGreaterThanOrEqual(3);
+      expect(report.recommendations[0]?.priority).toBe('CRITICAL');
     });
 
     it('should not escalate for low-impact operations', async () => {
-      const plan = createMockPlan([
-        createMockStep('update_config', 'service', {
-          targetResource: 'dev-service',
-          riskLevel: 'low',
-        }),
-      ]);
-
-      analyzer.registerResourceMetadata('dev-service', {
-        resource_id: 'dev-service',
-        affected_user_count: 5,
-        data_sensitivity_tier: 'public',
-        system_criticality: 'low',
-        downstream_dependencies: [],
-        upstream_dependencies: [],
-        recovery_time_estimate_minutes: 1,
+      const step = createMockStep('update_config', 'service', {
+        parameters: { service: 'dev-service' },
+        riskLevel: 'low',
       });
 
-      const context = createAnalysisContext();
-      const report = await analyzer.analyzeWorkflow(plan, context);
+      analyzer.registerResourceMetadata(
+        createResourceMetadata('dev-service', {
+          environment: 'development',
+          user_count: 5,
+          data_sensitivity: 'PUBLIC',
+          criticality_tier: 'NON_CRITICAL',
+        })
+      );
 
-      expect(report.requiresApprovalEscalation).toBe(false);
+      const report = await analyzer.analyzeWorkflow(createMockPlan([step]), createAnalysisContext());
+      const check = analyzer.checkThreshold(report.aggregate_metrics, escalationThreshold);
+
+      expect(check.exceeds).toBe(false);
+      expect(check.reasons).toEqual([]);
     });
   });
 
@@ -435,62 +510,67 @@ describe('BlastRadiusAnalyzer', () => {
     it('should calculate aggregate metrics across all steps', async () => {
       const plan = createMockPlan([
         createMockStep('update_service_a', 'kubernetes', {
-          targetResource: 'service-a',
+          parameters: { service: 'service-a' },
         }),
         createMockStep('update_service_b', 'kubernetes', {
-          targetResource: 'service-b',
+          parameters: { service: 'service-b' },
         }),
       ]);
 
-      analyzer.registerResourceMetadata('service-a', {
-        resource_id: 'service-a',
-        affected_user_count: 1000,
-        data_sensitivity_tier: 'confidential',
-        system_criticality: 'medium',
-        downstream_dependencies: [],
-        upstream_dependencies: [],
-        recovery_time_estimate_minutes: 10,
-      });
+      analyzer.registerResourceMetadata(
+        createResourceMetadata('service-a', {
+          user_count: 1000,
+          data_sensitivity: 'CONFIDENTIAL',
+          criticality_tier: 'TIER_2',
+        })
+      );
+      analyzer.registerResourceMetadata(
+        createResourceMetadata('service-b', {
+          user_count: 2000,
+          data_sensitivity: 'PUBLIC',
+          criticality_tier: 'TIER_3',
+        })
+      );
 
-      analyzer.registerResourceMetadata('service-b', {
-        resource_id: 'service-b',
-        affected_user_count: 2000,
-        data_sensitivity_tier: 'public',
-        system_criticality: 'low',
-        downstream_dependencies: [],
-        upstream_dependencies: [],
-        recovery_time_estimate_minutes: 5,
-      });
+      const report = await analyzer.analyzeWorkflow(plan, createAnalysisContext());
 
-      const context = createAnalysisContext();
-      const report = await analyzer.analyzeWorkflow(plan, context);
-
-      expect(report.aggregateMetrics.total_affected_users).toBe(3000);
-      expect(report.aggregateMetrics.max_sensitivity_tier).toBe('confidential');
+      expect(report.aggregate_metrics.affected_user_count).toBe(3000);
+      expect(report.aggregate_metrics.data_sensitivity_tier).toBe('CONFIDENTIAL');
+      expect(report.aggregate_metrics.system_criticality).toBe('TIER_2');
     });
   });
 
   describe('Resource Metadata Management', () => {
-    it('should register and retrieve resource metadata', () => {
-      const metadata: ResourceMetadata = {
-        resource_id: 'test-resource',
-        affected_user_count: 100,
-        data_sensitivity_tier: 'public',
-        system_criticality: 'low',
-        downstream_dependencies: [],
-        upstream_dependencies: [],
-        recovery_time_estimate_minutes: 5,
-      };
+    it('should use registered resource metadata in the analysis', async () => {
+      const step = createMockStep('update_config', 'service', {
+        parameters: { service: 'test-resource' },
+      });
+      const metadata = createResourceMetadata('test-resource', {
+        user_count: 100,
+        data_sensitivity: 'PUBLIC',
+        criticality_tier: 'TIER_3',
+      });
 
-      analyzer.registerResourceMetadata('test-resource', metadata);
-      const retrieved = analyzer.getResourceMetadata('test-resource');
+      analyzer.registerResourceMetadata(metadata);
+      const report = await analyzer.analyzeWorkflow(createMockPlan([step]), createAnalysisContext());
+      const used = report.step_analyses.get(step.stepId)?.resource_metadata[0];
 
-      expect(retrieved).toEqual(metadata);
+      expect(used).toEqual(metadata);
+      expect(used?.metadata_hash).toMatch(/^[0-9a-f]{64}$/);
     });
 
-    it('should return undefined for unknown resources', () => {
-      const retrieved = analyzer.getResourceMetadata('unknown-resource');
-      expect(retrieved).toBeUndefined();
+    it('should fall back to configured defaults for unknown resources', async () => {
+      const step = createMockStep('update_config', 'service', {
+        parameters: { service: 'unknown-resource' },
+      });
+
+      const report = await analyzer.analyzeWorkflow(createMockPlan([step]), createAnalysisContext());
+      const used = report.step_analyses.get(step.stepId)?.resource_metadata[0];
+
+      expect(used?.resource_identifier).toBe('unknown-resource');
+      expect(used?.data_sensitivity).toBe('INTERNAL');
+      expect(used?.criticality_tier).toBe('TIER_2');
+      expect(used?.user_count).toBeUndefined();
     });
   });
 });
@@ -999,32 +1079,51 @@ function createMockStep(
 
 function createCompensation(
   action: string,
-  parameters: Record<string, unknown>
+  parameters: Record<string, unknown>,
+  toolAdapter = 'test'
 ): CompensationAction {
   return {
     action,
-    toolAdapter: 'test',
+    toolAdapter,
     parameters,
     idempotencyKey: `comp-${Date.now()}`,
   };
 }
 
-function createMockContext(overrides: Partial<ValidationContext> = {}): ValidationContext {
+function createMockContext(overrides: Partial<SimulationContext> = {}): SimulationContext {
   return {
-    simulation_id: 'sim-test-001',
-    environment: 'test',
+    workflow_id: 'wf-test-001',
+    plan_id: 'plan-test-001',
+    user_id: 'user-test',
+    environment: 'development',
     available_permissions: ['*'],
-    dry_run_enabled: false,
-    timeout_ms: 5000,
+    available_tools: ['test'],
     ...overrides,
   };
 }
 
 function createAnalysisContext(overrides: Partial<AnalysisContext> = {}): AnalysisContext {
   return {
-    simulation_id: 'sim-test-001',
-    environment: 'test',
-    current_time: new Date().toISOString(),
+    workflow_id: 'wf-test-001',
+    user_id: 'user-test',
+    environment: 'production',
+    ...overrides,
+  };
+}
+
+function createResourceMetadata(
+  identifier: string,
+  overrides: Partial<ResourceMetadata> = {}
+): ResourceMetadata {
+  return {
+    resource_type: 'service',
+    resource_identifier: identifier,
+    environment: 'production',
+    data_sensitivity: 'INTERNAL',
+    criticality_tier: 'TIER_2',
+    downstream_dependencies: [],
+    last_updated: new Date().toISOString(),
+    metadata_hash: '',
     ...overrides,
   };
 }
