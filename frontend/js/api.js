@@ -16,6 +16,35 @@ const AegisAPI = {
     this.headers = {
       'Content-Type': 'application/json',
     };
+    this.setAuthToken(this.getStoredToken());
+  },
+
+  /**
+   * The API needs a bearer token (F9). It is kept in sessionStorage only, so
+   * it is gone when the tab closes and never lands in exported settings.
+   */
+  tokenStorageKey: 'aegis.apiToken',
+
+  getStoredToken() {
+    try {
+      return window.sessionStorage.getItem(this.tokenStorageKey) || '';
+    } catch {
+      return '';
+    }
+  },
+
+  saveToken(token) {
+    const value = (token || '').trim();
+    try {
+      if (value) {
+        window.sessionStorage.setItem(this.tokenStorageKey, value);
+      } else {
+        window.sessionStorage.removeItem(this.tokenStorageKey);
+      }
+    } catch {
+      // Storage unavailable: keep the token for this page only.
+    }
+    this.setAuthToken(value);
   },
 
   /**
@@ -26,15 +55,6 @@ const AegisAPI = {
       this.headers['Authorization'] = `Bearer ${token}`;
     } else {
       delete this.headers['Authorization'];
-    }
-  },
-
-  /**
-   * Set user ID header
-   */
-  setUserId(userId) {
-    if (userId) {
-      this.headers['X-User-Id'] = userId;
     }
   },
 
@@ -64,6 +84,11 @@ const AegisAPI = {
       }
 
       if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          window.dispatchEvent(new CustomEvent('aegis:auth-error', {
+            detail: { status: response.status, endpoint },
+          }));
+        }
         throw new APIError(
           result.error || result.message || 'Request failed',
           response.status,

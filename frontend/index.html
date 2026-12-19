@@ -821,6 +821,15 @@
 
                             <div class="settings-form">
                                 <div class="form-group">
+                                    <label for="settings-api-token"><i class="fas fa-key"></i> API Access Token</label>
+                                    <input type="password" id="settings-api-token" autocomplete="off" spellcheck="false" placeholder="Paste a bearer token">
+                                    <small class="form-hint">Every API call needs a bearer token from your identity provider (in development: <code>aegis token issue --sub you --role operator</code>). Kept for this browser tab only.</small>
+                                    <div class="danger-actions">
+                                        <button class="btn btn-secondary" id="save-api-token-btn"><i class="fas fa-check"></i> Use Token</button>
+                                        <button class="btn btn-secondary" id="clear-api-token-btn"><i class="fas fa-times"></i> Clear</button>
+                                    </div>
+                                </div>
+                                <div class="form-group">
                                     <label><i class="fas fa-shield-alt"></i> Require Approval for High-Risk Actions</label>
                                     <label class="toggle-switch">
                                         <input type="checkbox" id="settings-require-approval" checked>
@@ -1982,6 +1991,37 @@
         }
 
         // =====================================================================
+        // API ACCESS TOKEN (F9): the API needs a bearer token on every call
+        // =====================================================================
+        function setupApiTokenHandlers() {
+            if (typeof AegisAPI === 'undefined') return;
+            var input = $('#settings-api-token');
+            if (input) input.value = AegisAPI.getStoredToken();
+
+            var saveBtn = $('#save-api-token-btn');
+            if (saveBtn) saveBtn.addEventListener('click', function() {
+                var value = input ? input.value.trim() : '';
+                AegisAPI.saveToken(value);
+                showToast(value ? 'API token set for this tab' : 'API token cleared', 'success');
+            });
+            var clearBtn = $('#clear-api-token-btn');
+            if (clearBtn) clearBtn.addEventListener('click', function() {
+                if (input) input.value = '';
+                AegisAPI.saveToken('');
+                showToast('API token cleared', 'success');
+            });
+
+            var lastAuthToast = 0;
+            window.addEventListener('aegis:auth-error', function(event) {
+                if (Date.now() - lastAuthToast < 5000) return;
+                lastAuthToast = Date.now();
+                showToast(event.detail.status === 401
+                    ? 'Sign-in needed: set an API access token in Settings &gt; Advanced'
+                    : 'Your API token does not have the role this action needs', 'error');
+            });
+        }
+
+        // =====================================================================
         // INITIALIZATION
         // =====================================================================
         function init() {
@@ -1993,6 +2033,7 @@
             // Setup event handlers
             setupEventHandlers();
             setupSettingsEventHandlers();
+            setupApiTokenHandlers();
 
             // Load settings from config
             loadSettingsFromConfig();
