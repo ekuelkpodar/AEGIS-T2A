@@ -837,8 +837,12 @@ AWS_SECRET_ACCESS_KEY=...
 AZURE_TENANT_ID=...
 GCP_PROJECT_ID=...
 
-# Security
-JWT_SECRET=your-secret-key
+# Security — API tokens (production: RS256/ES256 from your identity provider)
+JWT_ALGORITHM=RS256
+JWT_PUBLIC_KEY_FILE=/run/secrets/idp-public.pem
+JWT_ISSUER=https://idp.example.mil/realms/aegis
+JWT_AUDIENCE=aegis-t2a
+CORS_ORIGINS=                             # comma-separated; empty = same origin only
 AEGIS_KEK_FILE=/run/secrets/aegis-kek   # 64 hex chars; then: npm run cli -- keys init
 
 # Enterprise Security (optional)
@@ -874,6 +878,27 @@ Create `config/aegis.json` for advanced settings:
 ---
 
 ## API Reference
+
+### Authentication
+
+Every endpoint except `GET /api/v1/health` needs `Authorization: Bearer <jwt>`.
+The token's `sub` is the caller's identity (the API ignores `X-User-Id` and any
+`approverId` in a body) and its `roles` claim grants access:
+
+| Role | Can |
+|------|-----|
+| `operator` | create intents, plan, simulate, execute, cancel; read intents/plans/workflows, registry and integrations |
+| `approver` | approve or reject workflows (never their own request); read intents/plans/workflows, registry and integrations |
+| `assessor` | read audit events, chain verification, compliance controls, RoPA and DPIA; read intents/plans/workflows |
+| `admin` | everything, including settings, feature flags, metrics, cloud, channels and builds |
+
+Missing or invalid tokens get `401`; a token without a needed role gets `403`.
+In production AEGIS accepts only RS256 or ES256 tokens verified against
+`JWT_PUBLIC_KEY_FILE`, with `JWT_ISSUER` and `JWT_AUDIENCE` checked, and refuses
+to start with HS256. EdDSA tokens are not supported yet: the JWT library in use
+(jsonwebtoken 9) cannot verify them. In development, mint an HS256 token with
+`npm run cli -- token issue --sub you --role operator` and paste it into
+Settings → Advanced → API Access Token in the dashboard.
 
 ### Core Endpoints
 
@@ -917,23 +942,26 @@ Create `config/aegis.json` for advanced settings:
 ### Example: Create and Execute Intent
 
 ```bash
+# Development token (production: get one from your identity provider)
+TOKEN=$(npm run -s cli -- token issue --sub user-123 --role operator)
+AUTH="Authorization: Bearer $TOKEN"
+
 # Create intent
 INTENT=$(curl -s -X POST http://localhost:3000/api/v1/intents \
-  -H "Content-Type: application/json" \
-  -H "X-User-Id: user-123" \
+  -H "$AUTH" -H "Content-Type: application/json" \
   -d '{"text": "Create an S3 bucket named my-data-bucket in us-east-1"}')
 
 INTENT_ID=$(echo $INTENT | jq -r '.intentId')
 
 # Generate plan
-PLAN=$(curl -s -X POST http://localhost:3000/api/v1/intents/$INTENT_ID/plan)
+PLAN=$(curl -s -X POST -H "$AUTH" http://localhost:3000/api/v1/intents/$INTENT_ID/plan)
 PLAN_ID=$(echo $PLAN | jq -r '.planId')
 
 # Review blast radius
-curl -s http://localhost:3000/api/v1/plans/$PLAN_ID | jq '.blastRadius'
+curl -s -H "$AUTH" http://localhost:3000/api/v1/plans/$PLAN_ID | jq '.blastRadius'
 
 # Execute (auto-approves if low risk)
-curl -s -X POST http://localhost:3000/api/v1/plans/$PLAN_ID/execute
+curl -s -X POST -H "$AUTH" http://localhost:3000/api/v1/plans/$PLAN_ID/execute
 ```
 
 ---
