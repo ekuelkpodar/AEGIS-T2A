@@ -460,7 +460,11 @@ export class ExecutionArtifactRecorder extends EventEmitter {
       llmInteraction: llmInteraction
         ? this.processLLMInteraction(llmInteraction)
         : undefined,
-      toolCall: sanitizedToolCall,
+      toolCall: {
+        ...sanitizedToolCall,
+        parametersHash: hashObject(sanitizedToolCall.parameters),
+        outputsHash: hashObject(sanitizedToolCall.outputs),
+      },
       environmentSnapshot: sanitizedEnv,
       riskScore,
       policyDecisions,
@@ -552,23 +556,26 @@ export class ExecutionArtifactRecorder extends EventEmitter {
   /**
    * Get Merkle proof for artifact
    */
-  getMerkleProof(artifactId: string): { proof: string[]; rootHash: string } | undefined {
-    // Find leaf containing artifact
-    const leaf = this.merkleLeaves.find((l) => l.artifactIds?.includes(artifactId));
+  getMerkleProof(
+    artifactId: string
+  ): { proof: string[]; rootHash: string; leafHash: string; leafIndex: number } | undefined {
+    const leafIndex = this.merkleLeaves.findIndex((l) => l.artifactIds?.includes(artifactId));
+    if (leafIndex === -1) return undefined;
 
-    if (!leaf) return undefined;
-
-    // Build proof path to root (simplified for demo)
-    const proof: string[] = [leaf.hash];
-
-    // Find most recent root
-    const root = this.merkleRoots[this.merkleRoots.length - 1];
-
+    // Use the latest committed root if it covers this leaf; otherwise commit now
+    let root = this.merkleRoots[this.merkleRoots.length - 1];
+    if (!root || root.artifactCount <= leafIndex) {
+      this.commitMerkleRootSync();
+      root = this.merkleRoots[this.merkleRoots.length - 1];
+    }
     if (!root) return undefined;
 
+    const leafHashes = this.merkleLeaves.slice(0, root.artifactCount).map((l) => l.hash);
     return {
-      proof,
+      proof: buildMerkleProof(leafHashes, leafIndex),
       rootHash: root.rootHash,
+      leafHash: leafHashes[leafIndex]!,
+      leafIndex,
     };
   }
 
@@ -695,11 +702,11 @@ export class ExecutionArtifactRecorder extends EventEmitter {
   private processLLMInteraction(
     interaction: LLMInteractionCapture
   ): LLMInteractionCapture {
-    // Compute hashes if not provided
-    const promptHash =
-      interaction.promptHash || hashObject({ prompt: interaction.prompt });
-    const responseHash =
-      interaction.responseHash || hashObject({ response: interaction.response });
+    // Always compute hashes from the content being recorded. Caller-supplied
+    // hashes are not trusted: verification must compare content against a
+    // value the recorder derived, not one the caller chose.
+    const promptHash = hashObject({ prompt: interaction.prompt });
+    const responseHash = hashObject({ response: interaction.response });
 
     return {
       ...interaction,
@@ -783,10 +790,14 @@ export class ExecutionArtifactRecorder extends EventEmitter {
    * Commit Merkle root
    */
   private async commitMerkleRoot(): Promise<void> {
+    this.commitMerkleRootSync();
+  }
+
+  private commitMerkleRootSync(): void {
     if (this.merkleLeaves.length === 0) return;
 
     // Build tree and compute root
-    const rootHash = this.computeMerkleRoot();
+    const rootHash = computeMerkleRoot(this.merkleLeaves.map((l) => l.hash));
 
     const commit: MerkleRootCommit = {
       commitId: generateId(),
@@ -819,30 +830,6 @@ export class ExecutionArtifactRecorder extends EventEmitter {
   }
 
   /**
-   * Compute Merkle root from leaves
-   */
-  private computeMerkleRoot(): string {
-    if (this.merkleLeaves.length === 0) return '';
-
-    let level = this.merkleLeaves.map((l) => l.hash);
-
-    while (level.length > 1) {
-      const nextLevel: string[] = [];
-
-      for (let i = 0; i < level.length; i += 2) {
-        const left = level[i] ?? '';
-        const right = level[i + 1] ?? left; // Duplicate if odd
-
-        nextLevel.push(chainHash(left, right));
-      }
-
-      level = nextLevel;
-    }
-
-    return level[0] ?? '';
-  }
-
-  /**
    * Cache prompt-response pair
    */
   private cachePromptResponse(interaction: LLMInteractionCapture): void {
@@ -863,6 +850,75 @@ export class ExecutionArtifactRecorder extends EventEmitter {
 
     this.promptCache.set(cacheKey, entry);
   }
+}
+
+// =============================================================================
+// Merkle Tree Helpers
+// =============================================================================
+// Binary tree over leaf hashes; parent = chainHash(left, right), and an odd
+// last node is paired with itself. Proofs are the sibling hash at each level;
+// the leaf index determines whether the sibling is on the left or right.
+
+/**
+ * Compute the Merkle root of a list of leaf hashes.
+ */
+export function computeMerkleRoot(leafHashes: string[]): string {
+  if (leafHashes.length === 0) return '';
+  let level = [...leafHashes];
+  while (level.length > 1) {
+    const next: string[] = [];
+    for (let i = 0; i < level.length; i += 2) {
+      const left = level[i]!;
+      const right = level[i + 1] ?? left;
+      next.push(chainHash(left, right));
+    }
+    level = next;
+  }
+  return level[0]!;
+}
+
+/**
+ * Build the inclusion proof (sibling hashes, leaf to root) for leafIndex.
+ */
+export function buildMerkleProof(leafHashes: string[], leafIndex: number): string[] {
+  if (leafIndex < 0 || leafIndex >= leafHashes.length) {
+    throw new Error(`Leaf index ${leafIndex} out of range`);
+  }
+  const proof: string[] = [];
+  let level = [...leafHashes];
+  let index = leafIndex;
+  while (level.length > 1) {
+    const siblingIndex = index % 2 === 0 ? index + 1 : index - 1;
+    proof.push(level[siblingIndex] ?? level[index]!);
+    const next: string[] = [];
+    for (let i = 0; i < level.length; i += 2) {
+      const left = level[i]!;
+      const right = level[i + 1] ?? left;
+      next.push(chainHash(left, right));
+    }
+    level = next;
+    index = Math.floor(index / 2);
+  }
+  return proof;
+}
+
+/**
+ * Verify that leafHash at leafIndex is included under rootHash.
+ */
+export function verifyMerkleProof(
+  leafHash: string,
+  leafIndex: number,
+  proof: string[],
+  rootHash: string
+): boolean {
+  if (!Number.isInteger(leafIndex) || leafIndex < 0) return false;
+  let node = leafHash;
+  let index = leafIndex;
+  for (const sibling of proof) {
+    node = index % 2 === 0 ? chainHash(node, sibling) : chainHash(sibling, node);
+    index = Math.floor(index / 2);
+  }
+  return index === 0 && node === rootHash;
 }
 
 // =============================================================================
