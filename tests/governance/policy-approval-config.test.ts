@@ -62,7 +62,7 @@ describe('PolicyEngine approval_config plumbing', () => {
 
   beforeEach(() => {
     engine = new PolicyEngine({
-      opa_url: 'http://localhost:1', // unreachable -> local evaluation
+      opa_url: 'http://localhost:1', // unreachable
       bundle_path: './policies/examples',
       hot_reload: false,
       reload_interval_seconds: 60,
@@ -75,25 +75,22 @@ describe('PolicyEngine approval_config plumbing', () => {
     vi.unstubAllGlobals();
   });
 
-  it('preserves approval_config from local rules in the result metadata', async () => {
+  // F7: local bundles no longer decide. With OPA unreachable, the bundle's
+  // AWAIT_APPROVAL rule is ignored and the decision is DENY.
+  it('does not fall back to local bundle rules when OPA is unreachable', async () => {
     const result = await engine.evaluate(makeRequest());
 
-    expect(result.decision).toBe('AWAIT_APPROVAL');
-    const approvalConfig = result.metadata?.['approval_config'] as
-      | Record<string, unknown>
-      | undefined;
-    expect(approvalConfig).toBeDefined();
-    expect(approvalConfig?.['min_approvals']).toBe(2);
-    expect(approvalConfig?.['timeout_seconds']).toBe(600);
-    expect(approvalConfig?.['auto_deny_on_timeout']).toBe(true);
+    expect(result.decision).toBe('DENY');
+    expect(result.matched_policy).toBe('pdp-failure');
+    expect(result.metadata?.['pdp_failure']).toMatchObject({ kind: 'unreachable' });
+    expect(result.metadata?.['approval_config']).toBeUndefined();
   });
 
   it('preserves approval_config from OPA responses in the result metadata', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => ({
-        ok: true,
-        json: async () => ({
+      vi.fn(async () =>
+        Response.json({
           result: {
             allow: false,
             decision: 'AWAIT_APPROVAL',
@@ -107,9 +104,11 @@ describe('PolicyEngine approval_config plumbing', () => {
               notify_channels: ['webhook'],
               auto_deny_on_timeout: false,
             },
+            policy_id: 'aegis.authz',
+            rule_id: 'opa-approval-rule',
           },
-        }),
-      }))
+        })
+      )
     );
 
     await engine.initialize();

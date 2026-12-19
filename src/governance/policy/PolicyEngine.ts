@@ -1,8 +1,13 @@
 /**
  * AEGIS-T2A Policy Engine
  *
- * Integrates with OPA (Open Policy Agent) for policy evaluation.
- * Supports hot-reload of policies, caching, and fallback behavior.
+ * Decides agent tool calls by asking OPA (policy `aegis.authz`) through the
+ * policy decision point. Fail closed (F7): when OPA cannot give a valid
+ * decision the result is DENY with the failure recorded. There is no local
+ * fallback; the former local condition evaluator was removed.
+ *
+ * Bundles (YAML rule files) are still loaded and listed by the governance
+ * API, but they no longer affect any decision.
  */
 
 import { EventEmitter } from 'events';
@@ -10,30 +15,13 @@ import * as crypto from 'crypto';
 import {
   PolicyRequest,
   PolicyResult,
-  PolicyDecision,
   PolicyBundle,
-  PolicyRule,
-  PolicyCondition,
-  ConditionOperator,
   PolicyEngineConfig,
-  GovernanceError,
 } from '../types';
+import { OpaPdp, type PolicyDecisionPoint } from '../../core/pdp.js';
 
-/**
- * OPA decision response
- */
-interface OPADecisionResponse {
-  result?: {
-    allow: boolean;
-    decision: PolicyDecision;
-    reason: string;
-    matched_rule?: string;
-    modifications?: Record<string, unknown>;
-    require_approval?: boolean;
-    approval_config?: Record<string, unknown>;
-  };
-  decision_id?: string;
-}
+/** OPA path of the tool-call decision. */
+export const AUTHZ_POLICY_PATH = 'aegis.authz.decision';
 
 /**
  * Policy cache entry
@@ -54,11 +42,14 @@ export class PolicyEngine extends EventEmitter {
   private policyVersion: string = '0.0.0';
   private lastReload: Date = new Date();
   private reloadTimer?: NodeJS.Timeout;
-  private opaAvailable: boolean = false;
+  private readonly pdp: PolicyDecisionPoint;
+  /** Last known OPA reachability, from health checks and decisions. */
+  private opaAvailable = false;
 
-  constructor(config: PolicyEngineConfig) {
+  constructor(config: PolicyEngineConfig, pdp?: PolicyDecisionPoint) {
     super();
     this.config = config;
+    this.pdp = pdp ?? new OpaPdp({ url: config.opa_url, timeoutMs: 5000 });
 
     // Start hot-reload if enabled
     if (config.hot_reload) {
@@ -83,21 +74,15 @@ export class PolicyEngine extends EventEmitter {
   }
 
   /**
-   * Check if OPA server is available
+   * Check whether OPA answers. While it does not, every decision is DENY.
    */
   private async checkOPAHealth(): Promise<boolean> {
-    try {
-      const response = await fetch(`${this.config.opa_url}/health`, {
-        method: 'GET',
-        signal: AbortSignal.timeout(5000),
-      });
-      this.opaAvailable = response.ok;
-      return this.opaAvailable;
-    } catch {
-      this.opaAvailable = false;
-      this.emit('opa_unavailable', { url: this.config.opa_url });
-      return false;
+    const health = await this.pdp.checkHealth();
+    this.opaAvailable = health.ok;
+    if (!health.ok) {
+      this.emit('opa_unavailable', { url: this.config.opa_url, detail: health.detail });
     }
+    return health.ok;
   }
 
   /**
@@ -116,27 +101,18 @@ export class PolicyEngine extends EventEmitter {
       };
     }
 
-    let result: PolicyResult;
-
-    // Try OPA evaluation first
-    if (this.opaAvailable) {
-      try {
-        result = await this.evaluateWithOPA(request);
-      } catch (error) {
-        this.emit('opa_error', { error, request });
-        // Fall back to local evaluation
-        result = await this.evaluateLocally(request);
-      }
-    } else {
-      // Use local evaluation
-      result = await this.evaluateLocally(request);
-    }
+    const { result, failed } = await this.evaluateWithOPA(request);
 
     result.evaluation_ms = Date.now() - startTime;
     result.policy_version = this.policyVersion;
 
-    // Cache the result
-    this.setCache(cacheKey, result);
+    // Never cache a denial caused by an OPA failure: it must clear once OPA
+    // answers again.
+    if (failed) {
+      this.emit('opa_error', { request, failure: result.metadata?.['pdp_failure'] });
+    } else {
+      this.setCache(cacheKey, result);
+    }
 
     // Emit evaluation event
     this.emit('evaluation', {
@@ -149,9 +125,12 @@ export class PolicyEngine extends EventEmitter {
   }
 
   /**
-   * Evaluate using OPA server
+   * Evaluate with OPA through the decision point. `failed` is true when OPA
+   * could not decide and the DENY comes from the decision point.
    */
-  private async evaluateWithOPA(request: PolicyRequest): Promise<PolicyResult> {
+  private async evaluateWithOPA(
+    request: PolicyRequest
+  ): Promise<{ result: PolicyResult; failed: boolean }> {
     const input = {
       agent: {
         id: request.agent.agent_id,
@@ -173,257 +152,30 @@ export class PolicyEngine extends EventEmitter {
       },
     };
 
-    const response = await fetch(
-      `${this.config.opa_url}/v1/data/aegis/authz/decision`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ input }),
-        signal: AbortSignal.timeout(5000),
-      }
-    );
+    const decision = await this.pdp.decide(AUTHZ_POLICY_PATH, input);
+    const approvalConfig = decision.result?.['approval_config'];
+    const modifications = decision.result?.['modifications'];
 
-    if (!response.ok) {
-      throw new GovernanceError(
-        `OPA evaluation failed: ${response.status}`,
-        'OPA_ERROR',
-        500
-      );
-    }
-
-    const data = (await response.json()) as OPADecisionResponse;
-
-    if (!data.result) {
-      // Default deny if no result
-      return {
-        decision: 'DENY',
-        reason: 'No policy decision returned',
-        policy_version: this.policyVersion,
-        evaluation_ms: 0,
-      };
-    }
-
-    return {
-      decision: data.result.decision || (data.result.allow ? 'ALLOW' : 'DENY'),
-      reason: data.result.reason || 'Policy evaluation completed',
-      matched_policy: data.result.matched_rule,
+    const result: PolicyResult = {
+      decision: decision.outcome,
+      reason: decision.reason,
+      matched_policy: decision.ruleId,
       policy_version: this.policyVersion,
-      evaluation_ms: 0,
-      modified_parameters: data.result.modifications,
-      metadata: data.result.approval_config
-        ? { approval_config: data.result.approval_config }
-        : undefined,
+      evaluation_ms: decision.evaluationMs,
+      ...(modifications && typeof modifications === 'object'
+        ? { modified_parameters: modifications as Record<string, unknown> }
+        : {}),
+      metadata: {
+        policy_id: decision.policyId,
+        rule_id: decision.ruleId,
+        rule_ids: decision.ruleIds,
+        ...(approvalConfig ? { approval_config: approvalConfig } : {}),
+        ...(decision.failure ? { pdp_failure: decision.failure } : {}),
+      },
     };
-  }
-
-  /**
-   * Evaluate using local policy rules
-   */
-  private async evaluateLocally(request: PolicyRequest): Promise<PolicyResult> {
-    // Get applicable bundles (tenant-specific first, then global)
-    const applicableBundles = this.getApplicableBundles(request.agent.tenant_id);
-
-    // Collect all rules and sort by priority
-    const allRules: { rule: PolicyRule; bundle: PolicyBundle }[] = [];
-    for (const bundle of applicableBundles) {
-      for (const rule of bundle.rules) {
-        if (rule.enabled) {
-          allRules.push({ rule, bundle });
-        }
-      }
-    }
-    allRules.sort((a, b) => a.rule.priority - b.rule.priority);
-
-    // Evaluate rules in order
-    for (const { rule } of allRules) {
-      const matches = this.evaluateConditions(rule.conditions, request);
-      if (matches) {
-        const result: PolicyResult = {
-          decision: rule.effect.decision,
-          reason: this.formatReason(rule.effect.reason_template, request, rule),
-          matched_policy: rule.id,
-          policy_version: this.policyVersion,
-          evaluation_ms: 0,
-          metadata: rule.approval_config
-            ? { approval_config: rule.approval_config }
-            : undefined,
-        };
-
-        // Handle modifications
-        if (rule.effect.decision === 'MODIFY' && rule.modifications) {
-          result.modified_parameters = this.applyModifications(
-            request.parameters,
-            rule.modifications
-          );
-        }
-
-        return result;
-      }
-    }
-
-    // No rules matched, use default decision
-    const defaultBundle = applicableBundles[0];
-    return {
-      decision: defaultBundle?.default_decision || 'DENY',
-      reason: 'No matching policy rules found',
-      policy_version: this.policyVersion,
-      evaluation_ms: 0,
-    };
-  }
-
-  /**
-   * Evaluate conditions against a request
-   */
-  private evaluateConditions(
-    conditions: PolicyCondition[],
-    request: PolicyRequest
-  ): boolean {
-    for (const condition of conditions) {
-      const value = this.getFieldValue(condition.field, request);
-      let result = this.evaluateCondition(condition.operator, value, condition.value);
-      if (condition.negate) result = !result;
-      if (!result) return false;
-    }
-    return true;
-  }
-
-  /**
-   * Get field value from request using dot notation
-   */
-  private getFieldValue(field: string, request: PolicyRequest): unknown {
-    const parts = field.split('.');
-    let current: unknown = {
-      agent: request.agent,
-      tool: request.tool,
-      action: request.action,
-      parameters: request.parameters,
-      context: request.context,
-    };
-
-    for (const part of parts) {
-      if (current === null || current === undefined) return undefined;
-      if (typeof current !== 'object') return undefined;
-      current = (current as Record<string, unknown>)[part];
-    }
-
-    return current;
-  }
-
-  /**
-   * Evaluate a single condition
-   */
-  private evaluateCondition(
-    operator: ConditionOperator,
-    actual: unknown,
-    expected: unknown
-  ): boolean {
-    switch (operator) {
-      case 'equals':
-        return actual === expected;
-      case 'not_equals':
-        return actual !== expected;
-      case 'contains':
-        if (typeof actual === 'string' && typeof expected === 'string') {
-          return actual.includes(expected);
-        }
-        if (Array.isArray(actual)) {
-          return actual.includes(expected);
-        }
-        return false;
-      case 'not_contains':
-        return !this.evaluateCondition('contains', actual, expected);
-      case 'matches':
-        if (typeof actual === 'string' && typeof expected === 'string') {
-          return new RegExp(expected).test(actual);
-        }
-        return false;
-      case 'in':
-        if (Array.isArray(expected)) {
-          return expected.includes(actual);
-        }
-        return false;
-      case 'not_in':
-        return !this.evaluateCondition('in', actual, expected);
-      case 'greater_than':
-        return typeof actual === 'number' && typeof expected === 'number' && actual > expected;
-      case 'less_than':
-        return typeof actual === 'number' && typeof expected === 'number' && actual < expected;
-      case 'greater_than_or_equal':
-        return typeof actual === 'number' && typeof expected === 'number' && actual >= expected;
-      case 'less_than_or_equal':
-        return typeof actual === 'number' && typeof expected === 'number' && actual <= expected;
-      case 'exists':
-        return actual !== undefined && actual !== null;
-      case 'not_exists':
-        return actual === undefined || actual === null;
-      default:
-        return false;
-    }
-  }
-
-  /**
-   * Apply parameter modifications
-   */
-  private applyModifications(
-    parameters: Record<string, unknown>,
-    modifications: PolicyRule['modifications']
-  ): Record<string, unknown> {
-    const result = JSON.parse(JSON.stringify(parameters));
-
-    for (const mod of modifications || []) {
-      const path = mod.path.split('.');
-      let current = result;
-
-      for (let i = 0; i < path.length - 1; i++) {
-        if (current[path[i]] === undefined) break;
-        current = current[path[i]] as Record<string, unknown>;
-      }
-
-      const lastKey = path[path.length - 1];
-      if (current[lastKey] === undefined) continue;
-
-      switch (mod.type) {
-        case 'redact':
-          current[lastKey] = '[REDACTED]';
-          break;
-        case 'mask':
-          if (typeof current[lastKey] === 'string') {
-            const value = current[lastKey] as string;
-            const pattern = mod.mask_pattern || '****';
-            current[lastKey] = value.substring(0, 2) + pattern + value.substring(value.length - 2);
-          }
-          break;
-        case 'replace':
-          current[lastKey] = mod.value;
-          break;
-        case 'remove':
-          delete current[lastKey];
-          break;
-        case 'transform':
-          // Transform would call a registered function
-          break;
-      }
-    }
-
-    return result;
-  }
-
-  /**
-   * Format reason template with request context
-   */
-  private formatReason(
-    template: string,
-    request: PolicyRequest,
-    rule: PolicyRule
-  ): string {
-    return template
-      .replace('{agent_id}', request.agent.agent_id)
-      .replace('{tenant_id}', request.agent.tenant_id)
-      .replace('{role}', request.agent.role)
-      .replace('{tool}', request.tool)
-      .replace('{action}', request.action)
-      .replace('{rule_id}', rule.id)
-      .replace('{rule_name}', rule.name);
+    const kind = decision.failure?.kind;
+    this.opaAvailable = kind !== 'unreachable' && kind !== 'timeout';
+    return { result, failed: decision.failure !== undefined };
   }
 
   /**

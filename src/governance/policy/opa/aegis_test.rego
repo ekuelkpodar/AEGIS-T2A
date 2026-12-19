@@ -446,3 +446,12 @@ test_budget_and_rate_outrank_missing_scope if {
 	d := data.aegis.authz.decision with input as inp
 	d.rule_id == "rate-limited"
 }
+
+# The decision carries the redacted parameters (F7), and only when needed.
+test_decision_carries_modifications if {
+	inp := object.union(base_input, {"action": {"parameters": {"password": "p", "region": "us"}}})
+	d := data.aegis.authz.decision with input as inp
+	d.modifications == {"password": "[REDACTED]", "region": "us"}
+	plain := data.aegis.authz.decision with input as base_input
+	not plain.modifications
+}

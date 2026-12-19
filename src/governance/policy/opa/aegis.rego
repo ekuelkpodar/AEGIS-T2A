@@ -268,10 +268,18 @@ candidate contains entry if {
 # Highest-priority matching candidate wins; default deny when none match.
 # Priorities are unique, so at most one candidate is selected and the rule
 # cannot raise eval_conflict_error (test_candidate_priorities_unique).
-decision := object.union(e.result, {"policy_id": policy_id, "rule_id": e.result.matched_rule}) if {
+decision := object.union(
+	object.union(e.result, {"policy_id": policy_id, "rule_id": e.result.matched_rule}),
+	modification_fields,
+) if {
 	some e in candidate
 	e.priority == max([p | some c in candidate; p := c.priority])
 }
+
+# Redacted parameters travel with the decision so callers apply them.
+modification_fields := {"modifications": modifications} if {
+	needs_modification
+} else := {}
 
 # ==============================================================================
 # Parameter Sanitization
