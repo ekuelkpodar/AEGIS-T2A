@@ -1,10 +1,11 @@
 /**
- * F10: the Ollama routes use only OLLAMA_BASE_URL.
+ * F10: the Ollama routes use only OLLAMA_BASE_URL, and the app builder is
+ * off unless the `builder` feature flag is on.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { randomUUID } from 'crypto';
 import { createServer as createHttpServer, type Server } from 'http';
-import { existsSync, unlinkSync } from 'fs';
+import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { AddressInfo } from 'net';
@@ -12,6 +13,9 @@ import { createServer } from '../../src/api/server.js';
 import { issueDevToken, resolveAuthSettings, type AuthSettings } from '../../src/api/auth.js';
 import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, runMigrations } from '../../src/core/database.js';
+import { getFeatureFlags } from '../../src/deployment/feature-flags.js';
+import { getLLMProvider, setActiveProvider } from '../../src/providers/llm/index.js';
+import type { LLMProvider } from '../../src/providers/llm/index.js';
 
 const SECRET = 'f10-test-secret-that-is-at-least-32-chars';
 const dbPath = join(tmpdir(), `aegis-f10-${randomUUID()}.db`);
@@ -105,4 +109,71 @@ describe('Ollama routes', () => {
     expect(res.status).toBe(400);
     expect(ollamaHits).toEqual([]);
   });
+});
+
+describe('app builder', () => {
+  afterEach(() => {
+    getFeatureFlags().setFlag('builder', false);
+  });
+
+  it('is off by default, even for admins', async () => {
+    for (const [method, path] of [
+      ['POST', '/build'],
+      ['GET', '/builds'],
+      ['GET', '/build/build-1'],
+      ['POST', '/build/build-1/stop'],
+    ] as const) {
+      const res = await call(method, path, method === 'POST' ? { type: 'landing', name: 'x', description: 'y' } : undefined);
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect(res.json.flag).toBe('builder');
+    }
+  });
+
+  it('answers once the builder flag is on', async () => {
+    getFeatureFlags().setFlag('builder', true);
+    const res = await call('GET', '/builds');
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({ builds: [], count: 0 });
+  });
+
+  it('never writes a generated file outside the build directory', async () => {
+    getFeatureFlags().setFlag('builder', true);
+    const tag = randomUUID();
+    const outside = [join(process.cwd(), `escape-${tag}.txt`), join(tmpdir(), `abs-${tag}.txt`)];
+    const original = getLLMProvider();
+    const stub = {
+      name: 'stub',
+      complete: async () => ({
+        content: [
+          `=== ../../escape-${tag}.txt ===`, 'pwned', '=== end ===',
+          `=== ${outside[1]} ===`, 'pwned', '=== end ===',
+          '=== index.html ===', '<h1>ok</h1>', '=== end ===',
+        ].join('\n'),
+      }),
+    } as unknown as LLMProvider;
+    setActiveProvider(stub);
+    let buildId = '';
+    try {
+      const started = await call('POST', '/build', { type: 'landing', name: '$(touch /tmp/pwned) --privileged', description: 'test' });
+      expect(started.status).toBe(202);
+      buildId = started.json.buildId;
+      expect(buildId).toMatch(/^build-\d+-[0-9a-f]{12}$/);
+
+      let build: { status: string; logs: string[] } = { status: 'pending', logs: [] };
+      for (let i = 0; i < 100 && !['completed', 'failed'].includes(build.status); i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        build = (await call('GET', `/build/${buildId}`)).json.build;
+      }
+      expect(build.status).toBe('completed');
+      for (const path of outside) expect(existsSync(path), path).toBe(false);
+      expect(build.logs.filter((l) => l.startsWith('Skipped: Refused'))).toHaveLength(2);
+      expect(readFileSync(join(process.cwd(), 'builds', buildId, 'index.html'), 'utf8')).toBeTruthy();
+    } finally {
+      setActiveProvider(original);
+      for (const path of outside) rmSync(path, { force: true });
+      if (buildId) rmSync(join(process.cwd(), 'builds', buildId), { recursive: true, force: true });
+      const buildsDir = join(process.cwd(), 'builds');
+      if (existsSync(buildsDir) && readdirSync(buildsDir).length === 0) rmdirSync(buildsDir);
+    }
+  }, 20_000);
 });

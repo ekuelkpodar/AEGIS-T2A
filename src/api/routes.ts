@@ -29,6 +29,14 @@ import {
 import { getIdentitySystemHealth } from '../identity/initialization.js';
 import { PdpError } from '../core/pdp.js';
 import { getConfig } from '../core/config.js';
+import { randomBytes } from 'crypto';
+import {
+  builderImageName,
+  CONTAINER_ID_PATTERN,
+  requireBuilderEnabled,
+  runFile,
+  safeProjectPath,
+} from './builder-safety.js';
 import { authenticate, principalOf, requireRole, type AuthSettings } from './auth.js';
 
 /** One entry in the GET /settings/models response. */
@@ -1336,11 +1344,7 @@ export function createRouter(auth: AuthSettings): Router {
   }> {
     // Try Unix socket first (common on Linux/macOS)
     try {
-      const { exec } = await import('child_process');
-      const { promisify } = await import('util');
-      const execAsync = promisify(exec);
-
-      const { stdout } = await execAsync('docker version --format "{{.Server.Version}}"', {
+      const { stdout } = await runFile('docker', ['version', '--format', '{{.Server.Version}}'], {
         timeout: 5000,
       });
 
@@ -1367,11 +1371,7 @@ export function createRouter(auth: AuthSettings): Router {
     // If kubeconfig provided, try to use kubectl
     if (kubeconfig) {
       try {
-        const { exec } = await import('child_process');
-        const { promisify } = await import('util');
-        const execAsync = promisify(exec);
-
-        const { stdout } = await execAsync('kubectl cluster-info', {
+        const { stdout } = await runFile('kubectl', ['cluster-info'], {
           timeout: 10000,
           env: { ...process.env, KUBECONFIG: kubeconfig },
         });
@@ -1516,10 +1516,10 @@ export function createRouter(auth: AuthSettings): Router {
     containerId?: string;
   }>();
 
-  router.post('/build', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/build', requireRole('admin'), requireBuilderEnabled, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = BuildRequestSchema.parse(req.body);
-      const buildId = `build-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+      const buildId = `build-${Date.now()}-${randomBytes(6).toString('hex')}`;
 
       // Initialize build status
       const build = {
@@ -1556,7 +1556,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/build/:buildId', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/build/:buildId', requireRole('admin'), requireBuilderEnabled, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const build = activeBuilds.get(req.params['buildId']!);
 
@@ -1571,7 +1571,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/builds', requireRole('admin'), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/builds', requireRole('admin'), requireBuilderEnabled, async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const builds = Array.from(activeBuilds.values())
         .sort((a, b) => b.startTime.getTime() - a.startTime.getTime());
@@ -1582,7 +1582,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/build/:buildId/stop', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/build/:buildId/stop', requireRole('admin'), requireBuilderEnabled, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const build = activeBuilds.get(req.params['buildId']!);
 
@@ -1593,13 +1593,12 @@ export function createRouter(auth: AuthSettings): Router {
 
       // If there's a running container, stop it
       if (build.containerId) {
-        const { exec } = await import('child_process');
-        const { promisify } = await import('util');
-        const execAsync = promisify(exec);
-
         try {
-          await execAsync(`docker stop ${build.containerId}`);
-          await execAsync(`docker rm ${build.containerId}`);
+          if (!CONTAINER_ID_PATTERN.test(build.containerId)) {
+            throw new Error('Unexpected container id');
+          }
+          await runFile('docker', ['stop', build.containerId]);
+          await runFile('docker', ['rm', build.containerId]);
           build.logs.push('Container stopped and removed');
         } catch {
           build.logs.push('Failed to stop container (may already be stopped)');
@@ -1623,12 +1622,8 @@ export function createRouter(auth: AuthSettings): Router {
     const build = activeBuilds.get(buildId);
     if (!build) return;
 
-    const { exec } = await import('child_process');
-    const { promisify } = await import('util');
     const fs = await import('fs/promises');
     const path = await import('path');
-
-    const execAsync = promisify(exec);
 
     try {
       // Step 1: Generate code using LLM
@@ -1658,7 +1653,13 @@ export function createRouter(auth: AuthSettings): Router {
 
       const files = parseGeneratedCode(codeResponse.content);
       for (const [filename, content] of Object.entries(files)) {
-        const filePath = path.join(projectDir, filename);
+        let filePath: string;
+        try {
+          filePath = safeProjectPath(projectDir, filename);
+        } catch (error) {
+          build.logs.push(`Skipped: ${error instanceof Error ? error.message : String(error)}`);
+          continue;
+        }
         const dir = path.dirname(filePath);
         await fs.mkdir(dir, { recursive: true });
         await fs.writeFile(filePath, content);
@@ -1677,11 +1678,12 @@ export function createRouter(auth: AuthSettings): Router {
       build.progress = 50;
       build.logs.push('Building Docker image...');
 
-      const imageName = `aegis-${config.name.toLowerCase().replace(/[^a-z0-9]/g, '-')}:latest`;
+      const imageName = builderImageName(config.name);
 
       try {
-        const { stdout: buildOutput } = await execAsync(
-          `docker build -t ${imageName} ${projectDir}`,
+        const { stdout: buildOutput } = await runFile(
+          'docker',
+          ['build', '-t', imageName, projectDir],
           { maxBuffer: 10 * 1024 * 1024 }
         );
         build.logs.push('Docker image built successfully');
@@ -1702,9 +1704,13 @@ export function createRouter(auth: AuthSettings): Router {
       const port = 8080 + Math.floor(Math.random() * 1000);
 
       try {
-        const { stdout: containerId } = await execAsync(
-          `docker run -d -p ${port}:3000 --name ${buildId} ${imageName}`
+        const { stdout: containerId } = await runFile(
+          'docker',
+          ['run', '-d', '-p', `127.0.0.1:${port}:3000`, '--name', buildId, imageName]
         );
+        if (!CONTAINER_ID_PATTERN.test(containerId.trim())) {
+          throw new Error('docker run returned an unexpected container id');
+        }
         build.containerId = containerId.trim();
         build.port = port;
         build.url = `http://localhost:${port}`;

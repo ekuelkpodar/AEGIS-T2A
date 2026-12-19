@@ -4,7 +4,7 @@
  */
 
 import { readFileSync } from 'fs';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { createSPIFFEId } from '../spiffe.js';
 import type { WorkloadAttestor, AttestationResult } from './workload-attestation.js';
 
@@ -49,7 +49,7 @@ export class DockerAttestor implements WorkloadAttestor {
 
   private async getContainerMetadata(containerId: string): Promise<Record<string, unknown>> {
     try {
-      const output = execSync(`docker inspect ${containerId}`, { encoding: 'utf8', timeout: 5000 });
+      const output = execFileSync('docker', ['inspect', containerId], { encoding: 'utf8', timeout: 5000 });
       const info = JSON.parse(output)[0];
       return { imageId: info.Image, imageName: info.Config?.Image, labels: info.Config?.Labels || {}, env: info.Config?.Env || [], created: info.Created };
     } catch {
