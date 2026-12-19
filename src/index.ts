@@ -8,7 +8,8 @@ import { createServer } from './api/server.js';
 import { getConfig } from './core/config.js';
 import { enforceCryptoProfile } from './core/fips.js';
 import { runMigrations, closeDatabase } from './core/database.js';
-import { initializeSigningKey, initializeEncryptionKey } from './core/crypto.js';
+import { setKeystore } from './core/crypto.js';
+import { bootstrapKeystore } from './core/keystore.js';
 import { logger } from './core/logger.js';
 
 // Component initialization
@@ -46,10 +47,27 @@ async function initialize(): Promise<void> {
     'Crypto profile verified'
   );
 
-  // Initialize crypto
-  initializeSigningKey(process.env['SIGNING_KEY']);
-  if (config.secretsEncryptionKey) {
-    initializeEncryptionKey(config.secretsEncryptionKey);
+  // Load signing and data keys; production refuses to start without them
+  const { keystore, source } = bootstrapKeystore({
+    nodeEnv: config.nodeEnv,
+    dir: config.keystoreDir,
+    kekHex: config.kek,
+    kekFile: config.kekFile,
+    profile: config.signingAlgorithm,
+  });
+  setKeystore(keystore);
+  const keystoreLog = {
+    source,
+    signingKeyId: keystore.activeSigningKeyId,
+    algorithm: keystore.activeAlgorithm,
+  };
+  if (source === 'ephemeral') {
+    logger.warn(
+      keystoreLog,
+      'Using an in-memory keystore: signatures and encrypted secrets will not survive a restart. Set AEGIS_KEK to persist keys.'
+    );
+  } else {
+    logger.info(keystoreLog, 'Keystore loaded');
   }
 
   // Initialize observability early for startup spans/logs

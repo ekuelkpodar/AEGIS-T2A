@@ -94,7 +94,6 @@ const ConfigSchema = z.object({
   temporalApprovalTimeoutHours: z.coerce.number().int().positive().default(12),
 
   // Secrets
-  secretsEncryptionKey: z.string().length(64).optional(),
   secretsTtlSeconds: z.coerce.number().int().positive().default(300),
 
   // Simulation
@@ -123,6 +122,10 @@ const ConfigSchema = z.object({
   // Crypto profile (F14): FIPS mode and the evidence signing algorithm.
   fipsMode: envBool(false),
   signingAlgorithm: z.enum(['ed25519', 'ecdsa-p256']).default('ed25519'),
+  // Keystore (F6): signing keys and the data key, wrapped under the KEK
+  keystoreDir: z.string().default('./data/keys'),
+  kek: z.string().optional(),
+  kekFile: z.string().optional(),
 
   // Sandbox
   sandboxEnforceEgressAllowlist: envBool(false),
@@ -177,7 +180,6 @@ function loadConfig(): Config {
     temporalTaskQueue: process.env['TEMPORAL_TASK_QUEUE'],
     temporalPayloadThresholdBytes: process.env['TEMPORAL_PAYLOAD_THRESHOLD_BYTES'],
     temporalApprovalTimeoutHours: process.env['TEMPORAL_APPROVAL_TIMEOUT_HOURS'],
-    secretsEncryptionKey: process.env['SECRETS_ENCRYPTION_KEY'],
     secretsTtlSeconds: process.env['SECRETS_TTL_SECONDS'],
     simulationTimeoutMs: process.env['SIMULATION_TIMEOUT_MS'],
     simulationMaxIterations: process.env['SIMULATION_MAX_ITERATIONS'],
@@ -196,6 +198,9 @@ function loadConfig(): Config {
     zapierMcpTimeoutMs: process.env['ZAPIER_MCP_TIMEOUT_MS'],
     fipsMode: process.env['AEGIS_FIPS_MODE'],
     signingAlgorithm: process.env['AEGIS_SIGNING_ALGORITHM'],
+    keystoreDir: process.env['AEGIS_KEYSTORE_DIR'],
+    kek: process.env['AEGIS_KEK'],
+    kekFile: process.env['AEGIS_KEK_FILE'],
     sandboxEnforceEgressAllowlist: process.env['SANDBOX_ENFORCE_EGRESS_ALLOWLIST'],
     sandboxAllowLocalhost: process.env['SANDBOX_ALLOW_LOCALHOST'],
     sandboxAllowedDomains: parseCsv(process.env['SANDBOX_ALLOWED_DOMAINS']),

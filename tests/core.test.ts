@@ -17,12 +17,12 @@ import {
   hashObject,
   sign,
   verifySignature,
+  verifyObjectSignature,
   signObject,
   chainHash,
   encrypt,
   decrypt,
-  initializeSigningKey,
-  initializeEncryptionKey,
+  resetKeystore,
 } from '../src/core/crypto.js';
 import {
   TypedIntentSchema,
@@ -59,8 +59,7 @@ describe('ID Generation', () => {
 
 describe('Cryptography', () => {
   beforeAll(() => {
-    initializeSigningKey();
-    initializeEncryptionKey();
+    resetKeystore();
   });
 
   it('computes SHA-256 hashes', () => {
@@ -111,7 +110,9 @@ describe('Cryptography', () => {
     const obj = { foo: 'bar', num: 42 };
     const signature = signObject(obj);
 
-    expect(signature).toHaveLength(64);
+    expect(signature).toMatch(/^v1:[0-9a-f]{64}:[A-Za-z0-9_-]+$/);
+    expect(verifyObjectSignature({ num: 42, foo: 'bar' }, signature)).toBe(true);
+    expect(verifyObjectSignature({ foo: 'bar', num: 43 }, signature)).toBe(false);
   });
 
   it('chains hashes correctly', () => {

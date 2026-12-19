@@ -8,7 +8,8 @@
 import { Command } from 'commander';
 import { getConfig } from '../core/config.js';
 import { runMigrations } from '../core/database.js';
-import { initializeSigningKey, initializeEncryptionKey } from '../core/crypto.js';
+import { setKeystore } from '../core/crypto.js';
+import { bootstrapKeystore, Keystore, KeystoreError, resolveKek } from '../core/keystore.js';
 
 // Component imports
 import { initializeGateway, getGateway } from '../gateway/index.js';
@@ -28,9 +29,16 @@ const program = new Command();
 
 async function initializeAll(): Promise<void> {
   const config = getConfig();
-  initializeSigningKey(process.env['SIGNING_KEY']);
-  if (config.secretsEncryptionKey) {
-    initializeEncryptionKey(config.secretsEncryptionKey);
+  const { keystore, source } = bootstrapKeystore({
+    nodeEnv: config.nodeEnv,
+    dir: config.keystoreDir,
+    kekHex: config.kek,
+    kekFile: config.kekFile,
+    profile: config.signingAlgorithm,
+  });
+  setKeystore(keystore);
+  if (source === 'ephemeral') {
+    console.error('Warning: in-memory keystore; set AEGIS_KEK to persist keys.');
   }
 
   runMigrations();
@@ -295,6 +303,70 @@ program
         console.log(`   Capabilities: ${adapter.capabilities.join(', ')}`);
         console.log();
       });
+    } catch (error) {
+      console.error('Error:', error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+// Key management commands (F6)
+function requireKek(): Buffer {
+  const config = getConfig();
+  const kek = resolveKek({ kekHex: config.kek, kekFile: config.kekFile });
+  if (!kek) {
+    throw new KeystoreError('Set AEGIS_KEK or AEGIS_KEK_FILE to manage the keystore');
+  }
+  return kek;
+}
+
+function printKeys(keystore: Keystore): void {
+  for (const key of keystore.verificationKeys()) {
+    const state = key.key_id === keystore.activeSigningKeyId ? 'active' : `retired ${key.retired_at}`;
+    console.log(`${key.key_id}  ${key.algorithm}  created ${key.created_at}  ${state}`);
+  }
+}
+
+const keys = program.command('keys').description('Manage the signing and data keys');
+
+keys
+  .command('init')
+  .description('Create the keystore (signing key and data key) under the KEK')
+  .action(() => {
+    try {
+      const config = getConfig();
+      const keystore = Keystore.create(config.keystoreDir, requireKek(), config.signingAlgorithm);
+      console.log(`Created ${Keystore.pathIn(config.keystoreDir)}`);
+      printKeys(keystore);
+    } catch (error) {
+      console.error('Error:', error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+keys
+  .command('rotate')
+  .description('Retire the active signing key and create a new one')
+  .option('--algorithm <algorithm>', 'ed25519 or ecdsa-p256 (default: the current key\'s)')
+  .action((options: { algorithm?: string }) => {
+    try {
+      if (options.algorithm && options.algorithm !== 'ed25519' && options.algorithm !== 'ecdsa-p256') {
+        throw new KeystoreError('--algorithm must be ed25519 or ecdsa-p256');
+      }
+      const keystore = Keystore.open(getConfig().keystoreDir, requireKek());
+      keystore.rotateSigningKey(options.algorithm as 'ed25519' | 'ecdsa-p256' | undefined);
+      printKeys(keystore);
+    } catch (error) {
+      console.error('Error:', error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+keys
+  .command('list')
+  .description('List signing keys (public information only)')
+  .action(() => {
+    try {
+      printKeys(Keystore.open(getConfig().keystoreDir, requireKek()));
     } catch (error) {
       console.error('Error:', error instanceof Error ? error.message : error);
       process.exit(1);
