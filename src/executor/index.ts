@@ -11,6 +11,7 @@ import {
 import { componentLogger, logStep } from '../core/logger.js';
 import type { ExecutionContext } from '../workflow/index.js';
 import { enforceSandboxGuardrails } from './sandbox-guard.js';
+import { egressFetch } from './egress.js';
 import { getIntegrationCatalog, ZapierMcpClient } from '../integrations/index.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -73,6 +74,39 @@ const DLP_PATTERNS = [
 // =============================================================================
 // Executor
 // =============================================================================
+
+/**
+ * The http and webhook handlers: one outbound request through the egress
+ * guard (allowlist, metadata and link-local block, no redirects).
+ */
+async function outboundHttp(params: Record<string, unknown>, defaultMethod: string): Promise<Record<string, unknown>> {
+  const url = params['url'];
+  if (typeof url !== 'string') {
+    throw new Error('url is required');
+  }
+  const method = (params['method'] as string | undefined) ?? defaultMethod;
+  const body = params['body'];
+  const headers = (params['headers'] as Record<string, string> | undefined) ?? {};
+
+  const response = await egressFetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  let parsedBody: unknown;
+  try {
+    parsedBody = JSON.parse(response.body);
+  } catch {
+    parsedBody = response.body;
+  }
+  return {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+    body: parsedBody,
+  };
+}
 
 export class Executor {
   private initialized = false;
@@ -240,34 +274,7 @@ export class Executor {
   private registerBuiltInHandlers(): void {
     // HTTP handler
     this.registerHandler('http', async (params) => {
-      const url = params['url'] as string;
-      const method = (params['method'] as string) ?? 'GET';
-      const body = params['body'];
-      const headers = (params['headers'] as Record<string, string>) ?? {};
-
-      const response = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          ...headers,
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-
-      const responseBody = await response.text();
-      let parsedBody: unknown;
-      try {
-        parsedBody = JSON.parse(responseBody);
-      } catch {
-        parsedBody = responseBody;
-      }
-
-      return {
-        status: response.status,
-        statusText: response.statusText,
-        headers: Object.fromEntries(response.headers.entries()),
-        body: parsedBody,
-      };
+      return outboundHttp(params, 'GET');
     });
 
     // Shell handler (mock for security)
@@ -339,34 +346,7 @@ export class Executor {
 
     // Webhook handler (HTTP passthrough)
     this.registerHandler('webhook', async (params) => {
-      const url = params['url'] as string;
-      const method = (params['method'] as string) ?? 'POST';
-      const body = params['body'];
-      const headers = (params['headers'] as Record<string, string>) ?? {};
-
-      const response = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          ...headers,
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-
-      const responseBody = await response.text();
-      let parsedBody: unknown;
-      try {
-        parsedBody = JSON.parse(responseBody);
-      } catch {
-        parsedBody = responseBody;
-      }
-
-      return {
-        status: response.status,
-        statusText: response.statusText,
-        headers: Object.fromEntries(response.headers.entries()),
-        body: parsedBody,
-      };
+      return outboundHttp(params, 'POST');
     });
 
     // Zapier MCP handler

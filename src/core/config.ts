@@ -141,7 +141,8 @@ const ConfigSchema = z.object({
   kekFile: z.string().optional(),
 
   // Sandbox
-  sandboxEnforceEgressAllowlist: envBool(false),
+  // On by default (F10): with no SANDBOX_ALLOWED_DOMAINS, tool handlers reach nothing.
+  sandboxEnforceEgressAllowlist: envBool(true),
   sandboxAllowLocalhost: envBool(false),
   sandboxAllowedDomains: z.array(z.string()).default([]),
   sandboxBlockedPaths: z.array(z.string()).default([]),

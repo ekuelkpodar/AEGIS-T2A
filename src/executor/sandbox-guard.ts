@@ -3,6 +3,7 @@
  */
 
 import { getConfig } from '../core/config.js';
+import { matchesDomain } from './egress.js';
 
 export interface GuardViolation {
   type: 'egress' | 'filesystem';
@@ -154,16 +155,6 @@ function checkEgress(
     };
   }
   return null;
-}
-
-function matchesDomain(hostname: string, entry: string): boolean {
-  const normalized = entry.trim().toLowerCase();
-  const target = hostname.toLowerCase();
-  if (normalized.startsWith('*.')) {
-    const base = normalized.slice(2);
-    return target === base || target.endsWith(`.${base}`);
-  }
-  return target === normalized;
 }
 
 function extractStrings(value: unknown, depth: number = 0): string[] {
