@@ -611,11 +611,11 @@ export class PolicyEngine extends EventEmitter {
       tool: request.tool,
       action: request.action,
       params_hash: crypto
-        .createHash('md5')
+        .createHash('sha256')
         .update(JSON.stringify(request.parameters))
         .digest('hex'),
     };
-    return crypto.createHash('md5').update(JSON.stringify(keyData)).digest('hex');
+    return crypto.createHash('sha256').update(JSON.stringify(keyData)).digest('hex');
   }
 
   /**
