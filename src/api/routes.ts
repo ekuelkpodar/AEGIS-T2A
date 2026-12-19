@@ -28,6 +28,17 @@ import {
 } from '../providers/llm/index.js';
 import { getIdentitySystemHealth } from '../identity/initialization.js';
 
+/** One entry in the GET /settings/models response. */
+interface ModelInfo {
+  id: string;
+  name: string;
+  description?: string;
+  modality?: 'text' | 'multimodal';
+  contextTokens?: number | null;
+  priceInputPerMTokens?: number | null;
+  priceOutputPerMTokens?: number | null;
+}
+
 // =============================================================================
 // Request Schemas
 // =============================================================================
@@ -812,7 +823,7 @@ export function createRouter(): Router {
       const provider = (req.query['provider'] as string) || process.env['LLM_PROVIDER'] || 'anthropic';
 
       // Return available models for each provider
-      const modelsByProvider: Record<string, Array<{ id: string; name: string; description?: string }>> = {
+      const modelsByProvider: Record<string, ModelInfo[]> = {
         gemini: [
           { id: 'gemini-3-pro-preview', name: 'Gemini 3 Pro (Preview)', description: 'Preview reasoning model', modality: 'multimodal', contextTokens: null, priceInputPerMTokens: null, priceOutputPerMTokens: null },
           { id: 'gemini-3-flash-preview', name: 'Gemini 3 Flash (Preview)', description: 'Preview fast model', modality: 'multimodal', contextTokens: null, priceInputPerMTokens: null, priceOutputPerMTokens: null },

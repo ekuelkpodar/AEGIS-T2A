@@ -388,7 +388,11 @@ ${JSON.stringify(intent.metadata ?? {}, null, 2)}
         'gen_ai.response.model': result.model,
       });
 
-      setCachedCompletion(model, options, { content: result.content[0]?.text || '', model: result.model });
+      // Only cache a text answer; caching '' would replay an empty plan later.
+      const first = result.content[0];
+      if (first?.type === 'text') {
+        setCachedCompletion(model, options, { content: first.text, model: result.model });
+      }
 
       return result;
     });
