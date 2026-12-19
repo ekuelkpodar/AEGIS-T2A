@@ -31,6 +31,12 @@ export const logger = pino({
   formatters: {
     level: (label) => ({ level: label }),
   },
+  // Call sites log `{ error }`; without this, an Error under that key is
+  // written as {} plus its name, losing the message and stack.
+  serializers: {
+    error: pino.stdSerializers.err,
+    err: pino.stdSerializers.err,
+  },
   timestamp: () => `,"timestamp":"${new Date().toISOString()}"`,
 });
 
