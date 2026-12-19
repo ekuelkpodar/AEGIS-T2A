@@ -18,32 +18,88 @@ export function sha256(data: string | Buffer): string {
 }
 
 /**
- * Recursively canonicalize a value for deterministic hashing:
- * object keys are sorted at every nesting level. The previous
- * implementation passed `Object.keys(obj).sort()` as a JSON.stringify
- * replacer array, which is applied at *all* levels and silently drops
- * nested keys not present at the top level — corrupting hashes for
- * any nested payload (idempotency keys, audit input/output hashes).
+ * Serialize a value as canonical JSON per RFC 8785 (JSON Canonicalization
+ * Scheme): no whitespace, object members sorted by UTF-16 code units at
+ * every level, ECMAScript number and string serialization.
+ *
+ * Input handling, chosen so that a hash never silently loses data:
+ * - `toJSON()` is honoured as in JSON.stringify (a Date becomes its ISO
+ *   string; it used to hash as `{}`).
+ * - An object member whose value is `undefined` is omitted: it is treated
+ *   as absent, which is what an optional field means.
+ * - Everything with no faithful JSON form throws a TypeError instead of
+ *   being dropped or coerced: NaN and +/-Infinity (RFC 8785 §3.2.2.3), lone
+ *   UTF-16 surrogates (§3.2.2.2), `undefined` anywhere but an object
+ *   member, functions, symbols, BigInt, Map, Set, and circular references.
  */
-function canonicalize(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(canonicalize);
+export function canonicalJson(value: unknown): string {
+  return serialize(value, new Set(), '$');
+}
+
+function serialize(value: unknown, seen: Set<object>, path: string): string {
+  if (value !== null && typeof value === 'object' && typeof (value as { toJSON?: unknown }).toJSON === 'function') {
+    value = (value as { toJSON: () => unknown }).toJSON();
   }
-  if (value !== null && typeof value === 'object') {
-    const result: Record<string, unknown> = {};
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-      result[key] = canonicalize((value as Record<string, unknown>)[key]);
+
+  if (value === null) return 'null';
+  switch (typeof value) {
+    case 'boolean':
+      return value ? 'true' : 'false';
+    case 'number':
+      if (!Number.isFinite(value)) {
+        throw new TypeError(`canonicalJson: ${value} at ${path} has no JSON representation`);
+      }
+      // ECMAScript Number::toString, as RFC 8785 requires; -0 becomes "0".
+      return JSON.stringify(value);
+    case 'string':
+      return serializeString(value, path);
+    case 'object':
+      break;
+    default:
+      throw new TypeError(`canonicalJson: ${typeof value} at ${path} has no JSON representation`);
+  }
+
+  const obj = value as object;
+  if (obj instanceof Map || obj instanceof Set) {
+    throw new TypeError(`canonicalJson: ${obj.constructor.name} at ${path} has no JSON representation`);
+  }
+  if (seen.has(obj)) {
+    throw new TypeError(`canonicalJson: circular reference at ${path}`);
+  }
+  seen.add(obj);
+  try {
+    if (Array.isArray(obj)) {
+      return '[' + obj.map((item, i) => serialize(item, seen, `${path}[${i}]`)).join(',') + ']';
     }
-    return result;
+    const record = obj as Record<string, unknown>;
+    // Default sort compares UTF-16 code units, as RFC 8785 §3.2.3 requires.
+    const keys = Object.keys(record).filter((k) => record[k] !== undefined).sort();
+    const members = keys.map(
+      (k) => serializeString(k, `${path} key`) + ':' + serialize(record[k], seen, `${path}.${k}`)
+    );
+    return '{' + members.join(',') + '}';
+  } finally {
+    seen.delete(obj);
   }
-  return value;
+}
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+function serializeString(value: string, path: string): string {
+  if (LONE_SURROGATE.test(value)) {
+    throw new TypeError(`canonicalJson: lone surrogate in string at ${path}`);
+  }
+  // For well-formed strings JSON.stringify escapes exactly as RFC 8785
+  // §3.2.2.2 specifies: \b \t \n \f \r, \" and \\, other C0 controls as
+  // lowercase \u00xx, everything else literal.
+  return JSON.stringify(value);
 }
 
 /**
  * Compute SHA-256 hash of an object (canonical JSON-serialized)
  */
 export function hashObject(obj: unknown): string {
-  const normalized = JSON.stringify(canonicalize(obj));
+  const normalized = canonicalJson(obj);
   return sha256(normalized);
 }
 
@@ -102,7 +158,7 @@ export function sign(data: string | Buffer): string {
  * Sign an object (canonical JSON-serialized)
  */
 export function signObject(obj: unknown): string {
-  const normalized = JSON.stringify(canonicalize(obj));
+  const normalized = canonicalJson(obj);
   return sign(normalized);
 }
 
@@ -125,7 +181,7 @@ export function verifySignature(data: string | Buffer, signature: string): boole
  * Verify an object signature
  */
 export function verifyObjectSignature(obj: unknown, signature: string): boolean {
-  const normalized = JSON.stringify(canonicalize(obj));
+  const normalized = canonicalJson(obj);
   return verifySignature(normalized, signature);
 }
 
