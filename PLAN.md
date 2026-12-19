@@ -1,6 +1,11 @@
 # AEGIS-T2A Plan — "CMMC for AI" Readiness
 
-**Date:** 2026-12-19 · **Based on:** `AUDIT.md` (commit `7f893d5`)
+**Date:** 2026-12-19 · **Based on:** `AUDIT.md` (which describes `main` @ `0b0c773`), the merged `roadmap-improvements` branch, and `docs/AEGIS_T2A_250_IMPROVEMENTS.md` (crosswalk in Appendix A)
+
+**Status:**
+- **F1 done** (`6120453`).
+- **`roadmap-improvements` merged** (`233830e`). Verified after the merge: 254 tests pass with the same 28 pre-existing failures, still 31 `tsc` errors, `opa test` 8/8, and the admin+read `eval_conflict_error` is gone. The merge partly completes F4, F5 and F8; the rows below show what's left.
+- **Fixed during the merge:** the merged code's new `LLM_GUARDRAILS_ENABLED` flag reintroduced the boolean-parsing bug. Fixed in `e4fa003`.
 
 **Decisions already made:**
 - **D1:** the TypeScript main app (`src/`) is the product core. `src/governance` merges into it. Python stays only for Vault PKI.
@@ -27,7 +32,7 @@ Effort scale: **S** ≈ 1 week, **M** ≈ 2–3 weeks, **L** ≈ 4+ weeks of foc
 
 **Milestones**
 - **M0 — Trustworthy core:** Phase 0 is done. CI is green with typecheck, lint, tests and `opa test`.
-- **M1 — First assessor demo:** WS2 + WS1. A signed JSON + PDF evidence package for 800-171 / AI RMF / OWASP LLM, generated from real OPA decisions and Temporal history, that verifies offline.
+- **M1 — First assessor demo:** WS2 + WS1. A signed JSON + PDF evidence package for 800-171 / AI RMF / OWASP LLM / OWASP Agentic, generated from real OPA decisions and Temporal history, that verifies offline.
 - **M2 — Governed agents:** WS4. Every MCP tool call is policy-checked, uses short-lived Vault creds, gets human approval when high risk, and produces evidence.
 - **M3 — Disconnected install:** WS5. A Helm chart plus an offline bundle installs with no egress, and the IL5 checklist is published.
 - **M4 — Provenance:** WS3.
@@ -53,18 +58,19 @@ Effort scale: **S** ≈ 1 week, **M** ≈ 2–3 weeks, **L** ≈ 4+ weeks of foc
 | **F1** | Fix boolean env parsing (`z.coerce.boolean` treats `"false"` as true) | A `envBool` helper accepts `true/false/1/0/yes/no` (case-insensitive) and rejects anything else with a config error. Unit tests cover each value, including `"false"` → false. It is applied to all boolean config keys (`src/core/config.ts:43,48,60,95,96`). |
 | **F2** | Make the existing test suite green | All 212 tests pass. Each of the 28 failures is fixed either in code (real bug) or in the test (wrong expectation, with the reason in the commit message). Nothing is skipped. |
 | **F3** | `tsc --noEmit` clean | 0 errors, including the Temporal `WorkflowClient` misuse (`engine.ts:158`, `schedules.ts:17`) and `@anthropic-ai/sdk` content-block typing. `strict` stays false for now; a follow-up ticket per directory turns it on. |
-| **F4** | Lint config + CI pipeline | ESLint config committed and `npm run lint` passes. The new `.github/workflows/ci.yml` runs on every PR: `npm ci`, typecheck, lint, test with coverage, `opa fmt --fail` + `opa check` + `opa test` over **all** Rego (including `aegis.rego`). The README CI claim is corrected. |
-| **F5** ⚠️ | Canonical hashing (RFC 8785 JCS) | `canonicalize()` is implemented in-house (no dependency) and passes the RFC 8785 test vectors (key ordering, number serialization, Unicode). `hashObject`/`signObject`/`verifyObjectSignature` use it. A regression test shows nested-field changes alter the hash (`{a:1,data:{secret:"x"}}` ≠ `{a:1,data:{secret:"y"}}`). Changes the hash values of existing data (D4). |
+| **F4** | Lint config + CI pipeline | *Already merged:* `opa fmt` + `opa test` on `aegis.rego` in `automation-guards.yml`, a supply-chain workflow (SBOM, advisory `npm audit`) and Dependabot. *Remaining:* ESLint config committed and `npm run lint` passes. The new `.github/workflows/ci.yml` runs on every PR: `npm ci`, typecheck, lint, test with coverage, `opa fmt --fail` + `opa check` + `opa test` over **all** Rego (including `aegis.rego`). The README CI claim is corrected. |
+| **F5** ⚠️ | Canonical hashing (RFC 8785 JCS) | *Already merged:* a recursive sorted-key `canonicalize()` fixes the dropped-nested-fields bug. *Remaining:* bring it to full RFC 8785 behavior (number serialization, string escaping, rejecting `undefined`/functions/non-finite numbers instead of silently dropping them). `canonicalize()` is implemented in-house (no dependency) and passes the RFC 8785 test vectors (key ordering, number serialization, Unicode). `hashObject`/`signObject`/`verifyObjectSignature` use it. A regression test shows nested-field changes alter the hash (`{a:1,data:{secret:"x"}}` ≠ `{a:1,data:{secret:"y"}}`). Changes the hash values of existing data (D4). |
 | **F6** | Key management (Ed25519 + KEK) | A `keystore` module generates and loads Ed25519 signing keys (PKCS#8, encrypted at rest with a KEK from env/file) and assigns a stable `key_id` (SHA-256 of the SPKI). In `production` the app **refuses to start** without persisted signing and encryption keys, with no random per-process fallback. Key rotation keeps old public keys for verification. Tests cover restart persistence, a wrong KEK failing, and rotation. |
 | **F7** ⚠️ | Fail-closed policy decision point on the main path | **Remove `new Function`.** The gateway calls OPA (sidecar, `POST /v1/data/aegis/...`) through one `PolicyDecisionPoint` interface, ported from `src/governance/policy/PolicyEngine.ts`. **Default deny.** OPA unreachable, timed out, erroring or returning a malformed result → DENY, with the reason recorded. Tests cover each failure mode using a fake OPA server. The legacy rule DSL is either removed or compiled into data for Rego. |
-| **F8** | Rewrite `aegis.rego` as conflict-free Rego v1 | The decision is computed from a prioritized set of partial rules (deny > await_approval > allow > default deny), so it never raises `eval_conflict_error`. An `opa test` suite covers every rule plus the reproduced admin+read case, with 100% rule coverage via `opa test --coverage`. Every decision returns `policy_id` and `rule_id`, which WS2 maps to controls. |
+| **F8** | Rewrite `aegis.rego` as conflict-free Rego v1 | *Already merged:* priority-ordered candidates remove `eval_conflict_error`, with 8 `opa test` cases. Rule coverage is **43%** (`opa test --coverage`), and the industry packs have no tests. *Remaining:* reach 100% rule coverage across all Rego and add the `policy_id`/`rule_id` output. The decision is computed from a prioritized set of partial rules (deny > await_approval > allow > default deny), so it never raises `eval_conflict_error`. An `opa test` suite covers every rule plus the reproduced admin+read case, with 100% rule coverage via `opa test --coverage`. Every decision returns `policy_id` and `rule_id`, which WS2 maps to controls. |
 | **F9** ⚠️ | Authentication and authorization on the main API | JWT bearer auth using the existing `jsonwebtoken` dependency (HS256 for dev; RS256/EdDSA with a configured issuer and audience for prod). Roles are `operator`, `approver`, `assessor` (read-only evidence), `admin`. Every route except `/health` requires auth. The approver identity comes from the token, never the body, and **approver ≠ requester** is enforced. The app refuses to start in production with the default JWT secret. CORS is restricted to configured origins. Tests: 401/403 matrix per route, self-approval rejected. |
 | **F10** | Close the injection and SSRF holes | `/build` is behind a feature flag that is off by default and uses `execFile` with argument arrays and path-traversal checks. The `?url=` SSRF on the Ollama routes is removed (only configured URLs are used). Executor `http`/`webhook` handlers enforce an egress allowlist, **on by default**, and block link-local and metadata IPs. Tests cover traversal, metadata IP and non-allowlisted host. |
 | **F11** | Contain the Python control plane (per D1) | Non-PKI services are removed from the default `docker-compose.yml` and marked deprecated in `controlplane/README.md`. Until they're deleted, the two critical holes get one-line hard fixes: the `os.getenv` secret resolver is disabled, and anonymous `register_agent` is refused. Deleting the deprecated service code is a separate PR that needs your OK. |
 | **F12** | Pull the offline switch forward (= WS5 G1, see §7) | See G1. Landing it early stops new outbound calls from creeping in during WS1–WS4. |
+| **F14** | FIPS-validated cryptography (improvement 195) | **Why:** NIST SP 800-171 §3.13.11 requires FIPS-validated cryptography to protect the confidentiality of CUI, and assessors check it. **Tasks:** (1) Investigate and record which OpenSSL FIPS provider build Node can load, and whether **Ed25519** is an approved algorithm in that validated module. If it isn't, the evidence signer gets an **ECDSA P-256** mode (also Node built-in) as the FIPS profile, and D2's Ed25519 stays the non-FIPS default. (2) Add `AEGIS_FIPS_MODE=true`. At startup it asserts `crypto.getFips() === 1` and refuses non-approved algorithms (no MD5/SHA-1, no Ed25519 if not approved). The keystore and signer select algorithms by profile. (3) The image build for the FIPS profile uses the validated provider. **Acceptance:** tests cover both profiles (sign/verify, startup refusal when FIPS is requested but unavailable). The doc names the module and its CMVP certificate from the official listing, not from memory. No "FIPS compliant" claim is made unless the module is validated. |
 | **F13** | Docs honesty pass | The README and `docs/` claims the audit flagged are corrected: "digital signatures", "FAIL-CLOSED", "7 frameworks", OWASP 2023 numbering, "Build PASSING", missing `LICENSE`. A license file is added only once you confirm the license. |
 
-Order: F1 → F2 → F3 → F4 (CI gate exists) → F5 → F6 → F8 → F7 → F9 → F10 → F11 → F12 → F13.
+Order: ~~F1~~ → F2 → F3 → F4 (CI gate exists) → F5 → F14 (decides the signing profile) → F6 → F8 → F7 → F9 → F10 → F11 → F12 → F13.
 
 ---
 
@@ -91,6 +97,7 @@ Mappings state honest coverage (D5 default): `implements` (AEGIS enforces it), `
 | **M3** | NIST AI RMF 1.0 catalog | Functions GOVERN, MAP, MEASURE, MANAGE with categories and subcategories using canonical IDs (`GOVERN 1.1`, `MAP 2.3` …). A test asserts the subcategory counts per function match AI RMF 1.0. |
 | **M4** | OWASP Top 10 for LLM Applications 2025 catalog | LLM01–LLM10 (2025 titles). A test asserts the 2025 numbering, e.g. LLM06 = Excessive Agency and LLM07 = System Prompt Leakage, so 2023 numbering can't regress. |
 | **M5** | AEGIS policy → control mappings | Every `policy_id`/`rule_id` emitted by the F8 Rego has a mapping entry with coverage and rationale. CI checks that every mapped `rule_id` exists in Rego (`opa inspect`/parse) and every control ID exists in the catalog. A generated **gap report** (`npm run catalog:gaps`) lists unmapped controls per framework. |
+| **M7** | OWASP Top 10 for Agentic Applications catalog (improvement 196) | ASI01–ASI10, with titles and IDs taken from the published OWASP GenAI Security Project document and its version and date recorded in the header. A test asserts there are 10 entries with unique IDs. WS4 controls (A1–A9) map to it via M5. |
 | **M6** | Replace the hardcoded catalogs | `src/compliance/mappings.ts` and `src/gateway/policy-compliance-mapper.ts` become catalog-backed. Substring auto-mapping is deleted. Existing SOC 2 entries either migrate to data with corrected IDs (the CC7.3/CC8.1 error fixed) or are dropped, and FedRAMP claims are removed. `GET /compliance/controls?framework=` and `GET /compliance/gaps?framework=` are served from the catalog. API tests are included. |
 
 ---
@@ -113,6 +120,7 @@ Mappings state honest coverage (D5 default): `implements` (AEGIS enforces it), `
 | **E5** | JSON evidence package export | `POST /evidence/packages {framework, from, to}` (assessor role) and a CLI equivalent. The package holds manifest, records, checkpoints, public keys, a per-control index (control → record IDs and coverage, plus the M5 gap list) and the verifier. Re-exporting the same range yields byte-identical output (deterministic). The E2 verifier passes on the export. Tampering with any file in the package is detected. |
 | **E6** 🔌 | PDF evidence report | A PDF generated *from the JSON package* (never from live DB state) with: cover page (scope, period, framework, key fingerprints, package manifest hash), chain verification result, per-control sections (coverage, rationale, record counts, sample records), gap list, and verification instructions. Fixed metadata (no wall-clock timestamps) gives a deterministic hash. Test: generate, parse back, assert sections and manifest hash. 🔌 PDF library, e.g. `pdfkit` (pure JS, no network). |
 | **E7** | Retire legacy ledgers | `AuditLedger` writes route to the evidence store. `src/governance/audit/AuditService.ts` and the unused `QueryableAuditIndex` are removed. The SOC 2 reporter is either rebuilt on evidence records or removed (no static "evidence" strings). Merging `src/governance` into the main app (D1) completes here: the server is deleted and any remaining services (budget, approval) are ported or dropped. Behavior is covered by tests. |
+| **E9** | Policy shadow mode + impact replay (improvements 37, 40) | A new OPA bundle can be loaded in **shadow** next to the enforcing one. Both are evaluated, only the enforcing result is applied, and diffs are recorded as evidence. `aegis policy replay --bundle <new> --since 24h` re-evaluates recorded decision inputs from the evidence store against a candidate bundle and reports changed decisions per rule. Tests use seeded decisions with a bundle that flips a known subset, and the report must list exactly that subset. Raw inputs are stored only in redacted form, so replay works on redacted inputs; any rule that depends on redacted fields is flagged as "not replayable". |
 | **E8** | Evidence API | `GET /evidence` (filters: control, type, time, workflow), `GET /evidence/:id`, `GET /evidence/verify`, package routes. Only the `assessor` and `admin` roles can read. Pagination is by `seq`. API tests are included. |
 
 ---
@@ -139,6 +147,8 @@ No handler can be called outside the gateway, and a test enforces that.
 | **A4** | Short-lived scoped credentials from Vault | Vault client using built-in `fetch` (no dependency). Auth is JWT/OIDC or AppRole now, with SPIFFE/cert auth added in WS3. A per-call lease comes from a dynamic secrets engine (database / AWS / KV-with-TTL as fallback), scoped per the A2 registry entry, with TTL ≤ the tool maximum. The lease is revoked immediately after the call. Credentials never reach logs or evidence; only `lease_id` digests do. CI integration tests run a Vault **dev-mode container used only in tests** and cover issue, use, revoke, TTL expiry and Vault-down → deny. The TS mock `generateCredentialValue` is removed. |
 | **A5** | Temporal human-approval step | When OPA returns `await_approval` for a step, the workflow raises an approval request and waits on a signal carrying the **verified approver identity**. It enforces approver ≠ requester and the quorum and approver roles from policy. Timeout → deny. Every request and decision becomes evidence. Tests (time-skipping): approve, reject, timeout, self-approval rejected, quorum of 2. The current identity-blind signal handler is replaced. |
 | **A6** | Temporal required for high-risk actions | Steps that need approval are refused when Temporal is disabled (no in-process approval bypass). The silent `{mock:true}` success fallback in activities is removed; a missing executor fails the activity. The worker runs as a documented separate process. Tests are included. |
+| **A8** | Agent kill switch (improvement 26) | `POST /agents/:id/suspend` and a global emergency stop (admin role, 2-person rule configurable). Suspension is pushed to OPA as data, so every tool call from a suspended agent or identity is denied within one bundle/data refresh. In-flight Temporal workflows get a cancel signal that runs compensation. Automatic triggers come from policy: cost threshold exceeded, or N denials in a window. Suspend, resume and every blocked call are evidence. Tests cover a manual stop, an automatic trigger, in-flight cancel with compensation, and resume. |
+| **A9** | Intent re-verification before execution (improvement 250) | The existing `src/security/intent-alignment.ts` check becomes a **mandatory, fail-closed gate** between plan approval and execution, enforced in the workflow rather than by convention. Misalignment above the threshold → the step is blocked and goes to human approval (A5). The check result is evidence. Tests cover an aligned plan (passes), a goal-hijacked plan (blocked) and a checker error (blocked). Detection quality is measured in B2, not assumed. |
 | **A7** | Approvals API + minimal UI | `GET /approvals?status=pending` (approver role), `POST /approvals/:id/decision`, which signals the workflow. The dashboard approval panel is wired to it. API tests cover the auth matrix. |
 
 ---
@@ -175,7 +185,7 @@ All numbers are **measured, never estimated**. Each result records commit SHA, h
 | ID | Task | Acceptance criteria |
 |---|---|---|
 | **B1** | Policy decision latency under load | No dependency: Node `http` load generator + `perf_hooks.createHistogram`. Measures p50/p95/p99 and max for (a) the OPA sidecar decision alone and (b) the full PDP path including evidence write, at several concurrency levels, after a warm-up. `npm run bench:policy` emits JSON. Runs are repeatable: 3 runs are reported, with variance. |
-| **B2** | OWASP LLM Top 10 (2025) coverage suite | A versioned corpus of test cases per category, each with expected outcome, run against the real gateway (stub LLM for determinism). The report gives pass/fail per case. Categories AEGIS doesn't address are reported as **"not covered"**, never omitted or marked passing. Includes known bypasses from the audit (e.g. "ignore *the* previous instructions", zero-width characters), so the first published run is honest and will show failures. |
+| **B2** | OWASP LLM Top 10 (2025) coverage suite | A versioned corpus of test cases per category, each with expected outcome, run against the real gateway (stub LLM for determinism). The report gives pass/fail per case. Categories AEGIS doesn't address are reported as **"not covered"**, never omitted or marked passing. Results are also tagged with OWASP Agentic (M7) IDs where applicable. Includes known bypasses from the audit (e.g. "ignore *the* previous instructions", zero-width characters), so the first published run is honest and will show failures. |
 | **B3** | Evidence package generation time | Seeds N records (e.g. 1k / 10k / 100k across OPA, Temporal and tool-call types) and measures wall time for JSON package, PDF and offline verification separately. `npm run bench:evidence`. |
 | **B4** | `BENCHMARKS.md` generator | `npm run bench:report` renders markdown from the JSON results, including environment metadata and the date. No hand-edited numbers. |
 
@@ -198,4 +208,143 @@ All numbers are **measured, never estimated**. Each result records commit SHA, h
 
 ## 11. Immediate next step
 
-Start **F1** (boolean env parsing). It's small, isolated and unblocks correct config for everything after it. Then **F2**, making the suite green.
+F1 is done and `roadmap-improvements` is merged. Next is **F2**: getting the 28 pre-existing failures to pass, each fixed in code or test with a stated reason and none skipped.
+
+---
+
+## Appendix A — Crosswalk: `docs/AEGIS_T2A_250_IMPROVEMENTS.md` → this plan
+
+That doc contains **258** numbered items: the header says 250, and the "246–255" heading overlaps with "251–258". Every item is listed below exactly once.
+
+**Status key:**
+- **P:** already covered by a task in this plan
+- **A:** added to this plan from the doc (F14, M7, E9, A8, A9)
+- **X:** already exists in code, possibly partial and unverified for this market
+- **D:** deferred; valid but outside the "CMMC for AI" scope or not needed yet
+- **R:** rejected or replaced, because it needs a SaaS or outbound dependency that conflicts with air-gapped/defense deployment (WS5), or the doc's premise doesn't fit
+
+### Security & identity (1–40)
+| Items | Status | Where / why |
+|---|---|---|
+| 1, 2, 5, 13 | P | P4: real SVIDs, attestation, short TTLs, identity health |
+| 3 | P | A4. Uses OSS Vault or OpenBao; Enterprise is not required, so no license dependency |
+| 6 | P | E1/A5: evidence `actor` records human `sub` + agent SPIFFE ID |
+| 8 | P | E1: SPIFFE ID on every evidence record |
+| 10, 14 | P | A4 (secretless, per-call leases) and A3/P4 (MCP gateway bound to identity) |
+| 4, 7, 9, 11, 12, 15 | D | Envoy mesh, federation, cross-region, CT logs: after P4. `spiffe-registry.ts` exists unused |
+| 16, 17, 18, 27, 28 | D | Trust tiers, behavioral baselines, inter-agent PDP, anti-collusion, request-level encryption. A1 is the choke point these would build on |
+| 19 | P | G4 default-deny NetworkPolicies |
+| 20 | R | CrowdStrike/Wiz posture APIs are SaaS. A local posture signal could be revisited |
+| 21 | X/P | `nhi-lifecycle.ts` exists. Real identities in P4 |
+| 22 | R | Microsoft Prompt Shields is a cloud API. Replaced by the local detector, measured in B2 |
+| 23 | D | Scanning RAG-retrieved content. B2 includes indirect-injection cases to measure the gap |
+| 24, 36 | P | F10/G1 egress allowlist, A2 per-tool domains |
+| 25 | P | G3/G4 read-only root filesystem (partial: OS-level workspace confinement deferred) |
+| 26 | A | **A8** kill switch |
+| 29 | X/P | DLP exists. E1 redacts before storage |
+| 30 | R | Live threat-intel feeds need egress. An offline feed import could be deferred |
+| 31, 32 | P | F7 OPA sidecar (latency measured in B1), A2 ABAC per tool |
+| 33 | P | P3 model admission per role/workload |
+| 34, 35 | D | Call-chain depth, budget in Rego: after A2. Budget logic moves in E7 |
+| 37, 40 | A | **E9** shadow mode + impact replay |
+| 38 | P | E3: decisions become signed evidence (stronger than OTel spans) |
+| 39 | P/X | `opa test` in CI is merged. F8 raises coverage to 100% |
+
+### Orchestration (41–75)
+| Items | Status | Where / why |
+|---|---|---|
+| 41, 47, 57 | X | Step→activity, state query, idempotency exist. A6 makes them reliable |
+| 42, 44, 50 | X | Claim-check payload store with TTL, retry policies, heartbeats (merged from `roadmap-improvements`) |
+| 43 | P | E4 search attributes link to evidence |
+| 46 | P | A5 identity-aware approval signals |
+| 45, 48, 49, 51, 52, 53, 54, 55, 56, 58, 59, 60 | D | Child workflows, queues, schedules, versioning, interceptors, Continue-As-New, metrics, Temporal-native MCP. Temporal versioning (52) is needed before the first production upgrade |
+| 63 | P | A3 MCP gateway |
+| 61, 62, 64–75 | D | A2A, multi-agent coordination patterns, marketplaces. Not needed for governance/evidence |
+
+### Knowledge, memory, ontology (76–120)
+| Items | Status | Where / why |
+|---|---|---|
+| 76–95 | D | RAG roadmap. Out of scope; B2 covers OWASP LLM08 to show exposure |
+| 96–110 | D | Memory architecture. Existing memory isolation is unwired (AUDIT §2) |
+| 111–120 | D | Ontology system |
+
+### Sandbox & execution (121–140)
+| Items | Status | Where / why |
+|---|---|---|
+| 126, 127, 128, 132 | P | G1/G3/G4: defense in depth, default-deny egress, read-only images, resource limits |
+| 139 | P | A4 per-call secret injection |
+| 123 | R | E2 is a hosted sandbox service |
+| 121, 122, 124, 125, 129–131, 133–138, 140 | D | Kata/gVisor tiers, warm pools, snapshots, syscall logging etc. Revisit for IL5 workloads that execute untrusted code |
+
+### Integrations (141–165)
+| Items | Status | Where / why |
+|---|---|---|
+| 144, 160 | R | Zapier bridge and Zapier AI Actions are SaaS. The Zapier pseudo-MCP is removed in A3 |
+| 148 | P | A2 tool risk tiers |
+| 157 | P | A3 pins upstream tool schemas (drift quarantine) |
+| 164 | X | Per-integration circuit breakers exist |
+| 141–143, 145–147, 149–156, 158, 159, 161–163, 165 | D | Adapter catalog, marketplace, n8n (self-hosted, could be revisited), OAuth, webhooks |
+
+### Observability (166–185)
+| Items | Status | Where / why |
+|---|---|---|
+| 169 | P | E1 redaction before storage |
+| 180 | P | E1–E2 tamper-evident evidence store + offline verifier |
+| 184 | P | E5–E6 evidence packages |
+| 181 | X | Replay engine exists (its tests currently fail; F2) |
+| 178 | D | Langfuse only if self-hosted (no SaaS in the air-gap profile) |
+| 166–168, 170–177, 179, 182, 183, 185 | D | GenAI semconv, dashboards, SLOs. Evidence retention policy (172) could be pulled in if an assessor requires it |
+
+### Compliance (186–200)
+| Items | Status | Where / why |
+|---|---|---|
+| 186 | P | WS2: 800-171/CMMC L2, AI RMF, OWASP LLM. SOC 2 migrated or dropped (M6). HIPAA/GDPR/EU AI Act deferred |
+| 187 | P | M3 AI RMF 1.0. The GenAI Profile (NIST AI 600-1) could be a later catalog |
+| 195 | A | **F14** FIPS-validated cryptography |
+| 196 | A | **M7** OWASP Agentic Top 10 catalog |
+| 199 | P | E6 report + G6 checklist include assessor verification steps |
+| 192, 200 | X | DPIA templates and RoPA exist (GDPR; not a priority for this market) |
+| 188 | D | ISO/IEC 42001: candidate future catalog |
+| 189–191, 193, 194, 197, 198 | D | EU AI Act, data classification, PHI, residency, consent, MI9, TRiSM |
+
+### Performance & cost (201–215)
+| Items | Status | Where / why |
+|---|---|---|
+| 203, 213 | X | Model router exists. Per-agent token usage merged from `roadmap-improvements` |
+| 201, 202, 204–212, 214, 215 | D | Caching, LiteLLM (self-hostable), KEDA, Redis, budgets, forecasting |
+
+### Testing & evaluation (216–230)
+| Items | Status | Where / why |
+|---|---|---|
+| 223 | P | B2 OWASP LLM/Agentic attack suite |
+| 225 | P | F4 CI gates |
+| 229 | P | B1 load testing |
+| 226 | X | Monte Carlo simulator exists (infra failures, not LLM attacks) |
+| 219 | R | Maxim AI is SaaS |
+| 216–218, 220–222, 224, 227, 228, 230 | D | DeepEval/Promptfoo/RAGAS etc. Promptfoo can run offline and could feed B2 later (would be a 🔌 dependency) |
+
+### Developer experience (231–245)
+| Items | Status | Where / why |
+|---|---|---|
+| 232 | P | Partial: E2 `aegis-evidence verify`, P2 `aegis model register` CLIs |
+| 233 | P | F11 trims the default compose stack |
+| 245 | X | `CONTRIBUTING.md` exists |
+| 231, 234–244 | D | SDK, playground, scaffolds, visual builder |
+
+### AI safety (246–250)
+| Items | Status | Where / why |
+|---|---|---|
+| 250 | A | **A9** mandatory intent re-verification |
+| 246–249 | D | NeMo Guardrails / Guardrails AI (Python services, local-capable), constitutional rules, hallucination scoring. Candidates after B2 shows where the gaps are |
+
+### Deployment & infrastructure (251–258)
+| Items | Status | Where / why |
+|---|---|---|
+| 251 | R | Temporal Cloud is SaaS. Self-hosted Temporal is referenced from the Helm chart (G4) |
+| 257 | R | A managed SaaS tier is the opposite of the air-gapped product |
+| 258 | X | Feature flags exist in-app. LaunchDarkly/Flagsmith SaaS rejected |
+| 252 | D | Graceful degradation, **except** "audit unavailable → queue locally": evidence writes must fail closed or be durably journaled. Design in E1 if needed |
+| 253–256 | D | Argo Rollouts, namespace-per-tenant, GitOps, Crossplane |
+
+**Totals** (computed from the tables, each item counted once by its primary status): P 39 · A 6 · X 17 · D 187 · R 9 = 258.
+
