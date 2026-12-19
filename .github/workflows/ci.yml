@@ -74,8 +74,18 @@ jobs:
       - name: Test with coverage
         run: |
           opa test src/governance/policy/opa/ policies/examples/industry/*.rego
+          # Every policy rule must be exercised by a test (F8): fail below 100%.
           opa test --coverage --format=json src/governance/policy/opa/ policies/examples/industry/*.rego \
-            | python3 -c "import json,sys; print(f\"Rego coverage: {json.load(sys.stdin)['coverage']:.1f}%\")"
+            | python3 -c "
+          import json, sys
+          report = json.load(sys.stdin)
+          print(f'Rego coverage: {report[\"coverage\"]:.1f}%')
+          gaps = {f: [(r['start']['row'], r['end']['row']) for r in v.get('not_covered', [])]
+                  for f, v in report['files'].items() if v.get('not_covered')}
+          for f, rows in gaps.items():
+              print(f'::error file={f}::uncovered lines {rows}')
+          sys.exit(1 if gaps else 0)
+          "
 
   fips:
     name: FIPS provider (OpenSSL 3.5.9, CMVP #5586)
