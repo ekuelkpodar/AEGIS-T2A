@@ -179,7 +179,7 @@ export class IntentGateway {
         'aegis.intent.processing_ms': Date.now() - startTime,
         'aegis.policy.allowed': policyResult.allowed,
         'aegis.policy.requires_approval': policyResult.requiresApproval,
-        'aegis.policy.matched_rules': policyResult.matchedRules.length,
+        'aegis.policy.matched_rules': policyResult.appliedRules.length,
       });
 
       logIntent(intent.intentId, 'processed', {

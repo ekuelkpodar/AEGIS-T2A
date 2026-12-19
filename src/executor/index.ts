@@ -169,7 +169,7 @@ export class Executor {
       }, async (span) => {
         setSpanAttributes(span, {
           'aegis.step.action': step.action,
-          'aegis.step.has_side_effects': step.hasSideEffects,
+          'aegis.step.has_side_effects': step.sideEffect,
           'aegis.step.estimated_cost': step.estimatedCost,
         });
 
