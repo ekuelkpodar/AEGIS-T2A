@@ -178,6 +178,28 @@ export interface AdaptiveThresholds {
 // Default Configuration
 // =============================================================================
 
+/**
+ * Scale factor weights so they sum to 1.
+ *
+ * Factor values are on a 0-100 scale and the raw score is their weighted sum,
+ * so weights must sum to 1 for the score to stay on that scale (the shipped
+ * defaults summed to 1.05). Weights are treated as relative; their proportions
+ * are preserved.
+ */
+export function normalizeFactorWeights(weights: FactorWeights): FactorWeights {
+  const entries = Object.entries(weights) as Array<[keyof FactorWeights, number]>;
+  for (const [name, value] of entries) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error(`Invalid factor weight for ${String(name)}: ${value} (must be a finite number >= 0)`);
+    }
+  }
+  const total = entries.reduce((acc, [, value]) => acc + value, 0);
+  if (total <= 0) {
+    throw new Error('Invalid factor weights: they must not all be zero');
+  }
+  return Object.fromEntries(entries.map(([name, value]) => [name, value / total])) as unknown as FactorWeights;
+}
+
 export const defaultRiskScorerConfig: RiskScorerConfig = {
   factor_weights: {
     action_type: 0.20,
@@ -292,6 +314,7 @@ export class DynamicRiskScorer extends EventEmitter {
   constructor(config: Partial<RiskScorerConfig> = {}) {
     super();
     this.config = { ...defaultRiskScorerConfig, ...config };
+    this.config.factor_weights = normalizeFactorWeights(this.config.factor_weights);
     this.currentThresholds = { ...this.config.thresholds };
   }
 
@@ -1192,6 +1215,7 @@ export class DynamicRiskScorer extends EventEmitter {
    */
   updateConfig(config: Partial<RiskScorerConfig>): void {
     this.config = { ...this.config, ...config };
+    this.config.factor_weights = normalizeFactorWeights(this.config.factor_weights);
   }
 
   /**
