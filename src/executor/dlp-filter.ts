@@ -762,20 +762,30 @@ export class DLPFilter extends EventEmitter {
       if (this.config.always_redact_fields.some(
         (f) => lowerKey.includes(f.toLowerCase())
       )) {
-        if (typeof value === 'string' && !this.config.shadow_mode) {
-          findings.push({
+        if (typeof value === 'string') {
+          // Shadow mode must still report the finding (that is its purpose);
+          // it only skips the redaction.
+          const dataType = this.inferDataTypeFromFieldName(key);
+          const finding: DLPFinding = {
             finding_id: `find_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
             pattern_id: 'field-name-match',
             pattern_name: 'Sensitive Field Name',
-            data_type: this.inferDataTypeFromFieldName(key),
+            data_type: dataType,
             classification: 'confidential',
             location: { path: currentPath, start_offset: 0, end_offset: 0 },
             confidence: 0.95,
             context: `Field: ${key}`,
-            action_taken: 'redacted',
-            redacted_value: this.redact(value, this.inferDataTypeFromFieldName(key)),
-          });
-          filtered[key] = this.redact(value, this.inferDataTypeFromFieldName(key));
+            action_taken: 'allowed',
+          };
+          if (this.config.shadow_mode) {
+            filtered[key] = value;
+          } else {
+            const redacted = this.redact(value, dataType);
+            finding.action_taken = 'redacted';
+            finding.redacted_value = redacted;
+            filtered[key] = redacted;
+          }
+          findings.push(finding);
         } else {
           filtered[key] = value;
         }
