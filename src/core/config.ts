@@ -120,6 +120,10 @@ const ConfigSchema = z.object({
   zapierMcpApiKey: z.string().optional(),
   zapierMcpTimeoutMs: z.coerce.number().int().positive().default(15000),
 
+  // Crypto profile (F14): FIPS mode and the evidence signing algorithm.
+  fipsMode: envBool(false),
+  signingAlgorithm: z.enum(['ed25519', 'ecdsa-p256']).default('ed25519'),
+
   // Sandbox
   sandboxEnforceEgressAllowlist: envBool(false),
   sandboxAllowLocalhost: envBool(false),
@@ -190,6 +194,8 @@ function loadConfig(): Config {
     zapierMcpEndpoint: process.env['ZAPIER_MCP_ENDPOINT'],
     zapierMcpApiKey: process.env['ZAPIER_MCP_API_KEY'],
     zapierMcpTimeoutMs: process.env['ZAPIER_MCP_TIMEOUT_MS'],
+    fipsMode: process.env['AEGIS_FIPS_MODE'],
+    signingAlgorithm: process.env['AEGIS_SIGNING_ALGORITHM'],
     sandboxEnforceEgressAllowlist: process.env['SANDBOX_ENFORCE_EGRESS_ALLOWLIST'],
     sandboxAllowLocalhost: process.env['SANDBOX_ALLOW_LOCALHOST'],
     sandboxAllowedDomains: parseCsv(process.env['SANDBOX_ALLOWED_DOMAINS']),

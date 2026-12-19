@@ -6,6 +6,7 @@
 
 import { createServer } from './api/server.js';
 import { getConfig } from './core/config.js';
+import { enforceCryptoProfile } from './core/fips.js';
 import { runMigrations, closeDatabase } from './core/database.js';
 import { initializeSigningKey, initializeEncryptionKey } from './core/crypto.js';
 import { logger } from './core/logger.js';
@@ -33,8 +34,19 @@ import { initializeIdentitySystem, shutdownIdentitySystem } from './identity/ini
 async function initialize(): Promise<void> {
   logger.info('Initializing AEGIS-T2A...');
 
-  // Initialize crypto
+  // Apply the crypto profile first: in FIPS mode nothing else may run
+  // cryptography until the FIPS provider has passed its self-tests.
   const config = getConfig();
+  const cryptoProfile = enforceCryptoProfile({
+    fipsMode: config.fipsMode,
+    signingProfile: config.signingAlgorithm,
+  });
+  logger.info(
+    { fipsMode: cryptoProfile.fipsMode, signingProfile: cryptoProfile.signingProfile },
+    'Crypto profile verified'
+  );
+
+  // Initialize crypto
   initializeSigningKey(process.env['SIGNING_KEY']);
   if (config.secretsEncryptionKey) {
     initializeEncryptionKey(config.secretsEncryptionKey);
