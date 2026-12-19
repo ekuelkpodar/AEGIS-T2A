@@ -7,6 +7,7 @@ import {
   generateId,
   generateIntentId,
   generatePlanId,
+  generateStepId,
   generateWorkflowId,
   generateIdempotencyKey,
   isValidUuid,
@@ -136,8 +137,8 @@ describe('Cryptography', () => {
 describe('Type Schemas', () => {
   it('validates TypedIntent schema', () => {
     const validIntent = {
-      intentId: generateId(),
-      userId: generateId(),
+      intentId: generateIntentId(),
+      userId: 'user-123',
       timestamp: new Date().toISOString(),
       nlText: 'Create a new EC2 instance',
       actionType: 'create',
@@ -158,8 +159,8 @@ describe('Type Schemas', () => {
 
   it('validates PlanStep schema', () => {
     const validStep = {
-      stepId: generateId(),
-      planId: generateId(),
+      stepId: generateStepId(),
+      planId: generatePlanId(),
       sequenceNumber: 0,
       action: 'create_instance',
       description: 'Create an EC2 instance',
