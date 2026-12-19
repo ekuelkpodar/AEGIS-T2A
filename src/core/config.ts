@@ -122,6 +122,9 @@ const ConfigSchema = z.object({
   // Crypto profile (F14): FIPS mode and the evidence signing algorithm.
   fipsMode: envBool(false),
   signingAlgorithm: z.enum(['ed25519', 'ecdsa-p256']).default('ed25519'),
+  // Policy decision point (F7): OPA, fail closed
+  opaUrl: z.string().url().default('http://localhost:8181'),
+  opaTimeoutMs: z.coerce.number().int().positive().default(2000),
   // Keystore (F6): signing keys and the data key, wrapped under the KEK
   keystoreDir: z.string().default('./data/keys'),
   kek: z.string().optional(),
@@ -198,6 +201,8 @@ function loadConfig(): Config {
     zapierMcpTimeoutMs: process.env['ZAPIER_MCP_TIMEOUT_MS'],
     fipsMode: process.env['AEGIS_FIPS_MODE'],
     signingAlgorithm: process.env['AEGIS_SIGNING_ALGORITHM'],
+    opaUrl: process.env['OPA_URL'],
+    opaTimeoutMs: process.env['OPA_TIMEOUT_MS'],
     keystoreDir: process.env['AEGIS_KEYSTORE_DIR'],
     kek: process.env['AEGIS_KEK'],
     kekFile: process.env['AEGIS_KEK_FILE'],

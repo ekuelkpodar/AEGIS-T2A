@@ -35,6 +35,12 @@ jobs:
       - name: Install
         run: npm ci
 
+      # The policy decision point's integration test runs real OPA.
+      - name: Setup OPA
+        uses: open-policy-agent/setup-opa@v2
+        with:
+          version: 1.23.3
+
       - name: Typecheck
         run: npm run typecheck
 
