@@ -104,26 +104,26 @@ export class TemporalWorkflowEngine {
 
   async approveWorkflow(workflowId: string, _approverId: string): Promise<void> {
     const client = await getTemporalClient();
-    const handle = client.getHandle(workflowId);
+    const handle = client.workflow.getHandle(workflowId);
     await handle.signal('approve', _approverId);
   }
 
   async rejectWorkflow(workflowId: string, _approverId: string, reason: string): Promise<void> {
     const client = await getTemporalClient();
-    const handle = client.getHandle(workflowId);
+    const handle = client.workflow.getHandle(workflowId);
     await handle.signal('reject', reason);
   }
 
   async cancelWorkflow(workflowId: string): Promise<void> {
     const client = await getTemporalClient();
-    const handle = client.getHandle(workflowId);
+    const handle = client.workflow.getHandle(workflowId);
     await handle.cancel();
   }
 
   async getWorkflow(workflowId: string): Promise<WorkflowState | null> {
     const client = await getTemporalClient();
     try {
-      const handle = client.getHandle(workflowId);
+      const handle = client.workflow.getHandle(workflowId);
       const state = await handle.query<WorkflowState>('getState');
       if (state) return state;
     } catch (error) {

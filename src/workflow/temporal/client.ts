@@ -1,16 +1,21 @@
 /**
  * Temporal Client
+ *
+ * Uses the umbrella `Client`, which exposes `client.workflow` and
+ * `client.schedule`. The legacy `WorkflowClient` has neither, so starting a
+ * workflow or creating a schedule through it threw at runtime.
  */
 
-import { Connection, WorkflowClient } from '@temporalio/client';
+import { Client, Connection } from '@temporalio/client';
 import { getConfig } from '../../core/config.js';
 
-let client: WorkflowClient | null = null;
+let client: Client | null = null;
 
-export async function getTemporalClient(): Promise<WorkflowClient> {
+export async function getTemporalClient(): Promise<Client> {
   if (client) return client;
   const config = getConfig();
   const connection = await Connection.connect({ address: config.temporalAddress });
-  client = new WorkflowClient({ connection, namespace: config.temporalNamespace });
+  client = new Client({ connection, namespace: config.temporalNamespace });
   return client;
 }
+
