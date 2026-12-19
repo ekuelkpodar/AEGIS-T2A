@@ -2,7 +2,7 @@
  * OpenTelemetry setup and helpers.
  */
 
-import { diag, DiagConsoleLogger, DiagLogLevel, trace, SpanStatusCode, type Span } from '@opentelemetry/api';
+import { diag, DiagConsoleLogger, DiagLogLevel, trace, SpanStatusCode, type Span, type Attributes } from '@opentelemetry/api';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { Resource } from '@opentelemetry/resources';
 import { SemanticResourceAttributes } from '@opentelemetry/semantic-conventions';
@@ -71,7 +71,7 @@ export async function withSpan<T>(
   fn: (span: Span) => Promise<T>
 ): Promise<T> {
   const tracer = getTracer();
-  return tracer.startActiveSpan(name, { attributes: sanitizeAttributes(attributes) }, async (span) => {
+  return tracer.startActiveSpan(name, { attributes: sanitizeAttributes(attributes) }, async (span: Span): Promise<T> => {
     try {
       const result = await fn(span);
       span.setStatus({ code: SpanStatusCode.OK });
@@ -87,20 +87,28 @@ export async function withSpan<T>(
 }
 
 export function setSpanAttributes(span: Span, attributes: Record<string, unknown>): void {
-  const sanitized = sanitizeAttributes(attributes);
-  for (const [key, value] of Object.entries(sanitized)) {
-    if (value === undefined || value === null) continue;
-    span.setAttribute(key, value as string | number | boolean);
-  }
+  span.setAttributes(sanitizeAttributes(attributes));
 }
 
-function sanitizeAttributes(attributes: Record<string, unknown>): Record<string, unknown> {
-  const sanitized: Record<string, unknown> = {};
+/**
+ * Keep only values OpenTelemetry accepts as attributes (string, number,
+ * boolean, or homogeneous arrays of those), redacting strings. Anything else
+ * (undefined, null, objects) is dropped rather than passed through.
+ */
+function sanitizeAttributes(attributes: Record<string, unknown>): Attributes {
+  const sanitized: Attributes = {};
   for (const [key, value] of Object.entries(attributes)) {
     if (typeof value === 'string') {
       sanitized[key] = redact(value);
-    } else {
+    } else if (typeof value === 'number' || typeof value === 'boolean') {
       sanitized[key] = value;
+    } else if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
+      sanitized[key] = value.map((v: string) => redact(v));
+    } else if (
+      Array.isArray(value) &&
+      (value.every((v) => typeof v === 'number') || value.every((v) => typeof v === 'boolean'))
+    ) {
+      sanitized[key] = value as number[] | boolean[];
     }
   }
   return sanitized;
