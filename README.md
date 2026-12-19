@@ -3,6 +3,7 @@
 **Text-to-Action Anywhere** — Enterprise-grade governed automation from natural language.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/ekuelkpodar/aegis-t2a/actions/workflows/ci.yml/badge.svg)](https://github.com/ekuelkpodar/aegis-t2a/actions/workflows/ci.yml)
 [![Automation Guards](https://github.com/ekuelkpodar/aegis-t2a/actions/workflows/automation-guards.yml/badge.svg)](https://github.com/ekuelkpodar/aegis-t2a/actions/workflows/automation-guards.yml)
 [![Node.js 20+](https://img.shields.io/badge/Node.js-20%2B-green.svg)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue.svg)](https://www.typescriptlang.org/)
@@ -235,7 +236,7 @@ Production-grade fault tolerance with circuit breakers and intelligent retry:
 
 - **Total Components**: 90+ enhancements
 - **Code Added**: 14,000+ lines of TypeScript
-- **Build Status**: ✅ PASSING
+- **Build Status**: see the CI badge above. `.github/workflows/ci.yml` runs typecheck, lint, tests with coverage, and `opa fmt`/`check`/`test` over all Rego on every pull request
 - **Type Safety**: 100% TypeScript
 - **GitHub Commits**: 7 major feature commits
 - **SOC 2 Controls**: 10+ controls covered

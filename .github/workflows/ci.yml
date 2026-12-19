@@ -1,0 +1,78 @@
+name: CI
+
+# The merge gate: typecheck, lint, tests with coverage, and every Rego file.
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    name: Typecheck, lint, test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20', '22']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test with coverage
+        run: npm run test:coverage
+
+      - name: Upload coverage report
+        if: always() && matrix.node == '22'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 14
+
+  rego:
+    name: Rego fmt, check, test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup OPA
+        uses: open-policy-agent/setup-opa@v2
+        with:
+          # Pinned so policy results are reproducible; bump deliberately.
+          version: 1.23.3
+
+      - name: Format
+        run: opa fmt --fail -l src/governance/policy/opa/ policies/examples/industry/
+
+      - name: Check
+        run: opa check src/governance/policy/opa/ policies/examples/industry/*.rego
+
+      - name: Test with coverage
+        run: |
+          opa test src/governance/policy/opa/ policies/examples/industry/*.rego
+          opa test --coverage --format=json src/governance/policy/opa/ policies/examples/industry/*.rego \
+            | python3 -c "import json,sys; print(f\"Rego coverage: {json.load(sys.stdin)['coverage']:.1f}%\")"
