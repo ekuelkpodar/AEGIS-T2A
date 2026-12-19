@@ -7,10 +7,8 @@
  * Reference: spiffe.io/docs, Red Hat SPIFFE/SPIRE documentation
  */
 
-import { readFileSync, existsSync } from 'fs';
-import { Socket } from 'net';
+import { existsSync } from 'fs';
 import { logger } from '../core/logger.js';
-import type { SVID, SPIFFEId } from './spiffe.js';
 
 export interface SPIREConfig {
   socketPath: string;

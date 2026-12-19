@@ -6,7 +6,6 @@ import { componentLogger } from '../core/logger.js';
 import { getConfig } from '../core/config.js';
 import { ToolAdapter } from '../core/types.js';
 import {
-  IntegrationEntryKind,
   IntegrationSensitivity,
   IntegrationTier,
   IntegrationTool,

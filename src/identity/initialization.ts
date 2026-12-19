@@ -14,9 +14,7 @@ import { getSPIREClient, validateSPIREAgentAvailability } from './spire-agent.js
 import { initializeWorkloadAttestation } from './attestors/workload-attestation.js';
 import { getWorkloadIAM, initializeDefaultPolicies } from './workload-iam.js';
 import { getScopeManager } from './scopes.js';
-import { getFederationManager, createTrustBundle } from './federation.js';
 import { getNHILifecycleManager } from './nhi-lifecycle.js';
-import { getDelegationManager } from './delegation.js';
 
 export interface IdentitySystemConfig {
   enableSPIRE?: boolean;
@@ -92,14 +90,11 @@ export async function initializeIdentitySystem(
     if (cfg.enableFederation) {
       // Federation requires a local trust bundle - only initialize if SPIRE is available
       try {
+        // Probe SPIRE: federation is only usable if a trust bundle can be read.
+        // The bundle itself is not used yet; the federation manager is
+        // initialized on demand.
         const spireClient = getSPIREClient();
-        const trustBundle = await spireClient.getTrustBundle();
-
-        // Create properly structured trust bundle for federation
-        const localBundle = createTrustBundle(
-          process.env.TRUST_DOMAIN || 'aegis-t2a.local',
-          [] // Would be populated from SPIRE trust bundle
-        );
+        await spireClient.getTrustBundle();
 
         // Note: Federation manager will be initialized on-demand when needed
         logger.info('Identity federation ready (will initialize on first use)');

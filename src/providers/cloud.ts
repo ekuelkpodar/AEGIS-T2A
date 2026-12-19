@@ -426,7 +426,7 @@ export class GCPProvider implements CloudProvider {
     params: Record<string, any>,
     token: string
   ): Promise<any> {
-    const { bucketName, objectName } = params;
+    const { bucketName } = params;
     const baseUrl = 'https://storage.googleapis.com/storage/v1';
 
     let url: string;

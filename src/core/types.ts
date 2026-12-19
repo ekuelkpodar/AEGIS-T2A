@@ -32,6 +32,7 @@ export const PrincipalIdSchema = z
   .string()
   .min(1)
   .max(256)
+  // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
   .regex(/^[^\u0000-\u001f\u007f]+$/, 'Principal ID must not contain control characters');
 
 // =============================================================================

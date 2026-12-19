@@ -278,7 +278,7 @@ export class PolicyImpactAnalyzer {
    * Generate synthetic test requests
    */
   private generateSyntheticRequests(
-    request: ImpactAnalysisRequest
+    _request: ImpactAnalysisRequest
   ): Array<{ intent: TypedIntent; context: PolicyContext }> {
     const requests: Array<{ intent: TypedIntent; context: PolicyContext }> = [];
 

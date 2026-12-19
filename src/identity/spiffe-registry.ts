@@ -16,7 +16,7 @@
  * - Capability-based access control (CBAC)
  */
 
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
 import { logger } from '../core/logger.js';
 
 // =============================================================================

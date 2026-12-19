@@ -775,7 +775,7 @@ export class CompensationVerifier extends EventEmitter {
   /**
    * Verify compensation ordering
    */
-  private verifyOrdering(plan: PlanManifest, issues: VerificationIssue[]): void {
+  private verifyOrdering(plan: PlanManifest, _issues: VerificationIssue[]): void {
     // Build dependency graph
     const dependents = new Map<string, string[]>();
 

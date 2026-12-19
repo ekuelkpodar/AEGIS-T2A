@@ -5,7 +5,6 @@
 
 import { readFileSync, existsSync } from 'fs';
 import { createSPIFFEId } from '../spiffe.js';
-import { logger } from '../../core/logger.js';
 import type { WorkloadAttestor, AttestationResult } from './workload-attestation.js';
 
 export class KubernetesAttestor implements WorkloadAttestor {

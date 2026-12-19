@@ -235,7 +235,7 @@ export class PolicyEngine extends EventEmitter {
     allRules.sort((a, b) => a.rule.priority - b.rule.priority);
 
     // Evaluate rules in order
-    for (const { rule, bundle } of allRules) {
+    for (const { rule } of allRules) {
       const matches = this.evaluateConditions(rule.conditions, request);
       if (matches) {
         const result: PolicyResult = {

@@ -6,7 +6,6 @@
 import { readFileSync } from 'fs';
 import { execSync } from 'child_process';
 import { createSPIFFEId } from '../spiffe.js';
-import { logger } from '../../core/logger.js';
 import type { WorkloadAttestor, AttestationResult } from './workload-attestation.js';
 
 export class DockerAttestor implements WorkloadAttestor {

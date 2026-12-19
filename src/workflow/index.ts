@@ -9,16 +9,13 @@ import {
   WorkflowStatus,
   PlanManifest,
   PlanStep,
-  StepStatus,
   StepExecutionResult,
-  CompensationAction,
 } from '../core/types.js';
 import { generateWorkflowId, generateId } from '../core/ids.js';
 import { componentLogger, logWorkflow, logStep } from '../core/logger.js';
-import { execute, queryOne, queryAll, transaction } from '../core/database.js';
+import { execute, queryOne, queryAll } from '../core/database.js';
 import { getConfig } from '../core/config.js';
 import { TemporalWorkflowEngine } from './temporal/engine.js';
-import { hashObject } from '../core/crypto.js';
 
 // Re-export Compensation Verifier
 export {
@@ -402,7 +399,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
   async compensate(
     workflow: WorkflowState,
     context: ExecutionContext,
-    options: WorkflowOptions
+    _options: WorkflowOptions
   ): Promise<void> {
     if (workflow.compensationStack.length === 0) {
       logger.info({ workflowId: workflow.workflowId }, 'No compensation needed');

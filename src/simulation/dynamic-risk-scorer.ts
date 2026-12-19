@@ -415,7 +415,7 @@ export class DynamicRiskScorer extends EventEmitter {
     factors.push(this.calculateCapabilitiesFactor(context));
 
     // Calculate raw score
-    let rawScore = factors.reduce((sum, f) => sum + f.weighted_value, 0);
+    const rawScore = factors.reduce((sum, f) => sum + f.weighted_value, 0);
 
     // Apply custom rules
     if (this.config.contextual_adjustments) {
@@ -1029,16 +1029,14 @@ export class DynamicRiskScorer extends EventEmitter {
   private extractFeatures(
     context: ScoringContext,
     factors: ScoreFactor[],
-    score: number
+    _score: number
   ): RiskFeatures {
     const actionFactor = factors.find((f) => f.name === 'Action Type Risk');
     const sensitivityFactor = factors.find((f) => f.name === 'Data Sensitivity');
-    const resourceFactor = factors.find((f) => f.name === 'Resource Count');
     const blastFactor = factors.find((f) => f.name === 'Blast Radius');
     const reversibilityFactor = factors.find((f) => f.name === 'Reversibility');
     const userFactor = factors.find((f) => f.name === 'User Trust Level');
     const envFactor = factors.find((f) => f.name === 'Environment Risk');
-    const temporalFactor = factors.find((f) => f.name === 'Temporal Risk');
 
     const hour = context.timestamp.getHours();
     const dayOfWeek = context.timestamp.getDay();

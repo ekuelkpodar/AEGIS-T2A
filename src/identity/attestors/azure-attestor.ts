@@ -6,7 +6,6 @@
  */
 
 import { createSPIFFEId } from '../spiffe.js';
-import { logger } from '../../core/logger.js';
 import type { WorkloadAttestor, AttestationResult } from './workload-attestation.js';
 
 export class AzureAttestor implements WorkloadAttestor {

@@ -14,7 +14,6 @@
  */
 
 import { componentLogger } from '../core/logger.js';
-import type { RiskLevel } from '../core/types.js';
 
 const logger = componentLogger('bayesian-confidence');
 

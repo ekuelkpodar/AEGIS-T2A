@@ -224,7 +224,7 @@ export class NodeAttestationService {
    * Attest bare-metal node via TPM (Keylime integration)
    */
   async attestBaremetalNode(
-    keylimeAgentUrl: string = 'http://localhost:9002'
+    _keylimeAgentUrl: string = 'http://localhost:9002'
   ): Promise<BaremetalTPMAttestation | null> {
     try {
       logger.debug('Attempting bare-metal TPM attestation via Keylime');

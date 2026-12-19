@@ -337,7 +337,7 @@ export class SetupWizard {
         };
         break;
 
-      case 'onprem':
+      case 'onprem': {
         const onpremType = await this.promptSelect('On-prem type:', [
           'SSH (Remote server)',
           'Kubernetes',
@@ -364,6 +364,7 @@ export class SetupWizard {
           this.config.cloud.onprem.username = await this.prompt('SSH Username');
         }
         break;
+      }
     }
 
     // Test connection
@@ -593,11 +594,12 @@ export class SetupWizard {
   private async testLLMConnection(): Promise<boolean> {
     try {
       switch (this.config.llm?.provider) {
-        case 'ollama':
+        case 'ollama': {
           const response = await fetch(
             `${this.config.llm.baseUrl}/api/tags`
           );
           return response.ok;
+        }
 
         case 'anthropic':
         case 'openai':

@@ -16,8 +16,8 @@ const logger = componentLogger('observability');
 let sdk: NodeSDK | null = null;
 
 const REDACTION_PATTERNS: Array<{ name: string; pattern: RegExp }> = [
-  { name: 'api_key', pattern: /(?:api[_-]?key|apikey|token)[=:]\s*['\"]?[\w-]{16,}['\"]?/gi },
-  { name: 'password', pattern: /(?:password|passwd|pwd)[=:]\s*['\"]?[^\s'\"]{8,}['\"]?/gi },
+  { name: 'api_key', pattern: /(?:api[_-]?key|apikey|token)[=:]\s*['"]?[\w-]{16,}['"]?/gi },
+  { name: 'password', pattern: /(?:password|passwd|pwd)[=:]\s*['"]?[^\s'"]{8,}['"]?/gi },
   { name: 'private_key', pattern: /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC )?PRIVATE KEY-----/g },
   { name: 'email', pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g },
 ];

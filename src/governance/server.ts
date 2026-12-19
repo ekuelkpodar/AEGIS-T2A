@@ -10,7 +10,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
-import { createTokenService, TokenService } from './token/TokenService';
+import { createTokenService } from './token/TokenService';
 import { PolicyEngine } from './policy/PolicyEngine';
 import { ApprovalService } from './approval/ApprovalService';
 import { AuditService, MemoryAuditBackend } from './audit/AuditService';

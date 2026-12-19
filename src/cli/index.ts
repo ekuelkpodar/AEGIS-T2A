@@ -179,7 +179,7 @@ program
       const workflowEngine = getWorkflowEngine();
 
       switch (action) {
-        case 'status':
+        case 'status': {
           if (!workflowId) {
             console.error('Workflow ID required');
             process.exit(1);
@@ -191,6 +191,7 @@ program
           }
           console.log(JSON.stringify(workflow, null, 2));
           break;
+        }
 
         case 'approve':
           if (!workflowId) {

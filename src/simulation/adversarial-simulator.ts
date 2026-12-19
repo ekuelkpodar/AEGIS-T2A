@@ -9,10 +9,9 @@ import { EventEmitter } from 'events';
 import {
   PlanManifest,
   PlanStep,
-  SimulationResult,
   RiskLevel,
 } from '../core/types.js';
-import { generateSimulationId, generateId } from '../core/ids.js';
+import { generateSimulationId } from '../core/ids.js';
 import { componentLogger } from '../core/logger.js';
 
 const logger = componentLogger('adversarial-simulator');
@@ -821,7 +820,7 @@ export class AdversarialSimulator extends EventEmitter {
     stepResults: StepIterationResult[],
     failures: InjectedFailure[],
     completedCount: number,
-    failedCount: number
+    _failedCount: number
   ): number {
     let score = 0;
 
@@ -1243,7 +1242,7 @@ export class AdversarialSimulator extends EventEmitter {
     plan: PlanManifest,
     statistics: SimulationStatistics,
     failureAnalysis: FailureAnalysis,
-    resilience: ResilienceAssessment
+    _resilience: ResilienceAssessment
   ): AdversarialRecommendation[] {
     const recommendations: AdversarialRecommendation[] = [];
 
@@ -1357,7 +1356,7 @@ export class AdversarialSimulator extends EventEmitter {
   private assessRisk(
     statistics: SimulationStatistics,
     failureAnalysis: FailureAnalysis,
-    resilience: ResilienceAssessment
+    _resilience: ResilienceAssessment
   ): AdversarialRiskAssessment {
     // Determine worst case risk level
     let worstCaseRisk: RiskLevel;

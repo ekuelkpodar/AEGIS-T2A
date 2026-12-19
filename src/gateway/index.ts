@@ -15,7 +15,6 @@ import {
   PolicyContext,
 } from './policy-engine.js';
 import { getPromptInjectionDetector, ThreatLevel } from '../security/prompt-injection-detector.js';
-import { getLLMGuardrails } from '../security/llm-guardrails.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
 

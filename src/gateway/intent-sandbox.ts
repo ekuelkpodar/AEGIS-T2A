@@ -170,6 +170,7 @@ export const defaultSandboxConfig: SandboxConfig = {
       id: 'ldap-injection',
       name: 'LDAP Injection',
       description: 'Potential LDAP injection attempt detected',
+      // eslint-disable-next-line no-control-regex -- NUL is an LDAP filter-injection character
       pattern: /[()\\*\x00]|\\\x2a|\x5c\x28|\x5c\x29/g,
       severity: 'high',
       category: 'injection',

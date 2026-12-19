@@ -232,7 +232,7 @@ const DEFAULT_PATTERNS: DLPPattern[] = [
     id: 'pii-dob',
     name: 'Date of Birth',
     description: 'Detects dates that may be DOB',
-    pattern: /\b(?:0?[1-9]|1[0-2])[\/\-](?:0?[1-9]|[12]\d|3[01])[\/\-](?:19|20)\d{2}\b/g,
+    pattern: /\b(?:0?[1-9]|1[0-2])[/-](?:0?[1-9]|[12]\d|3[01])[/-](?:19|20)\d{2}\b/g,
     data_type: 'pii_dob',
     classification: 'confidential',
     confidence: 0.7,
@@ -953,7 +953,7 @@ export class DLPFilter extends EventEmitter {
       case 'mask':
         return '*'.repeat(Math.min(value.length, 8));
 
-      case 'hash':
+      case 'hash': {
         // Simple hash for demonstration
         let hash = 0;
         for (let i = 0; i < value.length; i++) {
@@ -962,6 +962,7 @@ export class DLPFilter extends EventEmitter {
           hash = hash & hash;
         }
         return `[HASH:${Math.abs(hash).toString(16).slice(0, 8)}]`;
+      }
 
       case 'token':
         return this.config.redaction_token_format.replace('{type}', dataType);

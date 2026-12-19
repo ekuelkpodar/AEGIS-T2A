@@ -283,7 +283,7 @@ export class AuditLedger {
     eventsChecked: number;
   }> {
     const errors: string[] = [];
-    let sql = 'SELECT * FROM audit_events ORDER BY timestamp ASC';
+    const sql = 'SELECT * FROM audit_events ORDER BY timestamp ASC';
 
     const rows = queryAll<{
       event_id: string;

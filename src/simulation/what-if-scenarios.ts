@@ -17,7 +17,7 @@
 import { EventEmitter } from 'events';
 import { componentLogger } from '../core/logger.js';
 import { generateId } from '../core/ids.js';
-import type { PlanManifest, PlanStep } from '../core/types.js';
+import type { PlanManifest } from '../core/types.js';
 import { getShadowExecutor } from './shadow-executor.js';
 
 const logger = componentLogger('what-if-scenarios');
