@@ -123,6 +123,48 @@ describe('TokenService', () => {
       expect(refreshed.access_token).toBeDefined();
       expect(refreshed.access_token).not.toBe(response.access_token);
     });
+
+    // Regression: refresh used to re-issue every token as role 'operator'
+    // with scopes ['*'], so refreshing escalated any token's privileges.
+    it('keeps the original role and scopes when refreshing', async () => {
+      const response = await tokenService.issueToken({
+        agent_id: 'agent-ro',
+        tenant_id: 'tenant-1',
+        role: 'readonly',
+        scopes: ['reports:read'],
+        session_id: 'sess-1',
+      });
+
+      const refreshed = await tokenService.refreshAccessToken(response.refresh_token!);
+      const result = await tokenService.validateToken(refreshed.access_token);
+
+      expect(result.valid).toBe(true);
+      expect(result.identity?.agent_id).toBe('agent-ro');
+      expect(result.identity?.role).toBe('readonly');
+      expect(result.identity?.scopes).toEqual(['reports:read']);
+      expect(result.identity?.session_id).toBe('sess-1');
+    });
+
+    it('does not take claims from a different token of the same agent', async () => {
+      const limited = await tokenService.issueToken({
+        agent_id: 'agent-2',
+        tenant_id: 'tenant-1',
+        role: 'readonly',
+        scopes: ['reports:read'],
+      });
+      await tokenService.issueToken({
+        agent_id: 'agent-2',
+        tenant_id: 'tenant-1',
+        role: 'operator',
+        scopes: ['*'],
+      });
+
+      const refreshed = await tokenService.refreshAccessToken(limited.refresh_token!);
+      const result = await tokenService.validateToken(refreshed.access_token);
+
+      expect(result.identity?.role).toBe('readonly');
+      expect(result.identity?.scopes).toEqual(['reports:read']);
+    });
   });
 });
 

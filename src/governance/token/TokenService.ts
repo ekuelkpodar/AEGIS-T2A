@@ -50,7 +50,22 @@ export class TokenService extends EventEmitter {
   private config: TokenServiceConfig;
   private revokedTokens: Map<string, { revokedAt: Date; reason: string }> = new Map();
   private tokenMetadata: Map<string, TokenMetadata> = new Map();
-  private refreshTokens: Map<string, { agentId: string; expiresAt: Date }> = new Map();
+  /**
+   * Refresh-token records, keyed by refresh jti. Each holds the claims of the
+   * access token it was issued with, so a refresh re-issues exactly those
+   * claims and never widens them.
+   */
+  private refreshTokens: Map<
+    string,
+    {
+      agentId: string;
+      tenantId: string;
+      role: TokenRequest['role'];
+      scopes: TokenRequest['scopes'];
+      sessionId?: string;
+      expiresAt: Date;
+    }
+  > = new Map();
 
   constructor(config: TokenServiceConfig, privateKey: string, publicKey: string) {
     super();
@@ -167,6 +182,10 @@ export class TokenService extends EventEmitter {
 
     this.refreshTokens.set(refreshJti, {
       agentId: request.agent_id,
+      tenantId: request.tenant_id,
+      role: request.role,
+      scopes: [...request.scopes],
+      sessionId: request.session_id,
       expiresAt: new Date(refreshExp * 1000),
     });
 
@@ -290,22 +309,19 @@ export class TokenService extends EventEmitter {
         throw new TokenError('Refresh token expired or invalid', 'REFRESH_EXPIRED');
       }
 
-      // Find the original token metadata to get role and scopes
-      let originalMetadata: TokenMetadata | undefined;
-      for (const [_, metadata] of this.tokenMetadata) {
-        if (metadata.agent_id === decoded.agent_id && !metadata.revoked) {
-          originalMetadata = metadata;
-          break;
-        }
+      if (stored.agentId !== decoded.agent_id || stored.tenantId !== decoded.tenant_id) {
+        throw new TokenError('Refresh token does not match its record', 'REFRESH_FAILED');
       }
 
-      // Issue new token with same claims
-      // In production, you'd look up the agent's current role/scopes from a database
+      // Re-issue the claims this refresh token was minted with. (Previously
+      // every refresh returned role 'operator' with scopes ['*'], so any
+      // token could be escalated by refreshing it.)
       return this.issueToken({
-        agent_id: decoded.agent_id,
-        tenant_id: decoded.tenant_id,
-        role: 'operator', // Would be looked up in production
-        scopes: ['*'], // Would be looked up in production
+        agent_id: stored.agentId,
+        tenant_id: stored.tenantId,
+        role: stored.role,
+        scopes: [...stored.scopes],
+        session_id: stored.sessionId,
       });
     } catch (error) {
       if (error instanceof TokenError) throw error;
