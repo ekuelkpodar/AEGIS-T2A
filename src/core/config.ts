@@ -70,7 +70,7 @@ const ConfigSchema = z.object({
   llmComplexModel: z.string().optional(),
   promptCacheEnabled: envBool(false),
   promptCacheTtlSeconds: z.coerce.number().int().positive().default(86400),
-  llmGuardrailsEnabled: z.coerce.boolean().default(true),
+  llmGuardrailsEnabled: envBool(true),
   featureFlagsJson: z.string().optional(),
 
   // Observability

@@ -42,6 +42,7 @@ describe('getConfig boolean env vars', () => {
     'PROMPT_CACHE_ENABLED',
     'SANDBOX_ENFORCE_EGRESS_ALLOWLIST',
     'SANDBOX_ALLOW_LOCALHOST',
+    'LLM_GUARDRAILS_ENABLED',
   ];
   const saved: Record<string, string | undefined> = {};
 
@@ -66,6 +67,7 @@ describe('getConfig boolean env vars', () => {
     expect(config.promptCacheEnabled).toBe(false);
     expect(config.sandboxEnforceEgressAllowlist).toBe(false);
     expect(config.sandboxAllowLocalhost).toBe(false);
+    expect(config.llmGuardrailsEnabled).toBe(false);
   });
 
   it('treats "true" as true', () => {
@@ -76,6 +78,12 @@ describe('getConfig boolean env vars', () => {
     expect(config.promptCacheEnabled).toBe(true);
     expect(config.sandboxEnforceEgressAllowlist).toBe(true);
     expect(config.sandboxAllowLocalhost).toBe(true);
+    expect(config.llmGuardrailsEnabled).toBe(true);
+  });
+
+  it('keeps LLM guardrails on by default when unset', () => {
+    for (const key of keys) delete process.env[key];
+    expect(getConfig().llmGuardrailsEnabled).toBe(true);
   });
 
   it('rejects an unrecognised value instead of guessing', () => {
