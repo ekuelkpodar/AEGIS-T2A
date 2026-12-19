@@ -8,20 +8,24 @@
 # - Budget and rate limit enforcement
 # - Parameter validation and sanitization
 # - Approval workflow triggers
+#
+# Every decision carries `policy_id` (this package) and `rule_id` (the rule
+# that decided it, "default-deny" when none matched). WS2 maps these ids to
+# framework controls. `matched_rule` repeats `rule_id` for existing clients.
 # ==============================================================================
 
 package aegis.authz
 
-import future.keywords.contains
-import future.keywords.if
-import future.keywords.in
+policy_id := "aegis.authz"
 
 # Default deny
 default decision := {
 	"allow": false,
 	"decision": "DENY",
 	"reason": "No matching policy rule found",
-	"matched_rule": null,
+	"matched_rule": "default-deny",
+	"policy_id": "aegis.authz",
+	"rule_id": "default-deny",
 }
 
 # ==============================================================================
@@ -244,11 +248,12 @@ candidate contains entry if {
 	}
 }
 
-# Highest-priority matching candidate wins; default deny when none match
-decision := result if {
+# Highest-priority matching candidate wins; default deny when none match.
+# Priorities are unique, so at most one candidate is selected and the rule
+# cannot raise eval_conflict_error (test_candidate_priorities_unique).
+decision := object.union(e.result, {"policy_id": policy_id, "rule_id": e.result.matched_rule}) if {
 	some e in candidate
 	e.priority == max([p | some c in candidate; p := c.priority])
-	result := e.result
 }
 
 # ==============================================================================
