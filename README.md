@@ -845,6 +845,11 @@ JWT_AUDIENCE=aegis-t2a
 CORS_ORIGINS=                             # comma-separated; empty = same origin only
 AEGIS_KEK_FILE=/run/secrets/aegis-kek   # 64 hex chars; then: npm run cli -- keys init
 
+# Tool egress: allowlist on by default; metadata/link-local always blocked
+SANDBOX_ALLOWED_DOMAINS=api.github.com,*.corp.example
+# The /build app builder is off unless enabled
+# FEATURE_FLAGS_JSON={"builder":true}
+
 # Enterprise Security (optional)
 MEMORY_ISOLATION_ENABLED=true
 RUNTIME_POLICY_ENFORCEMENT=true
