@@ -11,6 +11,34 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 // =============================================================================
+// Environment Parsing Helpers
+// =============================================================================
+
+const TRUE_VALUES = new Set(['true', '1', 'yes', 'on']);
+const FALSE_VALUES = new Set(['false', '0', 'no', 'off']);
+
+/**
+ * Boolean schema for environment variables.
+ *
+ * `z.coerce.boolean()` uses JavaScript truthiness, so the string "false"
+ * becomes `true`. This accepts true/false, 1/0, yes/no, on/off
+ * (case-insensitive, surrounding whitespace ignored), treats unset or empty
+ * values as the default, and rejects anything else.
+ */
+export function envBool(defaultValue: boolean) {
+  return z.preprocess((value) => {
+    if (value === undefined || value === null) return defaultValue;
+    if (typeof value === 'boolean') return value;
+    if (typeof value !== 'string') return value;
+    const normalized = value.trim().toLowerCase();
+    if (normalized === '') return defaultValue;
+    if (TRUE_VALUES.has(normalized)) return true;
+    if (FALSE_VALUES.has(normalized)) return false;
+    return value;
+  }, z.boolean({ invalid_type_error: 'Expected true/false, 1/0, yes/no or on/off' }));
+}
+
+// =============================================================================
 // Configuration Schema
 // =============================================================================
 
@@ -40,12 +68,12 @@ const ConfigSchema = z.object({
   llmFastModel: z.string().optional(),
   llmStandardModel: z.string().optional(),
   llmComplexModel: z.string().optional(),
-  promptCacheEnabled: z.coerce.boolean().default(false),
+  promptCacheEnabled: envBool(false),
   promptCacheTtlSeconds: z.coerce.number().int().positive().default(86400),
   featureFlagsJson: z.string().optional(),
 
   // Observability
-  otelEnabled: z.coerce.boolean().default(false),
+  otelEnabled: envBool(false),
   otelEndpoint: z.string().url().optional(),
   otelServiceName: z.string().default('aegis-t2a'),
 
@@ -57,7 +85,7 @@ const ConfigSchema = z.object({
   workflowCheckpointIntervalMs: z.coerce.number().int().positive().default(5000),
   workflowMaxRetries: z.coerce.number().int().min(0).default(3),
   workflowRetryBackoffMs: z.coerce.number().int().positive().default(1000),
-  temporalEnabled: z.coerce.boolean().default(false),
+  temporalEnabled: envBool(false),
   temporalAddress: z.string().default('localhost:7233'),
   temporalNamespace: z.string().default('default'),
   temporalTaskQueue: z.string().default('aegis-t2a'),
@@ -92,8 +120,8 @@ const ConfigSchema = z.object({
   zapierMcpTimeoutMs: z.coerce.number().int().positive().default(15000),
 
   // Sandbox
-  sandboxEnforceEgressAllowlist: z.coerce.boolean().default(false),
-  sandboxAllowLocalhost: z.coerce.boolean().default(false),
+  sandboxEnforceEgressAllowlist: envBool(false),
+  sandboxAllowLocalhost: envBool(false),
   sandboxAllowedDomains: z.array(z.string()).default([]),
   sandboxBlockedPaths: z.array(z.string()).default([]),
   sandboxReadOnlyPaths: z.array(z.string()).default([]),
