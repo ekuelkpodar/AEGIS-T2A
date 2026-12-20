@@ -63,8 +63,9 @@ describe('NIST SP 800-171 Rev. 2 catalog (WS2 M2)', () => {
     expect(getCatalog().getControl('nist-800-171-r2', '3.13.11')?.aliases).toEqual({ 'cmmc-l2': 'SC.L2-3.13.11' });
   });
 
+  const title = (id: string) => getCatalog().getControl('nist-800-171-r2', id)?.title;
+
   it('uses NIST requirement text as titles', () => {
-    const title = (id: string) => getCatalog().getControl('nist-800-171-r2', id)?.title;
     expect(title('3.1.1')).toBe(
       'Limit system access to authorized users, processes acting on behalf of authorized users, and devices (including other systems).'
     );
@@ -72,6 +73,13 @@ describe('NIST SP 800-171 Rev. 2 catalog (WS2 M2)', () => {
     expect(title('3.13.11')).toBe('Employ FIPS-validated cryptography when used to protect the confidentiality of CUI.');
     expect(title('3.14.7')).toBe('Identify unauthorized use of organizational systems.');
     for (const c of requirements) expect(c.title).not.toMatch(/\s{2}|^\s|\s$/);
+  });
+
+  it('drops the publication\'s footnote markers from titles', () => {
+    for (const c of requirements) expect(c.title, c.id).not.toMatch(/\[\d+\]|\.\s*\.$/);
+    expect(title('3.1.19')).toBe('Encrypt CUI on mobile devices and mobile computing platforms.');
+    expect(title('3.5.3')).toMatch(/for network access to non-privileged accounts\.$/);
+    expect(title('3.7.1')).toBe('Perform maintenance on organizational systems.');
   });
 
   it('is exactly what the generator builds from the committed NIST spreadsheet', () => {
