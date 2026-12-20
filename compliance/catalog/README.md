@@ -6,6 +6,11 @@ This directory holds data only. `src/compliance/catalog.ts` loads it, and `npm r
 - `schema/mapping.schema.json`: maps a policy decision (`policy_id` / `rule_id`) to controls.
 - `frameworks/<id>.json`: one file per framework, as published. Controls use the publisher's identifiers and titles, and `source` records the document, URL and publication date.
 - `mappings/<id>.json`: AEGIS policy-to-control mappings.
+- `sources/`: copies of the publishers' machine-readable files that frameworks are generated from. Generators live in `scripts/catalog/`, and a test checks that each generator rebuilds its framework file byte for byte.
+
+| Framework file | Source | Generator |
+|---|---|---|
+| `nist-800-171-r2.json` | NIST SP 800-171 Rev. 2 Security Requirements Spreadsheet (`sources/sp800-171r2-security-reqs.xlsx`, dated March 31, 2022) | `scripts/catalog/build_nist_800_171r2.py` |
 
 Every mapping states its coverage as `implements` (AEGIS enforces it), `supports` (AEGIS produces evidence toward it) or `partial`, with a written rationale. The catalog never claims a control is met; that judgement belongs to the assessor.
 
