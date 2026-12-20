@@ -4,7 +4,7 @@
  * Centralized ID generation for consistent identifiers across the system.
  */
 
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'node:crypto';
 import { nanoid } from 'nanoid';
 import { sha256 } from './crypto.js';
 
@@ -13,8 +13,13 @@ import { sha256 } from './crypto.js';
 // =============================================================================
 
 /**
- * Generate a new UUID v4
+ * Generate a new UUID v4 (RFC 4122, lowercase). Uses Node's built-in
+ * crypto.randomUUID, which draws from the CSPRNG; no third-party package.
  */
+function uuidv4(): string {
+  return randomUUID();
+}
+
 export function generateId(): string {
   return uuidv4();
 }

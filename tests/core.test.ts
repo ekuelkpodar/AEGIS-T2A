@@ -9,8 +9,13 @@ import {
   generatePlanId,
   generateStepId,
   generateWorkflowId,
+  generateSimulationId,
+  generateApprovalId,
+  generateEventId,
+  generateCredentialId,
   generateIdempotencyKey,
   isValidUuid,
+  isValidPrefixedId,
 } from '../src/core/ids.js';
 import {
   sha256,
@@ -45,6 +50,31 @@ describe('ID Generation', () => {
     expect(intentId).toMatch(/^int_/);
     expect(planId).toMatch(/^pln_/);
     expect(workflowId).toMatch(/^wfl_/);
+  });
+
+  it('generates lowercase RFC 4122 v4 UUIDs, unique across many calls', () => {
+    const ids = Array.from({ length: 1000 }, () => generateId());
+    for (const id of ids) {
+      expect(isValidUuid(id)).toBe(true);
+      expect(id).toBe(id.toLowerCase());
+    }
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('gives every prefixed generator a valid prefixed v4 UUID', () => {
+    const generators = [
+      generateIntentId,
+      generatePlanId,
+      generateStepId,
+      generateWorkflowId,
+      generateSimulationId,
+      generateApprovalId,
+      generateEventId,
+      generateCredentialId,
+    ];
+    for (const generate of generators) {
+      expect(isValidPrefixedId(generate())).toBe(true);
+    }
   });
 
   it('generates deterministic idempotency keys', () => {
