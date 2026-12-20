@@ -18,6 +18,8 @@ export interface LLMMessage {
 
 export interface LLMCompletionOptions {
   messages: LLMMessage[];
+  /** Override the provider's configured model for this call (e.g. a fast or complex tier). */
+  model?: string;
   maxTokens?: number;
   temperature?: number;
   topP?: number;
@@ -68,7 +70,7 @@ export class GeminiProvider implements LLMProvider {
     const systemMessage = options.messages.find(m => m.role === 'system');
     const otherMessages = options.messages.filter(m => m.role !== 'system');
 
-    const response = await fetch(`${this.baseUrl}/models/${this.model}:generateContent?key=${this.apiKey}`, {
+    const response = await fetch(`${this.baseUrl}/models/${options.model ?? this.model}:generateContent?key=${this.apiKey}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -110,7 +112,7 @@ export class GeminiProvider implements LLMProvider {
         inputTokens: data.usageMetadata?.promptTokenCount || 0,
         outputTokens: data.usageMetadata?.candidatesTokenCount || 0,
       },
-      model: data.model || this.model,
+      model: data.model || options.model || this.model,
       finishReason: data.candidates?.[0]?.finishReason,
     };
   }
@@ -156,7 +158,7 @@ export class AnthropicProvider implements LLMProvider {
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
-        model: this.model,
+        model: options.model ?? this.model,
         max_tokens: options.maxTokens || 4096,
         temperature: options.temperature,
         top_p: options.topP,
@@ -229,7 +231,7 @@ export class OpenAIProvider implements LLMProvider {
         'Authorization': `Bearer ${this.apiKey}`,
       },
       body: JSON.stringify({
-        model: this.model,
+        model: options.model ?? this.model,
         max_tokens: options.maxTokens || 4096,
         temperature: options.temperature,
         top_p: options.topP,
@@ -302,7 +304,7 @@ export class OpenRouterProvider implements LLMProvider {
         'X-Title': 'AEGIS-T2A',
       },
       body: JSON.stringify({
-        model: this.model,
+        model: options.model ?? this.model,
         max_tokens: options.maxTokens || 4096,
         temperature: options.temperature,
         top_p: options.topP,
@@ -405,7 +407,7 @@ export class OllamaProvider implements LLMProvider {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: this.model,
+        model: options.model ?? this.model,
         messages: [
           ...(systemMessage ? [{ role: 'system', content: systemMessage.content }] : []),
           ...otherMessages.map(m => ({
