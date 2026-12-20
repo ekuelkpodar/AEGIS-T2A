@@ -13,6 +13,7 @@ from functools import wraps
 import jwt
 from fastapi import Request, HTTPException, Security
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
@@ -113,11 +114,17 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 request.state.agent_identity = None
                 logger.debug(f"Unauthenticated request to {request.url.path}")
 
-        except HTTPException:
-            raise
+        except HTTPException as e:
+            # Raised here, outside the routers, an HTTPException would reach the
+            # app's generic handler and become a 500; answer it directly.
+            return JSONResponse(
+                status_code=e.status_code,
+                content={"detail": e.detail},
+                headers={"WWW-Authenticate": "Bearer"} if e.status_code == 401 else None,
+            )
         except Exception as e:
             logger.error(f"Authentication error: {e}")
-            raise HTTPException(status_code=401, detail="Authentication failed")
+            return JSONResponse(status_code=401, content={"detail": "Authentication failed"})
 
         return await call_next(request)
 
@@ -144,6 +151,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
     async def _verify_jwt(self, token: str) -> AgentIdentity:
         """Verify JWT token and extract identity."""
+        if not self.settings.auth.jwt_secret:
+            # An empty HMAC key would let anyone sign tokens.
+            raise HTTPException(status_code=401, detail="JWT verification is not configured")
         try:
             # Decode without verification first to get header
             header = jwt.get_unverified_header(token)
@@ -335,6 +345,8 @@ def create_agent_token(
     when agents need to authenticate to other services.
     """
     settings = settings or get_settings()
+    if not settings.auth.jwt_secret:
+        raise ValueError("AEGIS_AUTH__JWT_SECRET is not set; refusing to sign a token with an empty key")
     ttl = ttl_seconds or settings.auth.jwt_expiry_seconds
 
     now = datetime.now(timezone.utc)
