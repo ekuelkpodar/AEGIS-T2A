@@ -28,20 +28,12 @@ npm start
 
 ### Enterprise Control Plane (Optional)
 
-For enterprise deployments with advanced governance requirements:
+Only the identity service (agent registration and Vault PKI) is maintained. The other Python services are deprecated (F11), and the TypeScript app covers what they did.
 
 ```bash
-# Start the enterprise control plane
 cd controlplane
-docker-compose up -d
-
-# Services available at:
-# - Identity Service: http://localhost:8000
-# - Event Store: http://localhost:8001
-# - Policy Engine: http://localhost:8002
-# - Autonomy Manager: http://localhost:8003
-# - Approval System: http://localhost:8004
-# - Universal Automation Platform: http://localhost:8005
+export AEGIS_AUTH__JWT_SECRET="$(openssl rand -hex 32)"
+docker compose up -d   # postgres, vault, identity service (http://localhost:8000)
 ```
 
 See [controlplane/README.md](./controlplane/README.md) for full documentation.
@@ -122,9 +114,7 @@ Capabilities are grouped by how they are actually delivered today — **in the a
 
 ### 🐳 Available via the optional control-plane stack
 
-`controlplane/docker-compose.yml` stands up the enterprise services as real containers. The main app degrades gracefully when they are absent:
-
-- **OPA** (policy decision point), **PostgreSQL** (control-plane state), **HashiCorp Vault** in dev mode (secrets/PKI), **MinIO** (S3-compatible event-store archival), plus identity, event-store, policy-engine, autonomy-manager, and approval services. A SPIRE server deployment manifest is provided for Kubernetes (`controlplane/spire/`).
+`controlplane/docker-compose.yml` starts **PostgreSQL**, **HashiCorp Vault** in dev mode (PKI) and the **identity service** by default. The main app does not need them. The deprecated services (OPA, MinIO, event-store, policy-engine, autonomy-manager, approval, automation) start only with `--profile deprecated`. Four of them cannot start, because their models fail to import. A SPIRE server deployment manifest is provided for Kubernetes (`controlplane/spire/`).
 
 ### 📋 Specified, not yet wired
 
@@ -313,7 +303,7 @@ AEGIS-T2A implements defense-in-depth security across every layer:
 
 ### Enterprise Control Plane (Optional)
 
-For organizations requiring advanced governance:
+For organizations requiring advanced governance. Only the identity service is maintained; the rest are deprecated (F11, see [controlplane/README.md](./controlplane/README.md)):
 
 | Component | Capability | Benefit |
 |-----------|-----------|---------|
