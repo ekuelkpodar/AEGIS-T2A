@@ -85,17 +85,17 @@ Order: ~~F1~~ → ~~F2~~ → ~~F3~~ → ~~F4~~ → ~~F5~~ → ~~F14~~ → ~~F6~~
 compliance/catalog/
   schema/framework.schema.json   # one schema for all frameworks
   schema/mapping.schema.json
-  frameworks/nist-800-171-r2.yaml      # CMMC L2 basis
-  frameworks/nist-ai-rmf-1.0.yaml
-  frameworks/owasp-llm-top10-2025.yaml
-  mappings/aegis-policies.yaml   # policy_id/rule_id → control IDs + coverage
+  frameworks/nist-800-171-r2.json      # CMMC L2 basis
+  frameworks/nist-ai-rmf-1.0.json
+  frameworks/owasp-llm-top10-2025.json
+  mappings/aegis-policies.json   # policy_id/rule_id → control IDs + coverage
 ```
 
 Mappings state honest coverage (D5 default): `implements` (AEGIS enforces it), `supports` (AEGIS produces evidence toward it), and `partial`, each with a written rationale. The catalog **never claims a control is "met"**; that judgement belongs to the assessor.
 
 | ID | Task | Acceptance criteria |
 |---|---|---|
-| **M1** 🔌 | Catalog schemas + loader + CI validation | JSON Schemas for framework and mapping files. Loader at `src/compliance/catalog.ts` with typed accessors (`getControl(fw,id)`, `controlsFor(policyId, ruleId)`). Loaded once and frozen. CI fails on schema violations, duplicate IDs or dangling references. 🔌 `yaml` parser (alternative: JSON-only files, no dependency). |
+| ~~**M1**~~ ✅ | Catalog schemas + loader + CI validation | JSON Schemas for framework and mapping files. Loader at `src/compliance/catalog.ts` with typed accessors (`getControl(fw,id)`, `controlsFor(policyId, ruleId)`). Loaded once and frozen. CI fails on schema violations, duplicate IDs or dangling references. 🔌 `yaml` parser (alternative: JSON-only files, no dependency). |
 | **M2** | NIST SP 800-171 Rev 2 catalog | All 110 security requirements across 14 families, each with its 800-171 ID (`3.1.1`), CMMC L2 practice ID (`AC.L2-3.1.1`), title and family. A test asserts the count is 110 and that every family's count matches the publication. Source and version are recorded in the file header. Text is the official requirement title only, with no paraphrased obligations. |
 | **M3** | NIST AI RMF 1.0 catalog | Functions GOVERN, MAP, MEASURE, MANAGE with categories and subcategories using canonical IDs (`GOVERN 1.1`, `MAP 2.3` …). A test asserts the subcategory counts per function match AI RMF 1.0. |
 | **M4** | OWASP Top 10 for LLM Applications 2025 catalog | LLM01–LLM10 (2025 titles). A test asserts the 2025 numbering, e.g. LLM06 = Excessive Agency and LLM07 = System Prompt Leakage, so 2023 numbering can't regress. |
@@ -224,6 +224,22 @@ F1–F5 are done and `roadmap-improvements` is merged: 403/403 tests pass (from 
 In `docs/`: "Build PASSING" is marked historical and unverified, the mapper's "16+ controls" is corrected, and the tamper sections of `docs/constraints/` say they are not yet met.
 
 Found, not fixed (WS1 E1): **`verifyChain` does not detect tampering.** It checks only that each `previous_event_hash` matches the previous event's hash. That hash is `chainHash(previous_event_hash, signature)`, and signatures and content are never re-verified. Measured on a scratch ledger of 3 events: editing the middle event's `actor_id` and `action` in SQLite gave `valid: true`, and deleting the last event gave `valid: true` with `eventsChecked: 2`. TS: 630 pass, 2 skip; tsc 0; lint 0 errors; Rego 101/101 (100% coverage); Python 24/24. Next is **F17**, which is gated, then the workstreams.
+
+WS2 M1 is done. The user's choices (2026-12-20):
+- Catalog files are JSON with no new dependency. A small checker (`src/compliance/schema-check.ts`) reads the schema files themselves and refuses any keyword it does not implement, so the schemas stay the single source of truth.
+- The OWASP LLM catalog uses the 2025 edition now. 2026 becomes a second catalog once it has a dated document: on 2026-12-20, genai.owasp.org listed a renumbered 2026 list with no status or date, and its download still pointed at the 2025 PDF.
+- The license is decided later.
+
+What M1 delivers:
+- `compliance/catalog/schema/{framework,mapping}.schema.json`.
+- `src/compliance/catalog.ts`: `loadCatalog(dir)`, the cached `getCatalog()`, and `getFramework`, `getControl` and `controlsFor(policyId, ruleId)`, which returns each control with its title. The result is deeply frozen.
+- `npm run catalog:validate` (`aegis catalog validate [--dir]`), run in CI.
+- Loading collects every problem and throws them together: schema violations with file and JSON path, an id that differs from the file name, duplicate framework, control, alias or `policy_id`/`rule_id` mapping (across files too), a control listed twice in one mapping, an unknown parent or a parent cycle, a mapping to an unknown framework or control, a coverage other than implements/supports/partial, a rationale under 20 characters, non-JSON files and invalid JSON.
+- The repository catalog holds no frameworks yet (M2–M4) and an empty `aegis-policies` mapping set (M5).
+
+Found, not fixed: `npm run db:migrate` points at `src/scripts/migrate.ts`, which does not exist.
+
+TS: 648 pass, 2 skip; tsc 0; lint 0 errors; Rego 101/101; Python 24/24. Next is **M2** (NIST SP 800-171 Rev 2).
 
 Found during F3–F7, still open:
 - **Temporal (fix with A5):** `startTemporalWorkflow` sets custom search attributes (`intent_id`, `plan_id`, `risk_level`, `tenant_id`, `cost_estimate`) that must be registered on the namespace or the start is rejected, and `tenant_id` is derived as `intentId.split('-')[0]`, which yields `int_<first uuid group>`, not a tenant.
