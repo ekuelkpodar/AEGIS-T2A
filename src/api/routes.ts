@@ -137,7 +137,7 @@ export function createRouter(auth: AuthSettings): Router {
     try {
       const health = await getIdentitySystemHealth();
       res.json(health);
-    } catch (error) {
+    } catch {
       res.status(500).json({
         status: 'unhealthy',
         error: 'Failed to get identity system health',
@@ -1733,7 +1733,7 @@ export function createRouter(auth: AuthSettings): Router {
         build.port = port;
         build.url = `http://localhost:${port}`;
         build.logs.push(`Container started on port ${port}`);
-      } catch (runError: unknown) {
+      } catch {
         // If Docker fails, create a simple static server
         build.logs.push('Docker not available, falling back to simple server...');
 

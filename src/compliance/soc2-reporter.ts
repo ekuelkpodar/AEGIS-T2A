@@ -160,7 +160,7 @@ export class SOC2Reporter {
       if (stats.totalEvents === 0) {
         gaps.push('No audit events recorded during review period');
       }
-    } catch (error) {
+    } catch {
       gaps.push('Unable to verify audit logging (Event store unavailable)');
     }
 
@@ -278,7 +278,7 @@ export class SOC2Reporter {
       } else {
         gaps.push('Audit chain verification failed');
       }
-    } catch (error) {
+    } catch {
       gaps.push('Unable to verify audit chain integrity');
     }
 

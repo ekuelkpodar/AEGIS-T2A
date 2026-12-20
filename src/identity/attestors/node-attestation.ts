@@ -395,7 +395,7 @@ export class NodeAttestationService {
           reject(new Error('Request timeout'));
         });
       });
-    } catch (error) {
+    } catch {
       return null;
     }
   }

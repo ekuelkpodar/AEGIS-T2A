@@ -62,7 +62,7 @@ export function createGovernanceRoutes(
         policy_bundles: policyStats.bundles,
         opa_available: policyStats.opaAvailable,
       });
-    } catch (error) {
+    } catch {
       res.status(503).json({ ready: false, error: 'Service not ready' });
     }
   });
