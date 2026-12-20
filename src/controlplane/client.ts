@@ -6,6 +6,9 @@
  */
 
 import { logger } from '../core/logger.js';
+import { guardedFetch } from '../core/offline.js';
+
+const outboundFetch = guardedFetch('Control plane request');
 
 export interface ControlPlaneConfig {
   baseUrl: string;
@@ -100,7 +103,7 @@ export class ControlPlaneClient {
       const timeoutId = setTimeout(() => controller.abort(), this.config.timeout);
 
       try {
-        const response = await fetch(url, {
+        const response = await outboundFetch(url, {
           method,
           headers,
           body: body ? JSON.stringify(body) : undefined,

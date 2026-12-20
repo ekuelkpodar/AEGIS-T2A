@@ -26,6 +26,7 @@ const KEYS = [
   'TEMPORAL_ENABLED',
   'TEMPORAL_ADDRESS',
   'SANDBOX_ALLOWED_DOMAINS',
+  'SANDBOX_ENFORCE_EGRESS_ALLOWLIST',
 ];
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 
@@ -130,6 +131,11 @@ describe('networkConfigProblems', () => {
     // Without offline mode a SaaS provider is still allowed.
     const saas = withEnv({ AEGIS_ALLOWED_HOSTS: 'opa.corp.mil', LLM_PROVIDER: 'anthropic', OPA_URL: 'http://opa.corp.mil' });
     expect(networkConfigProblems(saas)).toEqual([]);
+  });
+
+  it('refuses disabling the tool egress allowlist offline', () => {
+    const c = withEnv({ AEGIS_OFFLINE: 'true', LLM_PROVIDER: 'ollama', SANDBOX_ENFORCE_EGRESS_ALLOWLIST: 'false' });
+    expect(networkConfigProblems(c)).toEqual([expect.stringContaining('SANDBOX_ENFORCE_EGRESS_ALLOWLIST=false')]);
   });
 
   it('requires sandbox domains to be covered, wildcards by a wildcard', () => {

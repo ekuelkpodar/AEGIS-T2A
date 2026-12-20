@@ -21,6 +21,9 @@ import {
 import { getIntegrationHealth } from './health.js';
 import { getIntegrationRateLimiter } from './rate-limiter.js';
 import { getIntegrationCircuitBreaker } from './circuit-breaker.js';
+import { guardedFetch } from '../core/offline.js';
+
+const outboundFetch = guardedFetch('Zapier MCP request');
 
 const logger = componentLogger('integrations');
 
@@ -177,7 +180,7 @@ export class ZapierMcpClient {
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
-      const response = await fetch(`${this.endpoint}/v1/mcp/actions/execute`, {
+      const response = await outboundFetch(`${this.endpoint}/v1/mcp/actions/execute`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

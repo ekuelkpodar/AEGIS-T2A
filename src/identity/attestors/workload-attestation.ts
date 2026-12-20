@@ -17,6 +17,7 @@
 import { SPIFFEId, createSPIFFEId } from '../spiffe.js';
 import { logger } from '../../core/logger.js';
 import { randomUUID } from 'crypto';
+import { isOffline } from '../../core/offline.js';
 
 /**
  * Attestation result
@@ -138,7 +139,11 @@ export async function initializeWorkloadAttestation(): Promise<AttestationResult
     logger.debug('Unix attestor not available');
   }
 
-  // Cloud attestors
+  // Cloud attestors probe instance metadata services; never offline (F12).
+  if (isOffline()) {
+    logger.info('Offline mode: cloud metadata attestors not registered');
+    return await manager.attest();
+  }
   try {
     const { AWSAttestor } = await import('./aws-attestor.js');
     manager.registerAttestor(new AWSAttestor());

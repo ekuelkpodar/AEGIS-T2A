@@ -7,6 +7,9 @@
 import * as readline from 'readline';
 import * as fs from 'fs';
 import * as path from 'path';
+import { guardedFetch } from '../core/offline.js';
+
+const outboundFetch = guardedFetch('Setup wizard API check');
 
 // =============================================================================
 // Types
@@ -595,7 +598,7 @@ export class SetupWizard {
     try {
       switch (this.config.llm?.provider) {
         case 'ollama': {
-          const response = await fetch(
+          const response = await outboundFetch(
             `${this.config.llm.baseUrl}/api/tags`
           );
           return response.ok;

@@ -7,11 +7,13 @@
 
 import { createSPIFFEId } from '../spiffe.js';
 import type { WorkloadAttestor, AttestationResult } from './workload-attestation.js';
+import { isOffline } from '../../core/offline.js';
 
 export class AWSAttestor implements WorkloadAttestor {
   name = 'aws';
 
   async canAttest(): Promise<boolean> {
+    if (isOffline()) return false; // no metadata probes offline (F12)
     try {
       const response = await fetch(
         'http://169.254.169.254/latest/meta-data/instance-id',

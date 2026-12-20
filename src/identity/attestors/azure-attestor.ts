@@ -7,11 +7,13 @@
 
 import { createSPIFFEId } from '../spiffe.js';
 import type { WorkloadAttestor, AttestationResult } from './workload-attestation.js';
+import { isOffline } from '../../core/offline.js';
 
 export class AzureAttestor implements WorkloadAttestor {
   name = 'azure';
 
   async canAttest(): Promise<boolean> {
+    if (isOffline()) return false; // no metadata probes offline (F12)
     try {
       const response = await fetch(
         'http://169.254.169.254/metadata/instance?api-version=2021-02-01',

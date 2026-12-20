@@ -12,6 +12,7 @@
 
 import https from 'https';
 import { logger } from '../../core/logger.js';
+import { isOffline } from '../../core/offline.js';
 
 export interface NodeAttestation {
   cloudProvider: 'aws' | 'azure' | 'gcp' | 'baremetal';
@@ -247,6 +248,10 @@ export class NodeAttestationService {
    * Auto-detect and attest current node
    */
   async attestCurrentNode(): Promise<NodeAttestation | null> {
+    if (isOffline()) {
+      logger.info('Offline mode: skipping cloud node attestation');
+      return null;
+    }
     // Try AWS first
     const awsAttestation = await this.attestAWSNode();
     if (awsAttestation) {

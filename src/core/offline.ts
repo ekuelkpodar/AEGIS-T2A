@@ -22,6 +22,17 @@ export class OfflineModeError extends Error {
   }
 }
 
+export class HostNotAllowedError extends Error {
+  readonly feature: string;
+  readonly host: string;
+  constructor(feature: string, host: string) {
+    super(`${feature} to ${host} refused: not loopback or in AEGIS_ALLOWED_HOSTS`);
+    this.name = 'HostNotAllowedError';
+    this.feature = feature;
+    this.host = host;
+  }
+}
+
 export interface ConfiguredUrl {
   setting: string;
   value: string;
@@ -65,6 +76,16 @@ export function hostMatches(host: string, entry: string): boolean {
 
 export function isHostAllowed(host: string, config: Config = getConfig()): boolean {
   return isLoopbackHost(host) || config.allowedHosts.some((entry) => hostMatches(host, entry));
+}
+
+/**
+ * Throw HostNotAllowedError for a URL outside the allowlist, when offline mode
+ * or AEGIS_ALLOWED_HOSTS is on. Call it right before a connection is made.
+ */
+export function assertHostAllowed(url: string, feature: string, config: Config = getConfig()): void {
+  if (!allowlistEnforced(config)) return;
+  const host = hostOf(url);
+  if (!host || !isHostAllowed(host, config)) throw new HostNotAllowedError(feature, host ?? url);
 }
 
 /** Host of a URL, or of a bare `host:port` (Temporal's address). */
@@ -128,6 +149,9 @@ export function networkConfigProblems(config: Config = getConfig()): string[] {
     if (config.llmProvider === 'openai' && !config.openaiBaseUrl) {
       problems.push('LLM_PROVIDER=openai needs OPENAI_BASE_URL in offline mode (api.openai.com is not reachable)');
     }
+    if (!config.sandboxEnforceEgressAllowlist) {
+      problems.push('SANDBOX_ENFORCE_EGRESS_ALLOWLIST=false would let tools reach any host; offline mode needs it on');
+    }
     if (config.llmProvider === 'gemini' && !config.geminiBaseUrl) {
       problems.push('LLM_PROVIDER=gemini needs GEMINI_BASE_URL in offline mode (the public Gemini API is not reachable)');
     }
@@ -157,4 +181,23 @@ export function assertNetworkConfig(config: Config = getConfig()): void {
   if (problems.length > 0) {
     throw new Error(`Network configuration refused:\n  - ${problems.join('\n  - ')}`);
   }
+}
+
+type FetchInput = string | URL;
+
+/** fetch that refuses hosts outside the allowlist when it is enforced (F12). */
+export function guardedFetch(feature: string): (input: FetchInput, init?: RequestInit) => Promise<Response> {
+  return async (input, init) => {
+    assertHostAllowed(typeof input === 'string' ? input : input.href, feature);
+    return fetch(input, init);
+  };
+}
+
+/** fetch for features that offline mode disables outright (channels), plus the host check. */
+export function onlineOnlyFetch(feature: string): (input: FetchInput, init?: RequestInit) => Promise<Response> {
+  const guarded = guardedFetch(feature);
+  return async (input, init) => {
+    assertOnline(feature);
+    return guarded(input, init);
+  };
 }

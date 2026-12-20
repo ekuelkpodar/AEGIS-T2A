@@ -38,6 +38,19 @@ import {
   safeProjectPath,
 } from './builder-safety.js';
 import { authenticate, principalOf, requireRole, type AuthSettings } from './auth.js';
+import { guardedFetch, isOffline } from '../core/offline.js';
+
+const outboundFetch = guardedFetch('Cloud connection test');
+
+/** Cloud and channel connection tests reach SaaS endpoints: 403 offline (F12). */
+function refuseWhenOffline(req: Request, res: Response, next: NextFunction): void {
+  if (!isOffline()) return next();
+  res.status(403).json({
+    success: false,
+    error: `${req.path} is disabled in offline mode (AEGIS_OFFLINE=true)`,
+    code: 'offline_mode',
+  });
+}
 
 /** One entry in the GET /settings/models response. */
 interface ModelInfo {
@@ -938,7 +951,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Cloud Provider Testing & Validation
   // ==========================================================================
 
-  router.post('/cloud/test', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/cloud/test', requireRole('admin'), refuseWhenOffline, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { provider, config } = req.body;
 
@@ -1117,7 +1130,7 @@ export function createRouter(auth: AuthSettings): Router {
       const clientSecret = config.clientSecret as string;
 
       // Try to get an access token
-      const response = await fetch(
+      const response = await outboundFetch(
         `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`,
         {
           method: 'POST',
@@ -1173,7 +1186,7 @@ export function createRouter(auth: AuthSettings): Router {
 
     // If running on GCP, try metadata server
     try {
-      const metadataResponse = await fetch(
+      const metadataResponse = await outboundFetch(
         'http://metadata.google.internal/computeMetadata/v1/project/project-id',
         {
           headers: { 'Metadata-Flavor': 'Google' },
@@ -1312,7 +1325,7 @@ export function createRouter(auth: AuthSettings): Router {
     const url = `${protocol}://${host}:${port}/version`;
 
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+      const response = await outboundFetch(url, { signal: AbortSignal.timeout(5000) });
 
       if (response.ok) {
         const data = await response.json() as { Version: string; ApiVersion: string; Os: string; Arch: string };
@@ -1397,7 +1410,7 @@ export function createRouter(auth: AuthSettings): Router {
     // If API server and token provided
     if (apiServer && token) {
       try {
-        const response = await fetch(`${apiServer}/api/v1/namespaces`, {
+        const response = await outboundFetch(`${apiServer}/api/v1/namespaces`, {
           headers: { Authorization: `Bearer ${token}` },
           signal: AbortSignal.timeout(10000),
         });
@@ -1432,7 +1445,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Channel Testing
   // ==========================================================================
 
-  router.post('/channels/test', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/channels/test', requireRole('admin'), refuseWhenOffline, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { channel, config } = req.body;
 
