@@ -59,6 +59,20 @@ npm run cli -- intent "List all S3 buckets" --execute
 | **OpenRouter** | Model variety, cost optimization | API key |
 | **Ollama** | Privacy, offline, no API costs | Local install |
 
+### Offline / air-gapped mode
+
+`AEGIS_OFFLINE=true` is for disconnected deployments. The app then makes no call to a SaaS LLM, a cloud metadata service, Slack, Telegram, WhatsApp or a CDN. The UI's fonts and icons are served by the app itself in every mode. Allowed LLMs are Ollama, or an OpenAI-compatible or Gemini endpoint set with `OPENAI_BASE_URL`/`GEMINI_BASE_URL` on an allowed host. Startup refuses any configured URL that is not loopback or listed in `AEGIS_ALLOWED_HOSTS`: exact hosts or `*.domain`, also enforced without offline mode.
+
+```bash
+AEGIS_OFFLINE=true
+AEGIS_ALLOWED_HOSTS=opa.corp.mil,*.svc.corp.mil
+LLM_PROVIDER=ollama
+OLLAMA_BASE_URL=http://ollama.svc.corp.mil:11434
+OPA_URL=http://opa.corp.mil:8181
+```
+
+The test suite fails any test that opens a non-loopback connection. An end-to-end test runs the real app offline, from intent to execution and audit, with a local stub model and real OPA. A container run with `--network none` is planned with the Helm and offline bundle work (WS5).
+
 ### Cloud Providers
 
 | Provider | Services | Authentication |

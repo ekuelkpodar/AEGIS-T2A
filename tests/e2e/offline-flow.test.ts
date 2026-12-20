@@ -10,7 +10,7 @@
  * The intent is a low-risk read, so no approval is needed: on the local
  * workflow engine an approved workflow re-pauses at its first approval step
  * and never runs (recorded in PLAN.md, outside F12). The container run with
- * --network none, and evidence export, come with WS5 G2 (Dockerfile) and
+ * --network none, and evidence export, come with WS5 G3 (images) and
  * WS1 (evidence engine).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
