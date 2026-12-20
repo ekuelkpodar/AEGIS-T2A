@@ -71,6 +71,8 @@ const ConfigSchema = z.object({
   openaiApiKey: z.string().optional(),
   openrouterApiKey: z.string().optional(),
   ollamaBaseUrl: z.string().url().optional(),
+  // OpenAI-compatible endpoint (vLLM, an internal gateway); offline mode accepts it
+  openaiBaseUrl: z.string().url().optional(),
   geminiApiKey: z.string().optional(),
   geminiBaseUrl: z.string().url().optional(),
   llmModel: z.string().optional(),
@@ -156,6 +158,13 @@ const ConfigSchema = z.object({
   // On LLM failure, parse intents with keywords (forcing approval) instead of
   // answering 503. Off by default (F16).
   intentHeuristicFallback: envBool(false),
+
+  // Offline mode (F12 / WS5 G1): no SaaS LLMs, cloud metadata probes,
+  // channels or CDN calls; every configured URL must be loopback or listed in
+  // AEGIS_ALLOWED_HOSTS (exact host or *.suffix). The list is also enforced
+  // when set without offline mode.
+  offline: envBool(false),
+  allowedHosts: z.array(z.string()).default([]),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -182,6 +191,7 @@ function loadConfig(): Config {
     openaiApiKey: process.env['OPENAI_API_KEY'],
     openrouterApiKey: process.env['OPENROUTER_API_KEY'],
     ollamaBaseUrl: process.env['OLLAMA_BASE_URL'],
+    openaiBaseUrl: process.env['OPENAI_BASE_URL'],
     geminiApiKey: process.env['GEMINI_API_KEY'],
     geminiBaseUrl: process.env['GEMINI_BASE_URL'],
     llmModel: process.env['LLM_MODEL'],
@@ -239,6 +249,8 @@ function loadConfig(): Config {
     dlpShadowMode: process.env['DLP_SHADOW_MODE'],
     dlpToolOriginalFields: parseCsv(process.env['DLP_TOOL_ORIGINAL_FIELDS']),
     intentHeuristicFallback: process.env['INTENT_HEURISTIC_FALLBACK'],
+    offline: process.env['AEGIS_OFFLINE'],
+    allowedHosts: parseCsv(process.env['AEGIS_ALLOWED_HOSTS']),
   };
 
   const result = ConfigSchema.safeParse(rawConfig);

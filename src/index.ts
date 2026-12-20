@@ -28,6 +28,7 @@ import { initializeFeatureFlags } from './deployment/feature-flags.js';
 
 // Identity & Zero-Trust initialization
 import { initializeIdentitySystem, shutdownIdentitySystem } from './identity/initialization.js';
+import { assertNetworkConfig } from './core/offline.js';
 
 // =============================================================================
 // Application Startup
@@ -47,6 +48,13 @@ async function initialize(): Promise<AuthSettings> {
     { fipsMode: cryptoProfile.fipsMode, signingProfile: cryptoProfile.signingProfile },
     'Crypto profile verified'
   );
+
+  // Offline mode / host allowlist (F12): refuse URLs outside AEGIS_ALLOWED_HOSTS
+  // and SaaS LLM providers before anything connects anywhere.
+  assertNetworkConfig(config);
+  if (config.offline || config.allowedHosts.length > 0) {
+    logger.info({ offline: config.offline, allowedHosts: config.allowedHosts }, 'Network allowlist enforced');
+  }
 
   // API token verification; production refuses HS256 and the default secret
   const authSettings = resolveAuthSettings(config);
