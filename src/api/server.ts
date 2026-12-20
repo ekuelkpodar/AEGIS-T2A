@@ -102,8 +102,9 @@ export function createServer(auth: AuthSettings = resolveAuthSettings(getConfig(
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'", "'unsafe-inline'"],
-        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdnjs.cloudflare.com"],
-        fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdnjs.cloudflare.com"],
+        // Fonts and icons are served from /vendor, never a CDN (F12).
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        fontSrc: ["'self'"],
         imgSrc: ["'self'", "data:", "https:"],
         connectSrc: ["'self'", "http://localhost:*", "ws://localhost:*"],
       },
@@ -136,6 +137,23 @@ export function createServer(auth: AuthSettings = resolveAuthSettings(getConfig(
   // Serve static frontend files
   const frontendPath = path.join(process.cwd(), 'frontend');
   app.use(express.static(frontendPath));
+
+  // Fonts and icons from npm packages, so the UI works air-gapped (F12)
+  const modules = path.join(process.cwd(), 'node_modules');
+  const vendor: Array<[string, string]> = [
+    ['/vendor/fontawesome/css', '@fortawesome/fontawesome-free/css'],
+    ['/vendor/fontawesome/webfonts', '@fortawesome/fontawesome-free/webfonts'],
+    ['/vendor/fonts/inter', '@fontsource/inter'],
+    ['/vendor/fonts/jetbrains-mono', '@fontsource/jetbrains-mono'],
+  ];
+  for (const [route, dir] of vendor) {
+    app.use(route, express.static(path.join(modules, dir), { fallthrough: false, immutable: true, maxAge: '30d' }));
+  }
+  // A missing vendor file is a 404, not the SPA page or a 500.
+  app.use('/vendor', (err: { status?: number }, _req: Request, res: Response, next: NextFunction) => {
+    if (err.status === 404) return void res.status(404).end();
+    next(err);
+  });
 
   // Serve index.html for all non-API routes (SPA support)
   app.get('*', (req, res, next) => {

@@ -1,0 +1,87 @@
+/**
+ * F12: the UI loads fonts and icons from the app itself, never a CDN.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'crypto';
+import { existsSync, readFileSync, unlinkSync } from 'fs';
+import type { Server } from 'http';
+import type { AddressInfo } from 'net';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { createServer } from '../../src/api/server.js';
+import { resolveAuthSettings } from '../../src/api/auth.js';
+import { resetConfig } from '../../src/core/config.js';
+import { closeDatabase, runMigrations } from '../../src/core/database.js';
+
+const dbPath = join(tmpdir(), `aegis-ui-${randomUUID()}.db`);
+const savedDb = process.env['DATABASE_PATH'];
+let app: Server;
+let base: string;
+
+beforeAll(async () => {
+  process.env['DATABASE_PATH'] = dbPath;
+  resetConfig();
+  runMigrations();
+  const auth = resolveAuthSettings({
+    nodeEnv: 'test', jwtSecret: 'ui-assets-secret-at-least-32-characters!', jwtAlgorithm: 'HS256',
+    jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined,
+  });
+  app = createServer(auth).listen(0, '127.0.0.1');
+  await new Promise<void>((r) => app.once('listening', () => r()));
+  base = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((r) => app.close(() => r()));
+  closeDatabase();
+  if (savedDb === undefined) delete process.env['DATABASE_PATH'];
+  else process.env['DATABASE_PATH'] = savedDb;
+  resetConfig();
+  for (const s of ['', '-wal', '-shm']) if (existsSync(dbPath + s)) unlinkSync(dbPath + s);
+});
+
+describe('UI assets', () => {
+  it('index.html loads no stylesheet, script or font from another origin', () => {
+    const html = readFileSync('frontend/index.html', 'utf8');
+    const refs = [...html.matchAll(/<(?:link|script)[^>]+(?:href|src)="([^"]+)"/g)].map((m) => m[1]);
+    expect(refs.length).toBeGreaterThan(0);
+    expect(refs.filter((r) => /^(https?:)?\/\//.test(r!))).toEqual([]);
+    const css = readFileSync('frontend/css/fonts.css', 'utf8');
+    expect(css).not.toMatch(/https?:\/\//);
+  });
+
+  it('CSP allows styles and fonts from self only', async () => {
+    const res = await fetch(`${base}/`);
+    const csp = res.headers.get('content-security-policy') ?? '';
+    expect(csp).toMatch(/font-src 'self'(;|$)/);
+    expect(csp).not.toMatch(/googleapis|gstatic|cdnjs/);
+  });
+
+  it.each([
+    ['/vendor/fontawesome/css/all.min.css', 'text/css'],
+    ['/vendor/fontawesome/webfonts/fa-solid-900.woff2', 'font/woff2'],
+    ['/css/fonts.css', 'text/css'],
+    ['/vendor/fonts/inter/400.css', 'text/css'],
+    ['/vendor/fonts/inter/files/inter-latin-400-normal.woff2', 'font/woff2'],
+    ['/vendor/fonts/jetbrains-mono/500.css', 'text/css'],
+    ['/vendor/fonts/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2', 'font/woff2'],
+  ])('serves %s', async (path, type) => {
+    const res = await fetch(`${base}${path}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain(type);
+    expect((await res.arrayBuffer()).byteLength).toBeGreaterThan(100);
+  });
+
+  it('every font the Font Awesome stylesheet references is served', async () => {
+    const css = await (await fetch(`${base}/vendor/fontawesome/css/all.min.css`)).text();
+    const urls = [...new Set([...css.matchAll(/url\(\.\.\/webfonts\/([^)]+)\)/g)].map((m) => m[1]))];
+    expect(urls.length).toBeGreaterThan(0);
+    for (const file of urls) {
+      expect((await fetch(`${base}/vendor/fontawesome/webfonts/${file}`)).status, file).toBe(200);
+    }
+  });
+
+  it('does not fall through to index.html for missing vendor files', async () => {
+    expect((await fetch(`${base}/vendor/fonts/inter/nope.css`)).status).toBe(404);
+  });
+});
