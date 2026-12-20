@@ -65,6 +65,9 @@ Options:
 - Internal periodic checkpoints exported to customer
 
 ### Verification Capabilities
+
+> **Implementation status (F13):** not yet met. Events are Ed25519-signed, but `verifyChain` in `src/audit/` checks only `previous_event_hash` links. It does not re-verify signatures or re-hash content, so an edited event or a deleted last event goes undetected. There is no Merkle anchoring and no database-level immutability. Tracked as WS1 (E1) in `PLAN.md`.
+
 - Verify single event signature
 - Verify chain integrity (detect gaps or modifications)
 - Verify Merkle proof for any event
