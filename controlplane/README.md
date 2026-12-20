@@ -6,7 +6,7 @@
 >
 > | Service | Status |
 > |---|---|
-> | Identity Service (8000) | **Kept.** Registration requires a token holding `agents:register`, and a registrar can grant only permissions it holds. Rotate needs `agents:rotate` or the agent itself; revoke needs `agents:revoke`. |
+> | Identity Service (8000) | **Kept.** Registration requires a token holding `agents:register`, and a registrar can grant only permissions it holds. Rotate needs `agents:rotate`; revoke needs `agents:revoke`. |
 > | Event Store (8001), Policy Engine (8002), Autonomy Manager (8003), Approval System (8004) | **Deprecated.** They do not start: their models fail to import (SQLAlchemy reserves the `metadata` attribute). Their functions live in the TS app. |
 > | Universal Automation Platform (8005) | **Deprecated.** Connector secret resolution is disabled; it used to read any environment variable a connector named. |
 >

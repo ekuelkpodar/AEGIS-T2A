@@ -210,11 +210,15 @@ async def rotate_keys(
     identity: AgentIdentity = Depends(verify_agent_identity),
     service: AgentService = Depends(get_agent_service),
 ):
-    """Rotate agent's cryptographic keys (the agent itself, or ``agents:rotate``)."""
-    if identity.agent_id != str(agent_id) and not identity.has_permission(ROTATE_PERMISSION):
+    """Rotate agent's cryptographic keys (requires ``agents:rotate``).
+
+    No self-rotation: the middleware takes an agent id from an unverified
+    X-SPIFFE-ID header, so "the caller is this agent" cannot be trusted.
+    """
+    if not identity.has_permission(ROTATE_PERMISSION):
         raise HTTPException(
             status_code=403,
-            detail=f"Permission denied: requires '{ROTATE_PERMISSION}' or the agent's own identity",
+            detail=f"Permission denied: requires '{ROTATE_PERMISSION}'",
         )
     try:
         agent = await service.rotate_keys(

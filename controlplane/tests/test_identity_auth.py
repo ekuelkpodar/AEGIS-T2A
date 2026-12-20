@@ -178,15 +178,18 @@ class RotateRevokeAuthTest(unittest.TestCase):
         self.assertEqual(self.revoke(h).status_code, 403)
         self.assertEqual(self.stub.calls, [])
 
-    def test_agent_may_rotate_its_own_key(self):
+    def test_spoofed_spiffe_header_cannot_rotate_that_agents_key(self):
+        r = self.rotate({"X-SPIFFE-ID": f"spiffe://aegis/agent/{self.agent_id}"})
+        self.assertEqual(r.status_code, 403)
         r = self.rotate(auth(token([], subject=self.agent_id)))
-        self.assertEqual(r.status_code, 404, r.text)  # reached the service
-        self.assertEqual(self.stub.calls[0][1]["rotated_by"], self.agent_id)
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.stub.calls, [])
 
     def test_permissions_reach_the_service(self):
-        self.assertEqual(self.rotate(auth(token(["agents:rotate"]))).status_code, 404)
+        self.assertEqual(self.rotate(auth(token(["agents:rotate"]))).status_code, 404)  # reached the service
         r = self.revoke(auth(token(["agents:revoke"])))
         self.assertEqual(r.status_code, 404)
+        self.assertEqual(self.stub.calls[0][1]["rotated_by"], "registrar-1")
         self.assertEqual(self.stub.calls[1][1]["revoked_by"], "registrar-1")
 
 
