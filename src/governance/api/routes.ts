@@ -18,7 +18,7 @@ import { ApprovalService } from '../approval/ApprovalService';
 import { AuditService } from '../audit/AuditService';
 import { BudgetService } from '../budget/BudgetService';
 import { EnforcementProxy, ActionRequest } from '../proxy/EnforcementProxy';
-import { AgentRole, GovernanceError } from '../types';
+import { GovernanceError } from '../types';
 
 /**
  * Create governance API routes
@@ -55,7 +55,6 @@ export function createGovernanceRoutes(
     try {
       // Check all services
       const policyStats = policyEngine.getStats();
-      const auditStats = auditService.getStats();
 
       res.json({
         ready: true,
@@ -63,7 +62,7 @@ export function createGovernanceRoutes(
         policy_bundles: policyStats.bundles,
         opa_available: policyStats.opaAvailable,
       });
-    } catch (error) {
+    } catch {
       res.status(503).json({ ready: false, error: 'Service not ready' });
     }
   });
@@ -179,7 +178,7 @@ export function createGovernanceRoutes(
   const EvaluateRequestSchema = z.object({
     tool: z.string(),
     action: z.string(),
-    parameters: z.record(z.unknown()).default({}),
+    parameters: z.record(z.string(), z.unknown()).default({}),
     override_token: z.string().optional(),
   });
 
@@ -643,7 +642,7 @@ export function createGovernanceRoutes(
     if (error instanceof z.ZodError) {
       res.status(400).json({
         error: 'Validation error',
-        details: error.errors,
+        details: error.issues,
       });
       return;
     }

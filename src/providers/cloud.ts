@@ -9,6 +9,9 @@
  */
 
 import { logger } from '../core/logger.js';
+import { guardedFetch } from '../core/offline.js';
+
+const outboundFetch = guardedFetch('Cloud provider request');
 
 // =============================================================================
 // Types
@@ -209,7 +212,7 @@ export class AzureProvider implements CloudProvider {
         throw new Error(`Unsupported Azure resource type: ${resourceType}`);
     }
 
-    const response = await fetch(`${baseUrl}${url}`, {
+    const response = await outboundFetch(`${baseUrl}${url}`, {
       method,
       headers: {
         'Authorization': `Bearer ${token}`,
@@ -231,7 +234,7 @@ export class AzureProvider implements CloudProvider {
       return this.accessToken;
     }
 
-    const response = await fetch(
+    const response = await outboundFetch(
       `https://login.microsoftonline.com/${this.tenantId}/oauth2/v2.0/token`,
       {
         method: 'POST',
@@ -404,7 +407,7 @@ export class GCPProvider implements CloudProvider {
         throw new Error(`Unknown compute operation: ${operation}`);
     }
 
-    const response = await fetch(url, {
+    const response = await outboundFetch(url, {
       method,
       headers: {
         'Authorization': `Bearer ${token}`,
@@ -426,7 +429,7 @@ export class GCPProvider implements CloudProvider {
     params: Record<string, any>,
     token: string
   ): Promise<any> {
-    const { bucketName, objectName } = params;
+    const { bucketName } = params;
     const baseUrl = 'https://storage.googleapis.com/storage/v1';
 
     let url: string;
@@ -459,7 +462,7 @@ export class GCPProvider implements CloudProvider {
         throw new Error(`Unknown storage operation: ${operation}`);
     }
 
-    const response = await fetch(url, {
+    const response = await outboundFetch(url, {
       method,
       headers: {
         'Authorization': `Bearer ${token}`,
@@ -485,7 +488,7 @@ export class GCPProvider implements CloudProvider {
     // For now, use metadata server for GCE or gcloud auth
     try {
       // Try metadata server (for running on GCP)
-      const response = await fetch(
+      const response = await outboundFetch(
         'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
         { headers: { 'Metadata-Flavor': 'Google' } }
       );
@@ -592,7 +595,7 @@ export class OnPremProvider implements CloudProvider {
     }
 
     try {
-      const response = await fetch(`${this.kubernetesConfig.apiServer}/api/v1/namespaces`, {
+      const response = await outboundFetch(`${this.kubernetesConfig.apiServer}/api/v1/namespaces`, {
         headers: { 'Authorization': `Bearer ${this.kubernetesConfig.token}` },
       });
 
@@ -612,7 +615,7 @@ export class OnPremProvider implements CloudProvider {
 
     try {
       const protocol = this.dockerConfig.tlsCert ? 'https' : 'http';
-      const response = await fetch(
+      const response = await outboundFetch(
         `${protocol}://${this.dockerConfig.host}:${this.dockerConfig.port}/version`
       );
 
@@ -669,7 +672,7 @@ export class OnPremProvider implements CloudProvider {
         throw new Error(`Unknown Kubernetes operation: ${operation}`);
     }
 
-    const response = await fetch(url, {
+    const response = await outboundFetch(url, {
       method,
       headers: {
         'Authorization': `Bearer ${this.kubernetesConfig.token}`,
@@ -713,7 +716,7 @@ export class OnPremProvider implements CloudProvider {
   }
 
   private async dockerRequest(url: string, method = 'GET', body?: any): Promise<any> {
-    const response = await fetch(url, {
+    const response = await outboundFetch(url, {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: body ? JSON.stringify(body) : undefined,

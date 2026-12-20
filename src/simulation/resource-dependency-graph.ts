@@ -12,10 +12,8 @@
  * - Blast radius calculation via graph traversal
  */
 
-import { componentLogger } from '../core/logger.js';
 import type { PlanStep } from '../core/types.js';
 
-const logger = componentLogger('resource-dependency-graph');
 
 // =============================================================================
 // Types

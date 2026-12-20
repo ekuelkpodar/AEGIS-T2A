@@ -16,6 +16,35 @@ const AegisAPI = {
     this.headers = {
       'Content-Type': 'application/json',
     };
+    this.setAuthToken(this.getStoredToken());
+  },
+
+  /**
+   * The API needs a bearer token (F9). It is kept in sessionStorage only, so
+   * it is gone when the tab closes and never lands in exported settings.
+   */
+  tokenStorageKey: 'aegis.apiToken',
+
+  getStoredToken() {
+    try {
+      return window.sessionStorage.getItem(this.tokenStorageKey) || '';
+    } catch {
+      return '';
+    }
+  },
+
+  saveToken(token) {
+    const value = (token || '').trim();
+    try {
+      if (value) {
+        window.sessionStorage.setItem(this.tokenStorageKey, value);
+      } else {
+        window.sessionStorage.removeItem(this.tokenStorageKey);
+      }
+    } catch {
+      // Storage unavailable: keep the token for this page only.
+    }
+    this.setAuthToken(value);
   },
 
   /**
@@ -26,15 +55,6 @@ const AegisAPI = {
       this.headers['Authorization'] = `Bearer ${token}`;
     } else {
       delete this.headers['Authorization'];
-    }
-  },
-
-  /**
-   * Set user ID header
-   */
-  setUserId(userId) {
-    if (userId) {
-      this.headers['X-User-Id'] = userId;
     }
   },
 
@@ -64,6 +84,11 @@ const AegisAPI = {
       }
 
       if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          window.dispatchEvent(new CustomEvent('aegis:auth-error', {
+            detail: { status: response.status, endpoint },
+          }));
+        }
         throw new APIError(
           result.error || result.message || 'Request failed',
           response.status,
@@ -238,28 +263,25 @@ const AegisAPI = {
     });
   },
 
-  async getOllamaModels(url) {
-    const params = url ? `?url=${encodeURIComponent(url)}` : '';
-    return this.get(`/api/v1/settings/ollama/models${params}`);
+  // The server talks only to its configured OLLAMA_BASE_URL (F10).
+  async getOllamaModels() {
+    return this.get('/api/v1/settings/ollama/models');
   },
 
-  async discoverOllama(url) {
-    const params = url ? `?url=${encodeURIComponent(url)}` : '';
-    return this.get(`/api/v1/settings/ollama/discover${params}`);
+  async discoverOllama() {
+    return this.get('/api/v1/settings/ollama/discover');
   },
 
-  async getOllamaModelInfo(modelName, url) {
-    const params = url ? `?url=${encodeURIComponent(url)}` : '';
-    return this.get(`/api/v1/settings/ollama/models/${encodeURIComponent(modelName)}${params}`);
+  async getOllamaModelInfo(modelName) {
+    return this.get(`/api/v1/settings/ollama/models/${encodeURIComponent(modelName)}`);
   },
 
-  async pullOllamaModel(model, url) {
-    return this.post('/api/v1/settings/ollama/pull', { model, url });
+  async pullOllamaModel(model) {
+    return this.post('/api/v1/settings/ollama/pull', { model });
   },
 
-  async deleteOllamaModel(modelName, url) {
-    const params = url ? `?url=${encodeURIComponent(url)}` : '';
-    return this.delete(`/api/v1/settings/ollama/models/${encodeURIComponent(modelName)}${params}`);
+  async deleteOllamaModel(modelName) {
+    return this.delete(`/api/v1/settings/ollama/models/${encodeURIComponent(modelName)}`);
   },
 
   async getModelsForProvider(provider) {

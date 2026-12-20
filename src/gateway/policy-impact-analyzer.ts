@@ -278,7 +278,7 @@ export class PolicyImpactAnalyzer {
    * Generate synthetic test requests
    */
   private generateSyntheticRequests(
-    request: ImpactAnalysisRequest
+    _request: ImpactAnalysisRequest
   ): Array<{ intent: TypedIntent; context: PolicyContext }> {
     const requests: Array<{ intent: TypedIntent; context: PolicyContext }> = [];
 
@@ -304,6 +304,7 @@ export class PolicyImpactAnalyzer {
             budget: { currency: 'USD', limit: 100, spent: 0 },
             requiredCapabilities: [],
             sideEffect: riskLevel !== 'low',
+            idempotencyKey: `synthetic_${riskLevel}_${environment}`,
             policyStatus: 'pending',
             approvalRequired: false,
             confidence: 1.0,

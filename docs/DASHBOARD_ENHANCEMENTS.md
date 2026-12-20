@@ -406,7 +406,7 @@ availableModels: {
 - **Sandbox Types**: 4
 - **Model Options**: 30+ across all providers
 - **Settings**: 20+ configurable options
-- **Build Status**: ✅ PASSING
+- **Build Status**: (historical, unverified; see CI)
 - **Git Status**: ✅ Committed & Pushed
 
 ---

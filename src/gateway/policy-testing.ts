@@ -162,6 +162,7 @@ export class PolicyTestingFramework extends EventEmitter {
       budget: testCase.input.intent.budget || { currency: 'USD', limit: 0, spent: 0 },
       requiredCapabilities: testCase.input.intent.requiredCapabilities || [],
       sideEffect: testCase.input.intent.sideEffect ?? false,
+      idempotencyKey: 'test-intent',
       policyStatus: 'pending',
       approvalRequired: testCase.input.intent.approvalRequired ?? false,
       confidence: testCase.input.intent.confidence || 1.0,

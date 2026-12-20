@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis-t2a.local/compliance/catalog/mapping.schema.json",
+  "title": "AEGIS policy-to-control mappings",
+  "description": "Maps an AEGIS policy decision (policy_id + rule_id) to framework controls. Coverage is implements, supports or partial; the catalog never claims a control is met (D5). A rule that honestly maps to no control lists no controls and says why in unmapped_reason.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "mappings"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "string",
+      "enum": [
+        "1"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]*$",
+      "description": "Must equal the file name without .json."
+    },
+    "description": {
+      "type": "string"
+    },
+    "mappings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policy_id",
+          "rule_id",
+          "controls"
+        ],
+        "properties": {
+          "policy_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rule_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "controls": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "framework",
+                "control",
+                "coverage",
+                "rationale"
+              ],
+              "properties": {
+                "framework": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "control": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "coverage": {
+                  "type": "string",
+                  "enum": [
+                    "implements",
+                    "supports",
+                    "partial"
+                  ]
+                },
+                "rationale": {
+                  "type": "string",
+                  "minLength": 20
+                }
+              }
+            }
+          },
+          "unmapped_reason": {
+            "type": "string",
+            "minLength": 20,
+            "description": "Required when controls is empty: why this rule maps to no control. Not allowed when controls are listed."
+          }
+        }
+      }
+    }
+  }
+}

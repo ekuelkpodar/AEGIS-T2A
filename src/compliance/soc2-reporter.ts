@@ -160,7 +160,7 @@ export class SOC2Reporter {
       if (stats.totalEvents === 0) {
         gaps.push('No audit events recorded during review period');
       }
-    } catch (error) {
+    } catch {
       gaps.push('Unable to verify audit logging (Event store unavailable)');
     }
 
@@ -179,7 +179,7 @@ export class SOC2Reporter {
   /**
    * CC6.6: Evaluate Authentication Mechanisms
    */
-  private async evaluateAuthentication(period: {
+  private async evaluateAuthentication(_period: {
     start: Date;
     end: Date;
   }): Promise<CriteriaReport> {
@@ -228,7 +228,7 @@ export class SOC2Reporter {
   /**
    * CC7.2: Evaluate System Monitoring
    */
-  private async evaluateSystemMonitoring(period: {
+  private async evaluateSystemMonitoring(_period: {
     start: Date;
     end: Date;
   }): Promise<CriteriaReport> {
@@ -278,7 +278,7 @@ export class SOC2Reporter {
       } else {
         gaps.push('Audit chain verification failed');
       }
-    } catch (error) {
+    } catch {
       gaps.push('Unable to verify audit chain integrity');
     }
 
@@ -297,7 +297,7 @@ export class SOC2Reporter {
   /**
    * CC7.3: Evaluate Incident Response
    */
-  private async evaluateIncidentResponse(period: {
+  private async evaluateIncidentResponse(_period: {
     start: Date;
     end: Date;
   }): Promise<CriteriaReport> {
@@ -355,7 +355,7 @@ export class SOC2Reporter {
   /**
    * CC8.1: Evaluate Change Management
    */
-  private async evaluateChangeManagement(period: {
+  private async evaluateChangeManagement(_period: {
     start: Date;
     end: Date;
   }): Promise<CriteriaReport> {

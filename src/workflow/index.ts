@@ -9,16 +9,16 @@ import {
   WorkflowStatus,
   PlanManifest,
   PlanStep,
-  StepStatus,
   StepExecutionResult,
-  CompensationAction,
+  ActorType,
+  EventType,
 } from '../core/types.js';
+import { getAuditLedger } from '../audit/index.js';
 import { generateWorkflowId, generateId } from '../core/ids.js';
 import { componentLogger, logWorkflow, logStep } from '../core/logger.js';
-import { execute, queryOne, queryAll, transaction } from '../core/database.js';
+import { execute, queryOne, queryAll } from '../core/database.js';
 import { getConfig } from '../core/config.js';
 import { TemporalWorkflowEngine } from './temporal/engine.js';
-import { hashObject } from '../core/crypto.js';
 
 // Re-export Compensation Verifier
 export {
@@ -266,6 +266,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
       // Record step execution
       await this.recordStepExecution(workflow.workflowId, step.stepId, result);
+      await this.auditStep(step, context, result);
 
       if (result.status === 'completed') {
         workflow.completedSteps.push(step.stepId);
@@ -402,7 +403,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
   async compensate(
     workflow: WorkflowState,
     context: ExecutionContext,
-    options: WorkflowOptions
+    _options: WorkflowOptions
   ): Promise<void> {
     if (workflow.compensationStack.length === 0) {
       logger.info({ workflowId: workflow.workflowId }, 'No compensation needed');
@@ -712,6 +713,40 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
   /**
    * Record step execution
    */
+  /**
+   * Audit one step: the inputs hash covers the redacted parameters and the
+   * DLP findings, never raw values (F15).
+   */
+  private async auditStep(
+    step: PlanStep,
+    context: ExecutionContext,
+    result: StepExecutionResult
+  ): Promise<void> {
+    const completed = result.status === 'completed';
+    try {
+      await getAuditLedger().record({
+        eventType: completed ? EventType.STEP_COMPLETED : EventType.STEP_FAILED,
+        workflowId: context.workflowId,
+        planId: context.planId,
+        intentId: context.intentId,
+        stepId: step.stepId,
+        actorId: 'aegis-executor',
+        actorType: ActorType.SYSTEM,
+        action: step.action,
+        targetResource: step.toolAdapter,
+        inputs: { parameters: result.inputs ?? {}, dlpFindings: result.dlpFindings ?? [] },
+        outputs: result.outputs,
+        success: completed,
+        errorMessage: result.error,
+        riskLevel: step.riskLevel,
+        costIncurred: result.costIncurred,
+        durationMs: result.durationMs,
+      });
+    } catch (error) {
+      logger.error({ error, stepId: step.stepId }, 'Failed to audit step execution');
+    }
+  }
+
   private async recordStepExecution(
     workflowId: string,
     stepId: string,
@@ -728,7 +763,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         workflowId,
         stepId,
         result.status,
-        '{}',
+        // Redacted by input DLP (F15); never the raw parameters unless DLP is off.
+        JSON.stringify({ parameters: result.inputs ?? {}, dlpFindings: result.dlpFindings ?? [] }),
         JSON.stringify(result.outputs),
         result.error ?? null,
         now,

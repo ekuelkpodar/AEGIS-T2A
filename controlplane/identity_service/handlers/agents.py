@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.agent import AgentStatus
@@ -31,6 +31,11 @@ from ...common.config.settings import get_settings
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/agents", tags=["agents"])
+
+# Permission a caller needs to register agents (F11).
+REGISTER_PERMISSION = "agents:register"
+ROTATE_PERMISSION = "agents:rotate"
+REVOKE_PERMISSION = "agents:revoke"
 
 
 async def get_agent_service(
@@ -72,6 +77,8 @@ async def get_agent_service(
     responses={
         201: {"description": "Agent registered successfully"},
         400: {"model": ErrorResponse, "description": "Invalid request"},
+        401: {"model": ErrorResponse, "description": "Authentication required"},
+        403: {"model": ErrorResponse, "description": "Missing agents:register, or granting unheld permissions"},
         409: {"model": ErrorResponse, "description": "Agent already exists"},
     },
     summary="Register a new agent",
@@ -87,18 +94,29 @@ async def get_agent_service(
     """,
 )
 async def register_agent(
-    request: Request,
     data: AgentCreate,
+    identity: AgentIdentity = Depends(verify_agent_identity),
     service: AgentService = Depends(get_agent_service),
 ):
-    """Register a new agent."""
-    try:
-        # Get registrar identity if authenticated
-        registrar = "anonymous"
-        if hasattr(request.state, "agent_identity") and request.state.agent_identity:
-            registrar = request.state.agent_identity.agent_id
+    """Register a new agent.
 
-        agent, token = await service.register_agent(data, registered_by=registrar)
+    The caller must be authenticated and hold ``agents:register``, and may
+    grant the new agent only permissions it holds itself.
+    """
+    if not identity.has_permission(REGISTER_PERMISSION):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Permission denied: requires '{REGISTER_PERMISSION}'",
+        )
+    not_held = sorted(p for p in set(data.permissions or []) if not identity.has_permission(p))
+    if not_held:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Cannot grant permissions the registrar does not hold: {', '.join(not_held)}",
+        )
+
+    try:
+        agent, token = await service.register_agent(data, registered_by=identity.agent_id)
         return service.agent_to_response(agent, token=token)
 
     except ValueError as e:
@@ -189,26 +207,30 @@ async def list_agents(
 async def rotate_keys(
     agent_id: UUID,
     data: KeyRotationRequest,
-    request: Request,
+    identity: AgentIdentity = Depends(verify_agent_identity),
     service: AgentService = Depends(get_agent_service),
 ):
-    """Rotate agent's cryptographic keys."""
-    try:
-        # Get requester identity
-        rotated_by = "anonymous"
-        if hasattr(request.state, "agent_identity") and request.state.agent_identity:
-            rotated_by = request.state.agent_identity.agent_id
+    """Rotate agent's cryptographic keys (requires ``agents:rotate``).
 
+    No self-rotation: the middleware takes an agent id from an unverified
+    X-SPIFFE-ID header, so "the caller is this agent" cannot be trusted.
+    """
+    if not identity.has_permission(ROTATE_PERMISSION):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Permission denied: requires '{ROTATE_PERMISSION}'",
+        )
+    try:
         agent = await service.rotate_keys(
             agent_id=agent_id,
             new_public_key=data.new_public_key,
             reason=data.reason,
-            rotated_by=rotated_by,
+            rotated_by=identity.agent_id,
         )
 
         return KeyRotationResponse(
             agent_id=agent.id,
-            old_key_fingerprint=agent.metadata.get("key_rotations", [{}])[-1].get("old_fingerprint"),
+            old_key_fingerprint=agent.metadata_.get("key_rotations", [{}])[-1].get("old_fingerprint"),
             new_key_fingerprint=agent.key_fingerprint,
             rotated_at=agent.key_rotated_at,
             new_certificate=agent.certificate,
@@ -246,20 +268,20 @@ async def rotate_keys(
 async def revoke_agent(
     agent_id: UUID,
     data: AgentRevokeRequest,
-    request: Request,
+    identity: AgentIdentity = Depends(verify_agent_identity),
     service: AgentService = Depends(get_agent_service),
 ):
-    """Revoke an agent's identity."""
+    """Revoke an agent's identity (requires ``agents:revoke``)."""
+    if not identity.has_permission(REVOKE_PERMISSION):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Permission denied: requires '{REVOKE_PERMISSION}'",
+        )
     try:
-        # Get revoker identity
-        revoked_by = "anonymous"
-        if hasattr(request.state, "agent_identity") and request.state.agent_identity:
-            revoked_by = request.state.agent_identity.agent_id
-
         agent = await service.revoke_agent(
             agent_id=agent_id,
             reason=data.reason,
-            revoked_by=revoked_by,
+            revoked_by=identity.agent_id,
         )
 
         return AgentRevokeResponse(

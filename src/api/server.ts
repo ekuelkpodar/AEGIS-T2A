@@ -10,6 +10,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { createRouter } from './routes.js';
+import { resolveAuthSettings, type AuthSettings } from './auth.js';
 import { getConfig } from '../core/config.js';
 import { componentLogger, requestLogger } from '../core/logger.js';
 import { generateId } from '../core/ids.js';
@@ -91,7 +92,7 @@ function errorHandler(err: Error, req: Request, res: Response, _next: NextFuncti
 // Server Factory
 // =============================================================================
 
-export function createServer(): Express {
+export function createServer(auth: AuthSettings = resolveAuthSettings(getConfig())): Express {
   const app = express();
   const config = getConfig();
 
@@ -101,14 +102,17 @@ export function createServer(): Express {
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'", "'unsafe-inline'"],
-        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdnjs.cloudflare.com"],
-        fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdnjs.cloudflare.com"],
+        // Fonts and icons are served from /vendor, never a CDN (F12).
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        fontSrc: ["'self'"],
         imgSrc: ["'self'", "data:", "https:"],
         connectSrc: ["'self'", "http://localhost:*", "ws://localhost:*"],
       },
     },
   }));
-  app.use(cors());
+  // Only configured origins get CORS headers; with none, browsers are limited
+  // to the same origin (F9).
+  app.use(cors({ origin: config.corsOrigins.length > 0 ? config.corsOrigins : false }));
 
   // Rate limiting
   const limiter = rateLimit({
@@ -128,11 +132,28 @@ export function createServer(): Express {
   app.use(loggingMiddleware);
 
   // API routes
-  app.use('/api/v1', createRouter());
+  app.use('/api/v1', createRouter(auth));
 
   // Serve static frontend files
   const frontendPath = path.join(process.cwd(), 'frontend');
   app.use(express.static(frontendPath));
+
+  // Fonts and icons from npm packages, so the UI works air-gapped (F12)
+  const modules = path.join(process.cwd(), 'node_modules');
+  const vendor: Array<[string, string]> = [
+    ['/vendor/fontawesome/css', '@fortawesome/fontawesome-free/css'],
+    ['/vendor/fontawesome/webfonts', '@fortawesome/fontawesome-free/webfonts'],
+    ['/vendor/fonts/inter', '@fontsource/inter'],
+    ['/vendor/fonts/jetbrains-mono', '@fontsource/jetbrains-mono'],
+  ];
+  for (const [route, dir] of vendor) {
+    app.use(route, express.static(path.join(modules, dir), { fallthrough: false, immutable: true, maxAge: '30d' }));
+  }
+  // A missing vendor file is a 404, not the SPA page or a 500.
+  app.use('/vendor', (err: { status?: number }, _req: Request, res: Response, next: NextFunction) => {
+    if (err.status === 404) return void res.status(404).end();
+    next(err);
+  });
 
   // Serve index.html for all non-API routes (SPA support)
   app.get('*', (req, res, next) => {

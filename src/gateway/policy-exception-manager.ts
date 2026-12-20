@@ -92,7 +92,7 @@ export class PolicyExceptionManager extends EventEmitter {
     const now = new Date();
     let cleaned = 0;
 
-    for (const [id, exception] of this.exceptions.entries()) {
+    for (const [_id, exception] of this.exceptions.entries()) {
       if (exception.endTime <= now && exception.status !== 'expired') {
         exception.status = 'expired';
         cleaned++;

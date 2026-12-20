@@ -8,7 +8,6 @@ import {
   PlanManifest,
   PlanStep,
   SimulationResult,
-  RiskLevel,
 } from '../core/types.js';
 import { generateSimulationId } from '../core/ids.js';
 import { componentLogger } from '../core/logger.js';
@@ -86,17 +85,17 @@ export interface SimulationContext {
 // =============================================================================
 
 const MOCK_RESPONSES: Record<string, (params: Record<string, unknown>) => unknown> = {
-  'http:request': (params) => ({
+  'http:request': (_params) => ({
     status: 200,
     body: { success: true, mock: true },
     headers: { 'content-type': 'application/json' },
   }),
-  'shell:command': (params) => ({
+  'shell:command': (_params) => ({
     exitCode: 0,
     stdout: 'Command executed successfully (simulated)',
     stderr: '',
   }),
-  'aws:ec2': (params) => ({
+  'aws:ec2': (_params) => ({
     instanceId: 'i-mock-12345',
     state: 'running',
   }),
@@ -105,32 +104,32 @@ const MOCK_RESPONSES: Record<string, (params: Record<string, unknown>) => unknow
     key: params['key'] ?? 'mock-key',
     etag: 'mock-etag-12345',
   }),
-  'aws:lambda': (params) => ({
+  'aws:lambda': (_params) => ({
     functionArn: 'arn:aws:lambda:us-east-1:123456789:function:mock',
     statusCode: 200,
     payload: { mock: true },
   }),
-  'github:api': (params) => ({
+  'github:api': (_params) => ({
     success: true,
     data: { id: 12345, mock: true },
   }),
-  'database:query': (params) => ({
+  'database:query': (_params) => ({
     rowCount: 1,
     rows: [{ id: 1, mock: true }],
   }),
-  'file:read': (params) => ({
+  'file:read': (_params) => ({
     content: 'Mock file content',
     size: 100,
   }),
-  'file:write': (params) => ({
+  'file:write': (_params) => ({
     success: true,
     bytesWritten: 100,
   }),
-  'notification:email': (params) => ({
+  'notification:email': (_params) => ({
     messageId: 'mock-msg-12345',
     sent: true,
   }),
-  'notification:slack': (params) => ({
+  'notification:slack': (_params) => ({
     ok: true,
     ts: '1234567890.123456',
   }),
@@ -290,7 +289,6 @@ export class SimulationEngine {
 
       // Analyze results
       const failedSteps = stepResults.filter((r) => r.status === 'fail');
-      const successfulSteps = stepResults.filter((r) => r.status === 'success');
 
       // Calculate risk factors
       const riskFactors: RiskFactors = {

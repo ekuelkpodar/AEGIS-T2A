@@ -6,6 +6,13 @@
 
 import { getConfig } from '../../core/config.js';
 import { logger } from '../../core/logger.js';
+import { assertHostAllowed } from '../../core/offline.js';
+
+/** Every provider request goes through the host allowlist (F12). */
+function llmFetch(url: string, init?: RequestInit): Promise<Response> {
+  assertHostAllowed(url, 'LLM request');
+  return fetch(url, init);
+}
 
 // =============================================================================
 // Types
@@ -18,10 +25,20 @@ export interface LLMMessage {
 
 export interface LLMCompletionOptions {
   messages: LLMMessage[];
+  /** Override the provider's configured model for this call (e.g. a fast or complex tier). */
+  model?: string;
   maxTokens?: number;
   temperature?: number;
   topP?: number;
   stop?: string[];
+  /**
+   * Agent attribution for token-usage accounting. When present, measured
+   * token consumption is reported to the registered usage reporter.
+   */
+  agentContext?: {
+    agentId: string;
+    tenantId: string;
+  };
 }
 
 export interface LLMCompletionResult {
@@ -60,7 +77,7 @@ export class GeminiProvider implements LLMProvider {
     const systemMessage = options.messages.find(m => m.role === 'system');
     const otherMessages = options.messages.filter(m => m.role !== 'system');
 
-    const response = await fetch(`${this.baseUrl}/models/${this.model}:generateContent?key=${this.apiKey}`, {
+    const response = await llmFetch(`${this.baseUrl}/models/${options.model ?? this.model}:generateContent?key=${this.apiKey}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -102,7 +119,7 @@ export class GeminiProvider implements LLMProvider {
         inputTokens: data.usageMetadata?.promptTokenCount || 0,
         outputTokens: data.usageMetadata?.candidatesTokenCount || 0,
       },
-      model: data.model || this.model,
+      model: data.model || options.model || this.model,
       finishReason: data.candidates?.[0]?.finishReason,
     };
   }
@@ -140,7 +157,7 @@ export class AnthropicProvider implements LLMProvider {
     const systemMessage = options.messages.find(m => m.role === 'system');
     const otherMessages = options.messages.filter(m => m.role !== 'system');
 
-    const response = await fetch(`${this.baseUrl}/v1/messages`, {
+    const response = await llmFetch(`${this.baseUrl}/v1/messages`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -148,7 +165,7 @@ export class AnthropicProvider implements LLMProvider {
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
-        model: this.model,
+        model: options.model ?? this.model,
         max_tokens: options.maxTokens || 4096,
         temperature: options.temperature,
         top_p: options.topP,
@@ -214,14 +231,14 @@ export class OpenAIProvider implements LLMProvider {
   }
 
   async complete(options: LLMCompletionOptions): Promise<LLMCompletionResult> {
-    const response = await fetch(`${this.baseUrl}/chat/completions`, {
+    const response = await llmFetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${this.apiKey}`,
       },
       body: JSON.stringify({
-        model: this.model,
+        model: options.model ?? this.model,
         max_tokens: options.maxTokens || 4096,
         temperature: options.temperature,
         top_p: options.topP,
@@ -285,7 +302,7 @@ export class OpenRouterProvider implements LLMProvider {
   }
 
   async complete(options: LLMCompletionOptions): Promise<LLMCompletionResult> {
-    const response = await fetch(`${this.baseUrl}/chat/completions`, {
+    const response = await llmFetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -294,7 +311,7 @@ export class OpenRouterProvider implements LLMProvider {
         'X-Title': 'AEGIS-T2A',
       },
       body: JSON.stringify({
-        model: this.model,
+        model: options.model ?? this.model,
         max_tokens: options.maxTokens || 4096,
         temperature: options.temperature,
         top_p: options.topP,
@@ -391,13 +408,13 @@ export class OllamaProvider implements LLMProvider {
     const systemMessage = options.messages.find(m => m.role === 'system');
     const otherMessages = options.messages.filter(m => m.role !== 'system');
 
-    const response = await fetch(`${this.baseUrl}/api/chat`, {
+    const response = await llmFetch(`${this.baseUrl}/api/chat`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: this.model,
+        model: options.model ?? this.model,
         messages: [
           ...(systemMessage ? [{ role: 'system', content: systemMessage.content }] : []),
           ...otherMessages.map(m => ({
@@ -441,7 +458,7 @@ export class OllamaProvider implements LLMProvider {
 
   async testConnection(): Promise<boolean> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/tags`);
+      const response = await llmFetch(`${this.baseUrl}/api/tags`);
       return response.ok;
     } catch {
       return false;
@@ -453,7 +470,7 @@ export class OllamaProvider implements LLMProvider {
    */
   async listModels(): Promise<string[]> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/tags`);
+      const response = await llmFetch(`${this.baseUrl}/api/tags`);
       if (!response.ok) return [];
 
       const data = await response.json() as { models?: Array<{ name: string }> };
@@ -468,7 +485,7 @@ export class OllamaProvider implements LLMProvider {
    */
   async listModelsDetailed(): Promise<OllamaModelInfo[]> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/tags`);
+      const response = await llmFetch(`${this.baseUrl}/api/tags`);
       if (!response.ok) return [];
 
       const data = await response.json() as {
@@ -505,7 +522,7 @@ export class OllamaProvider implements LLMProvider {
 
     try {
       // Check connectivity first
-      const versionResponse = await fetch(`${this.baseUrl}/api/version`, {
+      const versionResponse = await llmFetch(`${this.baseUrl}/api/version`, {
         signal: AbortSignal.timeout(5000),
       });
 
@@ -541,7 +558,7 @@ export class OllamaProvider implements LLMProvider {
    */
   async getModelInfo(modelName: string): Promise<OllamaModelInfo | null> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/show`, {
+      const response = await llmFetch(`${this.baseUrl}/api/show`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: modelName }),
@@ -582,7 +599,7 @@ export class OllamaProvider implements LLMProvider {
    * Pull a model with progress callback
    */
   async pullModel(model: string, onProgress?: (status: string, completed: number, total: number) => void): Promise<void> {
-    const response = await fetch(`${this.baseUrl}/api/pull`, {
+    const response = await llmFetch(`${this.baseUrl}/api/pull`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -627,7 +644,7 @@ export class OllamaProvider implements LLMProvider {
    */
   async deleteModel(model: string): Promise<boolean> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/delete`, {
+      const response = await llmFetch(`${this.baseUrl}/api/delete`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: model }),
@@ -909,13 +926,88 @@ export function getLLMProvider(): LLMProvider {
 }
 
 /**
- * Complete a prompt using the current provider
+ * Override the active provider (embedding/testing). Prefer
+ * initializeLLMProvider in production code paths.
+ */
+export function setActiveProvider(provider: LLMProvider): void {
+  currentProvider = provider;
+}
+
+export interface UsageReport {
+  agentId: string;
+  tenantId: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export type UsageReporter = (report: UsageReport) => void | Promise<void>;
+
+let usageReporter: UsageReporter | null = null;
+
+/**
+ * Register a callback invoked with measured token usage after every
+ * completion that carries agentContext. The governance layer wires this
+ * to TokenUsageTracker/BudgetService at startup.
+ */
+export function setUsageReporter(reporter: UsageReporter | null): void {
+  usageReporter = reporter;
+}
+
+/**
+ * Thrown when output guardrails block an LLM response.
+ */
+export class LLMSafetyError extends Error {
+  public readonly violations: string[];
+
+  constructor(violations: string[]) {
+    super(`LLM output blocked by safety guardrails: ${violations.join(', ')}`);
+    this.name = 'LLMSafetyError';
+    this.violations = violations;
+  }
+}
+
+/**
+ * Complete a prompt using the current provider.
+ *
+ * Applies (in order): measured token-usage reporting, then output safety
+ * guardrails (blocks on critical violations, returns sanitized content
+ * for warnings).
  */
 export async function complete(
   options: LLMCompletionOptions
 ): Promise<LLMCompletionResult> {
   const provider = getLLMProvider();
-  return provider.complete(options);
+  const result = await provider.complete(options);
+
+  // Measured token-usage accounting (per-agent cost attribution)
+  if (usageReporter && options.agentContext && result.usage) {
+    await usageReporter({
+      agentId: options.agentContext.agentId,
+      tenantId: options.agentContext.tenantId,
+      model: result.model,
+      inputTokens: result.usage.inputTokens,
+      outputTokens: result.usage.outputTokens,
+    });
+  }
+
+  // Output safety guardrails
+  if (getConfig().llmGuardrailsEnabled) {
+    const { getLLMGuardrails } = await import('../../security/llm-guardrails.js');
+    const check = await getLLMGuardrails().checkOutput(result.content, {
+      modelName: result.model,
+      promptTokens: result.usage?.inputTokens,
+      completionTokens: result.usage?.outputTokens,
+    });
+    if (!check.safe) {
+      throw new LLMSafetyError(check.violations.map((v) => v.type));
+    }
+    if (check.sanitizedOutput !== undefined) {
+      return { ...result, content: check.sanitizedOutput };
+    }
+  }
+
+  return result;
 }
 
 /**

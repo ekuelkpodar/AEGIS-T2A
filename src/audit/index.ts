@@ -131,7 +131,7 @@ export class AuditLedger {
         workflow_id, actor_id, actor_type, actor_spiffe_id, parent_spiffe_id, svid_serial_number,
         action, target_resource, inputs_hash, outputs_hash, success, error_code, error_message,
         risk_level, cost_incurred, duration_ms, signature, previous_event_hash)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         event.eventId,
         event.timestamp,
@@ -283,7 +283,7 @@ export class AuditLedger {
     eventsChecked: number;
   }> {
     const errors: string[] = [];
-    let sql = 'SELECT * FROM audit_events ORDER BY timestamp ASC';
+    const sql = 'SELECT * FROM audit_events ORDER BY timestamp ASC';
 
     const rows = queryAll<{
       event_id: string;

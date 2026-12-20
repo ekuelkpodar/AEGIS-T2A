@@ -7,10 +7,13 @@
 import {
   PlanStep,
   StepExecutionResult,
+  StepDlpFinding,
 } from '../core/types.js';
 import { componentLogger, logStep } from '../core/logger.js';
 import type { ExecutionContext } from '../workflow/index.js';
 import { enforceSandboxGuardrails } from './sandbox-guard.js';
+import { egressFetch } from './egress.js';
+import { applyInputDlp } from './input-dlp.js';
 import { getIntegrationCatalog, ZapierMcpClient } from '../integrations/index.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -22,6 +25,7 @@ export {
   getDLPFilter,
   initializeDLPFilter,
   defaultDLPConfig,
+  luhnCheck,
 } from './dlp-filter.js';
 export type {
   DLPConfig,
@@ -73,6 +77,39 @@ const DLP_PATTERNS = [
 // Executor
 // =============================================================================
 
+/**
+ * The http and webhook handlers: one outbound request through the egress
+ * guard (allowlist, metadata and link-local block, no redirects).
+ */
+async function outboundHttp(params: Record<string, unknown>, defaultMethod: string): Promise<Record<string, unknown>> {
+  const url = params['url'];
+  if (typeof url !== 'string') {
+    throw new Error('url is required');
+  }
+  const method = (params['method'] as string | undefined) ?? defaultMethod;
+  const body = params['body'];
+  const headers = (params['headers'] as Record<string, string> | undefined) ?? {};
+
+  const response = await egressFetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  let parsedBody: unknown;
+  try {
+    parsedBody = JSON.parse(response.body);
+  } catch {
+    parsedBody = response.body;
+  }
+  return {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+    body: parsedBody,
+  };
+}
+
 export class Executor {
   private initialized = false;
   private toolHandlers = new Map<string, ToolHandler>();
@@ -122,6 +159,10 @@ export class Executor {
       adapter: step.toolAdapter,
     });
 
+    // What step records and the audit log get: redacted by input DLP (F15).
+    let recordParams: Record<string, unknown> = step.parameters;
+    let dlpFindings: StepDlpFinding[] = [];
+
     try {
       const flags = getFeatureFlags();
       if (!flags.isEnabled('execution_enabled', true)) {
@@ -142,10 +183,24 @@ export class Executor {
         throw new Error(`No handler for adapter: ${step.toolAdapter}`);
       }
 
-      // Apply DLP to inputs
-      const sanitizedParams = this.options.dlpEnabled
-        ? this.sanitizeInputs(step.parameters)
-        : step.parameters;
+      // Apply DLP to inputs (F15)
+      let sanitizedParams = step.parameters;
+      if (this.options.dlpEnabled) {
+        const dlp = await applyInputDlp(step.parameters);
+        sanitizedParams = dlp.forTool;
+        recordParams = dlp.forRecord;
+        dlpFindings = dlp.findings;
+        if (dlp.findings.length > 0) {
+          getMetricsRegistry().inc('aegis_dlp_input_findings_total', dlp.findings.length);
+          logger.warn(
+            { stepId: step.stepId, shadow: dlp.shadow, findings: dlp.findings },
+            'DLP findings in step parameters'
+          );
+        }
+        if (dlp.blockReason) {
+          throw new Error(dlp.blockReason);
+        }
+      }
 
       if (this.options.sandbox) {
         try {
@@ -168,7 +223,7 @@ export class Executor {
       }, async (span) => {
         setSpanAttributes(span, {
           'aegis.step.action': step.action,
-          'aegis.step.has_side_effects': step.hasSideEffects,
+          'aegis.step.has_side_effects': step.sideEffect,
           'aegis.step.estimated_cost': step.estimatedCost,
         });
 
@@ -197,6 +252,8 @@ export class Executor {
         },
         durationMs,
         costIncurred: step.estimatedCost,
+        inputs: recordParams,
+        dlpFindings,
       };
     } catch (error) {
       getMetricsRegistry().inc('aegis_tool_failures_total', 1);
@@ -212,6 +269,8 @@ export class Executor {
         error: errorMessage,
         durationMs,
         costIncurred: 0,
+        inputs: recordParams,
+        dlpFindings,
       };
     }
   }
@@ -239,34 +298,7 @@ export class Executor {
   private registerBuiltInHandlers(): void {
     // HTTP handler
     this.registerHandler('http', async (params) => {
-      const url = params['url'] as string;
-      const method = (params['method'] as string) ?? 'GET';
-      const body = params['body'];
-      const headers = (params['headers'] as Record<string, string>) ?? {};
-
-      const response = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          ...headers,
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-
-      const responseBody = await response.text();
-      let parsedBody: unknown;
-      try {
-        parsedBody = JSON.parse(responseBody);
-      } catch {
-        parsedBody = responseBody;
-      }
-
-      return {
-        status: response.status,
-        statusText: response.statusText,
-        headers: Object.fromEntries(response.headers.entries()),
-        body: parsedBody,
-      };
+      return outboundHttp(params, 'GET');
     });
 
     // Shell handler (mock for security)
@@ -338,34 +370,7 @@ export class Executor {
 
     // Webhook handler (HTTP passthrough)
     this.registerHandler('webhook', async (params) => {
-      const url = params['url'] as string;
-      const method = (params['method'] as string) ?? 'POST';
-      const body = params['body'];
-      const headers = (params['headers'] as Record<string, string>) ?? {};
-
-      const response = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          ...headers,
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-
-      const responseBody = await response.text();
-      let parsedBody: unknown;
-      try {
-        parsedBody = JSON.parse(responseBody);
-      } catch {
-        parsedBody = responseBody;
-      }
-
-      return {
-        status: response.status,
-        statusText: response.statusText,
-        headers: Object.fromEntries(response.headers.entries()),
-        body: parsedBody,
-      };
+      return outboundHttp(params, 'POST');
     });
 
     // Zapier MCP handler
@@ -378,22 +383,6 @@ export class Executor {
       const input = (params['input'] as Record<string, unknown>) ?? params;
       return zapierClient.execute(actionId, input);
     });
-  }
-
-  /**
-   * Sanitize inputs using DLP
-   */
-  private sanitizeInputs(params: Record<string, unknown>): Record<string, unknown> {
-    const sanitized = { ...params };
-    const stringified = JSON.stringify(params);
-
-    for (const { name, pattern } of DLP_PATTERNS) {
-      if (pattern.test(stringified)) {
-        logger.warn({ pattern: name }, 'Potential sensitive data detected in inputs');
-      }
-    }
-
-    return sanitized;
   }
 
   /**

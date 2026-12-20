@@ -204,6 +204,16 @@ describe('IntentValidationSandbox', () => {
         actionType: 'query',
         riskLevel: 'low',
         sideEffect: false,
+        // Override the fixture's confidential sensitivity, delete capabilities
+        // and prod-db targets: with those, "Resource access outside allowed
+        // scope" violations are the correct result, not a false positive.
+        sensitivity: Sensitivity.INTERNAL,
+        requiredCapabilities: ['database:read'],
+        approvalRequired: false,
+        metadata: {
+          targetResources: ['staging-db-1'],
+          parameters: { table: 'users' },
+        },
       });
       const result = await sandbox.validate(intent, createSandboxContext());
 
@@ -551,6 +561,24 @@ describe('DLPFilter', () => {
 
       expect((result.data as Record<string, string>).password).toBe('secret123');
       expect(result.scan_result.findings.length).toBeGreaterThan(0);
+    });
+
+    it('labels sensitive-field findings allowed in shadow mode and redacted otherwise', async () => {
+      const shadowFilter = new DLPFilter({ shadow_mode: true });
+      await shadowFilter.initialize();
+      const shadow = await shadowFilter.filter({ password: 'secret123' });
+      const shadowFinding = shadow.scan_result.findings.find((f) => f.pattern_id === 'field-name-match');
+      expect(shadowFinding?.action_taken).toBe('allowed');
+      expect(shadowFinding?.redacted_value).toBeUndefined();
+      expect(shadow.scan_result.redactions_applied).toBe(0);
+
+      const enforcingFilter = new DLPFilter({ shadow_mode: false });
+      await enforcingFilter.initialize();
+      const enforced = await enforcingFilter.filter({ password: 'secret123' });
+      const enforcedFinding = enforced.scan_result.findings.find((f) => f.pattern_id === 'field-name-match');
+      expect(enforcedFinding?.action_taken).toBe('redacted');
+      expect((enforced.data as Record<string, string>).password).not.toBe('secret123');
+      expect(enforced.scan_result.redactions_applied).toBe(1);
     });
   });
 });

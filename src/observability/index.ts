@@ -2,10 +2,10 @@
  * OpenTelemetry setup and helpers.
  */
 
-import { diag, DiagConsoleLogger, DiagLogLevel, trace, SpanStatusCode, type Span } from '@opentelemetry/api';
+import { diag, DiagConsoleLogger, DiagLogLevel, trace, SpanStatusCode, type Span, type Attributes } from '@opentelemetry/api';
 import { NodeSDK } from '@opentelemetry/sdk-node';
-import { Resource } from '@opentelemetry/resources';
-import { SemanticResourceAttributes } from '@opentelemetry/semantic-conventions';
+import { resourceFromAttributes } from '@opentelemetry/resources';
+import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 import { getConfig } from '../core/config.js';
@@ -16,8 +16,8 @@ const logger = componentLogger('observability');
 let sdk: NodeSDK | null = null;
 
 const REDACTION_PATTERNS: Array<{ name: string; pattern: RegExp }> = [
-  { name: 'api_key', pattern: /(?:api[_-]?key|apikey|token)[=:]\s*['\"]?[\w-]{16,}['\"]?/gi },
-  { name: 'password', pattern: /(?:password|passwd|pwd)[=:]\s*['\"]?[^\s'\"]{8,}['\"]?/gi },
+  { name: 'api_key', pattern: /(?:api[_-]?key|apikey|token)[=:]\s*['"]?[\w-]{16,}['"]?/gi },
+  { name: 'password', pattern: /(?:password|passwd|pwd)[=:]\s*['"]?[^\s'"]{8,}['"]?/gi },
   { name: 'private_key', pattern: /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC )?PRIVATE KEY-----/g },
   { name: 'email', pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g },
 ];
@@ -35,9 +35,9 @@ export function initializeObservability(): void {
 
   diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.ERROR);
 
-  const resource = new Resource({
-    [SemanticResourceAttributes.SERVICE_NAME]: config.otelServiceName,
-    [SemanticResourceAttributes.SERVICE_VERSION]: '0.1.0',
+  const resource = resourceFromAttributes({
+    [ATTR_SERVICE_NAME]: config.otelServiceName,
+    [ATTR_SERVICE_VERSION]: '0.1.0',
   });
 
   const traceExporter = config.otelEndpoint
@@ -71,7 +71,7 @@ export async function withSpan<T>(
   fn: (span: Span) => Promise<T>
 ): Promise<T> {
   const tracer = getTracer();
-  return tracer.startActiveSpan(name, { attributes: sanitizeAttributes(attributes) }, async (span) => {
+  return tracer.startActiveSpan(name, { attributes: sanitizeAttributes(attributes) }, async (span: Span): Promise<T> => {
     try {
       const result = await fn(span);
       span.setStatus({ code: SpanStatusCode.OK });
@@ -87,20 +87,28 @@ export async function withSpan<T>(
 }
 
 export function setSpanAttributes(span: Span, attributes: Record<string, unknown>): void {
-  const sanitized = sanitizeAttributes(attributes);
-  for (const [key, value] of Object.entries(sanitized)) {
-    if (value === undefined || value === null) continue;
-    span.setAttribute(key, value as string | number | boolean);
-  }
+  span.setAttributes(sanitizeAttributes(attributes));
 }
 
-function sanitizeAttributes(attributes: Record<string, unknown>): Record<string, unknown> {
-  const sanitized: Record<string, unknown> = {};
+/**
+ * Keep only values OpenTelemetry accepts as attributes (string, number,
+ * boolean, or homogeneous arrays of those), redacting strings. Anything else
+ * (undefined, null, objects) is dropped rather than passed through.
+ */
+function sanitizeAttributes(attributes: Record<string, unknown>): Attributes {
+  const sanitized: Attributes = {};
   for (const [key, value] of Object.entries(attributes)) {
     if (typeof value === 'string') {
       sanitized[key] = redact(value);
-    } else {
+    } else if (typeof value === 'number' || typeof value === 'boolean') {
       sanitized[key] = value;
+    } else if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
+      sanitized[key] = value.map((v: string) => redact(v));
+    } else if (
+      Array.isArray(value) &&
+      (value.every((v) => typeof v === 'number') || value.every((v) => typeof v === 'boolean'))
+    ) {
+      sanitized[key] = value as number[] | boolean[];
     }
   }
   return sanitized;

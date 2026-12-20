@@ -6,6 +6,8 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['tests/**/*.test.ts'],
+    // Fails any test that opens a non-loopback connection (F12).
+    setupFiles: ['tests/setup/network-guard.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

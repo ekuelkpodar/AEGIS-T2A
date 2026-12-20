@@ -1,4 +1,7 @@
-version: '3.8'
+# Per D1 (PLAN.md), only the Vault PKI path stays: `docker compose up` starts
+# postgres, vault and identity-service. The other services are deprecated
+# (F11) and start only with `docker compose --profile deprecated up`.
+# identity-service needs AEGIS_AUTH__JWT_SECRET set in the shell or a .env file.
 
 services:
   # PostgreSQL Database
@@ -21,6 +24,7 @@ services:
 
   # Open Policy Agent
   opa:
+    profiles: ["deprecated"]
     image: openpolicyagent/opa:latest
     container_name: aegis-opa
     command:
@@ -54,6 +58,7 @@ services:
 
   # MinIO (S3-compatible storage for Event Store)
   minio:
+    profiles: ["deprecated"]
     image: minio/minio:latest
     container_name: aegis-minio
     command: server /data --console-address ":9001"
@@ -78,12 +83,15 @@ services:
       dockerfile: Dockerfile.service
     container_name: aegis-identity-service
     environment:
-      - DATABASE_URL=postgresql://aegis:aegis_dev_password@postgres:5432/aegis_controlplane
-      - VAULT_ADDR=http://vault:8200
-      - VAULT_TOKEN=dev-root-token
-      - API_HOST=0.0.0.0
-      - API_PORT=8000
-      - ENVIRONMENT=development
+      # Settings are read with the AEGIS_ prefix (common/config/settings.py).
+      - AEGIS_DATABASE__HOST=postgres
+      - AEGIS_DATABASE__PASSWORD=aegis_dev_password
+      - AEGIS_VAULT__URL=http://vault:8200
+      - AEGIS_VAULT__TOKEN=dev-root-token
+      - AEGIS_API_HOST=0.0.0.0
+      - AEGIS_API_PORT=8000
+      - AEGIS_ENVIRONMENT=development
+      - AEGIS_AUTH__JWT_SECRET=${AEGIS_AUTH__JWT_SECRET:?set AEGIS_AUTH__JWT_SECRET for identity-service}
     ports:
       - "8000:8000"
     depends_on:
@@ -95,6 +103,7 @@ services:
 
   # Event Store
   event-store:
+    profiles: ["deprecated"]
     build:
       context: .
       dockerfile: Dockerfile.service
@@ -119,6 +128,7 @@ services:
 
   # Policy Engine
   policy-engine:
+    profiles: ["deprecated"]
     build:
       context: .
       dockerfile: Dockerfile.service
@@ -140,6 +150,7 @@ services:
 
   # Autonomy Manager
   autonomy-manager:
+    profiles: ["deprecated"]
     build:
       context: .
       dockerfile: Dockerfile.service
@@ -158,6 +169,7 @@ services:
 
   # Approval System
   approval-system:
+    profiles: ["deprecated"]
     build:
       context: .
       dockerfile: Dockerfile.service
@@ -176,6 +188,7 @@ services:
 
   # Universal Automation Platform
   automation-platform:
+    profiles: ["deprecated"]
     build:
       context: .
       dockerfile: Dockerfile.service

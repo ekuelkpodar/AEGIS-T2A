@@ -8,3 +8,4 @@ export * from './soc2-reporter.js';
 export * from './mappings.js';
 export * from './ropa.js';
 export * from './dpia.js';
+export * from './catalog.js';

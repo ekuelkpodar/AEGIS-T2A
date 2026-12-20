@@ -2,7 +2,7 @@
 
 **Date**: 2026-02-07
 **Status**: 16 Phases Complete (210+ Improvements)
-**Build**: ✅ PASSING
+**Build**: historical claim from 2026-02-07, not verified. See the CI badge in the README and the measured counts in `PLAN.md`
 
 ## Executive Summary
 
@@ -264,8 +264,8 @@ For the full, detailed list of 250 improvements, see `AEGIS_T2A_250_IMPROVEMENTS
    - Canary rollout suggestions
 
 7. **Policy Compliance Mapper** ([gateway/policy-compliance-mapper.ts](../src/gateway/policy-compliance-mapper.ts))
-   - Framework support: SOC 2, ISO 27001, NIST 800-53, PCI-DSS, GDPR, HIPAA, FedRAMP
-   - 16+ compliance controls database
+   - Framework support: sample controls for SOC 2, ISO 27001 (2013 Annex A), NIST 800-53, PCI-DSS, GDPR and HIPAA; FedRAMP is declared but has no controls
+   - 12 sample controls (counted in F13)
    - Auto-mapping from policy content
    - Coverage analysis and gap identification
    - Evidence collection
@@ -420,8 +420,8 @@ For the full, detailed list of 250 improvements, see `AEGIS_T2A_250_IMPROVEMENTS
 - **Total Files Created**: 40+
 - **Total Lines of Code**: 14,000+
 - **TypeScript**: 100% type-safe
-- **Build Status**: ✅ PASSING
-- **Test Coverage**: Integration-ready
+- **Build Status**: (historical, unverified; see CI)
+- **Test Coverage**: see `PLAN.md` for measured counts
 
 ### Commits to GitHub
 1. Phase 1 (3 commits): Identity foundation + attestors
@@ -721,3 +721,28 @@ The platform is now ready for production deployment with comprehensive fault tol
 
 4. **Config wiring** (`src/core/config.ts`)
    - `SANDBOX_READONLY_PATHS`, `SANDBOX_MAX_PAYLOAD_BYTES`
+
+---
+
+## Roadmap Improvements Pass — 2026-09-15 (branch `roadmap-improvements`)
+
+Follow-up to the credibility fixes. The full 258-item research roadmap was
+audited; only verifiable, high-leverage items were implemented — no stub
+theater. Full audit trail, per-item verification, and the deliberately-skipped
+list live in `docs/ROADMAP_AUDIT_2026-09.md`.
+
+Highlights: canonical cryptographic serialization (fixes a real
+nested-field idempotency collision bug); Luhn-validated DLP credit-card
+detection; prompt-injection detector expanded with a real statistical-anomaly
+fourth layer (replacing a false "perplexity" claim); LLM output guardrails
+wired into the completion path; measured per-agent token-usage accounting;
+`approval_config` plumbed through both OPA and local policy evaluation;
+runtime `aegis.rego` fixed for `eval_conflict_error` crashes and covered by
+`opa test` (also run in CI); Temporal retry policies, heartbeat timeouts,
+payload TTL/expiry enforcement, and removal of a broken default schedule;
+sandbox path canonicalization; supply-chain hardening (SPDX SBOM, Dependabot,
+advisory npm audit).
+
+Quality gates: `npm test` 227/255 passing (baseline 184/212, same 28
+pre-existing failures — zero regressions); `npm run typecheck` 31 errors,
+identical set to baseline; `opa test` 8/8.

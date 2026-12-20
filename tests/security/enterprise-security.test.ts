@@ -787,6 +787,7 @@ describe('Runtime Policy Enforcement Layer', () => {
 // =============================================================================
 
 import {
+  verifyMerkleProof,
   ExecutionArtifactRecorder,
   ReplayEngine,
   defaultReplayEngineConfig,
@@ -956,8 +957,11 @@ describe('Deterministic Replay Engine', () => {
 
       const proof = recorder.getMerkleProof(artifact.artifactId);
 
+      // With a single leaf the root is the leaf itself, so a correct inclusion
+      // proof is empty; assert that it verifies rather than that it is non-empty.
       expect(proof).toBeDefined();
-      expect(proof?.proof.length).toBeGreaterThan(0);
+      expect(proof?.rootHash).toBe(artifact.hash);
+      expect(verifyMerkleProof(proof!.leafHash, proof!.leafIndex, proof!.proof, proof!.rootHash)).toBe(true);
     });
 
     it('should track statistics', async () => {

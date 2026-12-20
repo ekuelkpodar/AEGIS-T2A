@@ -14,11 +14,9 @@ import {
 } from '../core/types.js';
 import { generateIntentId, generateIdempotencyKey } from '../core/ids.js';
 import { componentLogger } from '../core/logger.js';
-import { getConfig } from '../core/config.js';
-import Anthropic from '@anthropic-ai/sdk';
 import { selectModelForTask } from '../providers/llm/router.js';
 import { getCachedCompletion, setCachedCompletion } from '../providers/llm/prompt-cache.js';
-import { LLMCompletionOptions } from '../providers/llm/index.js';
+import { getLLMProvider, type LLMCompletionOptions } from '../providers/llm/index.js';
 
 const logger = componentLogger('intent-parser');
 
@@ -47,22 +45,19 @@ export interface IntentParseResult {
 }
 
 // =============================================================================
-// LLM Client
+// Errors
 // =============================================================================
 
-let anthropicClient: Anthropic | null = null;
-
-function getAnthropicClient(): Anthropic {
-  if (!anthropicClient) {
-    const config = getConfig();
-    if (!config.anthropicApiKey) {
-      throw new Error('Anthropic API key not configured');
-    }
-    anthropicClient = new Anthropic({
-      apiKey: config.anthropicApiKey,
-    });
+/**
+ * The model could not produce a usable intent: the provider failed or its
+ * reply was not the JSON the parser asks for. The gateway decides what to do
+ * (fail with 503, or the heuristic fallback when INTENT_HEURISTIC_FALLBACK).
+ */
+export class IntentParserUnavailableError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'IntentParserUnavailableError';
   }
-  return anthropicClient;
 }
 
 // =============================================================================
@@ -109,7 +104,7 @@ const ParsedIntentResponseSchema = z.object({
   description: z.string(),
   targetResources: z.array(z.string()),
   requiredCapabilities: z.array(z.string()),
-  parameters: z.record(z.unknown()),
+  parameters: z.record(z.string(), z.unknown()),
   hasSideEffects: z.boolean(),
   estimatedRisk: z.enum(['low', 'medium', 'high', 'destructive']),
   estimatedCost: z.number().min(0),
@@ -130,128 +125,115 @@ export async function parseIntent(
 
   logger.info({ userId, textLength: nlText.length }, 'Parsing intent');
 
-  try {
-    const client = getAnthropicClient();
-
-    const contextStr = context
-      ? `\n\nAdditional context:\n${JSON.stringify(context, null, 2)}`
-      : '';
-
-    const model = selectModelForTask('intent', nlText) || 'claude-sonnet-4-20250514';
-    const messages = [
+  // Uses the provider for LLM_PROVIDER (F16), not a hard-coded client.
+  const provider = getLLMProvider();
+  const contextStr = context
+    ? `\n\nAdditional context:\n${JSON.stringify(context, null, 2)}`
+    : '';
+  const model = selectModelForTask('intent', nlText);
+  const options: LLMCompletionOptions = {
+    messages: [
       {
-        role: 'user' as const,
+        role: 'user',
         content: `${INTENT_PARSE_PROMPT}${contextStr}\n\nUser request: "${nlText}"`,
       },
-    ];
-    const options: LLMCompletionOptions = {
-      messages,
-      maxTokens: 1024,
-    };
+    ],
+    maxTokens: 1024,
+    model,
+  };
+  const cacheModel = `${provider.name}:${model ?? 'default'}`;
 
-    const cached = getCachedCompletion(model, options);
-    const response = cached
-      ? { content: [{ type: 'text', text: cached.content }] }
-      : await client.messages.create({
-          model,
-          max_tokens: 1024,
-          messages,
-        });
+  let validated: z.infer<typeof ParsedIntentResponseSchema>;
+  try {
+    const cached = getCachedCompletion(cacheModel, options);
+    const text = cached ? cached.content : (await provider.complete(options)).content;
 
-    const content = response.content[0];
-    if (!content || content.type !== 'text') {
-      throw new Error('Unexpected response type from LLM');
-    }
-
-    // Parse JSON from response
-    const jsonMatch = (content as { type: 'text'; text: string }).text.match(/\{[\s\S]*\}/);
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
-      throw new Error('No valid JSON found in LLM response');
+      throw new Error('No JSON object in the model reply');
     }
-
-    const parsed = JSON.parse(jsonMatch[0]);
-    const validated = ParsedIntentResponseSchema.parse(parsed);
+    validated = ParsedIntentResponseSchema.parse(JSON.parse(jsonMatch[0]));
 
     if (!cached) {
-      setCachedCompletion(model, options, { content: (content as { text: string }).text, model });
+      setCachedCompletion(cacheModel, options, { content: text, model: cacheModel });
     }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    logger.error({ error, userId, provider: provider.name }, 'Intent parsing via LLM failed');
+    throw new IntentParserUnavailableError(
+      `Intent parsing is unavailable (${provider.name}): ${reason}`,
+      { cause: error }
+    );
+  }
 
-    // Check if clarification is needed
-    if (validated.confidence < 0.7 || validated.clarificationNeeded) {
-      logger.info(
-        { userId, confidence: validated.confidence },
-        'Intent requires clarification'
-      );
-
-      return {
-        success: false,
-        clarificationNeeded: true,
-        clarificationQuestions: validated.clarificationQuestions ?? [
-          'Could you provide more details about what you want to accomplish?',
-          'Which specific resources should be affected?',
-        ],
-      };
-    }
-
-    // Build the TypedIntent
-    const intentId = generateIntentId();
-    const now = new Date().toISOString();
-
-    const budget: Budget = {
-      currency: 'USD',
-      limit: Math.max(validated.estimatedCost * 2, 10), // 2x estimate or minimum $10
-      spent: 0,
-    };
-
-    const typedIntent: TypedIntent = {
-      intentId,
-      userId,
-      timestamp: now,
-      nlText,
-      actionType: validated.actionType,
-      riskLevel: validated.estimatedRisk,
-      sensitivity: determineSensitivity(validated),
-      budget,
-      requiredCapabilities: validated.requiredCapabilities,
-      sideEffect: validated.hasSideEffects,
-      idempotencyKey: generateIdempotencyKey('intent', userId, nlText),
-      policyStatus: 'pending',
-      approvalRequired: shouldRequireApproval(validated.estimatedRisk),
-      confidence: validated.confidence,
-      metadata: {
-        description: validated.description,
-        targetResources: validated.targetResources,
-        parameters: validated.parameters,
-        parseTimeMs: Date.now() - startTime,
-      },
-    };
-
-    // Validate against schema
-    TypedIntentSchema.parse(typedIntent);
-
+  // Check if clarification is needed
+  if (validated.confidence < 0.7 || validated.clarificationNeeded) {
     logger.info(
-      {
-        intentId,
-        actionType: validated.actionType,
-        riskLevel: validated.estimatedRisk,
-        confidence: validated.confidence,
-        parseTimeMs: Date.now() - startTime,
-      },
-      'Intent parsed successfully'
+      { userId, confidence: validated.confidence },
+      'Intent requires clarification'
     );
 
     return {
-      success: true,
-      intent: typedIntent,
-    };
-  } catch (error) {
-    logger.error({ error, userId }, 'Failed to parse intent');
-
-    return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown parsing error',
+      clarificationNeeded: true,
+      clarificationQuestions: validated.clarificationQuestions ?? [
+        'Could you provide more details about what you want to accomplish?',
+        'Which specific resources should be affected?',
+      ],
     };
   }
+
+  // Build the TypedIntent
+  const intentId = generateIntentId();
+  const now = new Date().toISOString();
+
+  const budget: Budget = {
+    currency: 'USD',
+    limit: Math.max(validated.estimatedCost * 2, 10), // 2x estimate or minimum $10
+    spent: 0,
+  };
+
+  const typedIntent: TypedIntent = {
+    intentId,
+    userId,
+    timestamp: now,
+    nlText,
+    actionType: validated.actionType,
+    riskLevel: validated.estimatedRisk,
+    sensitivity: determineSensitivity(validated),
+    budget,
+    requiredCapabilities: validated.requiredCapabilities,
+    sideEffect: validated.hasSideEffects,
+    idempotencyKey: generateIdempotencyKey('intent', userId, nlText),
+    policyStatus: 'pending',
+    approvalRequired: shouldRequireApproval(validated.estimatedRisk),
+    confidence: validated.confidence,
+    metadata: {
+      description: validated.description,
+      targetResources: validated.targetResources,
+      parameters: validated.parameters,
+      parseTimeMs: Date.now() - startTime,
+    },
+  };
+
+  // Validate against schema
+  TypedIntentSchema.parse(typedIntent);
+
+  logger.info(
+    {
+      intentId,
+      actionType: validated.actionType,
+      riskLevel: validated.estimatedRisk,
+      confidence: validated.confidence,
+      parseTimeMs: Date.now() - startTime,
+    },
+    'Intent parsed successfully'
+  );
+
+  return {
+    success: true,
+    intent: typedIntent,
+  };
 }
 
 /**
@@ -294,7 +276,8 @@ function shouldRequireApproval(riskLevel: RiskLevel): boolean {
  */
 export function parseIntentHeuristic(
   userId: string,
-  nlText: string
+  nlText: string,
+  fallbackReason?: string
 ): IntentParseResult {
   const lowerText = nlText.toLowerCase();
 
@@ -341,10 +324,13 @@ export function parseIntentHeuristic(
     sideEffect: hasSideEffects,
     idempotencyKey: generateIdempotencyKey('intent', userId, nlText),
     policyStatus: 'pending',
-    approvalRequired: shouldRequireApproval(riskLevel),
-    confidence: 0.5, // Low confidence for heuristic parsing
+    // Keyword matching misjudges risk ('purge all buckets' reads as low), so a
+    // human always approves a heuristic intent (F16).
+    approvalRequired: true,
+    confidence: 0.5,
     metadata: {
       parsingMethod: 'heuristic',
+      ...(fallbackReason ? { fallbackReason } : {}),
     },
   };
 

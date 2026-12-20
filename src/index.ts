@@ -5,9 +5,12 @@
  */
 
 import { createServer } from './api/server.js';
+import { resolveAuthSettings, type AuthSettings } from './api/auth.js';
 import { getConfig } from './core/config.js';
+import { enforceCryptoProfile } from './core/fips.js';
 import { runMigrations, closeDatabase } from './core/database.js';
-import { initializeSigningKey, initializeEncryptionKey } from './core/crypto.js';
+import { setKeystore } from './core/crypto.js';
+import { bootstrapKeystore } from './core/keystore.js';
 import { logger } from './core/logger.js';
 
 // Component initialization
@@ -25,19 +28,62 @@ import { initializeFeatureFlags } from './deployment/feature-flags.js';
 
 // Identity & Zero-Trust initialization
 import { initializeIdentitySystem, shutdownIdentitySystem } from './identity/initialization.js';
+import { assertNetworkConfig } from './core/offline.js';
 
 // =============================================================================
 // Application Startup
 // =============================================================================
 
-async function initialize(): Promise<void> {
+async function initialize(): Promise<AuthSettings> {
   logger.info('Initializing AEGIS-T2A...');
 
-  // Initialize crypto
+  // Apply the crypto profile first: in FIPS mode nothing else may run
+  // cryptography until the FIPS provider has passed its self-tests.
   const config = getConfig();
-  initializeSigningKey(process.env['SIGNING_KEY']);
-  if (config.secretsEncryptionKey) {
-    initializeEncryptionKey(config.secretsEncryptionKey);
+  const cryptoProfile = enforceCryptoProfile({
+    fipsMode: config.fipsMode,
+    signingProfile: config.signingAlgorithm,
+  });
+  logger.info(
+    { fipsMode: cryptoProfile.fipsMode, signingProfile: cryptoProfile.signingProfile },
+    'Crypto profile verified'
+  );
+
+  // Offline mode / host allowlist (F12): refuse URLs outside AEGIS_ALLOWED_HOSTS
+  // and SaaS LLM providers before anything connects anywhere.
+  assertNetworkConfig(config);
+  if (config.offline || config.allowedHosts.length > 0) {
+    logger.info({ offline: config.offline, allowedHosts: config.allowedHosts }, 'Network allowlist enforced');
+  }
+
+  // API token verification; production refuses HS256 and the default secret
+  const authSettings = resolveAuthSettings(config);
+  logger.info(
+    { algorithm: authSettings.algorithm, issuer: authSettings.issuer, audience: authSettings.audience },
+    'API authentication configured'
+  );
+
+  // Load signing and data keys; production refuses to start without them
+  const { keystore, source } = bootstrapKeystore({
+    nodeEnv: config.nodeEnv,
+    dir: config.keystoreDir,
+    kekHex: config.kek,
+    kekFile: config.kekFile,
+    profile: config.signingAlgorithm,
+  });
+  setKeystore(keystore);
+  const keystoreLog = {
+    source,
+    signingKeyId: keystore.activeSigningKeyId,
+    algorithm: keystore.activeAlgorithm,
+  };
+  if (source === 'ephemeral') {
+    logger.warn(
+      keystoreLog,
+      'Using an in-memory keystore: signatures and encrypted secrets will not survive a restart. Set AEGIS_KEK to persist keys.'
+    );
+  } else {
+    logger.info(keystoreLog, 'Keystore loaded');
   }
 
   // Initialize observability early for startup spans/logs
@@ -64,17 +110,32 @@ async function initialize(): Promise<void> {
   await initializeExecutor();
   await initializeWorkflowEngine();
 
+  // Wire measured LLM token usage into per-agent accounting
+  const { setUsageReporter } = await import('./providers/llm/index.js');
+  const { getTokenUsageTracker } = await import('./governance/budget/token-usage.js');
+  const tokenUsageTracker = getTokenUsageTracker();
+  setUsageReporter(async (report) => {
+    await tokenUsageTracker.record(
+      report.agentId,
+      report.tenantId,
+      report.model,
+      report.inputTokens,
+      report.outputTokens
+    );
+  });
+
   logger.info('All components initialized');
+  return authSettings;
 }
 
 async function main(): Promise<void> {
   try {
     // Initialize all components
-    await initialize();
+    const authSettings = await initialize();
 
     // Create and start server
     const config = getConfig();
-    const server = createServer();
+    const server = createServer(authSettings);
 
     const httpServer = server.listen(config.port, () => {
       logger.info({ port: config.port }, `AEGIS-T2A server started on port ${config.port}`);

@@ -11,6 +11,34 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 // =============================================================================
+// Environment Parsing Helpers
+// =============================================================================
+
+const TRUE_VALUES = new Set(['true', '1', 'yes', 'on']);
+const FALSE_VALUES = new Set(['false', '0', 'no', 'off']);
+
+/**
+ * Boolean schema for environment variables.
+ *
+ * `z.coerce.boolean()` uses JavaScript truthiness, so the string "false"
+ * becomes `true`. This accepts true/false, 1/0, yes/no, on/off
+ * (case-insensitive, surrounding whitespace ignored), treats unset or empty
+ * values as the default, and rejects anything else.
+ */
+export function envBool(defaultValue: boolean) {
+  return z.preprocess((value) => {
+    if (value === undefined || value === null) return defaultValue;
+    if (typeof value === 'boolean') return value;
+    if (typeof value !== 'string') return value;
+    const normalized = value.trim().toLowerCase();
+    if (normalized === '') return defaultValue;
+    if (TRUE_VALUES.has(normalized)) return true;
+    if (FALSE_VALUES.has(normalized)) return false;
+    return value;
+  }, z.boolean({ error: 'Expected true/false, 1/0, yes/no or on/off' }));
+}
+
+// =============================================================================
 // Configuration Schema
 // =============================================================================
 
@@ -26,6 +54,16 @@ const ConfigSchema = z.object({
   // Authentication
   jwtSecret: z.string().min(32),
   jwtExpiresIn: z.string().default('1h'),
+  // API auth (F9): production verifies RS256/ES256 tokens from an IdP
+  jwtAlgorithm: z.enum(['HS256', 'RS256', 'ES256']).default('HS256'),
+  jwtPublicKeyFile: z.string().optional(),
+  jwtIssuer: z.string().min(1).optional(),
+  jwtAudience: z.string().min(1).optional(),
+  // Comma-separated allowed browser origins; empty means same-origin only
+  corsOrigins: z
+    .string()
+    .default('')
+    .transform((v) => v.split(',').map((o) => o.trim()).filter(Boolean)),
 
   // LLM
   llmProvider: z.enum(['anthropic', 'openai', 'openrouter', 'ollama', 'gemini']).default('anthropic'),
@@ -33,6 +71,8 @@ const ConfigSchema = z.object({
   openaiApiKey: z.string().optional(),
   openrouterApiKey: z.string().optional(),
   ollamaBaseUrl: z.string().url().optional(),
+  // OpenAI-compatible endpoint (vLLM, an internal gateway); offline mode accepts it
+  openaiBaseUrl: z.string().url().optional(),
   geminiApiKey: z.string().optional(),
   geminiBaseUrl: z.string().url().optional(),
   llmModel: z.string().optional(),
@@ -40,12 +80,13 @@ const ConfigSchema = z.object({
   llmFastModel: z.string().optional(),
   llmStandardModel: z.string().optional(),
   llmComplexModel: z.string().optional(),
-  promptCacheEnabled: z.coerce.boolean().default(false),
+  promptCacheEnabled: envBool(false),
   promptCacheTtlSeconds: z.coerce.number().int().positive().default(86400),
+  llmGuardrailsEnabled: envBool(true),
   featureFlagsJson: z.string().optional(),
 
   // Observability
-  otelEnabled: z.coerce.boolean().default(false),
+  otelEnabled: envBool(false),
   otelEndpoint: z.string().url().optional(),
   otelServiceName: z.string().default('aegis-t2a'),
 
@@ -57,7 +98,7 @@ const ConfigSchema = z.object({
   workflowCheckpointIntervalMs: z.coerce.number().int().positive().default(5000),
   workflowMaxRetries: z.coerce.number().int().min(0).default(3),
   workflowRetryBackoffMs: z.coerce.number().int().positive().default(1000),
-  temporalEnabled: z.coerce.boolean().default(false),
+  temporalEnabled: envBool(false),
   temporalAddress: z.string().default('localhost:7233'),
   temporalNamespace: z.string().default('default'),
   temporalTaskQueue: z.string().default('aegis-t2a'),
@@ -65,7 +106,6 @@ const ConfigSchema = z.object({
   temporalApprovalTimeoutHours: z.coerce.number().int().positive().default(12),
 
   // Secrets
-  secretsEncryptionKey: z.string().length(64).optional(),
   secretsTtlSeconds: z.coerce.number().int().positive().default(300),
 
   // Simulation
@@ -91,13 +131,40 @@ const ConfigSchema = z.object({
   zapierMcpApiKey: z.string().optional(),
   zapierMcpTimeoutMs: z.coerce.number().int().positive().default(15000),
 
+  // Crypto profile (F14): FIPS mode and the evidence signing algorithm.
+  fipsMode: envBool(false),
+  signingAlgorithm: z.enum(['ed25519', 'ecdsa-p256']).default('ed25519'),
+  // Policy decision point (F7): OPA, fail closed
+  opaUrl: z.string().url().default('http://localhost:8181'),
+  opaTimeoutMs: z.coerce.number().int().positive().default(2000),
+  // Keystore (F6): signing keys and the data key, wrapped under the KEK
+  keystoreDir: z.string().default('./data/keys'),
+  kek: z.string().optional(),
+  kekFile: z.string().optional(),
+
   // Sandbox
-  sandboxEnforceEgressAllowlist: z.coerce.boolean().default(false),
-  sandboxAllowLocalhost: z.coerce.boolean().default(false),
+  // On by default (F10): with no SANDBOX_ALLOWED_DOMAINS, tool handlers reach nothing.
+  sandboxEnforceEgressAllowlist: envBool(true),
+  sandboxAllowLocalhost: envBool(false),
   sandboxAllowedDomains: z.array(z.string()).default([]),
   sandboxBlockedPaths: z.array(z.string()).default([]),
   sandboxReadOnlyPaths: z.array(z.string()).default([]),
   sandboxMaxPayloadBytes: z.coerce.number().int().positive().default(64 * 1024),
+
+  // Input DLP on step parameters (F15)
+  dlpShadowMode: envBool(false),
+  dlpToolOriginalFields: z.array(z.string()).default([]),
+
+  // On LLM failure, parse intents with keywords (forcing approval) instead of
+  // answering 503. Off by default (F16).
+  intentHeuristicFallback: envBool(false),
+
+  // Offline mode (F12 / WS5 G1): no SaaS LLMs, cloud metadata probes,
+  // channels or CDN calls; every configured URL must be loopback or listed in
+  // AEGIS_ALLOWED_HOSTS (exact host or *.suffix). The list is also enforced
+  // when set without offline mode.
+  offline: envBool(false),
+  allowedHosts: z.array(z.string()).default([]),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -114,11 +181,17 @@ function loadConfig(): Config {
     databasePath: process.env['DATABASE_PATH'],
     jwtSecret: process.env['JWT_SECRET'] ?? 'development-secret-change-in-production-minimum-32-chars',
     jwtExpiresIn: process.env['JWT_EXPIRES_IN'],
+    jwtAlgorithm: process.env['JWT_ALGORITHM'],
+    jwtPublicKeyFile: process.env['JWT_PUBLIC_KEY_FILE'],
+    jwtIssuer: process.env['JWT_ISSUER'],
+    jwtAudience: process.env['JWT_AUDIENCE'],
+    corsOrigins: process.env['CORS_ORIGINS'],
     llmProvider: process.env['LLM_PROVIDER'],
     anthropicApiKey: process.env['ANTHROPIC_API_KEY'],
     openaiApiKey: process.env['OPENAI_API_KEY'],
     openrouterApiKey: process.env['OPENROUTER_API_KEY'],
     ollamaBaseUrl: process.env['OLLAMA_BASE_URL'],
+    openaiBaseUrl: process.env['OPENAI_BASE_URL'],
     geminiApiKey: process.env['GEMINI_API_KEY'],
     geminiBaseUrl: process.env['GEMINI_BASE_URL'],
     llmModel: process.env['LLM_MODEL'],
@@ -128,6 +201,7 @@ function loadConfig(): Config {
     llmComplexModel: process.env['LLM_COMPLEX_MODEL'],
     promptCacheEnabled: process.env['PROMPT_CACHE_ENABLED'],
     promptCacheTtlSeconds: process.env['PROMPT_CACHE_TTL_SECONDS'],
+    llmGuardrailsEnabled: process.env['LLM_GUARDRAILS_ENABLED'],
     featureFlagsJson: process.env['FEATURE_FLAGS_JSON'],
     otelEndpoint: process.env['OTEL_EXPORTER_OTLP_ENDPOINT'],
     otelServiceName: process.env['OTEL_SERVICE_NAME'],
@@ -143,7 +217,6 @@ function loadConfig(): Config {
     temporalTaskQueue: process.env['TEMPORAL_TASK_QUEUE'],
     temporalPayloadThresholdBytes: process.env['TEMPORAL_PAYLOAD_THRESHOLD_BYTES'],
     temporalApprovalTimeoutHours: process.env['TEMPORAL_APPROVAL_TIMEOUT_HOURS'],
-    secretsEncryptionKey: process.env['SECRETS_ENCRYPTION_KEY'],
     secretsTtlSeconds: process.env['SECRETS_TTL_SECONDS'],
     simulationTimeoutMs: process.env['SIMULATION_TIMEOUT_MS'],
     simulationMaxIterations: process.env['SIMULATION_MAX_ITERATIONS'],
@@ -160,19 +233,31 @@ function loadConfig(): Config {
     zapierMcpEndpoint: process.env['ZAPIER_MCP_ENDPOINT'],
     zapierMcpApiKey: process.env['ZAPIER_MCP_API_KEY'],
     zapierMcpTimeoutMs: process.env['ZAPIER_MCP_TIMEOUT_MS'],
+    fipsMode: process.env['AEGIS_FIPS_MODE'],
+    signingAlgorithm: process.env['AEGIS_SIGNING_ALGORITHM'],
+    opaUrl: process.env['OPA_URL'],
+    opaTimeoutMs: process.env['OPA_TIMEOUT_MS'],
+    keystoreDir: process.env['AEGIS_KEYSTORE_DIR'],
+    kek: process.env['AEGIS_KEK'],
+    kekFile: process.env['AEGIS_KEK_FILE'],
     sandboxEnforceEgressAllowlist: process.env['SANDBOX_ENFORCE_EGRESS_ALLOWLIST'],
     sandboxAllowLocalhost: process.env['SANDBOX_ALLOW_LOCALHOST'],
     sandboxAllowedDomains: parseCsv(process.env['SANDBOX_ALLOWED_DOMAINS']),
     sandboxBlockedPaths: parseCsv(process.env['SANDBOX_BLOCKED_PATHS']),
     sandboxReadOnlyPaths: parseCsv(process.env['SANDBOX_READONLY_PATHS']),
     sandboxMaxPayloadBytes: process.env['SANDBOX_MAX_PAYLOAD_BYTES'],
+    dlpShadowMode: process.env['DLP_SHADOW_MODE'],
+    dlpToolOriginalFields: parseCsv(process.env['DLP_TOOL_ORIGINAL_FIELDS']),
+    intentHeuristicFallback: process.env['INTENT_HEURISTIC_FALLBACK'],
+    offline: process.env['AEGIS_OFFLINE'],
+    allowedHosts: parseCsv(process.env['AEGIS_ALLOWED_HOSTS']),
   };
 
   const result = ConfigSchema.safeParse(rawConfig);
 
   if (!result.success) {
     console.error('Configuration validation failed:');
-    for (const error of result.error.errors) {
+    for (const error of result.error.issues) {
       console.error(`  ${error.path.join('.')}: ${error.message}`);
     }
     throw new Error('Invalid configuration');

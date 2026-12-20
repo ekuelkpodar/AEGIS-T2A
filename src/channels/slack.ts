@@ -10,6 +10,9 @@ import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
 import { getWorkflowEngine } from '../workflow/index.js';
 import { getExecutor } from '../executor/index.js';
+import { onlineOnlyFetch } from '../core/offline.js';
+
+const outboundFetch = onlineOnlyFetch('Slack channel');
 
 // =============================================================================
 // Types
@@ -473,7 +476,7 @@ export class SlackBot {
   // ===========================================================================
 
   private async request(method: string, params: Record<string, any>): Promise<any> {
-    const response = await fetch(`${this.baseUrl}/${method}`, {
+    const response = await outboundFetch(`${this.baseUrl}/${method}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -521,7 +524,7 @@ export class SlackBot {
     responseUrl: string,
     payload: Record<string, any>
   ): Promise<void> {
-    await fetch(responseUrl, {
+    await outboundFetch(responseUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

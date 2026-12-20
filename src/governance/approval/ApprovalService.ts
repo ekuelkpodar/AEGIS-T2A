@@ -20,6 +20,9 @@ import {
   ApprovalConfig,
   GovernanceError,
 } from '../types';
+import { guardedFetch } from '../../core/offline.js';
+
+const outboundFetch = guardedFetch('Approval webhook');
 
 /**
  * Notification channel interface
@@ -118,7 +121,7 @@ export class SlackNotificationChannel implements NotificationChannel {
     };
 
     try {
-      const response = await fetch(this.webhookUrl, {
+      const response = await outboundFetch(this.webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -212,7 +215,7 @@ export class TeamsNotificationChannel implements NotificationChannel {
     };
 
     try {
-      const response = await fetch(this.webhookUrl, {
+      const response = await outboundFetch(this.webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -260,7 +263,7 @@ export class WebhookNotificationChannel implements NotificationChannel {
     };
 
     try {
-      const response = await fetch(this.webhookUrl, {
+      const response = await outboundFetch(this.webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

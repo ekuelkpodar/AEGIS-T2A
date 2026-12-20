@@ -6,8 +6,8 @@
 
 import { ToolAdapter, RiskLevel } from '../core/types.js';
 import { componentLogger } from '../core/logger.js';
-import { execute, queryOne, queryAll } from '../core/database.js';
-import { hashObject, verifyObjectSignature, signObject } from '../core/crypto.js';
+import { execute, queryAll } from '../core/database.js';
+import { verifyObjectSignature, signObject } from '../core/crypto.js';
 import { getIntegrationCatalog } from '../integrations/index.js';
 
 const logger = componentLogger('registry');

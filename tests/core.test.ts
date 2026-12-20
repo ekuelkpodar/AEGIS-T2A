@@ -7,21 +7,27 @@ import {
   generateId,
   generateIntentId,
   generatePlanId,
+  generateStepId,
   generateWorkflowId,
+  generateSimulationId,
+  generateApprovalId,
+  generateEventId,
+  generateCredentialId,
   generateIdempotencyKey,
   isValidUuid,
+  isValidPrefixedId,
 } from '../src/core/ids.js';
 import {
   sha256,
   hashObject,
   sign,
   verifySignature,
+  verifyObjectSignature,
   signObject,
   chainHash,
   encrypt,
   decrypt,
-  initializeSigningKey,
-  initializeEncryptionKey,
+  resetKeystore,
 } from '../src/core/crypto.js';
 import {
   TypedIntentSchema,
@@ -46,6 +52,31 @@ describe('ID Generation', () => {
     expect(workflowId).toMatch(/^wfl_/);
   });
 
+  it('generates lowercase RFC 4122 v4 UUIDs, unique across many calls', () => {
+    const ids = Array.from({ length: 1000 }, () => generateId());
+    for (const id of ids) {
+      expect(isValidUuid(id)).toBe(true);
+      expect(id).toBe(id.toLowerCase());
+    }
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('gives every prefixed generator a valid prefixed v4 UUID', () => {
+    const generators = [
+      generateIntentId,
+      generatePlanId,
+      generateStepId,
+      generateWorkflowId,
+      generateSimulationId,
+      generateApprovalId,
+      generateEventId,
+      generateCredentialId,
+    ];
+    for (const generate of generators) {
+      expect(isValidPrefixedId(generate())).toBe(true);
+    }
+  });
+
   it('generates deterministic idempotency keys', () => {
     const key1 = generateIdempotencyKey('test', 'a', 'b');
     const key2 = generateIdempotencyKey('test', 'a', 'b');
@@ -58,8 +89,7 @@ describe('ID Generation', () => {
 
 describe('Cryptography', () => {
   beforeAll(() => {
-    initializeSigningKey();
-    initializeEncryptionKey();
+    resetKeystore();
   });
 
   it('computes SHA-256 hashes', () => {
@@ -75,6 +105,29 @@ describe('Cryptography', () => {
     expect(hashObject(obj1)).toBe(hashObject(obj2));
   });
 
+  it('hashes nested objects deterministically regardless of key order', () => {
+    const obj1 = { b: { d: 4, c: 3 }, a: [{ y: 2, x: 1 }] };
+    const obj2 = { a: [{ x: 1, y: 2 }], b: { c: 3, d: 4 } };
+
+    expect(hashObject(obj1)).toBe(hashObject(obj2));
+  });
+
+  it('preserves nested keys that are absent at the top level', () => {
+    // Regression test: the old replacer-array implementation silently
+    // dropped nested keys not present at the top level, producing
+    // collisions between structurally different payloads.
+    const withNested = { tool: 'aws', parameters: { instanceId: 'i-123' } };
+    const withoutNested = { tool: 'aws', parameters: {} };
+
+    expect(hashObject(withNested)).not.toBe(hashObject(withoutNested));
+  });
+
+  it('handles null, arrays, and primitives without throwing', () => {
+    expect(hashObject(null)).toHaveLength(64);
+    expect(hashObject([3, 2, 1])).not.toBe(hashObject([1, 2, 3]));
+    expect(hashObject('x')).toBe(hashObject('x'));
+  });
+
   it('signs and verifies data', () => {
     const data = 'test data';
     const signature = sign(data);
@@ -87,7 +140,9 @@ describe('Cryptography', () => {
     const obj = { foo: 'bar', num: 42 };
     const signature = signObject(obj);
 
-    expect(signature).toHaveLength(64);
+    expect(signature).toMatch(/^v1:[0-9a-f]{64}:[A-Za-z0-9_-]+$/);
+    expect(verifyObjectSignature({ num: 42, foo: 'bar' }, signature)).toBe(true);
+    expect(verifyObjectSignature({ foo: 'bar', num: 43 }, signature)).toBe(false);
   });
 
   it('chains hashes correctly', () => {
@@ -113,8 +168,8 @@ describe('Cryptography', () => {
 describe('Type Schemas', () => {
   it('validates TypedIntent schema', () => {
     const validIntent = {
-      intentId: generateId(),
-      userId: generateId(),
+      intentId: generateIntentId(),
+      userId: 'user-123',
       timestamp: new Date().toISOString(),
       nlText: 'Create a new EC2 instance',
       actionType: 'create',
@@ -135,8 +190,8 @@ describe('Type Schemas', () => {
 
   it('validates PlanStep schema', () => {
     const validStep = {
-      stepId: generateId(),
-      planId: generateId(),
+      stepId: generateStepId(),
+      planId: generatePlanId(),
       sequenceNumber: 0,
       action: 'create_instance',
       description: 'Create an EC2 instance',

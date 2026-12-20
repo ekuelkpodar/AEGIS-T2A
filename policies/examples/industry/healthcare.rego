@@ -1,91 +1,86 @@
+# Healthcare controls: HIPAA-style PHI safeguards and mandatory approval.
+# Every rule has an id; output.rule_ids names the rules that decided.
 package aegis.industry.healthcare
 
 import rego.v1
 
-default decision := "deny"
+policy_id := "aegis.industry.healthcare"
 
-default reasons := ["No matching policy path"]
+# A missing approvals list means no approvals, never "skip the check".
+approvals := object.get(input, ["context", "approvals"], [])
 
-is_operator if {
-	some role in input.actor.roles
-	role == "industry_operator"
-}
+is_operator if "industry_operator" in input.actor.roles
 
-is_reviewer if {
-	some role in input.actor.roles
-	role == "reviewer"
-}
+is_reviewer if "reviewer" in input.actor.roles
 
 hipaa_action if {
 	some fw in input.action.compliance.frameworks
 	lower(fw) == "hipaa"
 }
 
-deny_reasons contains reason if {
-	hipaa_action
-	input.action.compliance.contains_phi
-	not input.context.minimum_necessary
-	reason := "HIPAA requires minimum_necessary=true for PHI actions"
+contains_phi if input.action.compliance.contains_phi == true
+
+deny_rules["healthcare-phi-flag-missing"] := "Healthcare action must declare compliance.contains_phi" if {
+	not is_boolean(object.get(input, ["action", "compliance", "contains_phi"], null))
 }
 
-deny_reasons contains reason if {
+deny_rules["healthcare-hipaa-minimum-necessary"] := "HIPAA requires minimum_necessary=true for PHI actions" if {
+	hipaa_action
+	contains_phi
+	not input.context.minimum_necessary == true
+}
+
+deny_rules["healthcare-critical-needs-reviewer"] := "Critical healthcare actions require reviewer role" if {
 	input.action.risk_level == "critical"
 	not is_reviewer
-	reason := "Critical healthcare actions require reviewer role"
 }
 
-require_approval_reasons contains reason if {
-	input.action.compliance.contains_phi
-	count(input.context.approvals) < 1
-	reason := "PHI action requires at least one human approval"
+require_approval_rules["healthcare-phi-approval"] := "PHI action requires at least one human approval" if {
+	contains_phi
+	count(approvals) < 1
 }
 
-require_approval_reasons contains reason if {
+require_approval_rules["healthcare-high-risk-review"] := "High-risk healthcare action flagged for human review" if {
 	input.action.risk_level == "high"
-	input.context.requires_human_review
-	reason := "High-risk healthcare action flagged for human review"
+	input.context.requires_human_review == true
 }
 
-allow_reasons contains reason if {
+allow_rules["healthcare-operator"] := "Healthcare action satisfies operator and compliance checks" if {
 	is_operator
-	count(deny_reasons) == 0
-	count(require_approval_reasons) == 0
-	reason := "Healthcare action satisfies operator and compliance checks"
 }
+
+# =============================================================================
+# Decision precedence: deny > require_approval > allow > default deny.
+# The deciding tier's rules give `rule_ids` (sorted) and `reasons`.
+# =============================================================================
+
+default decision := "deny"
+
+decision := "deny" if {
+	count(deny_rules) > 0
+} else := "require_approval" if {
+	count(require_approval_rules) > 0
+} else := "allow" if {
+	count(allow_rules) > 0
+}
+
+default matched := {"default-deny": "No matching policy path"}
+
+matched := deny_rules if {
+	count(deny_rules) > 0
+} else := require_approval_rules if {
+	count(require_approval_rules) > 0
+} else := allow_rules if {
+	count(allow_rules) > 0
+}
+
+rule_ids := sort(object.keys(matched))
+
+reasons := [matched[id] | some id in rule_ids]
 
 output := {
 	"decision": decision,
 	"reasons": reasons,
-}
-
-# Decision precedence
-
-decision := "deny" if {
-	count(deny_reasons) > 0
-}
-
-reasons := [r | r := deny_reasons[_]] if {
-	count(deny_reasons) > 0
-}
-
-decision := "require_approval" if {
-	count(deny_reasons) == 0
-	count(require_approval_reasons) > 0
-}
-
-reasons := [r | r := require_approval_reasons[_]] if {
-	count(deny_reasons) == 0
-	count(require_approval_reasons) > 0
-}
-
-decision := "allow" if {
-	count(deny_reasons) == 0
-	count(require_approval_reasons) == 0
-	count(allow_reasons) > 0
-}
-
-reasons := [r | r := allow_reasons[_]] if {
-	count(deny_reasons) == 0
-	count(require_approval_reasons) == 0
-	count(allow_reasons) > 0
+	"policy_id": policy_id,
+	"rule_ids": rule_ids,
 }

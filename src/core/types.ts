@@ -8,6 +8,34 @@
 import { z } from 'zod';
 
 // =============================================================================
+// Identifier Schemas
+// =============================================================================
+
+const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
+/**
+ * Schema for a prefixed resource ID as produced by src/core/ids.ts
+ * (e.g. `int_<uuid>`, `pln_<uuid>`). Must stay in sync with the generators.
+ */
+export function prefixedId(prefix: string) {
+  return z
+    .string()
+    .regex(new RegExp(`^${prefix}_${UUID_PATTERN}$`, 'i'), `Expected a ${prefix}_<uuid> identifier`);
+}
+
+/**
+ * Schema for a principal (user, approver, actor) identifier. These are opaque
+ * subject strings from the caller's identity (JWT `sub`, SPIFFE ID, email,
+ * 'anonymous'), not UUIDs we generate.
+ */
+export const PrincipalIdSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
+  .regex(/^[^\u0000-\u001f\u007f]+$/, 'Principal ID must not contain control characters');
+
+// =============================================================================
 // Enums and Constants
 // =============================================================================
 
@@ -120,8 +148,8 @@ export const ResourceRequirementSchema = z.object({
 });
 
 export const TypedIntentSchema = z.object({
-  intentId: z.string().uuid(),
-  userId: z.string().uuid(),
+  intentId: prefixedId('int'),
+  userId: PrincipalIdSchema,
   timestamp: z.string().datetime(),
   nlText: z.string().min(1),
   actionType: z.string(),
@@ -135,29 +163,29 @@ export const TypedIntentSchema = z.object({
   policyStatus: z.enum(['pending', 'approved', 'denied']).default('pending'),
   approvalRequired: z.boolean(),
   confidence: z.number().min(0).max(1),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const CompensationActionSchema = z.object({
   action: z.string(),
   toolAdapter: z.string(),
-  parameters: z.record(z.unknown()),
+  parameters: z.record(z.string(), z.unknown()),
   idempotencyKey: z.string(),
   timeout: z.number().optional(),
 });
 
 export const PlanStepSchema = z.object({
-  stepId: z.string().uuid(),
-  planId: z.string().uuid(),
+  stepId: prefixedId('stp'),
+  planId: prefixedId('pln'),
   sequenceNumber: z.number().int().min(0),
   action: z.string(),
   description: z.string(),
   toolAdapter: z.string(),
-  parameters: z.record(z.unknown()),
+  parameters: z.record(z.string(), z.unknown()),
   targetResource: z.string().optional(),
   sideEffect: z.boolean(),
   compensationAction: CompensationActionSchema.optional(),
-  dependencies: z.array(z.string().uuid()),
+  dependencies: z.array(prefixedId('stp')),
   requiredCapabilities: z.array(z.string()),
   idempotencyKey: z.string(),
   estimatedCost: z.number().min(0),
@@ -173,8 +201,8 @@ export const PlanStepSchema = z.object({
 });
 
 export const PlanManifestSchema = z.object({
-  planId: z.string().uuid(),
-  intentId: z.string().uuid(),
+  planId: prefixedId('pln'),
+  intentId: prefixedId('int'),
   version: z.number().int().min(1),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
@@ -188,8 +216,8 @@ export const PlanManifestSchema = z.object({
 });
 
 export const SimulationResultSchema = z.object({
-  simulationId: z.string().uuid(),
-  planId: z.string().uuid(),
+  simulationId: prefixedId('sim'),
+  planId: prefixedId('pln'),
   timestamp: z.string().datetime(),
   status: z.enum(['success', 'partial_fail', 'fail']),
   blastRadius: z.enum(['low', 'medium', 'high']),
@@ -197,9 +225,9 @@ export const SimulationResultSchema = z.object({
   estimatedCost: z.number().min(0),
   anomalies: z.array(z.string()),
   stepResults: z.array(z.object({
-    stepId: z.string().uuid(),
+    stepId: prefixedId('stp'),
     status: z.enum(['success', 'fail', 'skipped']),
-    outputs: z.record(z.unknown()).optional(),
+    outputs: z.record(z.string(), z.unknown()).optional(),
     error: z.string().optional(),
   })),
   humanReviewRequired: z.boolean(),
@@ -207,11 +235,11 @@ export const SimulationResultSchema = z.object({
 });
 
 export const ApprovalRecordSchema = z.object({
-  approvalId: z.string().uuid(),
-  workflowId: z.string().uuid(),
-  stepId: z.string().uuid().optional(),
+  approvalId: prefixedId('apr'),
+  workflowId: prefixedId('wfl'),
+  stepId: prefixedId('stp').optional(),
   riskLevel: z.enum(['low', 'medium', 'high', 'destructive']),
-  approverId: z.string().uuid(),
+  approverId: PrincipalIdSchema,
   approverIdentity: z.object({
     email: z.string().email(),
     mfaMethod: z.enum(['totp', 'webauthn', 'sms', 'none']),
@@ -219,31 +247,31 @@ export const ApprovalRecordSchema = z.object({
   }),
   decision: z.enum(['approved', 'rejected', 'delegated', 'timeout']),
   rationale: z.string().optional(),
-  modifications: z.record(z.unknown()).optional(),
+  modifications: z.record(z.string(), z.unknown()).optional(),
   timestamp: z.string().datetime(),
   signature: z.string(),
   previousApprovalHash: z.string().optional(),
 });
 
 export const WorkflowStateSchema = z.object({
-  workflowId: z.string().uuid(),
-  intentId: z.string().uuid(),
-  planId: z.string().uuid(),
+  workflowId: prefixedId('wfl'),
+  intentId: prefixedId('int'),
+  planId: prefixedId('pln'),
   planVersion: z.number().int().min(1),
   status: z.enum([
     'pending', 'running', 'paused', 'awaiting_approval',
     'completed', 'failed', 'compensating', 'cancelled'
   ]),
-  currentStepId: z.string().uuid().optional(),
-  completedSteps: z.array(z.string().uuid()),
-  failedSteps: z.array(z.string().uuid()),
+  currentStepId: prefixedId('stp').optional(),
+  completedSteps: z.array(prefixedId('stp')),
+  failedSteps: z.array(prefixedId('stp')),
   compensationStack: z.array(z.object({
-    stepId: z.string().uuid(),
+    stepId: prefixedId('stp'),
     compensationAction: CompensationActionSchema,
     executedAt: z.string().datetime().optional(),
-    outputs: z.record(z.unknown()).optional(),
+    outputs: z.record(z.string(), z.unknown()).optional(),
   })),
-  checkpointData: z.record(z.unknown()).optional(),
+  checkpointData: z.record(z.string(), z.unknown()).optional(),
   approvalRequired: z.boolean(),
   startedAt: z.string().datetime().optional(),
   updatedAt: z.string().datetime(),
@@ -252,15 +280,15 @@ export const WorkflowStateSchema = z.object({
 });
 
 export const AuditEventSchema = z.object({
-  eventId: z.string().uuid(),
+  eventId: prefixedId('evt'),
   timestamp: z.string().datetime(),
   eventType: z.string(),
-  intentId: z.string().uuid().optional(),
-  planId: z.string().uuid().optional(),
+  intentId: prefixedId('int').optional(),
+  planId: prefixedId('pln').optional(),
   planVersion: z.number().int().optional(),
-  stepId: z.string().uuid().optional(),
-  workflowId: z.string().uuid().optional(),
-  actorId: z.string().uuid(),
+  stepId: prefixedId('stp').optional(),
+  workflowId: prefixedId('wfl').optional(),
+  actorId: PrincipalIdSchema,
   actorType: z.enum(['user', 'agent', 'system']),
   actorSpiffeId: z.string().optional(),
   parentSpiffeId: z.string().optional(),
@@ -285,8 +313,8 @@ export const ToolAdapterSchema = z.object({
   version: z.string(),
   description: z.string(),
   capabilities: z.array(z.string()),
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
+  inputSchema: z.record(z.string(), z.unknown()),
+  outputSchema: z.record(z.string(), z.unknown()),
   sideEffects: z.boolean(),
   compensationSupported: z.boolean(),
   riskLevel: z.enum(['low', 'medium', 'high', 'destructive']),
@@ -300,9 +328,9 @@ export const ToolAdapterSchema = z.object({
 });
 
 export const EphemeralCredentialSchema = z.object({
-  credentialId: z.string().uuid(),
-  workflowId: z.string().uuid(),
-  stepId: z.string().uuid(),
+  credentialId: prefixedId('crd'),
+  workflowId: prefixedId('wfl'),
+  stepId: prefixedId('stp'),
   scope: z.array(z.string()),
   issuedAt: z.string().datetime(),
   expiresAt: z.string().datetime(),
@@ -367,6 +395,16 @@ export interface HealthStatus {
   timestamp: string;
 }
 
+/** One DLP finding on a step's parameters: where and what, never the value (F15). */
+export interface StepDlpFinding {
+  path: string;
+  patternId: string;
+  dataType: string;
+  classification: string;
+  /** What the tool received: redacted, the original (allowed field), nothing (blocked), or unchanged (shadow mode). */
+  action: 'redacted' | 'passed_to_tool' | 'blocked' | 'recorded_only';
+}
+
 export interface StepExecutionResult {
   stepId: string;
   status: StepStatus;
@@ -374,6 +412,9 @@ export interface StepExecutionResult {
   error?: string;
   durationMs: number;
   costIncurred: number;
+  /** The step's parameters as recorded: redacted unless DLP is off or in shadow mode (F15). */
+  inputs?: Record<string, unknown>;
+  dlpFindings?: StepDlpFinding[];
 }
 
 export interface WorkflowExecutionContext {

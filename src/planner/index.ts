@@ -21,12 +21,10 @@ import {
 import { componentLogger, logPlan } from '../core/logger.js';
 import { computePlanChecksum, signObject } from '../core/crypto.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
-import { getConfig } from '../core/config.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { selectModelForTask } from '../providers/llm/router.js';
 import { getCachedCompletion, setCachedCompletion } from '../providers/llm/prompt-cache.js';
-import { LLMCompletionOptions } from '../providers/llm/index.js';
-import Anthropic from '@anthropic-ai/sdk';
+import { getLLMProvider, type LLMCompletionOptions } from '../providers/llm/index.js';
 import { verifyIntentAlignment } from '../security/intent-alignment.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
 
@@ -58,25 +56,6 @@ interface LLMPlanStep {
     action: string;
     parameters: Record<string, unknown>;
   };
-}
-
-// =============================================================================
-// LLM Client
-// =============================================================================
-
-let anthropicClient: Anthropic | null = null;
-
-function getAnthropicClient(): Anthropic {
-  if (!anthropicClient) {
-    const config = getConfig();
-    if (!config.anthropicApiKey) {
-      throw new Error('Anthropic API key not configured');
-    }
-    anthropicClient = new Anthropic({
-      apiKey: config.anthropicApiKey,
-    });
-  }
-  return anthropicClient;
 }
 
 // =============================================================================
@@ -139,7 +118,7 @@ const LLMPlanStepSchema = z.object({
   action: z.string(),
   description: z.string(),
   toolAdapter: z.string(),
-  parameters: z.record(z.unknown()),
+  parameters: z.record(z.string(), z.unknown()),
   targetResource: z.string().optional().transform(v => v ?? undefined),
   hasSideEffects: z.boolean(),
   estimatedCost: z.number().min(0),
@@ -148,7 +127,7 @@ const LLMPlanStepSchema = z.object({
   dependencies: z.array(z.number().int().min(0)),
   compensationAction: z.object({
     action: z.string(),
-    parameters: z.record(z.unknown()),
+    parameters: z.record(z.string(), z.unknown()),
   }).optional(),
 });
 
@@ -326,8 +305,10 @@ export class PlannerAgent {
    * Generate plan steps using LLM
    */
   private async generateStepsWithLLM(intent: TypedIntent): Promise<LLMPlanStep[]> {
-    const client = getAnthropicClient();
-    const model = selectModelForTask('plan', intent.nlText) || 'claude-sonnet-4-20250514';
+    // Uses the provider for LLM_PROVIDER (F16), not a hard-coded client.
+    const provider = getLLMProvider();
+    const model = selectModelForTask('plan', intent.nlText);
+    const cacheModel = `${provider.name}:${model ?? 'default'}`;
 
     const intentContext = `
 Intent ID: ${intent.intentId}
@@ -352,14 +333,15 @@ ${JSON.stringify(intent.metadata ?? {}, null, 2)}
     const options: LLMCompletionOptions = {
       messages,
       maxTokens: 4096,
+      model,
     };
 
-    const cached = getCachedCompletion(model, options);
+    const cached = getCachedCompletion(cacheModel, options);
 
-    const response = await withSpan('gen_ai.plan', {
-      'gen_ai.system': 'anthropic',
+    const text = await withSpan('gen_ai.plan', {
+      'gen_ai.system': provider.name,
       'gen_ai.operation.name': 'plan_generation',
-      'gen_ai.request.model': model,
+      'gen_ai.request.model': model ?? 'default',
       'gen_ai.request.max_tokens': 4096,
       'aegis.intent.id': intent.intentId,
       'aegis.intent.action_type': intent.actionType,
@@ -367,39 +349,29 @@ ${JSON.stringify(intent.metadata ?? {}, null, 2)}
     }, async (span) => {
       if (cached) {
         setSpanAttributes(span, { 'aegis.cache.hit': true });
-        return { content: [{ type: 'text', text: cached.content }], usage: cached.usage, model: cached.model };
+        return cached.content;
       }
 
-      const result = await client.messages.create({
-        model,
-        max_tokens: 4096,
-        messages,
-      });
+      const result = await provider.complete(options);
 
       if (result.usage) {
         setSpanAttributes(span, {
-          'gen_ai.usage.prompt_tokens': result.usage.input_tokens,
-          'gen_ai.usage.completion_tokens': result.usage.output_tokens,
+          'gen_ai.usage.prompt_tokens': result.usage.inputTokens,
+          'gen_ai.usage.completion_tokens': result.usage.outputTokens,
         });
       }
+      setSpanAttributes(span, { 'gen_ai.response.model': result.model });
 
-      setSpanAttributes(span, {
-        'gen_ai.response.id': result.id,
-        'gen_ai.response.model': result.model,
-      });
+      // Only cache a non-empty answer; caching '' would replay an empty plan later.
+      if (result.content) {
+        setCachedCompletion(cacheModel, options, { content: result.content, model: result.model });
+      }
 
-      setCachedCompletion(model, options, { content: result.content[0]?.text || '', model: result.model });
-
-      return result;
+      return result.content;
     });
 
-    const content = response.content[0];
-    if (!content || content.type !== 'text') {
-      throw new Error('Unexpected response type from LLM');
-    }
-
     // Extract JSON array from response
-    const jsonMatch = (content as { type: 'text'; text: string }).text.match(/\[[\s\S]*\]/);
+    const jsonMatch = text.match(/\[[\s\S]*\]/);
     if (!jsonMatch) {
       throw new Error('No valid JSON array found in LLM response');
     }

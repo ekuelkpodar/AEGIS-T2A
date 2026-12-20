@@ -21,7 +21,7 @@ import { EventEmitter } from 'events';
 import { componentLogger } from '../core/logger.js';
 import { generateId } from '../core/ids.js';
 import { hashObject } from '../core/crypto.js';
-import type { PlanManifest, PlanStep, RiskLevel } from '../core/types.js';
+import type { PlanManifest, PlanStep } from '../core/types.js';
 
 const logger = componentLogger('shadow-executor');
 
@@ -132,7 +132,7 @@ export class ResourceStateManager {
   /**
    * Create or update resource state
    */
-  set(resourceId: string, resourceType: string, value: unknown, stepId: string): StateChange {
+  set(resourceId: string, resourceType: string, value: unknown, _stepId: string): StateChange {
     const previousValue = this.state.get(resourceId);
     const changeType = previousValue === undefined ? 'created' : 'updated';
 
@@ -161,7 +161,7 @@ export class ResourceStateManager {
   /**
    * Delete resource state
    */
-  delete(resourceId: string, resourceType: string, stepId: string): StateChange {
+  delete(resourceId: string, resourceType: string, _stepId: string): StateChange {
     const previousValue = this.state.get(resourceId);
     this.state.delete(resourceId);
 

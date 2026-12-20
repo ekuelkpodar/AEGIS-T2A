@@ -16,6 +16,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     Index,
+    Integer,
 )
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 
@@ -159,7 +160,9 @@ class Agent(Base):
     )
 
     # Metadata for extensibility
-    metadata = Column(
+    # Attribute is metadata_ because SQLAlchemy reserves `metadata`; the column keeps its name.
+    metadata_ = Column(
+        "metadata",
         JSONB,
         default=dict,
         nullable=False,
@@ -218,6 +221,7 @@ class Agent(Base):
         comment="Last key rotation timestamp",
     )
     key_rotation_count = Column(
+        Integer,
         default=0,
         nullable=False,
         comment="Number of key rotations performed",
@@ -291,7 +295,7 @@ class Agent(Base):
             {
                 "id": f"{did_id}#agent-endpoint",
                 "type": "AgentService",
-                "serviceEndpoint": self.metadata.get("endpoint", ""),
+                "serviceEndpoint": self.metadata_.get("endpoint", ""),
             }
         ]
 
@@ -306,7 +310,7 @@ class Agent(Base):
         """Suspend the agent temporarily."""
         self.status = AgentStatus.SUSPENDED
         if reason:
-            self.metadata["suspension_reason"] = reason
+            self.metadata_["suspension_reason"] = reason
 
     def revoke(self, reason: str, revoked_by: str) -> None:
         """Revoke the agent permanently."""

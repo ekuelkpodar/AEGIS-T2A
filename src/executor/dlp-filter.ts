@@ -121,6 +121,35 @@ export interface DLPPattern {
   confidence: number;
   context_keywords?: string[];
   negative_keywords?: string[];
+  /**
+   * Optional checksum-style validator applied to each raw match before it
+   * becomes a finding (e.g. Luhn for credit cards). Returning false drops
+   * the match as a false positive.
+   */
+  validate?: (matchedText: string) => boolean;
+}
+
+/**
+ * Luhn checksum validation (ISO/IEC 7812). Kills false positives from
+ * random 13–19 digit sequences (order IDs, timestamps) matching card regexes.
+ */
+export function luhnCheck(matchedText: string): boolean {
+  const digits = matchedText.replace(/\D/g, '');
+  if (digits.length < 13 || digits.length > 19) return false;
+
+  let sum = 0;
+  let doubleDigit = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let digit = digits.charCodeAt(i) - 48; // '0'
+    if (digit < 0 || digit > 9) return false;
+    if (doubleDigit) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+    doubleDigit = !doubleDigit;
+  }
+  return sum % 10 === 0;
 }
 
 export interface DLPScanResult {
@@ -203,7 +232,7 @@ const DEFAULT_PATTERNS: DLPPattern[] = [
     id: 'pii-dob',
     name: 'Date of Birth',
     description: 'Detects dates that may be DOB',
-    pattern: /\b(?:0?[1-9]|1[0-2])[\/\-](?:0?[1-9]|[12]\d|3[01])[\/\-](?:19|20)\d{2}\b/g,
+    pattern: /\b(?:0?[1-9]|1[0-2])[/-](?:0?[1-9]|[12]\d|3[01])[/-](?:19|20)\d{2}\b/g,
     data_type: 'pii_dob',
     classification: 'confidential',
     confidence: 0.7,
@@ -220,6 +249,7 @@ const DEFAULT_PATTERNS: DLPPattern[] = [
     classification: 'restricted',
     confidence: 0.95,
     context_keywords: ['card', 'credit', 'debit', 'payment', 'visa', 'mastercard', 'amex'],
+    validate: luhnCheck,
   },
   {
     id: 'fin-credit-card-formatted',
@@ -230,6 +260,7 @@ const DEFAULT_PATTERNS: DLPPattern[] = [
     classification: 'restricted',
     confidence: 0.85,
     context_keywords: ['card', 'credit', 'debit', 'payment'],
+    validate: luhnCheck,
   },
   {
     id: 'fin-bank-account',
@@ -642,6 +673,11 @@ export class DLPFilter extends EventEmitter {
         }
 
         if (confidence >= 0.5) {
+          // Optional checksum-style validation (e.g. Luhn for card numbers)
+          // drops regex false positives before they become findings.
+          if (pattern.validate && !pattern.validate(match[0])) {
+            continue;
+          }
           matchesToProcess.push({ match, confidence });
         }
 
@@ -677,6 +713,11 @@ export class DLPFilter extends EventEmitter {
           blocked = true;
           blockReason = `Blocked due to ${pattern.classification} data: ${pattern.name}`;
           finding.action_taken = 'blocked';
+          // A blocked value must not survive in the filtered copy either, since
+          // callers record that copy (F15).
+          const redacted = this.redact(match[0], pattern.data_type);
+          filtered = filtered.slice(0, match.index) + redacted + filtered.slice(match.index + match[0].length);
+          finding.redacted_value = redacted;
         } else if (!this.config.shadow_mode) {
           // Redact the match
           const redacted = this.redact(match[0], pattern.data_type);
@@ -726,20 +767,30 @@ export class DLPFilter extends EventEmitter {
       if (this.config.always_redact_fields.some(
         (f) => lowerKey.includes(f.toLowerCase())
       )) {
-        if (typeof value === 'string' && !this.config.shadow_mode) {
-          findings.push({
+        if (typeof value === 'string') {
+          // Shadow mode must still report the finding (that is its purpose);
+          // it only skips the redaction.
+          const dataType = this.inferDataTypeFromFieldName(key);
+          const finding: DLPFinding = {
             finding_id: `find_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
             pattern_id: 'field-name-match',
             pattern_name: 'Sensitive Field Name',
-            data_type: this.inferDataTypeFromFieldName(key),
+            data_type: dataType,
             classification: 'confidential',
             location: { path: currentPath, start_offset: 0, end_offset: 0 },
             confidence: 0.95,
             context: `Field: ${key}`,
-            action_taken: 'redacted',
-            redacted_value: this.redact(value, this.inferDataTypeFromFieldName(key)),
-          });
-          filtered[key] = this.redact(value, this.inferDataTypeFromFieldName(key));
+            action_taken: 'allowed',
+          };
+          if (this.config.shadow_mode) {
+            filtered[key] = value;
+          } else {
+            const redacted = this.redact(value, dataType);
+            finding.action_taken = 'redacted';
+            finding.redacted_value = redacted;
+            filtered[key] = redacted;
+          }
+          findings.push(finding);
         } else {
           filtered[key] = value;
         }
@@ -907,7 +958,7 @@ export class DLPFilter extends EventEmitter {
       case 'mask':
         return '*'.repeat(Math.min(value.length, 8));
 
-      case 'hash':
+      case 'hash': {
         // Simple hash for demonstration
         let hash = 0;
         for (let i = 0; i < value.length; i++) {
@@ -916,6 +967,7 @@ export class DLPFilter extends EventEmitter {
           hash = hash & hash;
         }
         return `[HASH:${Math.abs(hash).toString(16).slice(0, 8)}]`;
+      }
 
       case 'token':
         return this.config.redaction_token_format.replace('{type}', dataType);

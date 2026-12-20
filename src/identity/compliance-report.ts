@@ -5,7 +5,6 @@
 
 import { getScopeManager } from './scopes.js';
 import { getWorkloadIAM } from './workload-iam.js';
-import { getNHILifecycleManager } from './nhi-lifecycle.js';
 import { getAgentGenealogy } from './genealogy.js';
 
 export interface IdentityComplianceReport {
@@ -16,9 +15,12 @@ export interface IdentityComplianceReport {
 }
 
 export async function generateIdentityComplianceReport(): Promise<IdentityComplianceReport> {
-  const scopeReport = getScopeManager().getComplianceReport();
-  const policyReport = getWorkloadIAM().getComplianceReport();
-  const genealogy = getAgentGenealogy().exportGenealogy();
+  // FIXME (PLAN.md WS1): these inputs are gathered but ignored. The report
+  // below always lists the same five controls and no findings, regardless
+  // of state, so it is not evidence. Do not use it for assessments.
+  const _scopeReport = getScopeManager().getComplianceReport();
+  const _policyReport = getWorkloadIAM().getComplianceReport();
+  const _genealogy = getAgentGenealogy().exportGenealogy();
   
   return {
     reportId: 'identity-compliance-' + Date.now(),

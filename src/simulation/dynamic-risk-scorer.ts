@@ -178,6 +178,28 @@ export interface AdaptiveThresholds {
 // Default Configuration
 // =============================================================================
 
+/**
+ * Scale factor weights so they sum to 1.
+ *
+ * Factor values are on a 0-100 scale and the raw score is their weighted sum,
+ * so weights must sum to 1 for the score to stay on that scale (the shipped
+ * defaults summed to 1.05). Weights are treated as relative; their proportions
+ * are preserved.
+ */
+export function normalizeFactorWeights(weights: FactorWeights): FactorWeights {
+  const entries = Object.entries(weights) as Array<[keyof FactorWeights, number]>;
+  for (const [name, value] of entries) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error(`Invalid factor weight for ${String(name)}: ${value} (must be a finite number >= 0)`);
+    }
+  }
+  const total = entries.reduce((acc, [, value]) => acc + value, 0);
+  if (total <= 0) {
+    throw new Error('Invalid factor weights: they must not all be zero');
+  }
+  return Object.fromEntries(entries.map(([name, value]) => [name, value / total])) as unknown as FactorWeights;
+}
+
 export const defaultRiskScorerConfig: RiskScorerConfig = {
   factor_weights: {
     action_type: 0.20,
@@ -292,6 +314,7 @@ export class DynamicRiskScorer extends EventEmitter {
   constructor(config: Partial<RiskScorerConfig> = {}) {
     super();
     this.config = { ...defaultRiskScorerConfig, ...config };
+    this.config.factor_weights = normalizeFactorWeights(this.config.factor_weights);
     this.currentThresholds = { ...this.config.thresholds };
   }
 
@@ -392,7 +415,7 @@ export class DynamicRiskScorer extends EventEmitter {
     factors.push(this.calculateCapabilitiesFactor(context));
 
     // Calculate raw score
-    let rawScore = factors.reduce((sum, f) => sum + f.weighted_value, 0);
+    const rawScore = factors.reduce((sum, f) => sum + f.weighted_value, 0);
 
     // Apply custom rules
     if (this.config.contextual_adjustments) {
@@ -1006,16 +1029,14 @@ export class DynamicRiskScorer extends EventEmitter {
   private extractFeatures(
     context: ScoringContext,
     factors: ScoreFactor[],
-    score: number
+    _score: number
   ): RiskFeatures {
     const actionFactor = factors.find((f) => f.name === 'Action Type Risk');
     const sensitivityFactor = factors.find((f) => f.name === 'Data Sensitivity');
-    const resourceFactor = factors.find((f) => f.name === 'Resource Count');
     const blastFactor = factors.find((f) => f.name === 'Blast Radius');
     const reversibilityFactor = factors.find((f) => f.name === 'Reversibility');
     const userFactor = factors.find((f) => f.name === 'User Trust Level');
     const envFactor = factors.find((f) => f.name === 'Environment Risk');
-    const temporalFactor = factors.find((f) => f.name === 'Temporal Risk');
 
     const hour = context.timestamp.getHours();
     const dayOfWeek = context.timestamp.getDay();
@@ -1192,6 +1213,7 @@ export class DynamicRiskScorer extends EventEmitter {
    */
   updateConfig(config: Partial<RiskScorerConfig>): void {
     this.config = { ...this.config, ...config };
+    this.config.factor_weights = normalizeFactorWeights(this.config.factor_weights);
   }
 
   /**

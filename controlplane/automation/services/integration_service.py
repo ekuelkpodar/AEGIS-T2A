@@ -1,6 +1,5 @@
 """Modular external integration layer for automation execution."""
 
-import os
 from abc import ABC, abstractmethod
 from typing import Any, Dict
 from urllib.parse import urlparse
@@ -119,9 +118,14 @@ class HTTPIntegrationAdapter(BaseIntegrationAdapter):
 
     @staticmethod
     def _resolve_secret(secret_ref: str | None) -> str | None:
+        # F11: this returned os.getenv(secret_ref) for a caller-chosen name, so a
+        # connector could send any environment variable to any host. The service
+        # is deprecated; secret resolution stays off until it is deleted.
         if not secret_ref:
             return None
-        return os.getenv(secret_ref)
+        raise IntegrationExecutionError(
+            "Connector secret resolution is disabled: the deprecated automation service no longer reads secrets"
+        )
 
 
 class StubIntegrationAdapter(BaseIntegrationAdapter):

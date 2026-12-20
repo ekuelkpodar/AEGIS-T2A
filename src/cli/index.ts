@@ -8,7 +8,12 @@
 import { Command } from 'commander';
 import { getConfig } from '../core/config.js';
 import { runMigrations } from '../core/database.js';
-import { initializeSigningKey, initializeEncryptionKey } from '../core/crypto.js';
+import { setKeystore } from '../core/crypto.js';
+import { bootstrapKeystore, Keystore, KeystoreError, resolveKek } from '../core/keystore.js';
+import { issueDevToken, resolveAuthSettings, ROLES, type Role } from '../api/auth.js';
+import { loadCatalog, CatalogValidationError } from '../compliance/catalog.js';
+import { checkRuleMappings, computeGaps, formatGapReport } from '../compliance/catalog-gaps.js';
+import { listRegoRules } from '../compliance/rego-rules.js';
 
 // Component imports
 import { initializeGateway, getGateway } from '../gateway/index.js';
@@ -28,9 +33,16 @@ const program = new Command();
 
 async function initializeAll(): Promise<void> {
   const config = getConfig();
-  initializeSigningKey(process.env['SIGNING_KEY']);
-  if (config.secretsEncryptionKey) {
-    initializeEncryptionKey(config.secretsEncryptionKey);
+  const { keystore, source } = bootstrapKeystore({
+    nodeEnv: config.nodeEnv,
+    dir: config.keystoreDir,
+    kekHex: config.kek,
+    kekFile: config.kekFile,
+    profile: config.signingAlgorithm,
+  });
+  setKeystore(keystore);
+  if (source === 'ephemeral') {
+    console.error('Warning: in-memory keystore; set AEGIS_KEK to persist keys.');
   }
 
   runMigrations();
@@ -179,7 +191,7 @@ program
       const workflowEngine = getWorkflowEngine();
 
       switch (action) {
-        case 'status':
+        case 'status': {
           if (!workflowId) {
             console.error('Workflow ID required');
             process.exit(1);
@@ -191,6 +203,7 @@ program
           }
           console.log(JSON.stringify(workflow, null, 2));
           break;
+        }
 
         case 'approve':
           if (!workflowId) {
@@ -294,6 +307,180 @@ program
         console.log(`   Capabilities: ${adapter.capabilities.join(', ')}`);
         console.log();
       });
+    } catch (error) {
+      console.error('Error:', error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+// Key management commands (F6)
+function requireKek(): Buffer {
+  const config = getConfig();
+  const kek = resolveKek({ kekHex: config.kek, kekFile: config.kekFile });
+  if (!kek) {
+    throw new KeystoreError('Set AEGIS_KEK or AEGIS_KEK_FILE to manage the keystore');
+  }
+  return kek;
+}
+
+function printKeys(keystore: Keystore): void {
+  for (const key of keystore.verificationKeys()) {
+    const state = key.key_id === keystore.activeSigningKeyId ? 'active' : `retired ${key.retired_at}`;
+    console.log(`${key.key_id}  ${key.algorithm}  created ${key.created_at}  ${state}`);
+  }
+}
+
+const keys = program.command('keys').description('Manage the signing and data keys');
+
+keys
+  .command('init')
+  .description('Create the keystore (signing key and data key) under the KEK')
+  .action(() => {
+    try {
+      const config = getConfig();
+      const keystore = Keystore.create(config.keystoreDir, requireKek(), config.signingAlgorithm);
+      console.log(`Created ${Keystore.pathIn(config.keystoreDir)}`);
+      printKeys(keystore);
+    } catch (error) {
+      console.error('Error:', error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+keys
+  .command('rotate')
+  .description('Retire the active signing key and create a new one')
+  .option('--algorithm <algorithm>', 'ed25519 or ecdsa-p256 (default: the current key\'s)')
+  .action((options: { algorithm?: string }) => {
+    try {
+      if (options.algorithm && options.algorithm !== 'ed25519' && options.algorithm !== 'ecdsa-p256') {
+        throw new KeystoreError('--algorithm must be ed25519 or ecdsa-p256');
+      }
+      const keystore = Keystore.open(getConfig().keystoreDir, requireKek());
+      keystore.rotateSigningKey(options.algorithm as 'ed25519' | 'ecdsa-p256' | undefined);
+      printKeys(keystore);
+    } catch (error) {
+      console.error('Error:', error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+keys
+  .command('list')
+  .description('List signing keys (public information only)')
+  .action(() => {
+    try {
+      printKeys(Keystore.open(getConfig().keystoreDir, requireKek()));
+    } catch (error) {
+      console.error('Error:', error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+// Development tokens (F9): HS256 only, refused in production
+program
+  .command('token')
+  .description('Development API tokens')
+  .command('issue')
+  .description('Mint an HS256 bearer token for local use (not in production)')
+  .requiredOption('--sub <id>', 'principal id (the token subject)')
+  .requiredOption('--role <roles...>', `one or more of: ${ROLES.join(', ')}`)
+  .option('--ttl <ttl>', 'lifetime, e.g. 15m, 1h, 8h', '1h')
+  .action((options: { sub: string; role: string[]; ttl: string }) => {
+    try {
+      const unknown = options.role.filter((r) => !(ROLES as readonly string[]).includes(r));
+      if (unknown.length > 0) {
+        throw new Error(`Unknown role(s): ${unknown.join(', ')}`);
+      }
+      const config = getConfig();
+      const token = issueDevToken(resolveAuthSettings(config), config.nodeEnv, {
+        sub: options.sub,
+        roles: options.role as Role[],
+        ttl: options.ttl,
+      });
+      console.log(token);
+    } catch (error) {
+      console.error('Error:', error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+// Compliance control catalog (WS2 M1)
+const catalogCmd = program.command('catalog').description('Compliance control catalog');
+
+catalogCmd
+  .command('validate')
+  .description('Check compliance/catalog against its schemas and references')
+  .option('--dir <path>', 'catalog directory (default: ./compliance/catalog)')
+  .action((options: { dir?: string }) => {
+    try {
+      const catalog = loadCatalog(options.dir);
+      const controls = catalog.frameworks.reduce((n, f) => n + f.controls.length, 0);
+      const refs = catalog.mappings.reduce((n, m) => n + m.controls.length, 0);
+      console.log(
+        `Catalog OK: ${catalog.frameworks.length} framework(s), ${controls} control(s), ` +
+          `${catalog.mappings.length} mapped rule(s), ${refs} control reference(s)`
+      );
+      for (const f of catalog.frameworks) {
+        console.log(`  ${f.id}  ${f.name} ${f.version}: ${f.controls.length} control(s)`);
+      }
+    } catch (error) {
+      if (error instanceof CatalogValidationError) {
+        console.error(error.message);
+      } else {
+        console.error('Error:', error instanceof Error ? error.message : error);
+      }
+      process.exit(1);
+    }
+  });
+
+catalogCmd
+  .command('rules')
+  .description('Check that every rule the Rego can emit is mapped, and every mapping names a real rule (needs opa)')
+  .action(() => {
+    try {
+      const rego = listRegoRules();
+      const { unmapped, unknown } = checkRuleMappings(loadCatalog(), rego);
+      const total = [...rego.values()].reduce((n, p) => n + p.ruleIds.length, 0);
+      for (const r of unmapped) console.error(`not mapped: ${r}`);
+      for (const r of unknown) console.error(`mapped but not in the Rego: ${r}`);
+      if (unmapped.length || unknown.length) process.exit(1);
+      console.log(`Rule mappings OK: ${total} rule(s) across ${rego.size} polic(ies), each mapped exactly once`);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+catalogCmd
+  .command('gaps')
+  .description('Report, per framework, which controls no AEGIS rule maps to')
+  .option('--framework <id>', 'only this framework')
+  .option('--json', 'machine-readable output')
+  .action((options: { framework?: string; json?: boolean }) => {
+    try {
+      const catalog = loadCatalog();
+      if (options.framework && !catalog.getFramework(options.framework)) {
+        throw new Error(`unknown framework "${options.framework}"; known: ${catalog.frameworks.map((f) => f.id).join(', ')}`);
+      }
+      const report = computeGaps(catalog);
+      if (options.json) {
+        const frameworks = report.frameworks
+          .filter((f) => !options.framework || f.framework === options.framework)
+          .map((f) => ({
+            framework: f.framework,
+            name: f.name,
+            version: f.version,
+            leaf_controls: f.leafControls,
+            mapped: f.covered.length,
+            by_coverage: f.byCoverage,
+            covered: f.covered.map((c) => ({ control: c.control.id, coverage: c.coverage, rules: c.rules })),
+            unmapped: f.gaps.map((c) => ({ control: c.id, title: c.title })),
+          }));
+        console.log(JSON.stringify({ frameworks, unmapped_rules: report.unmappedRules }, null, 2));
+      } else {
+        console.log(formatGapReport(report, options.framework));
+      }
     } catch (error) {
       console.error('Error:', error instanceof Error ? error.message : error);
       process.exit(1);

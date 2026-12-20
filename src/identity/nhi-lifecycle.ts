@@ -18,7 +18,7 @@
  */
 
 import { SPIFFEId, createSPIFFEId } from './spiffe.js';
-import { ScopeManager, ResourceScope } from './scopes.js';
+import { ScopeManager, ResourceScope, getScopeManager } from './scopes.js';
 import { logger } from '../core/logger.js';
 import { randomUUID } from 'crypto';
 
@@ -565,7 +565,7 @@ let nhiLifecycleManager: NHILifecycleManager;
 
 export function getNHILifecycleManager(): NHILifecycleManager {
   if (!nhiLifecycleManager) {
-    nhiLifecycleManager = new NHILifecycleManager(require("./scopes.js").getScopeManager());
+    nhiLifecycleManager = new NHILifecycleManager(getScopeManager());
   }
   return nhiLifecycleManager;
 }

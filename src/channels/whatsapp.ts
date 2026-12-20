@@ -10,6 +10,9 @@ import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
 import { getWorkflowEngine } from '../workflow/index.js';
 import { getExecutor } from '../executor/index.js';
+import { onlineOnlyFetch } from '../core/offline.js';
+
+const outboundFetch = onlineOnlyFetch('WhatsApp channel');
 
 // =============================================================================
 // Types
@@ -409,7 +412,7 @@ export class WhatsAppClient {
   // ===========================================================================
 
   private async request(endpoint: string, body: any): Promise<any> {
-    const response = await fetch(`${this.baseUrl}${endpoint}`, {
+    const response = await outboundFetch(`${this.baseUrl}${endpoint}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

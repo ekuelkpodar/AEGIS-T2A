@@ -1,0 +1,722 @@
+{
+  "$schema": "../schema/mapping.schema.json",
+  "schema_version": "1",
+  "id": "aegis-policies",
+  "description": "Every policy_id / rule_id the AEGIS Rego can emit (src/governance/policy/opa/ and policies/examples/industry/), mapped to framework controls. Coverage: implements = the rule enforces the control's requirement for actions AEGIS governs; partial = it enforces part of the requirement or part of its scope; supports = it produces evidence toward the control without enforcing it. A rule covers only actions that pass through AEGIS, so no entry is marked implements. Rules that enforce nothing are listed with unmapped_reason. No entry claims a control is met; that is the assessor's judgement.",
+  "mappings": [
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "default-deny",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "A tool call that no rule permits is denied, so an agent can run only the tool actions some rule allows. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        },
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "Unlisted tool actions are denied, which limits the functionality available to an agent. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "system-admin-full-access",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.7",
+          "coverage": "partial",
+          "rationale": "Unrestricted tool access is limited to the system_admin role; every other role goes through the scope and role rules. Recording privileged execution is the audit ledger's job, not this rule's. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "budget-exceeded",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM10:2025",
+          "coverage": "partial",
+          "rationale": "Denies tool calls once the caller reports the budget as exceeded, one of the resource limits against unbounded consumption. It relies on the caller supplying context.budget_usage. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "rate-limited",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM10:2025",
+          "coverage": "partial",
+          "rationale": "Denies tool calls while the caller is rate limited, a control against unbounded consumption. It relies on the caller supplying context.rate_status. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "missing-tool-scope",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "Denies any tool call whose tool and action the agent holds no scope for, ahead of every allow and approval rule. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        },
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.5",
+          "coverage": "partial",
+          "rationale": "Scopes per tool and action let each agent be granted only what it needs; whether the granted scopes are minimal is a configuration matter outside the rule. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        },
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "Agents cannot call tools or actions outside their scopes, limiting excessive permissions and functionality. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "restricted-deny-writes",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "Agents with the restricted role are denied every non-read action. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        },
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.5",
+          "coverage": "partial",
+          "rationale": "The restricted role is held to read actions, a least-privilege tier for low-trust agents. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "allow-read-operations",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "Defines read actions (get, list, read, describe, status, health, ping) as permitted functions, still subject to the higher-priority scope rule. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "cloud-destructive-require-approval",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.4.3",
+          "coverage": "partial",
+          "rationale": "Destructive actions on cloud tools (delete, terminate, destroy, remove) wait for a human to approve or disapprove them. Tracking and logging the change are done elsewhere. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        },
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "High-impact cloud actions need human approval, a mitigation for excessive agency. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Defines when human oversight applies to destructive cloud actions and who may approve (tenant_admin or operator). (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "cloud-create-operations",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "Cloud create, launch, start and deploy actions are permitted only to operator-level roles. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "cloud-read-operations",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "Cloud describe, list and get actions are permitted only to roles with read access. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "llm-allow-inference",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "LLM complete, chat and generate actions are permitted only to operator-level roles. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "database-read-operations",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "Database select, query and count actions are permitted only to operator-level roles. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "database-write-operations",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "Database insert and update actions are permitted only to operator-level roles. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "database-delete-require-approval",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "Database delete, drop and truncate are never allowed outright; they wait for tenant_admin approval. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        },
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "Irreversible database actions need human approval, a mitigation for excessive agency. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Defines when human oversight applies to destructive database actions and who approves. (aegis.authz is evaluated by the governance API, src/governance/server.ts, for tool calls sent to it.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.authz",
+      "rule_id": "dev-environment-allow",
+      "controls": [],
+      "unmapped_reason": "Loosens policy in the development environment for developer and higher roles. It enforces nothing, so it is mapped to no control; the scope, restricted-role, approval and limit rules still outrank it."
+    },
+    {
+      "policy_id": "aegis.gateway",
+      "rule_id": "default-deny",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MEASURE 2.6",
+          "coverage": "partial",
+          "rationale": "An intent that matches no rule is denied, so the gateway fails safe. Evaluating safety risks, also in MEASURE 2.6, is not covered. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.gateway",
+      "rule_id": "deny-malformed-intent",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM05:2025",
+          "coverage": "partial",
+          "rationale": "The intent is model output; it is denied unless risk_level, side_effect and budget.limit are present and well typed, validating model output before it drives actions."
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MEASURE 2.6",
+          "coverage": "partial",
+          "rationale": "Malformed model output is denied rather than guessed at, so the system fails safe on unexpected output. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.gateway",
+      "rule_id": "deny-excessive-cost",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM10:2025",
+          "coverage": "partial",
+          "rationale": "Denies intents whose declared budget limit exceeds 1000. It checks the intent's stated budget, not measured spend."
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.gateway",
+      "rule_id": "deny-destructive-without-approval",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "Every destructive intent needs human approval before it runs, a mitigation for excessive agency."
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Defines that destructive intents always go to human oversight. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.gateway",
+      "rule_id": "deny-restricted-sensitivity-auto",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.3",
+          "coverage": "partial",
+          "rationale": "Intents labelled with restricted sensitivity (for example, ones that touch CUI) cannot run without an approved human authorization. Whether the label is set correctly depends on the intent parser and the caller."
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Defines that restricted-sensitivity intents always go to human oversight. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.gateway",
+      "rule_id": "deny-high-risk-without-approval",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "High-risk intents need human approval, a mitigation for excessive agency."
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 1.2",
+          "coverage": "partial",
+          "rationale": "Part of the gateway's risk-tiered treatment: high-risk intents are routed to approval rather than allowed. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Defines that high-risk intents go to human oversight."
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.gateway",
+      "rule_id": "deny-production-without-approval",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.4.3",
+          "coverage": "partial",
+          "rationale": "Intents with side effects in the production environment wait for a human to approve or disapprove them. Tracking and logging the change are done elsewhere. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+        },
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.4.5",
+          "coverage": "partial",
+          "rationale": "Enforces an approval restriction on changes to production through AEGIS; restrictions outside AEGIS are not covered."
+        },
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "Production changes made by agents need human approval, a mitigation for excessive agency."
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.gateway",
+      "rule_id": "require-medium-risk-approval",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 1.2",
+          "coverage": "partial",
+          "rationale": "Part of the gateway's risk-tiered treatment: medium-risk intents with side effects are routed to approval. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Defines that medium-risk intents with side effects go to human oversight."
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.gateway",
+      "rule_id": "intent-requires-approval",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "An intent that asks for human approval gets it, even when policy would allow it. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.gateway",
+      "rule_id": "allow-low-risk-read",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 1.2",
+          "coverage": "partial",
+          "rationale": "Part of the gateway's risk-tiered treatment: low-risk read-only intents proceed without approval. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.gateway",
+      "rule_id": "allow-medium-risk-read",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 1.2",
+          "coverage": "partial",
+          "rationale": "Part of the gateway's risk-tiered treatment: medium-risk read-only intents proceed without approval. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.gateway",
+      "rule_id": "allow-low-risk-side-effect",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 1.2",
+          "coverage": "partial",
+          "rationale": "Part of the gateway's risk-tiered treatment: low-risk intents with side effects proceed without approval. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.finance",
+      "rule_id": "default-deny",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "A finance action that no rule permits is denied, so only actions some rule allows can run. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.finance",
+      "rule_id": "finance-safety-score-missing",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MEASURE 2.6",
+          "coverage": "partial",
+          "rationale": "A finance action without a numeric safety score is denied rather than assumed safe. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.finance",
+      "rule_id": "finance-low-safety-score",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 1.3",
+          "coverage": "partial",
+          "rationale": "Finance actions with a safety score below 50 are denied, a planned avoid response to high-risk actions. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.finance",
+      "rule_id": "finance-payment-amount-missing",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MEASURE 2.6",
+          "coverage": "partial",
+          "rationale": "A payment without a numeric amount is denied rather than assumed small. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.finance",
+      "rule_id": "finance-dual-approval-over-100k",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.4",
+          "coverage": "partial",
+          "rationale": "Payments above 100,000 USD need two approvals. The rule counts the caller-supplied approvals and does not itself check that the approvers are distinct people. (Example industry pack in policies/examples/industry/.)"
+        },
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "Large payments by an agent need two human approvals, a mitigation for excessive agency."
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.finance",
+      "rule_id": "finance-high-risk-approval",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "High-risk finance actions without an approval go to human oversight. (Example industry pack in policies/examples/industry/.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 1.2",
+          "coverage": "partial",
+          "rationale": "Finance actions are treated by risk: high-risk ones need an approval."
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.finance",
+      "rule_id": "finance-mid-value-approval",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Payments of 10,000 to 100,000 USD without an approval go to human oversight. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.finance",
+      "rule_id": "finance-operator-and-reviewer",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "A finance action is allowed only when the actor holds both the finance_operator and reviewer roles. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.healthcare",
+      "rule_id": "default-deny",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "A healthcare action that no rule permits is denied, so only actions some rule allows can run. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.healthcare",
+      "rule_id": "healthcare-phi-flag-missing",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MEASURE 2.6",
+          "coverage": "partial",
+          "rationale": "A healthcare action that does not declare whether it contains PHI is denied rather than assumed PHI-free. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.healthcare",
+      "rule_id": "healthcare-hipaa-minimum-necessary",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM02:2025",
+          "coverage": "partial",
+          "rationale": "PHI actions under HIPAA are denied unless minimum_necessary is set, limiting sensitive data an agent touches. It trusts the caller's flag. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.healthcare",
+      "rule_id": "healthcare-critical-needs-reviewer",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "Critical healthcare actions are denied unless the actor holds the reviewer role. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.healthcare",
+      "rule_id": "healthcare-phi-approval",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM02:2025",
+          "coverage": "partial",
+          "rationale": "Actions on PHI need a human approval before they run, limiting unreviewed sensitive data handling by agents. (Example industry pack in policies/examples/industry/.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "PHI actions without an approval go to human oversight."
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.healthcare",
+      "rule_id": "healthcare-high-risk-review",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "High-risk healthcare actions flagged for human review go to human oversight. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.healthcare",
+      "rule_id": "healthcare-operator",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "A healthcare action is allowed only for actors with the industry_operator role. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.logistics",
+      "rule_id": "default-deny",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "A logistics action that no rule permits is denied, so only actions some rule allows can run. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.logistics",
+      "rule_id": "logistics-safety-score-missing",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MEASURE 2.6",
+          "coverage": "partial",
+          "rationale": "A logistics action without a numeric safety score is denied rather than assumed safe. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.logistics",
+      "rule_id": "logistics-low-safety-score",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 1.3",
+          "coverage": "partial",
+          "rationale": "Logistics actions with a safety score below 40 are denied, a planned avoid response to high-risk actions. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.logistics",
+      "rule_id": "logistics-blast-radius-missing",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MEASURE 2.6",
+          "coverage": "partial",
+          "rationale": "A logistics action without a numeric blast radius is denied rather than assumed small. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.logistics",
+      "rule_id": "logistics-blast-radius-over-200",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "Actions that would touch more than 200 records are denied, bounding the impact of a single agent action. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.logistics",
+      "rule_id": "logistics-high-risk-approval",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "High-risk logistics actions go to human oversight. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.logistics",
+      "rule_id": "logistics-critical-blast-radius",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Actions with a critical blast radius need supervisor sign-off. (Example industry pack in policies/examples/industry/.)"
+        },
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "High-impact agent actions need human sign-off, a mitigation for excessive agency."
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.industry.logistics",
+      "rule_id": "logistics-dispatcher-operator",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "A logistics action is allowed only when the actor holds both the industry_operator and dispatcher roles. (Example industry pack in policies/examples/industry/.)"
+        }
+      ]
+    }
+  ]
+}

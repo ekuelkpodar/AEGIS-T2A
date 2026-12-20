@@ -7,6 +7,9 @@
 import * as readline from 'readline';
 import * as fs from 'fs';
 import * as path from 'path';
+import { guardedFetch } from '../core/offline.js';
+
+const outboundFetch = guardedFetch('Setup wizard API check');
 
 // =============================================================================
 // Types
@@ -337,7 +340,7 @@ export class SetupWizard {
         };
         break;
 
-      case 'onprem':
+      case 'onprem': {
         const onpremType = await this.promptSelect('On-prem type:', [
           'SSH (Remote server)',
           'Kubernetes',
@@ -364,6 +367,7 @@ export class SetupWizard {
           this.config.cloud.onprem.username = await this.prompt('SSH Username');
         }
         break;
+      }
     }
 
     // Test connection
@@ -593,11 +597,12 @@ export class SetupWizard {
   private async testLLMConnection(): Promise<boolean> {
     try {
       switch (this.config.llm?.provider) {
-        case 'ollama':
-          const response = await fetch(
+        case 'ollama': {
+          const response = await outboundFetch(
             `${this.config.llm.baseUrl}/api/tags`
           );
           return response.ok;
+        }
 
         case 'anthropic':
         case 'openai':

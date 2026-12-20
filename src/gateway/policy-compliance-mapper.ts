@@ -282,7 +282,7 @@ export class PolicyComplianceMapper {
   /**
    * Generate compliance report
    */
-  generateReport(framework: ComplianceFramework, policies: PolicyRule[]): ComplianceReport {
+  generateReport(framework: ComplianceFramework, _policies: PolicyRule[]): ComplianceReport {
     // Get all controls for this framework
     const frameworkControls = Object.values(COMPLIANCE_CONTROLS).filter(
       c => c.framework === framework

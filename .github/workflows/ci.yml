@@ -1,0 +1,171 @@
+name: CI
+
+# The merge gate: typecheck, lint, tests with coverage, and every Rego file.
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    name: Typecheck, lint, test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20', '22']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # The policy decision point's integration test runs real OPA.
+      - name: Setup OPA
+        uses: open-policy-agent/setup-opa@v2
+        with:
+          version: 1.23.3
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      # Compliance catalog (WS2 M1): schema, duplicate and reference checks.
+      - name: Catalog
+        run: |
+          npm run catalog:validate
+          # Every rule the Rego can emit is mapped, and every mapping names a real rule (WS2 M5).
+          npm run catalog:rules
+
+      - name: Test with coverage
+        run: npm run test:coverage
+
+      - name: Upload coverage report
+        if: always() && matrix.node == '22'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 14
+
+  rego:
+    name: Rego fmt, check, test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup OPA
+        uses: open-policy-agent/setup-opa@v2
+        with:
+          # Pinned so policy results are reproducible; bump deliberately.
+          version: 1.23.3
+
+      - name: Format
+        run: opa fmt --fail -l src/governance/policy/opa/ policies/examples/industry/
+
+      - name: Check
+        run: opa check src/governance/policy/opa/ policies/examples/industry/*.rego
+
+      - name: Test with coverage
+        run: |
+          opa test src/governance/policy/opa/ policies/examples/industry/*.rego
+          # Every policy rule must be exercised by a test (F8): fail below 100%.
+          opa test --coverage --format=json src/governance/policy/opa/ policies/examples/industry/*.rego \
+            | python3 -c "
+          import json, sys
+          report = json.load(sys.stdin)
+          print(f'Rego coverage: {report[\"coverage\"]:.1f}%')
+          gaps = {f: [(r['start']['row'], r['end']['row']) for r in v.get('not_covered', [])]
+                  for f, v in report['files'].items() if v.get('not_covered')}
+          for f, rows in gaps.items():
+              print(f'::error file={f}::uncovered lines {rows}')
+          sys.exit(1 if gaps else 0)
+          "
+
+  controlplane:
+    name: Python control plane (identity service, F11)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 3.11 matches controlplane/Dockerfile.service; the pinned
+      # pydantic-core and asyncpg do not build on 3.13.
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: controlplane/requirements.txt
+
+      - name: Install
+        run: pip install -r controlplane/requirements.txt
+
+      - name: Kept services import
+        run: python -c "import controlplane.identity_service.app, controlplane.automation.app"
+
+      - name: Test
+        run: python -m unittest discover -s controlplane/tests -t . -v
+
+  fips:
+    name: FIPS provider (OpenSSL 3.5.9, CMVP #5586)
+    runs-on: ubuntu-latest
+    env:
+      FIPS_PREFIX: ${{ github.workspace }}/../openssl-fips-3.5.9
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Cache FIPS provider build
+        id: fips-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.FIPS_PREFIX }}
+          key: openssl-fips-3.5.9-${{ runner.os }}-${{ hashFiles('scripts/build-fips-provider.sh') }}
+
+      - name: Build FIPS provider
+        if: steps.fips-cache.outputs.cache-hit != 'true'
+        run: scripts/build-fips-provider.sh "$FIPS_PREFIX" | tee "$FIPS_PREFIX.env"
+
+      - name: Run FIPS tests against the provider
+        run: |
+          set -euo pipefail
+          ENV_FILE="$FIPS_PREFIX.env"
+          if [ ! -f "$ENV_FILE" ]; then
+            # Cache hit: rebuild the env lines from the cached install.
+            echo "OPENSSL_CONF=$FIPS_PREFIX/ssl/nodejs-fips.cnf" > "$ENV_FILE"
+            echo "OPENSSL_MODULES=$(dirname "$(find "$FIPS_PREFIX" -name fips.so | head -n1)")" >> "$ENV_FILE"
+          fi
+          export AEGIS_FIPS_TEST_OPENSSL_CONF="$(grep '^OPENSSL_CONF=' "$ENV_FILE" | cut -d= -f2-)"
+          export AEGIS_FIPS_TEST_OPENSSL_MODULES="$(grep '^OPENSSL_MODULES=' "$ENV_FILE" | cut -d= -f2-)"
+          npx vitest run tests/core/fips.test.ts --reporter=verbose
+          # The provider-backed tests must have run, not skipped.
+          npx vitest run tests/core/fips.test.ts --reporter=json --outputFile=fips-results.json
+          node -e "const r=require('./fips-results.json'); const s=r.testResults.flatMap(t=>t.assertionResults).filter(a=>a.status!=='passed'); if(s.length){console.error(s.map(a=>a.fullName+': '+a.status).join('\n')); process.exit(1)}"

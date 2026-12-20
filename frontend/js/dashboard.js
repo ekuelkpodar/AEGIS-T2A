@@ -112,7 +112,7 @@ const Dashboard = {
       // If Ollama, try to discover models
       if (settings.llm?.provider === 'ollama') {
         try {
-          const discovery = await AegisAPI.discoverOllama(settings.llm.ollamaUrl);
+          const discovery = await AegisAPI.discoverOllama();
           this.renderOllamaModels(discovery);
         } catch (e) {
           console.warn('Ollama discovery failed:', e);

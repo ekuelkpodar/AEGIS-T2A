@@ -6,13 +6,14 @@
  */
 
 import { createSPIFFEId } from '../spiffe.js';
-import { logger } from '../../core/logger.js';
 import type { WorkloadAttestor, AttestationResult } from './workload-attestation.js';
+import { isOffline } from '../../core/offline.js';
 
 export class GCPAttestor implements WorkloadAttestor {
   name = 'gcp';
 
   async canAttest(): Promise<boolean> {
+    if (isOffline()) return false; // no metadata probes offline (F12)
     try {
       const response = await fetch(
         'http://metadata.google.internal/computeMetadata/v1/instance/id',

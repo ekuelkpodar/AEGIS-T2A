@@ -1,5 +1,20 @@
 # AEGIS-T2A Control Plane
 
+> **Status (F11, 2026-12): only the identity service is maintained.** Per decision D1 in
+> [`PLAN.md`](../PLAN.md), the TypeScript app in `src/` is the product core, and this Python
+> control plane stays only for agent identity and Vault PKI.
+>
+> | Service | Status |
+> |---|---|
+> | Identity Service (8000) | **Kept.** Registration requires a token holding `agents:register`, and a registrar can grant only permissions it holds. Rotate needs `agents:rotate`; revoke needs `agents:revoke`. |
+> | Event Store (8001), Policy Engine (8002), Autonomy Manager (8003), Approval System (8004) | **Deprecated.** They do not start: their models fail to import (SQLAlchemy reserves the `metadata` attribute). Their functions live in the TS app. |
+> | Universal Automation Platform (8005) | **Deprecated.** Connector secret resolution is disabled; it used to read any environment variable a connector named. |
+>
+> `docker compose up` starts only postgres, vault and the identity service. The deprecated
+> services are kept for reference under `docker compose --profile deprecated up` until their
+> code is deleted, which needs the owner's approval. The architecture notes below describe the
+> original design, not what runs today.
+
 Enterprise-grade control plane for autonomous AI agent management with comprehensive governance, compliance, and security features.
 
 ## 🏗️ Architecture
@@ -61,8 +76,14 @@ The AEGIS-T2A Control Plane consists of six core microservices:
 ```bash
 cd controlplane
 
-# Start all services
-docker-compose up -d
+# The identity service signs and verifies tokens with this secret
+export AEGIS_AUTH__JWT_SECRET="$(openssl rand -hex 32)"
+
+# Start postgres, vault and the identity service
+docker compose up -d
+
+# Deprecated services, for reference only
+# docker compose --profile deprecated up -d
 
 # Check service health
 docker-compose ps
@@ -96,8 +117,19 @@ Once running, services are available at:
 
 ### Register an Agent
 
+Registration needs a token with `agents:register`. Outside production, mint the first one
+with the same `AEGIS_AUTH__JWT_SECRET` (from the repository root; it is refused when
+`AEGIS_ENVIRONMENT=production`). The new agent can be granted only permissions in this token:
+
+```bash
+TOKEN=$(python -m controlplane.identity_service.issue_token \
+  --subject bootstrap-admin \
+  --permission agents:register --permission read:* --permission execute:analysis)
+```
+
 ```bash
 curl -X POST http://localhost:8000/api/v1/agents \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "my-agent",
@@ -207,15 +239,12 @@ python -m uvicorn controlplane.identity_service.app:app --reload --port 8000
 
 ### Running Tests
 
+From the repository root, with Python 3.11 (the pinned `pydantic-core` and `asyncpg` do not
+build on 3.13). CI runs the same command:
+
 ```bash
-# Unit tests
-pytest tests/unit/
-
-# Integration tests
-pytest tests/integration/
-
-# E2E tests
-pytest tests/e2e/
+pip install -r controlplane/requirements.txt
+python -m unittest discover -s controlplane/tests -t .
 ```
 
 ## 📖 Documentation

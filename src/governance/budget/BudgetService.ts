@@ -14,8 +14,6 @@ import {
   CostBreakdown,
   RateLimitConfig,
   RateStatus,
-  BudgetExceededError,
-  RateLimitError,
 } from '../types';
 
 /**
@@ -570,13 +568,14 @@ export class BudgetService extends EventEmitter {
         end.setDate(end.getDate() + 1);
         end.setHours(0, 0, 0, 0);
         break;
-      case 'weekly':
+      case 'weekly': {
         const dayOfWeek = start.getDay();
         start.setDate(start.getDate() - dayOfWeek);
         start.setHours(0, 0, 0, 0);
         end.setDate(start.getDate() + 7);
         end.setHours(0, 0, 0, 0);
         break;
+      }
       case 'monthly':
         start.setDate(1);
         start.setHours(0, 0, 0, 0);
@@ -622,7 +621,7 @@ export class BudgetService extends EventEmitter {
   private cleanupRateLimits(): void {
     const now = new Date();
 
-    for (const [key, record] of this.rateLimits) {
+    for (const [_key, record] of this.rateLimits) {
       const windowAge = now.getTime() - record.windowStart.getTime();
       const maxAge = record.config.window_seconds * 1000 * 10; // Keep for 10 windows
 

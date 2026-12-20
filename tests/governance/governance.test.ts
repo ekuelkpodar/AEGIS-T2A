@@ -4,6 +4,7 @@
  * Comprehensive test suite for the governance control plane.
  */
 
+import { byAction, stubPdp } from '../helpers/stub-pdp.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   TokenService,
@@ -123,6 +124,48 @@ describe('TokenService', () => {
       expect(refreshed.access_token).toBeDefined();
       expect(refreshed.access_token).not.toBe(response.access_token);
     });
+
+    // Regression: refresh used to re-issue every token as role 'operator'
+    // with scopes ['*'], so refreshing escalated any token's privileges.
+    it('keeps the original role and scopes when refreshing', async () => {
+      const response = await tokenService.issueToken({
+        agent_id: 'agent-ro',
+        tenant_id: 'tenant-1',
+        role: 'readonly',
+        scopes: ['reports:read'],
+        session_id: 'sess-1',
+      });
+
+      const refreshed = await tokenService.refreshAccessToken(response.refresh_token!);
+      const result = await tokenService.validateToken(refreshed.access_token);
+
+      expect(result.valid).toBe(true);
+      expect(result.identity?.agent_id).toBe('agent-ro');
+      expect(result.identity?.role).toBe('readonly');
+      expect(result.identity?.scopes).toEqual(['reports:read']);
+      expect(result.identity?.session_id).toBe('sess-1');
+    });
+
+    it('does not take claims from a different token of the same agent', async () => {
+      const limited = await tokenService.issueToken({
+        agent_id: 'agent-2',
+        tenant_id: 'tenant-1',
+        role: 'readonly',
+        scopes: ['reports:read'],
+      });
+      await tokenService.issueToken({
+        agent_id: 'agent-2',
+        tenant_id: 'tenant-1',
+        role: 'operator',
+        scopes: ['*'],
+      });
+
+      const refreshed = await tokenService.refreshAccessToken(limited.refresh_token!);
+      const result = await tokenService.validateToken(refreshed.access_token);
+
+      expect(result.identity?.role).toBe('readonly');
+      expect(result.identity?.scopes).toEqual(['reports:read']);
+    });
   });
 });
 
@@ -135,12 +178,16 @@ describe('PolicyEngine', () => {
 
   beforeEach(async () => {
     policyEngine = new PolicyEngine({
-      opa_url: 'http://localhost:8181', // May not be available in tests
+      opa_url: 'http://localhost:8181',
       bundle_path: './policies/examples',
       hot_reload: false,
       reload_interval_seconds: 60,
       cache_ttl_seconds: 10,
-    });
+    }, byAction({
+      get: ['ALLOW', 'allow-read'],
+      delete: ['DENY', 'deny-delete'],
+      destroy: ['AWAIT_APPROVAL', 'require-approval-destroy'],
+    }));
 
     // Add a test bundle
     const testBundle: PolicyBundle = {
@@ -335,6 +382,80 @@ describe('PolicyEngine', () => {
 
       expect(result1.decision).toBe(result2.decision);
       expect(result2.evaluation_ms).toBeLessThan(result1.evaluation_ms + 1);
+    });
+  });
+
+  describe('Fail closed (F7)', () => {
+    const request = (action: string): PolicyRequest => ({
+      agent: {
+        agent_id: 'agent-1',
+        tenant_id: 'tenant-1',
+        role: 'operator',
+        scopes: ['*'],
+        iat: Date.now() / 1000,
+        exp: Date.now() / 1000 + 3600,
+        jti: 'test-jti',
+      },
+      tool: 'database',
+      action,
+      parameters: { password: 'p' },
+      context: { timestamp: new Date(), correlation_id: 'c', environment: 'test' },
+    });
+
+    it('asks aegis.authz.decision with the request as OPA input', async () => {
+      const pdp = stubPdp(() => ({ outcome: 'ALLOW' }));
+      const engine = new PolicyEngine(
+        { opa_url: 'http://x', bundle_path: './none', hot_reload: false, reload_interval_seconds: 60, cache_ttl_seconds: 0 },
+        pdp
+      );
+      await engine.evaluate(request('get'));
+      expect(pdp.calls[0]!.path).toBe('aegis.authz.decision');
+      expect(pdp.calls[0]!.input).toMatchObject({
+        agent: { id: 'agent-1', tenant_id: 'tenant-1', role: 'operator', scopes: ['*'] },
+        action: { tool: 'database', action: 'get', parameters: { password: 'p' } },
+        context: { environment: 'test', correlation_id: 'c' },
+      });
+      await engine.shutdown();
+    });
+
+    it('an OPA failure is DENY, records the failure, and is not cached', async () => {
+      let opaDown = true;
+      const pdp = stubPdp(() =>
+        opaDown
+          ? { outcome: 'DENY', failure: { kind: 'unreachable', detail: 'connect ECONNREFUSED' } }
+          : { outcome: 'ALLOW', ruleId: 'allow-read-operations' }
+      );
+      const engine = new PolicyEngine(
+        { opa_url: 'http://x', bundle_path: './none', hot_reload: false, reload_interval_seconds: 60, cache_ttl_seconds: 300 },
+        pdp
+      );
+      const denied = await engine.evaluate(request('get'));
+      expect(denied.decision).toBe('DENY');
+      expect(denied.matched_policy).toBe('pdp-failure');
+      expect(denied.metadata?.['pdp_failure']).toEqual({ kind: 'unreachable', detail: 'connect ECONNREFUSED' });
+      expect(engine.getStats().opaAvailable).toBe(false);
+
+      opaDown = false;
+      const allowed = await engine.evaluate(request('get'));
+      expect(allowed.decision).toBe('ALLOW');
+      expect(engine.getStats().opaAvailable).toBe(true);
+      await engine.shutdown();
+    });
+
+    it('passes OPA redactions through as modified_parameters, and ids in metadata', async () => {
+      const pdp = stubPdp(() => ({
+        outcome: 'ALLOW',
+        ruleId: 'database-read-operations',
+        result: { modifications: { password: '[REDACTED]' } },
+      }));
+      const engine = new PolicyEngine(
+        { opa_url: 'http://x', bundle_path: './none', hot_reload: false, reload_interval_seconds: 60, cache_ttl_seconds: 0 },
+        pdp
+      );
+      const result = await engine.evaluate(request('select'));
+      expect(result.modified_parameters).toEqual({ password: '[REDACTED]' });
+      expect(result.metadata).toMatchObject({ policy_id: 'aegis.authz', rule_id: 'database-read-operations' });
+      await engine.shutdown();
     });
   });
 });
@@ -817,7 +938,7 @@ describe('EnforcementProxy', () => {
       hot_reload: false,
       reload_interval_seconds: 60,
       cache_ttl_seconds: 10,
-    });
+    }, byAction({ get: ['ALLOW', 'allow-read'], delete: ['DENY', 'deny-delete'] }));
 
     // Add test bundle
     policyEngine.addBundle({
@@ -999,7 +1120,7 @@ describe('Performance', () => {
       hot_reload: false,
       reload_interval_seconds: 60,
       cache_ttl_seconds: 300,
-    });
+    }, stubPdp(() => ({ outcome: 'ALLOW', ruleId: 'allow-all' })));
 
     // Add simple policy bundle
     policyEngine.addBundle({

@@ -13,10 +13,8 @@
  */
 
 import { EventEmitter } from 'events';
-import { componentLogger } from '../core/logger.js';
 import type { PolicyEvaluationResult } from './policy-engine.js';
 
-const logger = componentLogger('policy-analytics');
 
 export interface PolicyMetric {
   ruleId: string;
