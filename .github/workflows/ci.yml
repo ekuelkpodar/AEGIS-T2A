@@ -145,7 +145,7 @@ jobs:
 
       - name: Cache FIPS provider build
         id: fips-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.FIPS_PREFIX }}
           key: openssl-fips-3.5.9-${{ runner.os }}-${{ hashFiles('scripts/build-fips-provider.sh') }}
