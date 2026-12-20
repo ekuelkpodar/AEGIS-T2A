@@ -151,9 +151,14 @@ export function createRouter(auth: AuthSettings): Router {
       });
 
       if (!result.success) {
-        res.status(result.clarificationNeeded ? 400 : 403).json({
+        // 503: the model failed and no fallback is allowed (F16).
+        const status = result.errorCode === 'intent_parser_unavailable'
+          ? 503
+          : result.clarificationNeeded ? 400 : 403;
+        res.status(status).json({
           success: false,
           error: result.error,
+          code: result.errorCode,
           clarificationNeeded: result.clarificationNeeded,
           clarificationQuestions: result.clarificationQuestions,
         });

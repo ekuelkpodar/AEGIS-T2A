@@ -152,6 +152,10 @@ const ConfigSchema = z.object({
   // Input DLP on step parameters (F15)
   dlpShadowMode: envBool(false),
   dlpToolOriginalFields: z.array(z.string()).default([]),
+
+  // On LLM failure, parse intents with keywords (forcing approval) instead of
+  // answering 503. Off by default (F16).
+  intentHeuristicFallback: envBool(false),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -234,6 +238,7 @@ function loadConfig(): Config {
     sandboxMaxPayloadBytes: process.env['SANDBOX_MAX_PAYLOAD_BYTES'],
     dlpShadowMode: process.env['DLP_SHADOW_MODE'],
     dlpToolOriginalFields: parseCsv(process.env['DLP_TOOL_ORIGINAL_FIELDS']),
+    intentHeuristicFallback: process.env['INTENT_HEURISTIC_FALLBACK'],
   };
 
   const result = ConfigSchema.safeParse(rawConfig);

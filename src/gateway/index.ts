@@ -7,7 +7,12 @@
 import { TypedIntent } from '../core/types.js';
 import { execute, queryOne } from '../core/database.js';
 import { componentLogger, logIntent } from '../core/logger.js';
-import { parseIntent, parseIntentHeuristic, IntentParseResult } from './intent-parser.js';
+import {
+  parseIntent,
+  parseIntentHeuristic,
+  IntentParseResult,
+  IntentParserUnavailableError,
+} from './intent-parser.js';
 import {
   PolicyEngine,
   initializePolicyEngine,
@@ -17,6 +22,7 @@ import {
 import { getPromptInjectionDetector, ThreatLevel } from '../security/prompt-injection-detector.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
+import { getConfig } from '../core/config.js';
 
 const logger = componentLogger('gateway');
 
@@ -39,6 +45,8 @@ export interface GatewayResponse {
   error?: string;
   clarificationNeeded?: boolean;
   clarificationQuestions?: string[];
+  /** 'intent_parser_unavailable' when the model failed and no fallback is allowed (F16). */
+  errorCode?: 'intent_parser_unavailable';
 }
 
 // =============================================================================
@@ -119,15 +127,13 @@ export class IntentGateway {
       }
 
       // Step 1: Parse the intent
-      let parseResult: IntentParseResult;
-
-      try {
-        parseResult = await parseIntent(request.userId, request.text, request.context);
-      } catch (error) {
-        // Fallback to heuristic parsing if LLM fails
-        logger.warn({ error }, 'LLM parsing failed, using heuristic fallback');
-        parseResult = parseIntentHeuristic(request.userId, request.text);
+      const parsed = await this.parse(request.userId, request.text, request.context);
+      if ('errorCode' in parsed) {
+        metrics.inc('aegis_intents_failed_total', 1);
+        setSpanAttributes(span, { 'aegis.intent.parsed': false, 'aegis.intent.parser_unavailable': true });
+        return parsed;
       }
+      const parseResult: IntentParseResult = parsed;
 
       // If parsing failed or needs clarification
       if (!parseResult.success || !parseResult.intent) {
@@ -157,13 +163,16 @@ export class IntentGateway {
       const policyResult = await this.policyEngine!.evaluateIntent(intent, policyContext);
       metrics.inc('aegis_policy_evaluations_total', 1);
 
-      // Update intent with policy result
+      // Update intent with policy result. A keyword-parsed intent always needs
+      // a human, whatever the policy says about its (guessed) risk (F16).
+      const heuristic = (intent.metadata as Record<string, unknown> | undefined)?.['parsingMethod'] === 'heuristic';
+      const needsApproval = policyResult.requiresApproval || heuristic;
       intent.policyStatus = policyResult.allowed
-        ? policyResult.requiresApproval
+        ? needsApproval
           ? 'pending'
           : 'approved'
         : 'denied';
-      intent.approvalRequired = policyResult.requiresApproval;
+      intent.approvalRequired = needsApproval;
 
       // Step 3: Persist the intent
       await this.persistIntent(intent);
@@ -273,7 +282,11 @@ export class IntentGateway {
     }
 
     try {
-      const parseResult = await parseIntent(userId, text, context);
+      const parsed = await this.parse(userId, text, context);
+      if ('errorCode' in parsed) {
+        return parsed;
+      }
+      const parseResult: IntentParseResult = parsed;
 
       if (!parseResult.success || !parseResult.intent) {
         return {
@@ -301,6 +314,31 @@ export class IntentGateway {
         success: false,
         error: error instanceof Error ? error.message : 'Validation failed',
       };
+    }
+  }
+
+  /**
+   * Parse with the configured model. If the model fails, answer
+   * intent_parser_unavailable, or, only when INTENT_HEURISTIC_FALLBACK is on,
+   * parse with keywords and force approval (F16).
+   */
+  private async parse(
+    userId: string,
+    text: string,
+    context?: Record<string, unknown>
+  ): Promise<IntentParseResult | (GatewayResponse & { errorCode: 'intent_parser_unavailable' })> {
+    try {
+      return await parseIntent(userId, text, context);
+    } catch (error) {
+      if (!(error instanceof IntentParserUnavailableError)) {
+        throw error;
+      }
+      if (getConfig().intentHeuristicFallback) {
+        logger.warn({ userId, reason: error.message }, 'Intent parser unavailable; using heuristic fallback');
+        getMetricsRegistry().inc('aegis_intent_heuristic_fallbacks_total', 1);
+        return parseIntentHeuristic(userId, text, error.message);
+      }
+      return { success: false, error: error.message, errorCode: 'intent_parser_unavailable' };
     }
   }
 

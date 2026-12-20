@@ -18,6 +18,7 @@ import { closeDatabase, execute, queryAll, runMigrations } from '../../src/core/
 import { generateIntentId, generatePlanId } from '../../src/core/ids.js';
 import { getWorkflowEngine } from '../../src/workflow/index.js';
 import type { PlanManifest } from '../../src/core/types.js';
+import { getLLMProvider, setActiveProvider } from '../../src/providers/llm/index.js';
 
 const SECRET = 'route-test-secret-that-is-at-least-32-chars';
 const dbPath = join(tmpdir(), `aegis-routes-auth-${randomUUID()}.db`);
@@ -319,5 +320,24 @@ describe('CORS', () => {
     expect(allowed.headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
     const other = await call('GET', '/health', { origin: 'https://evil.example.test' });
     expect(other.headers.get('access-control-allow-origin')).toBeNull();
+  });
+});
+
+describe('POST /intents when the model fails (F16)', () => {
+  it('answers 503 with intent_parser_unavailable', async () => {
+    const original = getLLMProvider();
+    setActiveProvider({
+      name: 'stub',
+      complete: async () => { throw new Error('connect ECONNREFUSED'); },
+      testConnection: async () => false,
+    });
+    try {
+      const res = await call('POST', '/intents', { bearer: token('olivia', ['operator']), body: { text: 'list all S3 buckets' } });
+      expect(res.status).toBe(503);
+      expect(res.json).toMatchObject({ success: false, code: 'intent_parser_unavailable' });
+      expect(res.json.error).toMatch(/Intent parsing is unavailable \(stub\)/);
+    } finally {
+      setActiveProvider(original);
+    }
   });
 });

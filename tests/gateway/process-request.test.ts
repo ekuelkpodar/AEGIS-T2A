@@ -4,16 +4,18 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { existsSync, unlinkSync } from 'fs';
 
-// Mock the Anthropic SDK so the gateway parses a well-formed LLM response
-// without any network access.
+// A stub LLM provider so the gateway parses a well-formed reply without any
+// network access. createMock resolves to the reply text.
 const createMock = vi.fn();
-vi.mock('@anthropic-ai/sdk', () => ({
-  default: class {
-    messages = { create: createMock };
-  },
-}));
 
 import { IntentGateway } from '../../src/gateway/index.js';
+import { getLLMProvider, setActiveProvider, type LLMProvider } from '../../src/providers/llm/index.js';
+
+const stubProvider: LLMProvider = {
+  name: 'stub',
+  complete: async () => ({ content: (await createMock()) as string, model: 'stub' }),
+  testConnection: async () => true,
+};
 import { resetConfig } from '../../src/core/config.js';
 import { runMigrations, closeDatabase, queryOne } from '../../src/core/database.js';
 import { OpaPdp, resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
@@ -44,10 +46,13 @@ const allowDecision = {
 describe('IntentGateway.processRequest', () => {
   const saved: Record<string, string | undefined> = {};
   let opa: FakeOpa;
+  let originalProvider: LLMProvider;
 
   beforeAll(async () => {
     opa = await startFakeOpa((_req, res) => respondResult(res, allowDecision));
     setPolicyDecisionPoint(new OpaPdp({ url: opa.url, timeoutMs: 500 }));
+    originalProvider = getLLMProvider();
+    setActiveProvider(stubProvider);
     for (const key of ['ANTHROPIC_API_KEY', 'DATABASE_PATH']) saved[key] = process.env[key];
     process.env['ANTHROPIC_API_KEY'] = 'test-key-not-used';
     process.env['DATABASE_PATH'] = dbPath;
@@ -58,6 +63,7 @@ describe('IntentGateway.processRequest', () => {
   afterAll(async () => {
     await opa.close();
     resetPolicyDecisionPoint();
+    setActiveProvider(originalProvider);
     closeDatabase();
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
@@ -73,9 +79,7 @@ describe('IntentGateway.processRequest', () => {
   // policyResult.matchedRules.length (the field is appliedRules), which threw
   // and turned every parsed intent into { success: false }.
   it('returns the parsed, policy-evaluated intent', async () => {
-    createMock.mockResolvedValueOnce({
-      content: [{ type: 'text', text: JSON.stringify(llmResponse) }],
-    });
+    createMock.mockResolvedValueOnce(JSON.stringify(llmResponse));
 
     const gateway = new IntentGateway();
     const response = await gateway.processRequest({
@@ -98,9 +102,7 @@ describe('IntentGateway.processRequest', () => {
   });
 
   function parsedOnce() {
-    createMock.mockResolvedValueOnce({
-      content: [{ type: 'text', text: JSON.stringify(llmResponse) }],
-    });
+    createMock.mockResolvedValueOnce(JSON.stringify(llmResponse));
   }
 
   async function run() {
@@ -197,5 +199,49 @@ describe('IntentGateway.processRequest', () => {
     const response = await run();
     expect(response.success).toBe(false);
     expect(response.policyResult?.pdpFailure?.kind).toBe('malformed_result');
+  });
+
+  describe('when the model fails (F16)', () => {
+    async function failing(fallback: boolean, text = 'purge all buckets') {
+      if (fallback) process.env['INTENT_HEURISTIC_FALLBACK'] = 'true';
+      else delete process.env['INTENT_HEURISTIC_FALLBACK'];
+      resetConfig();
+      createMock.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+      try {
+        return await new IntentGateway().processRequest({
+          userId: 'user-123',
+          text,
+          userRoles: ['operator'],
+          environment: 'production',
+        });
+      } finally {
+        delete process.env['INTENT_HEURISTIC_FALLBACK'];
+        resetConfig();
+      }
+    }
+
+    it('fails with intent_parser_unavailable by default and stores nothing', async () => {
+      const before = queryOne<{ n: number }>('SELECT COUNT(*) AS n FROM intents')!.n;
+      const response = await failing(false);
+      expect(response).toMatchObject({ success: false, errorCode: 'intent_parser_unavailable' });
+      expect(response.error).toMatch(/Intent parsing is unavailable \(stub\): connect ECONNREFUSED/);
+      expect(response.intent).toBeUndefined();
+      expect(queryOne<{ n: number }>('SELECT COUNT(*) AS n FROM intents')!.n).toBe(before);
+    });
+
+    it('falls back to keywords only when INTENT_HEURISTIC_FALLBACK is on, and forces approval', async () => {
+      opa.setHandler((_req, res) => respondResult(res, allowDecision));
+      const response = await failing(true);
+      expect(response.errorCode).toBeUndefined();
+      expect(response.intent).toMatchObject({
+        approvalRequired: true,
+        confidence: 0.5,
+        metadata: { parsingMethod: 'heuristic' },
+      });
+      expect(String((response.intent?.metadata as Record<string, unknown>)['fallbackReason'])).toContain('ECONNREFUSED');
+      // OPA said ALLOW, but a heuristic intent still waits for a human.
+      expect(response.intent?.policyStatus).toBe('pending');
+      expect(storedStatus(response.intent?.intentId)).toBe('pending');
+    });
   });
 });
