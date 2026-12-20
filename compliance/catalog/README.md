@@ -14,6 +14,12 @@ This directory holds data only. `src/compliance/catalog.ts` loads it, and `npm r
 | `nist-ai-rmf-1.0.json` | Tables 1-4 of NIST AI 100-1 (AI RMF 1.0), as text from `pdftotext -layout` (`sources/NIST.AI.100-1.layout.txt`; the PDF's SHA-256 is in the framework's `source.notes`) | `scripts/catalog/build_nist_ai_rmf_1_0.py` (`--joins` lists each line-break hyphen it removed) |
 | `owasp-llm-top10-2025.json` | Entry headings in `2_0_vulns/` of OWASP/www-project-top-10-for-large-language-model-applications at release tag `2024` (2024-11-17). Only ids and titles are reproduced (content is CC BY-SA 4.0) | written by hand (10 entries); the test checks every id and title |
 
+Two more checks:
+- `npm run catalog:rules` (needs `opa`; also run in CI) reads the rule ids the Rego can emit from `opa parse` output (`src/compliance/rego-rules.ts`). It fails if a rule has no mapping entry or a mapping names a rule that doesn't exist.
+- `npm run catalog:gaps [-- --framework <id>] [-- --json]` lists, per framework, the leaf controls that rules map to, with their strongest coverage, and the controls nothing maps to.
+
+A rule that enforces nothing lists no controls and gives an `unmapped_reason`.
+
 Every mapping states its coverage as `implements` (AEGIS enforces it), `supports` (AEGIS produces evidence toward it) or `partial`, with a written rationale. The catalog never claims a control is met; that judgement belongs to the assessor.
 
 Loading fails, listing every problem, on any of these:

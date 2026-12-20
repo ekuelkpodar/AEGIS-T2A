@@ -12,6 +12,8 @@ import { setKeystore } from '../core/crypto.js';
 import { bootstrapKeystore, Keystore, KeystoreError, resolveKek } from '../core/keystore.js';
 import { issueDevToken, resolveAuthSettings, ROLES, type Role } from '../api/auth.js';
 import { loadCatalog, CatalogValidationError } from '../compliance/catalog.js';
+import { checkRuleMappings, computeGaps, formatGapReport } from '../compliance/catalog-gaps.js';
+import { listRegoRules } from '../compliance/rego-rules.js';
 
 // Component imports
 import { initializeGateway, getGateway } from '../gateway/index.js';
@@ -404,9 +406,9 @@ program
   });
 
 // Compliance control catalog (WS2 M1)
-program
-  .command('catalog')
-  .description('Compliance control catalog')
+const catalogCmd = program.command('catalog').description('Compliance control catalog');
+
+catalogCmd
   .command('validate')
   .description('Check compliance/catalog against its schemas and references')
   .option('--dir <path>', 'catalog directory (default: ./compliance/catalog)')
@@ -428,6 +430,59 @@ program
       } else {
         console.error('Error:', error instanceof Error ? error.message : error);
       }
+      process.exit(1);
+    }
+  });
+
+catalogCmd
+  .command('rules')
+  .description('Check that every rule the Rego can emit is mapped, and every mapping names a real rule (needs opa)')
+  .action(() => {
+    try {
+      const rego = listRegoRules();
+      const { unmapped, unknown } = checkRuleMappings(loadCatalog(), rego);
+      const total = [...rego.values()].reduce((n, p) => n + p.ruleIds.length, 0);
+      for (const r of unmapped) console.error(`not mapped: ${r}`);
+      for (const r of unknown) console.error(`mapped but not in the Rego: ${r}`);
+      if (unmapped.length || unknown.length) process.exit(1);
+      console.log(`Rule mappings OK: ${total} rule(s) across ${rego.size} polic(ies), each mapped exactly once`);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+catalogCmd
+  .command('gaps')
+  .description('Report, per framework, which controls no AEGIS rule maps to')
+  .option('--framework <id>', 'only this framework')
+  .option('--json', 'machine-readable output')
+  .action((options: { framework?: string; json?: boolean }) => {
+    try {
+      const catalog = loadCatalog();
+      if (options.framework && !catalog.getFramework(options.framework)) {
+        throw new Error(`unknown framework "${options.framework}"; known: ${catalog.frameworks.map((f) => f.id).join(', ')}`);
+      }
+      const report = computeGaps(catalog);
+      if (options.json) {
+        const frameworks = report.frameworks
+          .filter((f) => !options.framework || f.framework === options.framework)
+          .map((f) => ({
+            framework: f.framework,
+            name: f.name,
+            version: f.version,
+            leaf_controls: f.leafControls,
+            mapped: f.covered.length,
+            by_coverage: f.byCoverage,
+            covered: f.covered.map((c) => ({ control: c.control.id, coverage: c.coverage, rules: c.rules })),
+            unmapped: f.gaps.map((c) => ({ control: c.id, title: c.title })),
+          }));
+        console.log(JSON.stringify({ frameworks, unmapped_rules: report.unmappedRules }, null, 2));
+      } else {
+        console.log(formatGapReport(report, options.framework));
+      }
+    } catch (error) {
+      console.error('Error:', error instanceof Error ? error.message : error);
       process.exit(1);
     }
   });

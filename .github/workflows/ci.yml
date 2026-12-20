@@ -49,7 +49,10 @@ jobs:
 
       # Compliance catalog (WS2 M1): schema, duplicate and reference checks.
       - name: Catalog
-        run: npm run catalog:validate
+        run: |
+          npm run catalog:validate
+          # Every rule the Rego can emit is mapped, and every mapping names a real rule (WS2 M5).
+          npm run catalog:rules
 
       - name: Test with coverage
         run: npm run test:coverage
