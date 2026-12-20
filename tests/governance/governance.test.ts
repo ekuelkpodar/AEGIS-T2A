@@ -175,19 +175,21 @@ describe('TokenService', () => {
 
 describe('PolicyEngine', () => {
   let policyEngine: PolicyEngine;
+  let pdp: ReturnType<typeof byAction>;
 
   beforeEach(async () => {
+    pdp = byAction({
+      get: ['ALLOW', 'allow-read'],
+      delete: ['DENY', 'deny-delete'],
+      destroy: ['AWAIT_APPROVAL', 'require-approval-destroy'],
+    });
     policyEngine = new PolicyEngine({
       opa_url: 'http://localhost:8181',
       bundle_path: './policies/examples',
       hot_reload: false,
       reload_interval_seconds: 60,
       cache_ttl_seconds: 10,
-    }, byAction({
-      get: ['ALLOW', 'allow-read'],
-      delete: ['DENY', 'deny-delete'],
-      destroy: ['AWAIT_APPROVAL', 'require-approval-destroy'],
-    }));
+    }, pdp);
 
     // Add a test bundle
     const testBundle: PolicyBundle = {
@@ -374,14 +376,18 @@ describe('PolicyEngine', () => {
         },
       };
 
-      // First evaluation
+      // First evaluation asks the PDP; the second is served from the cache.
+      // (Asserting on call counts, not timings: a millisecond-resolution
+      // timing comparison failed whenever the clock ticked between calls.)
       const result1 = await policyEngine.evaluate(request);
+      expect(pdp.calls).toHaveLength(1);
 
-      // Second evaluation (should be cached)
       const result2 = await policyEngine.evaluate(request);
 
-      expect(result1.decision).toBe(result2.decision);
-      expect(result2.evaluation_ms).toBeLessThan(result1.evaluation_ms + 1);
+      expect(pdp.calls).toHaveLength(1);
+      expect(result2.decision).toBe(result1.decision);
+      expect(result2.decision).toBe('ALLOW');
+      expect(policyEngine.getStats().cacheSize).toBe(1);
     });
   });
 
