@@ -9,7 +9,7 @@ import hashlib
 import logging
 from datetime import datetime, timezone
 from typing import Optional, List, Tuple
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -60,14 +60,17 @@ class AgentService:
             key_fingerprint = self._compute_key_fingerprint(data.public_key)
 
         # Create agent record
+        # The column default fills id only at INSERT; the DID document and the
+        # Vault/SPIRE identities below need it now.
         agent = Agent(
+            id=uuid4(),
             name=data.name,
             public_key=data.public_key,
             key_fingerprint=key_fingerprint,
             agent_role=AgentRole(data.agent_role) if data.agent_role else None,
             trust_level=TrustLevel(data.trust_level) if data.trust_level else None,
             capabilities=data.capabilities or [],
-            metadata=data.metadata or {},
+            metadata_=data.metadata or {},
             permissions=data.permissions or [],
             status=AgentStatus.PENDING,
         )
@@ -104,12 +107,12 @@ class AgentService:
         agent.activate()
 
         # Add metadata about registration
-        agent.metadata["registered_by"] = registered_by
-        agent.metadata["registration_method"] = provider
+        agent.metadata_["registered_by"] = registered_by
+        agent.metadata_["registration_method"] = provider
         if data.agent_role:
-            agent.metadata["agent_role"] = data.agent_role
+            agent.metadata_["agent_role"] = data.agent_role
         if data.trust_level:
-            agent.metadata["trust_level"] = data.trust_level
+            agent.metadata_["trust_level"] = data.trust_level
 
         # Persist to database
         self.session.add(agent)
@@ -237,7 +240,7 @@ class AgentService:
             agent.certificate_expires_at = cert_info.get("expires_at")
 
         # Add rotation to metadata history
-        rotation_history = agent.metadata.get("key_rotations", [])
+        rotation_history = agent.metadata_.get("key_rotations", [])
         rotation_history.append({
             "rotated_at": datetime.now(timezone.utc).isoformat(),
             "rotated_by": rotated_by,
@@ -245,7 +248,7 @@ class AgentService:
             "old_fingerprint": old_fingerprint,
             "new_fingerprint": agent.key_fingerprint,
         })
-        agent.metadata["key_rotations"] = rotation_history[-10:]  # Keep last 10
+        agent.metadata_["key_rotations"] = rotation_history[-10:]  # Keep last 10
 
         await self.session.flush()
         logger.info(f"Keys rotated for agent: {agent_id}")
@@ -320,7 +323,7 @@ class AgentService:
         stmt = select(Agent).where(
             or_(
                 Agent.name.ilike(f"%{query}%"),
-                Agent.metadata.op("->>").__call__("team").ilike(f"%{query}%"),
+                Agent.metadata_.op("->>").__call__("team").ilike(f"%{query}%"),
             )
         )
 
@@ -359,7 +362,7 @@ class AgentService:
             issuer=agent.issuer,
             status=agent.status.value,
             permissions=agent.permissions or [],
-            metadata=agent.metadata or {},
+            metadata=agent.metadata_ or {},
             created_at=agent.created_at,
             updated_at=agent.updated_at,
             activated_at=agent.activated_at,
