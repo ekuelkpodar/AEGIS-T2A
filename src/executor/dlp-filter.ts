@@ -713,6 +713,11 @@ export class DLPFilter extends EventEmitter {
           blocked = true;
           blockReason = `Blocked due to ${pattern.classification} data: ${pattern.name}`;
           finding.action_taken = 'blocked';
+          // A blocked value must not survive in the filtered copy either, since
+          // callers record that copy (F15).
+          const redacted = this.redact(match[0], pattern.data_type);
+          filtered = filtered.slice(0, match.index) + redacted + filtered.slice(match.index + match[0].length);
+          finding.redacted_value = redacted;
         } else if (!this.config.shadow_mode) {
           // Redact the match
           const redacted = this.redact(match[0], pattern.data_type);
