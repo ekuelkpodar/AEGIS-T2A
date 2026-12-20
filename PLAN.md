@@ -98,7 +98,7 @@ Mappings state honest coverage (D5 default): `implements` (AEGIS enforces it), `
 | ~~**M1**~~ ✅ | Catalog schemas + loader + CI validation | JSON Schemas for framework and mapping files. Loader at `src/compliance/catalog.ts` with typed accessors (`getControl(fw,id)`, `controlsFor(policyId, ruleId)`). Loaded once and frozen. CI fails on schema violations, duplicate IDs or dangling references. 🔌 `yaml` parser (alternative: JSON-only files, no dependency). |
 | ~~**M2**~~ ✅ | NIST SP 800-171 Rev 2 catalog | All 110 security requirements across 14 families, each with its 800-171 ID (`3.1.1`), CMMC L2 practice ID (`AC.L2-3.1.1`), title and family. A test asserts the count is 110 and that every family's count matches the publication. Source and version are recorded in the file header. Text is the official requirement title only, with no paraphrased obligations. |
 | ~~**M3**~~ ✅ | NIST AI RMF 1.0 catalog | Functions GOVERN, MAP, MEASURE, MANAGE with categories and subcategories using canonical IDs (`GOVERN 1.1`, `MAP 2.3` …). A test asserts the subcategory counts per function match AI RMF 1.0. |
-| **M4** | OWASP Top 10 for LLM Applications 2025 catalog | LLM01–LLM10 (2025 titles). A test asserts the 2025 numbering, e.g. LLM06 = Excessive Agency and LLM07 = System Prompt Leakage, so 2023 numbering can't regress. |
+| ~~**M4**~~ ✅ | OWASP Top 10 for LLM Applications 2025 catalog | LLM01–LLM10 (2025 titles). A test asserts the 2025 numbering, e.g. LLM06 = Excessive Agency and LLM07 = System Prompt Leakage, so 2023 numbering can't regress. |
 | **M5** | AEGIS policy → control mappings | Every `policy_id`/`rule_id` emitted by the F8 Rego has a mapping entry with coverage and rationale. CI checks that every mapped `rule_id` exists in Rego (`opa inspect`/parse) and every control ID exists in the catalog. A generated **gap report** (`npm run catalog:gaps`) lists unmapped controls per framework. |
 | **M7** | OWASP Top 10 for Agentic Applications catalog (improvement 196) | ASI01–ASI10, with titles and IDs taken from the published OWASP GenAI Security Project document and its version and date recorded in the header. A test asserts there are 10 entries with unique IDs. WS4 controls (A1–A9) map to it via M5. |
 | **M6** | Replace the hardcoded catalogs | `src/compliance/mappings.ts` and `src/gateway/policy-compliance-mapper.ts` become catalog-backed. Substring auto-mapping is deleted. Existing SOC 2 entries either migrate to data with corrected IDs (the CC7.3/CC8.1 error fixed) or are dropped, and FedRAMP claims are removed. `GET /compliance/controls?framework=` and `GET /compliance/gaps?framework=` are served from the catalog. API tests are included. |
@@ -261,7 +261,19 @@ Cross-check against the AI RMF Playbook JSON (airc.nist.gov, not committed):
 - 42 have identical text after normalizing punctuation. The other 30 are worded differently in the Playbook, e.g. GOVERN 1.3 "Processes and procedures…" vs the framework's "Processes, procedures, and practices…".
 - The catalog follows the framework document and says so in its source notes.
 
-TS: 660 pass, 2 skip; tsc 0; lint 0 errors; Rego 101/101; Python 24/24. Next is **M4** (OWASP Top 10 for LLM Applications 2025).
+TS: 660 pass, 2 skip; tsc 0; lint 0 errors; Rego 101/101; Python 24/24. WS2 M4 is done. `frameworks/owasp-llm-top10-2025.json` holds LLM01:2025 to LLM10:2025 with the 2025 titles.
+
+Source:
+- genai.owasp.org answered 403 to every automated request from this environment (curl and the fetch tool), so at the user's choice the source is OWASP's repository `OWASP/www-project-top-10-for-large-language-model-applications` (cloned read-only).
+- The ids and titles are the entry headings in `2_0_vulns/`. Release tag `2024` is commit `015452a` of 2024-11-17, which is recorded as the publication date.
+- The headings are unchanged at HEAD `99f4395` (2026-08-05), except that LLM04 gained its `:2025` suffix there.
+- Only ids and titles are copied, because the content is CC BY-SA 4.0.
+
+The tests check all ten ids and titles in order, the 2025 numbering (LLM06 Excessive Agency, LLM07 System Prompt Leakage, LLM02, LLM10) and the absence of every 2023 title.
+
+**New fact for the user's 2025-vs-2026 choice:** that repository's README (2026-08-05) calls the "OWASP GenAI LLM Top 10 2026" the current release and the 2025 list archived, and names `GenAI-Security-Project/GenAI-LLM-Top10` as the active repository. The 2026 list therefore has a stated status, though no dated document has been read yet.
+
+TS: 663 pass, 2 skip; tsc 0; lint 0 errors; Rego 101/101; Python 24/24. Next is **M5** (AEGIS policy → control mappings and the gap report), then M7 and M6, in table order.
 
 Found during F3–F7, still open:
 - **Temporal (fix with A5):** `startTemporalWorkflow` sets custom search attributes (`intent_id`, `plan_id`, `risk_level`, `tenant_id`, `cost_estimate`) that must be registered on the namespace or the start is rejected, and `tenant_id` is derived as `intentId.split('-')[0]`, which yields `int_<first uuid group>`, not a tenant.
