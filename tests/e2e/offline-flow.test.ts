@@ -1,0 +1,225 @@
+/**
+ * F12 / WS5 G1: the real app, started with AEGIS_OFFLINE=true, serves a full
+ * intent -> policy -> plan -> execution -> audit flow using only loopback:
+ * a stub local LLM (Ollama protocol), real OPA and a stub internal service
+ * that the plan's http step calls. The app runs with the network guard
+ * preloaded, so any non-loopback connection it tries is refused and
+ * reported; the test requires none. Needs an `opa` binary (AEGIS_OPA_BIN or
+ * PATH), like the PDP integration test.
+ *
+ * The intent is a low-risk read, so no approval is needed: on the local
+ * workflow engine an approved workflow re-pauses at its first approval step
+ * and never runs (recorded in PLAN.md, outside F12). The container run with
+ * --network none, and evidence export, come with WS5 G2 (Dockerfile) and
+ * WS1 (evidence engine).
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { issueDevToken, resolveAuthSettings } from '../../src/api/auth.js';
+import { closedPort } from '../helpers/fake-opa.js';
+
+const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
+const haveOpa = spawnSync(opaBin, ['version'], { encoding: 'utf8' }).status === 0;
+const SECRET = 'offline-e2e-secret-at-least-32-characters!';
+const MARKER = 'NETWORK_GUARD_VIOLATION';
+
+function body(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve) => {
+    let data = '';
+    req.on('data', (c) => (data += c));
+    req.on('end', () => resolve(data));
+  });
+}
+
+async function listen(server: Server): Promise<string> {
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+async function waitFor(check: () => Promise<boolean>, what: string, ms = 30_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!(await check().catch(() => false))) {
+    if (Date.now() > deadline) throw new Error(`${what} did not become ready`);
+    await new Promise((r) => setTimeout(r, 150));
+  }
+}
+
+describe.skipIf(!haveOpa)('offline intent -> execution flow (real app, AEGIS_OFFLINE=true)', () => {
+  let opa: ChildProcess;
+  let app: ChildProcess;
+  let llm: Server;
+  let internal: Server;
+  let base: string;
+  let internalUrl: string;
+  let stderr = '';
+  const llmCalls: string[] = [];
+  const internalCalls: string[] = [];
+  const dir = mkdtempSync(join(tmpdir(), 'aegis-offline-e2e-'));
+  const auth = resolveAuthSettings({
+    nodeEnv: 'test', jwtSecret: SECRET, jwtAlgorithm: 'HS256',
+    jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined,
+  });
+  const operator = issueDevToken(auth, 'test', { sub: 'alice', roles: ['operator'] });
+  const assessor = issueDevToken(auth, 'test', { sub: 'carol', roles: ['assessor'] });
+
+  async function api(token: string, method: string, path: string, payload?: unknown) {
+    const res = await fetch(`${base}/api/v1${path}`, {
+      method,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: payload === undefined ? undefined : JSON.stringify(payload),
+    });
+    const text = await res.text();
+    return { status: res.status, json: text ? JSON.parse(text) : null };
+  }
+
+  beforeAll(async () => {
+    internal = createServer((req, res) => {
+      internalCalls.push(`${req.method} ${req.url}`);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ status: 'ok', inventory: 3 }));
+    });
+    internalUrl = await listen(internal);
+
+    // Stub local LLM speaking the Ollama chat API.
+    llm = createServer(async (req, res) => {
+      const raw = await body(req);
+      llmCalls.push(`${req.method} ${req.url}`);
+      const prompt = raw ? JSON.stringify(JSON.parse(raw).messages ?? []) : '';
+      let content = '';
+      if (prompt.includes('toolAdapter')) {
+        content = JSON.stringify([
+          {
+            action: 'refresh_inventory_report',
+            description: 'Refresh the inventory report',
+            toolAdapter: 'http:request',
+            parameters: { url: `${internalUrl}/inventory`, method: 'GET' },
+            hasSideEffects: false,
+            estimatedCost: 0,
+            estimatedDurationSeconds: 1,
+            riskLevel: 'low',
+            dependencies: [],
+          },
+        ]);
+      } else if (prompt.includes('estimatedRisk')) {
+        content = JSON.stringify({
+          actionType: 'http_request',
+          description: 'Refresh the inventory report from the internal service',
+          targetResources: ['inventory-service'],
+          requiredCapabilities: ['http:request'],
+          parameters: { url: `${internalUrl}/inventory` },
+          hasSideEffects: false,
+          estimatedRisk: 'low',
+          estimatedCost: 0,
+          confidence: 0.95,
+        });
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ model: 'stub-local', message: { role: 'assistant', content }, done: true, prompt_eval_count: 10, eval_count: 10 }));
+    });
+    const llmUrl = await listen(llm);
+
+    const opaPort = await closedPort();
+    opa = spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${opaPort}`, 'src/governance/policy/opa'], { stdio: 'ignore' });
+    await waitFor(async () => (await fetch(`http://127.0.0.1:${opaPort}/health`)).ok, 'OPA');
+
+    const port = await closedPort();
+    base = `http://127.0.0.1:${port}`;
+    const env: NodeJS.ProcessEnv = {
+      PATH: process.env['PATH'],
+      HOME: process.env['HOME'],
+      NODE_ENV: 'development',
+      LOG_LEVEL: 'warn',
+      PORT: String(port),
+      DATABASE_PATH: join(dir, 'aegis.db'),
+      AEGIS_KEYSTORE_DIR: join(dir, 'keys'),
+      JWT_SECRET: SECRET,
+      AEGIS_OFFLINE: 'true',
+      LLM_PROVIDER: 'ollama',
+      OLLAMA_BASE_URL: llmUrl,
+      OPA_URL: `http://127.0.0.1:${opaPort}`,
+      SANDBOX_ALLOW_LOCALHOST: 'true',
+      RATE_LIMIT_MAX_REQUESTS: '100000',
+      PROMPT_CACHE_ENABLED: 'false',
+    };
+    app = spawn(
+      process.execPath,
+      ['--import', 'tsx', '--import', './tests/setup/network-guard-preload.ts', 'src/index.ts'],
+      { env, stdio: ['ignore', 'ignore', 'pipe'] },
+    );
+    app.stderr?.on('data', (c) => (stderr += String(c)));
+    await waitFor(async () => (await fetch(`${base}/api/v1/health`)).ok, `the app (stderr: ${stderr.slice(-500)})`, 60_000);
+  }, 90_000);
+
+  afterAll(async () => {
+    app?.kill();
+    opa?.kill();
+    await Promise.all([llm, internal].filter(Boolean).map((s) => new Promise<void>((r) => s.close(() => r()))));
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('runs intent -> policy -> plan -> execution -> audit with no non-loopback connection', async () => {
+    const intent = await api(operator, 'POST', '/intents', { text: 'Refresh the inventory report' });
+    expect(intent.status, JSON.stringify(intent.json)).toBe(201);
+    expect(intent.json.intent.metadata?.parsingMethod).not.toBe('heuristic');
+    // Decided by the real OPA gateway policy.
+    expect(intent.json.policyResult).toMatchObject({ policyId: 'aegis.gateway', ruleId: 'allow-low-risk-read' });
+    const intentId = intent.json.intent.intentId as string;
+
+    const plan = await api(operator, 'POST', `/intents/${intentId}/plan`);
+    expect(plan.status, JSON.stringify(plan.json)).toBe(201);
+    const planId = plan.json.plan.planId as string;
+    expect(plan.json.plan.steps).toHaveLength(1);
+    expect(plan.json.plan.approvalRequired).toBe(false);
+
+    const started = await api(operator, 'POST', `/plans/${planId}/execute`);
+    expect(started.status, JSON.stringify(started.json)).toBe(201);
+    const workflowId = started.json.workflow.workflowId as string;
+
+    await waitFor(async () => {
+      const wf = await api(operator, 'GET', `/workflows/${workflowId}`);
+      return ['completed', 'COMPLETED'].includes(wf.json.workflow.status);
+    }, 'workflow completion', 20_000);
+    expect(internalCalls).toEqual(['GET /inventory']);
+    expect(llmCalls.filter((c) => c === 'POST /api/chat')).toHaveLength(2);
+
+    const events = await api(assessor, 'GET', '/audit/events?limit=200');
+    expect(events.status).toBe(200);
+    const types = (events.json.events as Array<{ eventType: string }>).map((e) => e.eventType);
+    for (const t of ['INTENT_CREATED', 'PLAN_GENERATED', 'WORKFLOW_STARTED', 'STEP_COMPLETED']) {
+      expect(types.map((x) => x.toUpperCase()), t).toContain(t);
+    }
+    const verify = await api(assessor, 'GET', '/audit/verify');
+    expect(verify.status).toBe(200);
+
+    expect(stderr).not.toContain(MARKER);
+  }, 60_000);
+
+  it('refuses a SaaS provider at startup in offline mode', async () => {
+    const result = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', '--import', './tests/setup/network-guard-preload.ts', 'src/index.ts'],
+      {
+        env: {
+          PATH: process.env['PATH'],
+          HOME: process.env['HOME'],
+          NODE_ENV: 'development',
+          PORT: String(await closedPort()),
+          DATABASE_PATH: join(dir, 'refused.db'),
+          AEGIS_KEYSTORE_DIR: join(dir, 'keys2'),
+          AEGIS_OFFLINE: 'true',
+          LLM_PROVIDER: 'anthropic',
+        },
+        encoding: 'utf8',
+        timeout: 30_000,
+      },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout + result.stderr).toContain('LLM_PROVIDER=anthropic is a SaaS-only provider');
+    expect(result.stderr).not.toContain(MARKER);
+  }, 40_000);
+});
