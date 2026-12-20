@@ -41,10 +41,11 @@ async function listen(server: Server): Promise<string> {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-async function waitFor(check: () => Promise<boolean>, what: string, ms = 30_000): Promise<void> {
+async function waitFor(check: () => Promise<boolean>, what: string | (() => string), ms = 30_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!(await check().catch(() => false))) {
-    if (Date.now() > deadline) throw new Error(`${what} did not become ready`);
+    // `what` may be a function so a failure message can include output gathered while waiting.
+    if (Date.now() > deadline) throw new Error(`${typeof what === 'function' ? what() : what} did not become ready`);
     await new Promise((r) => setTimeout(r, 150));
   }
 }
@@ -148,11 +149,11 @@ describe.skipIf(!haveOpa)('offline intent -> execution flow (real app, AEGIS_OFF
     };
     app = spawn(
       process.execPath,
-      ['--import', 'tsx', '--import', './tests/setup/network-guard-preload.ts', 'src/index.ts'],
+      ['--import', 'tsx', '--import', './tests/setup/network-guard-preload.mjs', 'src/index.ts'],
       { env, stdio: ['ignore', 'ignore', 'pipe'] },
     );
     app.stderr?.on('data', (c) => (stderr += String(c)));
-    await waitFor(async () => (await fetch(`${base}/api/v1/health`)).ok, `the app (stderr: ${stderr.slice(-500)})`, 60_000);
+    await waitFor(async () => (await fetch(`${base}/api/v1/health`)).ok, () => `the app (stderr: ${stderr.slice(-2000)})`, 60_000);
   }, 90_000);
 
   afterAll(async () => {
@@ -202,7 +203,7 @@ describe.skipIf(!haveOpa)('offline intent -> execution flow (real app, AEGIS_OFF
   it('refuses a SaaS provider at startup in offline mode', async () => {
     const result = spawnSync(
       process.execPath,
-      ['--import', 'tsx', '--import', './tests/setup/network-guard-preload.ts', 'src/index.ts'],
+      ['--import', 'tsx', '--import', './tests/setup/network-guard-preload.mjs', 'src/index.ts'],
       {
         env: {
           PATH: process.env['PATH'],
