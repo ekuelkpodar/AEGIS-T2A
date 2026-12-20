@@ -395,6 +395,16 @@ export interface HealthStatus {
   timestamp: string;
 }
 
+/** One DLP finding on a step's parameters: where and what, never the value (F15). */
+export interface StepDlpFinding {
+  path: string;
+  patternId: string;
+  dataType: string;
+  classification: string;
+  /** What the tool received: redacted, the original (allowed field), nothing (blocked), or unchanged (shadow mode). */
+  action: 'redacted' | 'passed_to_tool' | 'blocked' | 'recorded_only';
+}
+
 export interface StepExecutionResult {
   stepId: string;
   status: StepStatus;
@@ -402,6 +412,9 @@ export interface StepExecutionResult {
   error?: string;
   durationMs: number;
   costIncurred: number;
+  /** The step's parameters as recorded: redacted unless DLP is off or in shadow mode (F15). */
+  inputs?: Record<string, unknown>;
+  dlpFindings?: StepDlpFinding[];
 }
 
 export interface WorkflowExecutionContext {

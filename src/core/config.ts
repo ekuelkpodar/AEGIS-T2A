@@ -148,6 +148,10 @@ const ConfigSchema = z.object({
   sandboxBlockedPaths: z.array(z.string()).default([]),
   sandboxReadOnlyPaths: z.array(z.string()).default([]),
   sandboxMaxPayloadBytes: z.coerce.number().int().positive().default(64 * 1024),
+
+  // Input DLP on step parameters (F15)
+  dlpShadowMode: envBool(false),
+  dlpToolOriginalFields: z.array(z.string()).default([]),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -228,6 +232,8 @@ function loadConfig(): Config {
     sandboxBlockedPaths: parseCsv(process.env['SANDBOX_BLOCKED_PATHS']),
     sandboxReadOnlyPaths: parseCsv(process.env['SANDBOX_READONLY_PATHS']),
     sandboxMaxPayloadBytes: process.env['SANDBOX_MAX_PAYLOAD_BYTES'],
+    dlpShadowMode: process.env['DLP_SHADOW_MODE'],
+    dlpToolOriginalFields: parseCsv(process.env['DLP_TOOL_ORIGINAL_FIELDS']),
   };
 
   const result = ConfigSchema.safeParse(rawConfig);

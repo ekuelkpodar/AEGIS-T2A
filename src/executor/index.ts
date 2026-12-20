@@ -7,11 +7,13 @@
 import {
   PlanStep,
   StepExecutionResult,
+  StepDlpFinding,
 } from '../core/types.js';
 import { componentLogger, logStep } from '../core/logger.js';
 import type { ExecutionContext } from '../workflow/index.js';
 import { enforceSandboxGuardrails } from './sandbox-guard.js';
 import { egressFetch } from './egress.js';
+import { applyInputDlp } from './input-dlp.js';
 import { getIntegrationCatalog, ZapierMcpClient } from '../integrations/index.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -157,6 +159,10 @@ export class Executor {
       adapter: step.toolAdapter,
     });
 
+    // What step records and the audit log get: redacted by input DLP (F15).
+    let recordParams: Record<string, unknown> = step.parameters;
+    let dlpFindings: StepDlpFinding[] = [];
+
     try {
       const flags = getFeatureFlags();
       if (!flags.isEnabled('execution_enabled', true)) {
@@ -177,10 +183,24 @@ export class Executor {
         throw new Error(`No handler for adapter: ${step.toolAdapter}`);
       }
 
-      // Apply DLP to inputs
-      const sanitizedParams = this.options.dlpEnabled
-        ? this.sanitizeInputs(step.parameters)
-        : step.parameters;
+      // Apply DLP to inputs (F15)
+      let sanitizedParams = step.parameters;
+      if (this.options.dlpEnabled) {
+        const dlp = await applyInputDlp(step.parameters);
+        sanitizedParams = dlp.forTool;
+        recordParams = dlp.forRecord;
+        dlpFindings = dlp.findings;
+        if (dlp.findings.length > 0) {
+          getMetricsRegistry().inc('aegis_dlp_input_findings_total', dlp.findings.length);
+          logger.warn(
+            { stepId: step.stepId, shadow: dlp.shadow, findings: dlp.findings },
+            'DLP findings in step parameters'
+          );
+        }
+        if (dlp.blockReason) {
+          throw new Error(dlp.blockReason);
+        }
+      }
 
       if (this.options.sandbox) {
         try {
@@ -232,6 +252,8 @@ export class Executor {
         },
         durationMs,
         costIncurred: step.estimatedCost,
+        inputs: recordParams,
+        dlpFindings,
       };
     } catch (error) {
       getMetricsRegistry().inc('aegis_tool_failures_total', 1);
@@ -247,6 +269,8 @@ export class Executor {
         error: errorMessage,
         durationMs,
         costIncurred: 0,
+        inputs: recordParams,
+        dlpFindings,
       };
     }
   }
@@ -359,22 +383,6 @@ export class Executor {
       const input = (params['input'] as Record<string, unknown>) ?? params;
       return zapierClient.execute(actionId, input);
     });
-  }
-
-  /**
-   * Sanitize inputs using DLP
-   */
-  private sanitizeInputs(params: Record<string, unknown>): Record<string, unknown> {
-    const sanitized = { ...params };
-    const stringified = JSON.stringify(params);
-
-    for (const { name, pattern } of DLP_PATTERNS) {
-      if (pattern.test(stringified)) {
-        logger.warn({ pattern: name }, 'Potential sensitive data detected in inputs');
-      }
-    }
-
-    return sanitized;
   }
 
   /**
