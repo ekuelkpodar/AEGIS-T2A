@@ -99,7 +99,7 @@ Mappings state honest coverage (D5 default): `implements` (AEGIS enforces it), `
 | ~~**M2**~~ ✅ | NIST SP 800-171 Rev 2 catalog | All 110 security requirements across 14 families, each with its 800-171 ID (`3.1.1`), CMMC L2 practice ID (`AC.L2-3.1.1`), title and family. A test asserts the count is 110 and that every family's count matches the publication. Source and version are recorded in the file header. Text is the official requirement title only, with no paraphrased obligations. |
 | ~~**M3**~~ ✅ | NIST AI RMF 1.0 catalog | Functions GOVERN, MAP, MEASURE, MANAGE with categories and subcategories using canonical IDs (`GOVERN 1.1`, `MAP 2.3` …). A test asserts the subcategory counts per function match AI RMF 1.0. |
 | ~~**M4**~~ ✅ | OWASP Top 10 for LLM Applications 2025 catalog | LLM01–LLM10 (2025 titles). A test asserts the 2025 numbering, e.g. LLM06 = Excessive Agency and LLM07 = System Prompt Leakage, so 2023 numbering can't regress. |
-| **M5** | AEGIS policy → control mappings | Every `policy_id`/`rule_id` emitted by the F8 Rego has a mapping entry with coverage and rationale. CI checks that every mapped `rule_id` exists in Rego (`opa inspect`/parse) and every control ID exists in the catalog. A generated **gap report** (`npm run catalog:gaps`) lists unmapped controls per framework. |
+| ~~**M5**~~ ✅ | AEGIS policy → control mappings | Every `policy_id`/`rule_id` emitted by the F8 Rego has a mapping entry with coverage and rationale. CI checks that every mapped `rule_id` exists in Rego (`opa inspect`/parse) and every control ID exists in the catalog. A generated **gap report** (`npm run catalog:gaps`) lists unmapped controls per framework. |
 | **M7** | OWASP Top 10 for Agentic Applications catalog (improvement 196) | ASI01–ASI10, with titles and IDs taken from the published OWASP GenAI Security Project document and its version and date recorded in the header. A test asserts there are 10 entries with unique IDs. WS4 controls (A1–A9) map to it via M5. |
 | **M6** | Replace the hardcoded catalogs | `src/compliance/mappings.ts` and `src/gateway/policy-compliance-mapper.ts` become catalog-backed. Substring auto-mapping is deleted. Existing SOC 2 entries either migrate to data with corrected IDs (the CC7.3/CC8.1 error fixed) or are dropped, and FedRAMP claims are removed. `GET /compliance/controls?framework=` and `GET /compliance/gaps?framework=` are served from the catalog. API tests are included. |
 
@@ -273,7 +273,34 @@ The tests check all ten ids and titles in order, the 2025 numbering (LLM06 Exces
 
 **New fact for the user's 2025-vs-2026 choice:** that repository's README (2026-08-05) calls the "OWASP GenAI LLM Top 10 2026" the current release and the 2025 list archived, and names `GenAI-Security-Project/GenAI-LLM-Top10` as the active repository. The 2026 list therefore has a stated status, though no dated document has been read yet.
 
-TS: 663 pass, 2 skip; tsc 0; lint 0 errors; Rego 101/101; Python 24/24. Next is **M5** (AEGIS policy → control mappings and the gap report), then M7 and M6, in table order.
+TS: 663 pass, 2 skip; tsc 0; lint 0 errors; Rego 101/101; Python 24/24. WS2 M5 is done. `mappings/aegis-policies.json` maps all 50 policy_id/rule_id pairs the Rego can emit: aegis.authz 15, aegis.gateway 12, finance 8, healthcare 7, logistics 8. Together they give 69 control references.
+
+How the check works:
+- `src/compliance/rego-rules.ts` reads the rule ids from `opa parse --format json`, not with regexes. A test checks the gateway result against `data.aegis.gateway.catalog`.
+- `npm run catalog:rules` (also run in CI) fails if a rule is unmapped or a mapping names a rule that doesn't exist.
+- `npm run catalog:gaps [--framework] [--json]` reports per framework, counting leaf controls only.
+
+Coverage, measured:
+
+| Framework | Mapped | Of | Level |
+|---|---|---|---|
+| NIST 800-171 | 7 | 110 | all partial |
+| AI RMF | 4 | 72 | all partial |
+| OWASP LLM | 4 | 10 | all partial |
+
+- 800-171: 3.1.2, 3.1.3, 3.1.4, 3.1.5, 3.1.7, 3.4.3, 3.4.5.
+- AI RMF: MAP 3.5, MEASURE 2.6, MANAGE 1.2, MANAGE 1.3.
+- OWASP: LLM02, LLM05, LLM06, LLM10. LLM01, LLM03, LLM04, LLM07, LLM08 and LLM09 have no policy rule; prompt-injection detection, for example, is code, not Rego.
+
+Choices made (open to the user's review):
+- **No entry is marked implements.** A rule covers only actions that pass through AEGIS, and `aegis.authz` runs only in the governance API; every `aegis.authz` rationale says so.
+- **`dev-environment-allow` maps to nothing.** The schema now allows that only with an `unmapped_reason`, which the gap report lists.
+- **`pdp-failure` is not mapped,** because it carries no policy_id.
+- **Gaps are expected.** Controls that evidence or code covers (audit 3.3.x, the egress guard, DLP, keystore and FIPS) are WS1/E-task territory, not policy rules, so they show as gaps here.
+
+Found in M2's output and fixed: six 800-171 titles kept NIST footnote markers such as "[23]" (3.1.19, 3.5.3, 3.7.1, 3.8.4, 3.12.4, 3.13.12). The generator now strips them, and a test checks.
+
+TS: 677 pass, 2 skip; tsc 0; lint 0 errors; Rego 101/101; Python 24/24. Next is **M7** (OWASP Top 10 for Agentic Applications), then M6.
 
 Found during F3–F7, still open:
 - **Temporal (fix with A5):** `startTemporalWorkflow` sets custom search attributes (`intent_id`, `plan_id`, `risk_level`, `tenant_id`, `cost_estimate`) that must be registered on the namespace or the start is rejected, and `tenant_id` is derived as `intentId.split('-')[0]`, which yields `int_<first uuid group>`, not a tenant.
