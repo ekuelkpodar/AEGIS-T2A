@@ -824,7 +824,8 @@ PORT=3000
 NODE_ENV=production
 
 # LLM Provider (choose one)
-LLM_PROVIDER=anthropic           # anthropic | openai | openrouter | ollama
+LLM_PROVIDER=anthropic           # anthropic | openai | openrouter | ollama | gemini (intents and plans)
+INTENT_HEURISTIC_FALLBACK=false  # true: keyword parsing + forced approval when the model fails
 ANTHROPIC_API_KEY=sk-ant-...
 OPENAI_API_KEY=sk-...
 OPENROUTER_API_KEY=sk-or-...
