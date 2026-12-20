@@ -97,7 +97,7 @@ Mappings state honest coverage (D5 default): `implements` (AEGIS enforces it), `
 |---|---|---|
 | ~~**M1**~~ ✅ | Catalog schemas + loader + CI validation | JSON Schemas for framework and mapping files. Loader at `src/compliance/catalog.ts` with typed accessors (`getControl(fw,id)`, `controlsFor(policyId, ruleId)`). Loaded once and frozen. CI fails on schema violations, duplicate IDs or dangling references. 🔌 `yaml` parser (alternative: JSON-only files, no dependency). |
 | ~~**M2**~~ ✅ | NIST SP 800-171 Rev 2 catalog | All 110 security requirements across 14 families, each with its 800-171 ID (`3.1.1`), CMMC L2 practice ID (`AC.L2-3.1.1`), title and family. A test asserts the count is 110 and that every family's count matches the publication. Source and version are recorded in the file header. Text is the official requirement title only, with no paraphrased obligations. |
-| **M3** | NIST AI RMF 1.0 catalog | Functions GOVERN, MAP, MEASURE, MANAGE with categories and subcategories using canonical IDs (`GOVERN 1.1`, `MAP 2.3` …). A test asserts the subcategory counts per function match AI RMF 1.0. |
+| ~~**M3**~~ ✅ | NIST AI RMF 1.0 catalog | Functions GOVERN, MAP, MEASURE, MANAGE with categories and subcategories using canonical IDs (`GOVERN 1.1`, `MAP 2.3` …). A test asserts the subcategory counts per function match AI RMF 1.0. |
 | **M4** | OWASP Top 10 for LLM Applications 2025 catalog | LLM01–LLM10 (2025 titles). A test asserts the 2025 numbering, e.g. LLM06 = Excessive Agency and LLM07 = System Prompt Leakage, so 2023 numbering can't regress. |
 | **M5** | AEGIS policy → control mappings | Every `policy_id`/`rule_id` emitted by the F8 Rego has a mapping entry with coverage and rationale. CI checks that every mapped `rule_id` exists in Rego (`opa inspect`/parse) and every control ID exists in the catalog. A generated **gap report** (`npm run catalog:gaps`) lists unmapped controls per framework. |
 | **M7** | OWASP Top 10 for Agentic Applications catalog (improvement 196) | ASI01–ASI10, with titles and IDs taken from the published OWASP GenAI Security Project document and its version and date recorded in the header. A test asserts there are 10 entries with unique IDs. WS4 controls (A1–A9) map to it via M5. |
@@ -249,7 +249,19 @@ Contents:
 
 The source spreadsheet spells one family "Incident response"; the generator compares family names without regard to case.
 
-TS: 654 pass, 2 skip; tsc 0; lint 0 errors; Rego 101/101; Python 24/24. Next is **M3** (NIST AI RMF 1.0).
+TS: 654 pass, 2 skip; tsc 0; lint 0 errors; Rego 101/101; Python 24/24. WS2 M3 is done. `frameworks/nist-ai-rmf-1.0.json` holds the 4 functions, 19 categories and 72 subcategories: GOVERN 19, MAP 18, MEASURE 22, MANAGE 13. Every category's subcategory count matches Tables 1-4 of NIST AI 100-1 (January 2023).
+
+Source:
+- `scripts/catalog/build_nist_ai_rmf_1_0.py` (standard library only) parses those tables from the text `pdftotext 24.02.0 -layout` extracted from the PDF.
+- The PDF was downloaded from nvlpubs.nist.gov on 2026-12-20 (SHA-256 `7576edb5…4a89f1`). The extracted text is committed as `sources/NIST.AI.100-1.layout.txt`, and a test rebuilds the catalog from it byte for byte.
+- Titles are the framework document's text. A hyphen at a line break is removed unless listed; all 51 removals were reviewed by hand, and "context-" is kept.
+
+Cross-check against the AI RMF Playbook JSON (airc.nist.gov, not committed):
+- The same 72 subcategory ids.
+- 42 have identical text after normalizing punctuation. The other 30 are worded differently in the Playbook, e.g. GOVERN 1.3 "Processes and procedures…" vs the framework's "Processes, procedures, and practices…".
+- The catalog follows the framework document and says so in its source notes.
+
+TS: 660 pass, 2 skip; tsc 0; lint 0 errors; Rego 101/101; Python 24/24. Next is **M4** (OWASP Top 10 for LLM Applications 2025).
 
 Found during F3–F7, still open:
 - **Temporal (fix with A5):** `startTemporalWorkflow` sets custom search attributes (`intent_id`, `plan_id`, `risk_level`, `tenant_id`, `cost_estimate`) that must be registered on the namespace or the start is rejected, and `tenant_id` is derived as `intentId.split('-')[0]`, which yields `int_<first uuid group>`, not a tenant.
