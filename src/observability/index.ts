@@ -4,8 +4,8 @@
 
 import { diag, DiagConsoleLogger, DiagLogLevel, trace, SpanStatusCode, type Span, type Attributes } from '@opentelemetry/api';
 import { NodeSDK } from '@opentelemetry/sdk-node';
-import { Resource } from '@opentelemetry/resources';
-import { SemanticResourceAttributes } from '@opentelemetry/semantic-conventions';
+import { resourceFromAttributes } from '@opentelemetry/resources';
+import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 import { getConfig } from '../core/config.js';
@@ -35,9 +35,9 @@ export function initializeObservability(): void {
 
   diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.ERROR);
 
-  const resource = new Resource({
-    [SemanticResourceAttributes.SERVICE_NAME]: config.otelServiceName,
-    [SemanticResourceAttributes.SERVICE_VERSION]: '0.1.0',
+  const resource = resourceFromAttributes({
+    [ATTR_SERVICE_NAME]: config.otelServiceName,
+    [ATTR_SERVICE_VERSION]: '0.1.0',
   });
 
   const traceExporter = config.otelEndpoint
