@@ -11,6 +11,7 @@ This directory holds data only. `src/compliance/catalog.ts` loads it, and `npm r
 | Framework file | Source | Generator |
 |---|---|---|
 | `nist-800-171-r2.json` | NIST SP 800-171 Rev. 2 Security Requirements Spreadsheet (`sources/sp800-171r2-security-reqs.xlsx`, dated March 31, 2022) | `scripts/catalog/build_nist_800_171r2.py` |
+| `nist-ai-rmf-1.0.json` | Tables 1-4 of NIST AI 100-1 (AI RMF 1.0), as text from `pdftotext -layout` (`sources/NIST.AI.100-1.layout.txt`; the PDF's SHA-256 is in the framework's `source.notes`) | `scripts/catalog/build_nist_ai_rmf_1_0.py` (`--joins` lists each line-break hyphen it removed) |
 
 Every mapping states its coverage as `implements` (AEGIS enforces it), `supports` (AEGIS produces evidence toward it) or `partial`, with a written rationale. The catalog never claims a control is met; that judgement belongs to the assessor.
 
