@@ -165,20 +165,46 @@ describe('compliance catalog loader (WS2 M1)', () => {
     ]);
   });
 
-  it('requires a written rationale and at least one control per mapping', () => {
+  it('requires a written rationale, and controls or an unmapped_reason but not both', () => {
+    const reason = 'Loosens policy in development; enforces nothing.';
     const problems = problemsOf(
       makeCatalog({
         'frameworks/demo-fw.json': framework(),
         'mappings/aegis-policies.json': mappingSet([
           { policy_id: 'p', rule_id: 'r1', controls: [] },
           { policy_id: 'p', rule_id: 'r2', controls: [{ ...goodMapping.controls[0], rationale: 'yes' }] },
+          { policy_id: 'p', rule_id: 'r3', controls: [goodMapping.controls[0]], unmapped_reason: reason },
+          { policy_id: 'p', rule_id: 'r4', controls: [], unmapped_reason: 'too short' },
         ]),
       })
     );
     expect(problems).toEqual([
-      'mappings/aegis-policies.json: $.mappings[0].controls: must have at least 1 item(s)',
       'mappings/aegis-policies.json: $.mappings[1].controls[0].rationale: must be at least 20 characters',
+      'mappings/aegis-policies.json: $.mappings[3].unmapped_reason: must be at least 20 characters',
     ]);
+
+    const semantic = problemsOf(
+      makeCatalog({
+        'frameworks/demo-fw.json': framework(),
+        'mappings/aegis-policies.json': mappingSet([
+          { policy_id: 'p', rule_id: 'r1', controls: [] },
+          { policy_id: 'p', rule_id: 'r3', controls: [goodMapping.controls[0]], unmapped_reason: reason },
+        ]),
+      })
+    );
+    expect(semantic).toEqual([
+      'mappings/aegis-policies.json: mappings[0] (p / r1): lists no controls and gives no unmapped_reason',
+      'mappings/aegis-policies.json: mappings[1] (p / r3): has both controls and an unmapped_reason',
+    ]);
+
+    const ok = loadCatalog(
+      makeCatalog({
+        'frameworks/demo-fw.json': framework(),
+        'mappings/aegis-policies.json': mappingSet([{ policy_id: 'p', rule_id: 'dev', controls: [], unmapped_reason: reason }]),
+      })
+    );
+    expect(ok.controlsFor('p', 'dev')).toEqual([]);
+    expect(ok.mappings[0].unmapped_reason).toBe(reason);
   });
 
   it('rejects duplicate control ids and aliases', () => {

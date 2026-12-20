@@ -58,6 +58,8 @@ export interface PolicyMapping {
   readonly policy_id: string;
   readonly rule_id: string;
   readonly controls: readonly ControlRef[];
+  /** Why the rule maps to no control; present exactly when `controls` is empty. */
+  readonly unmapped_reason?: string;
 }
 
 export interface MappedControl extends ControlRef {
@@ -97,7 +99,7 @@ interface RawFramework {
 
 interface RawMappingFile {
   id: string;
-  mappings: Array<{ policy_id: string; rule_id: string; controls: ControlRef[] }>;
+  mappings: Array<{ policy_id: string; rule_id: string; controls: ControlRef[]; unmapped_reason?: string }>;
 }
 
 function deepFreeze<T>(value: T): T {
@@ -226,6 +228,11 @@ export function loadCatalog(dir: string = DEFAULT_CATALOG_DIR): Catalog {
         problems.push(`${where}: already mapped in mappings/${prior.mappingSet}.json`);
         return;
       }
+      if (m.controls.length === 0 && m.unmapped_reason === undefined) {
+        problems.push(`${where}: lists no controls and gives no unmapped_reason`);
+      } else if (m.controls.length > 0 && m.unmapped_reason !== undefined) {
+        problems.push(`${where}: has both controls and an unmapped_reason`);
+      }
       const targets = new Set<string>();
       for (const ref of m.controls) {
         const target = key(ref.framework, ref.control);
@@ -237,7 +244,13 @@ export function loadCatalog(dir: string = DEFAULT_CATALOG_DIR): Catalog {
           problems.push(`${where}: unknown control ${ref.framework} "${ref.control}"`);
         }
       }
-      const mapping: PolicyMapping = { mappingSet: raw.id, policy_id: m.policy_id, rule_id: m.rule_id, controls: m.controls };
+      const mapping: PolicyMapping = {
+        mappingSet: raw.id,
+        policy_id: m.policy_id,
+        rule_id: m.rule_id,
+        controls: m.controls,
+        ...(m.unmapped_reason !== undefined ? { unmapped_reason: m.unmapped_reason } : {}),
+      };
       mappings.push(mapping);
       mappingIndex.set(k, mapping);
     });
