@@ -93,6 +93,31 @@ jobs:
           sys.exit(1 if gaps else 0)
           "
 
+  controlplane:
+    name: Python control plane (identity service, F11)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 3.11 matches controlplane/Dockerfile.service; the pinned
+      # pydantic-core and asyncpg do not build on 3.13.
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: controlplane/requirements.txt
+
+      - name: Install
+        run: pip install -r controlplane/requirements.txt
+
+      - name: Kept services import
+        run: python -c "import controlplane.identity_service.app, controlplane.automation.app"
+
+      - name: Test
+        run: python -m unittest discover -s controlplane/tests -t . -v
+
   fips:
     name: FIPS provider (OpenSSL 3.5.9, CMVP #5586)
     runs-on: ubuntu-latest
