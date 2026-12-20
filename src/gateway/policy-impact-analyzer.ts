@@ -304,6 +304,7 @@ export class PolicyImpactAnalyzer {
             budget: { currency: 'USD', limit: 100, spent: 0 },
             requiredCapabilities: [],
             sideEffect: riskLevel !== 'low',
+            idempotencyKey: `synthetic_${riskLevel}_${environment}`,
             policyStatus: 'pending',
             approvalRequired: false,
             confidence: 1.0,

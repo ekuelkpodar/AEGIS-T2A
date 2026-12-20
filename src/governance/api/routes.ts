@@ -178,7 +178,7 @@ export function createGovernanceRoutes(
   const EvaluateRequestSchema = z.object({
     tool: z.string(),
     action: z.string(),
-    parameters: z.record(z.unknown()).default({}),
+    parameters: z.record(z.string(), z.unknown()).default({}),
     override_token: z.string().optional(),
   });
 
@@ -642,7 +642,7 @@ export function createGovernanceRoutes(
     if (error instanceof z.ZodError) {
       res.status(400).json({
         error: 'Validation error',
-        details: error.errors,
+        details: error.issues,
       });
       return;
     }

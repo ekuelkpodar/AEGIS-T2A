@@ -118,7 +118,7 @@ const LLMPlanStepSchema = z.object({
   action: z.string(),
   description: z.string(),
   toolAdapter: z.string(),
-  parameters: z.record(z.unknown()),
+  parameters: z.record(z.string(), z.unknown()),
   targetResource: z.string().optional().transform(v => v ?? undefined),
   hasSideEffects: z.boolean(),
   estimatedCost: z.number().min(0),
@@ -127,7 +127,7 @@ const LLMPlanStepSchema = z.object({
   dependencies: z.array(z.number().int().min(0)),
   compensationAction: z.object({
     action: z.string(),
-    parameters: z.record(z.unknown()),
+    parameters: z.record(z.string(), z.unknown()),
   }).optional(),
 });
 

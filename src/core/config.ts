@@ -35,7 +35,7 @@ export function envBool(defaultValue: boolean) {
     if (TRUE_VALUES.has(normalized)) return true;
     if (FALSE_VALUES.has(normalized)) return false;
     return value;
-  }, z.boolean({ invalid_type_error: 'Expected true/false, 1/0, yes/no or on/off' }));
+  }, z.boolean({ error: 'Expected true/false, 1/0, yes/no or on/off' }));
 }
 
 // =============================================================================
@@ -257,7 +257,7 @@ function loadConfig(): Config {
 
   if (!result.success) {
     console.error('Configuration validation failed:');
-    for (const error of result.error.errors) {
+    for (const error of result.error.issues) {
       console.error(`  ${error.path.join('.')}: ${error.message}`);
     }
     throw new Error('Invalid configuration');

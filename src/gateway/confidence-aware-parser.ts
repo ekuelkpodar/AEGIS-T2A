@@ -161,7 +161,7 @@ const InterpretationOptionSchema = z.object({
   actionType: z.string(),
   targetResources: z.array(z.string()),
   estimatedRisk: z.enum(['low', 'medium', 'high', 'destructive']),
-  parameters: z.record(z.unknown()),
+  parameters: z.record(z.string(), z.unknown()),
   confidenceForThisOption: z.number().min(1).max(10),
   reasoning: z.string(),
 });

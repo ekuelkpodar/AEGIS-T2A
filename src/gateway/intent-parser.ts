@@ -104,7 +104,7 @@ const ParsedIntentResponseSchema = z.object({
   description: z.string(),
   targetResources: z.array(z.string()),
   requiredCapabilities: z.array(z.string()),
-  parameters: z.record(z.unknown()),
+  parameters: z.record(z.string(), z.unknown()),
   hasSideEffects: z.boolean(),
   estimatedRisk: z.enum(['low', 'medium', 'high', 'destructive']),
   estimatedCost: z.number().min(0),

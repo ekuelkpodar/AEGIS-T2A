@@ -96,7 +96,7 @@ const ProviderResponseSchema = z.object({
   confidence: z.number().min(0).max(1),
   riskLevel: z.enum(['low', 'medium', 'high', 'destructive']),
   description: z.string(),
-  parameters: z.record(z.unknown()).optional().default({}),
+  parameters: z.record(z.string(), z.unknown()).optional().default({}),
 });
 
 // =============================================================================

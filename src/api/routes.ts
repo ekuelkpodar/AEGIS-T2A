@@ -69,7 +69,7 @@ interface ModelInfo {
 
 const IntentRequestSchema = z.object({
   text: z.string().min(1),
-  context: z.record(z.unknown()).optional(),
+  context: z.record(z.string(), z.unknown()).optional(),
   environment: z.enum(['development', 'staging', 'production']).optional(),
 });
 
@@ -584,7 +584,7 @@ export function createRouter(auth: AuthSettings): Router {
     try {
       const parsed = IntegrationSearchSchema.safeParse(req.query);
       if (!parsed.success) {
-        res.status(400).json({ error: 'Invalid query', details: parsed.error.errors });
+        res.status(400).json({ error: 'Invalid query', details: parsed.error.issues });
         return;
       }
       const { q, limit } = parsed.data;
@@ -633,7 +633,7 @@ export function createRouter(auth: AuthSettings): Router {
     try {
       const parsed = FeatureFlagSchema.safeParse(req.body);
       if (!parsed.success) {
-        res.status(400).json({ error: 'Invalid payload', details: parsed.error.errors });
+        res.status(400).json({ error: 'Invalid payload', details: parsed.error.issues });
         return;
       }
       const flags = getFeatureFlags();
@@ -664,7 +664,7 @@ export function createRouter(auth: AuthSettings): Router {
     try {
       const parsed = RopaRequestSchema.safeParse(req.body);
       if (!parsed.success) {
-        res.status(400).json({ error: 'Invalid payload', details: parsed.error.errors });
+        res.status(400).json({ error: 'Invalid payload', details: parsed.error.issues });
         return;
       }
       const record = createRopaRecord(parsed.data as RopaInput);
