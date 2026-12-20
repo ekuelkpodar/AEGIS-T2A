@@ -11,6 +11,7 @@ import { runMigrations } from '../core/database.js';
 import { setKeystore } from '../core/crypto.js';
 import { bootstrapKeystore, Keystore, KeystoreError, resolveKek } from '../core/keystore.js';
 import { issueDevToken, resolveAuthSettings, ROLES, type Role } from '../api/auth.js';
+import { loadCatalog, CatalogValidationError } from '../compliance/catalog.js';
 
 // Component imports
 import { initializeGateway, getGateway } from '../gateway/index.js';
@@ -398,6 +399,35 @@ program
       console.log(token);
     } catch (error) {
       console.error('Error:', error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+// Compliance control catalog (WS2 M1)
+program
+  .command('catalog')
+  .description('Compliance control catalog')
+  .command('validate')
+  .description('Check compliance/catalog against its schemas and references')
+  .option('--dir <path>', 'catalog directory (default: ./compliance/catalog)')
+  .action((options: { dir?: string }) => {
+    try {
+      const catalog = loadCatalog(options.dir);
+      const controls = catalog.frameworks.reduce((n, f) => n + f.controls.length, 0);
+      const refs = catalog.mappings.reduce((n, m) => n + m.controls.length, 0);
+      console.log(
+        `Catalog OK: ${catalog.frameworks.length} framework(s), ${controls} control(s), ` +
+          `${catalog.mappings.length} mapped rule(s), ${refs} control reference(s)`
+      );
+      for (const f of catalog.frameworks) {
+        console.log(`  ${f.id}  ${f.name} ${f.version}: ${f.controls.length} control(s)`);
+      }
+    } catch (error) {
+      if (error instanceof CatalogValidationError) {
+        console.error(error.message);
+      } else {
+        console.error('Error:', error instanceof Error ? error.message : error);
+      }
       process.exit(1);
     }
   });

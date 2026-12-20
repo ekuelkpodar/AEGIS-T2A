@@ -47,6 +47,10 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Compliance catalog (WS2 M1): schema, duplicate and reference checks.
+      - name: Catalog
+        run: npm run catalog:validate
+
       - name: Test with coverage
         run: npm run test:coverage
 
