@@ -2,7 +2,7 @@
 
 **Text-to-Action Anywhere** — Enterprise-grade governed automation from natural language.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: not yet chosen](https://img.shields.io/badge/License-not%20yet%20chosen-lightgrey.svg)](#license)
 [![CI](https://github.com/ekuelkpodar/aegis-t2a/actions/workflows/ci.yml/badge.svg)](https://github.com/ekuelkpodar/aegis-t2a/actions/workflows/ci.yml)
 [![Automation Guards](https://github.com/ekuelkpodar/aegis-t2a/actions/workflows/automation-guards.yml/badge.svg)](https://github.com/ekuelkpodar/aegis-t2a/actions/workflows/automation-guards.yml)
 [![Node.js 20+](https://img.shields.io/badge/Node.js-20%2B-green.svg)](https://nodejs.org)
@@ -115,8 +115,8 @@ Capabilities are grouped by how they are actually delivered today — **in the a
 ### ✅ Implemented in the app
 
 - **Temporal Workflows** — Durable orchestration with signals/queries and schedules via a real `@temporalio/*` integration.
-- **Hash-chained audit ledger** — Append-only event store with tamper-evident chaining, forensic search, and export.
-- **Policy engine with OPA integration** — The gateway (`aegis.gateway`) and tool calls (`aegis.authz`) are decided by OPA through one policy decision point (`src/core/pdp.ts`). It **fails closed**: if OPA is unreachable, times out, errors or returns a result outside the decision contract, the request is denied and the failure recorded. There is no local fallback. Every decision names its `policy_id` and `rule_id`. Rego lives in `src/governance/policy/opa/` and industry packs in `policies/examples/industry/`. CI requires 100% rule coverage, and the decision point is also tested against the real OPA binary. Start OPA locally with `npm run opa`. Policy `approval_config` (timeouts, min-approvals, auto-deny) flows through to the approval service.
+- **Hash-chained audit ledger** — Append-only event store (append-only through the API; the database does not prevent edits), each event signed with the keystore's Ed25519 key, plus forensic search and export. `verifyChain` today checks only that each event's `previous_event_hash` link matches; it does not re-verify signatures or re-hash event content, so an edited event or a deleted last event goes undetected. Full verification is WS1 (E1) in [PLAN.md](./PLAN.md).
+- **Policy engine with OPA integration** — The gateway (`aegis.gateway`) and, in the governance API (`src/governance/server.ts`, a separate process), tool calls (`aegis.authz`) are decided by OPA through one policy decision point (`src/core/pdp.ts`). It **fails closed**: if OPA is unreachable, times out, errors or returns a result outside the decision contract, the request is denied and the failure recorded. There is no local fallback. Every decision names its `policy_id` and `rule_id`. Scope: the decision is made once per intent at the gateway; the executor and workflows do not call the decision point again per step, and the runtime interceptor in `src/core/runtime-guard` is not wired in. Rego lives in `src/governance/policy/opa/` and industry packs in `policies/examples/industry/`. CI requires 100% rule coverage, and the decision point is also tested against the real OPA binary. Start OPA locally with `npm run opa`. Policy `approval_config` (timeouts, min-approvals, auto-deny) flows through to the approval service.
 - **Identity & lifecycle** — SPIFFE-format workload IDs (`spiffe://aegis-t2a.local/...`), attestor modules (Docker, AWS, Azure, GCP), delegation, non-human-identity lifecycle, revocation.
 - **Safety** — Pattern + statistical-anomaly prompt-injection detection with auto-blocking, Luhn-validated credit-card detection, PII/secret redaction, LLM output guardrails wired into the completion path, intent/plan alignment checks, risk-based human approvals, autonomy leases, emergency stop.
 - **Resilience** — Idempotency, per-resource circuit breakers, exponential backoff with jitter, rate limiting.
@@ -243,9 +243,9 @@ Production-grade fault tolerance with circuit breakers and intelligent retry:
 - **Build Status**: see the CI badge above. `.github/workflows/ci.yml` runs typecheck, lint, tests with coverage, and `opa fmt`/`check`/`test` over all Rego on every pull request
 - **Type Safety**: 100% TypeScript
 - **GitHub Commits**: 7 major feature commits
-- **SOC 2 Controls**: 10+ controls covered
+- **SOC 2 Controls**: 4 sample controls in the compliance mapper; the SOC 2 reporter covers the 5 Trust Services Criteria (mappings, not a certification)
 - **Policy Templates**: 17 ready-to-use
-- **Compliance Frameworks**: 7 supported (SOC 2, ISO 27001, NIST 800-53, PCI-DSS, GDPR, HIPAA, FedRAMP)
+- **Compliance Frameworks**: sample mappings only — `src/gateway/policy-compliance-mapper.ts` holds 12 controls across 6 frameworks (SOC 2: 4, ISO 27001 (2013 Annex A numbering): 2, NIST 800-53: 2, PCI-DSS: 2, GDPR: 1, HIPAA: 1); FedRAMP is declared but has no controls. A data-driven catalog (NIST AI RMF, NIST SP 800-171 / CMMC L2, OWASP LLM Top 10) is WS2 in [PLAN.md](./PLAN.md)
 
 📖 **Full Report**: See [IMPLEMENTATION_REPORT.md](./docs/IMPLEMENTATION_REPORT.md) for detailed documentation.
 
@@ -276,27 +276,27 @@ Zero-trust workload identity:
 
 Security features for LLM-based systems:
 
-| Component | Description | Coverage |
+| Component | Description | Related OWASP Top 10 for LLM Applications 2025 risk (supports — not a full mitigation) |
 |-----------|-------------|----------|
-| **Prompt Injection Detection** | Pattern-based detection with auto-blocking | OWASP LLM01 |
-| **Output Guardrails** | PII/secret redaction, harmful content filtering | OWASP LLM02, LLM06 |
-| **Rate Limiting** | Request throttling and cost controls | OWASP LLM10 |
-| **Approval System** | Risk-based human-in-the-loop workflows | OWASP LLM09 |
+| **Prompt Injection Detection** | Pattern-based detection with auto-blocking | LLM01:2025 Prompt Injection |
+| **Output Guardrails** | PII/secret redaction, harmful content filtering | LLM02:2025 Sensitive Information Disclosure; partly LLM05:2025 Improper Output Handling |
+| **Rate Limiting** | Request throttling and cost controls | LLM10:2025 Unbounded Consumption |
+| **Approval System** | Risk-based human-in-the-loop workflows | LLM06:2025 Excessive Agency |
 | **Autonomy Manager** | Time-limited leases (6 levels: 0-5) with automatic expiration | SOC 2 CC6.1 |
 | **Emergency Stop** | Instant revocation of all agent permissions | Incident Response |
 
 ### **TIER 3: Enterprise Compliance & Audit**
 
-Compliance features with immutable audit logs and policy enforcement:
+Compliance features with an append-only, hash-chained audit log and policy enforcement:
 
 | Component | Description | Compliance |
 |-----------|-------------|------------|
-| **Event Store** | Immutable append-only log with hash-chaining | SOC 2 CC7.2 |
+| **Event Store** | Append-only log (by API; no database-level immutability) with hash-chaining | SOC 2 CC7.2 |
 | **Queryable Audit Index** | Fast forensic search + evidence export | CC7.2 |
 | **Policy Engine** | OPA-decided Rego policies, fail closed (no fallback when OPA is unreachable) | CC6.1, CC8.1 |
 | **SOC 2 Reporter** | Compliance report generator for 5 TSC criteria (mappings — not a certification) | All TSC |
-| **Chain Verification** | Real-time tamper detection in audit logs | CC7.3 |
-| **S3 Archival** | Long-term immutable storage with Object Lock | 🐳 Control-plane (event export to S3/MinIO via the event-store service) |
+| **Chain Verification** | Checks hash-chain links only; signatures and content are not re-verified yet (WS1 E1) | CC7.3 (partial) |
+| **S3 Archival** | Long-term storage with Object Lock | ⚠️ Deprecated control-plane event-store service (F11); it does not start and is not maintained |
 
 ---
 
@@ -308,9 +308,9 @@ AEGIS-T2A implements defense-in-depth security across every layer:
 
 | Feature | Protection | Implementation |
 |---------|------------|----------------|
-| **Hash-Chained Audit** | Tamper-evident logging | SHA-256 chain with digital signatures |
+| **Hash-Chained Audit** | Tamper-evident logging (chain links only; see Chain Verification) | SHA-256 chain; each event Ed25519-signed, signatures not yet re-verified |
 | **Memory Isolation** | Cross-tenant data separation | HKDF-SHA256 cryptographic namespaces |
-| **Runtime Policy Enforcement** | Real-time execution control | FAIL-CLOSED mode, circuit breakers |
+| **Runtime Policy Enforcement** | Policy decision per intent at the gateway | Fails closed when OPA is unavailable; not re-checked per execution step (runtime interceptor not wired) |
 | **Compensation Validation** | Safe rollback verification | Semantic matching before execution |
 | **Blast Radius Analysis** | Quantitative impact assessment | 15+ risk metrics per operation |
 | **Deterministic Replay** | SOC 2 CC7.2 compliance | Prompt/response capture + replay engine |
@@ -322,7 +322,7 @@ For organizations requiring advanced governance. Only the identity service is ma
 | Component | Capability | Benefit |
 |-----------|-----------|---------|
 | **Identity Service** | Agent registration with DID, PKI, SPIFFE/SPIRE | Workload identity and mTLS |
-| **Event Store** | Immutable audit log with S3 Object Lock | Regulatory compliance, forensics |
+| **Event Store** | ⚠️ Deprecated: audit log with S3 Object Lock (does not start) | — |
 | **Policy Engine** | OPA-based policy enforcement | Fine-grained authorization |
 | **Autonomy Manager** | Time-limited leases with TTL | Controlled autonomous operation |
 | **Approval System** | Multi-level escalation workflows | Human oversight for high-risk actions |
@@ -358,11 +358,11 @@ For organizations requiring advanced governance. Only the identity service is ma
 
 ### Key Security Properties
 
-- **FAIL-CLOSED Mode** — Any policy evaluation error halts execution immediately
+- **Fail-closed policy decision** — If OPA is unreachable, times out or errors, the gateway denies the intent. This is one decision per intent, not a per-step check during execution
 - **Zero Cross-Tenant Access** — Cryptographic memory isolation prevents data leaks
 - **25+ DLP Patterns** — Automatic detection of SSN, credit cards, AWS keys, passwords
 - **Parameter Drift Detection** — >30% drift from baseline triggers automatic block
-- **Immutable Audit Trail** — Every action cryptographically signed and hash-chained
+- **Signed, hash-chained audit trail** — Every audit event is Ed25519-signed and hash-chained; the log is append-only by API, and verification of signatures and content is still to come (WS1 E1)
 
 ---
 
@@ -530,7 +530,7 @@ flowchart TB
     end
     subgraph T2 ["TIER 2 — LLM Security & Control"]
         GW["Intent Gateway<br/>confidence-aware parser, disambiguation<br/>✅ in-app"]
-        POL["Policy Engine<br/>OPA HTTP decision · local fallback<br/>✅ in-app (OPA server is 🐳)"]
+        POL["Policy Engine<br/>OPA HTTP decision · fail closed, no fallback<br/>✅ in-app (OPA server is 🐳)"]
         PLAN["Planner<br/>blast-radius analysis, compensation validation<br/>✅ in-app"]
         APPR["Approval gate<br/>risk-based: auto / async / multi-signer<br/>✅ in-app · service is 🐳"]
         AUT["Autonomy leases (levels 0–5, TTL)<br/>✅ in-app"]
@@ -538,10 +538,10 @@ flowchart TB
         EXEC["Sandboxed executor<br/>payload guard, path blocklist, DLP filter, idempotency<br/>✅ in-app"]
     end
     subgraph T3 ["TIER 3 — Compliance & Audit"]
-        LED["Hash-chained audit ledger<br/>SHA-256 chain, signed events<br/>✅ in-app"]
+        LED["Hash-chained audit ledger<br/>SHA-256 chain, Ed25519-signed events<br/>(signatures not yet re-verified)<br/>✅ in-app"]
         IDX["Queryable audit index + replay engine<br/>✅ in-app"]
         SOC["SOC 2 reporter<br/>control mappings — not a certification<br/>✅ in-app"]
-        ARCH["S3/MinIO archival with Object Lock<br/>🐳 via event-store service"]
+        ARCH["S3/MinIO archival with Object Lock<br/>⚠️ deprecated event-store service"]
     end
 
     ID --> ATTEST --> SCOPE
@@ -585,14 +585,10 @@ sequenceDiagram
     GW->>ID: issue workload identity
     ID-->>GW: spiffe://aegis-t2a.local/... (locally generated)
     GW->>PE: authorize(intent, context)
-    alt OPA healthy
-        PE->>OPA: POST /v1/data decision (HTTP)
-        OPA-->>PE: allow / deny / approval_required
-    else OPA unreachable
-        PE->>PE: local policy evaluation (fallback)
-    end
-    alt deny or policy error
-        PE-->>GW: deny — FAIL-CLOSED
+    PE->>OPA: POST /v1/data decision (HTTP)
+    OPA-->>PE: allow / deny / approval_required (or error)
+    alt deny, OPA unreachable or policy error
+        PE-->>GW: deny — fail closed (no local fallback)
         GW->>AU: append denied event
     else approval required
         PE->>AP: route by risk level
@@ -625,7 +621,7 @@ flowchart TB
         direction TB
         B1["Intent Gateway ✅"]
         B2["Prompt-injection detection ✅"]
-        B3["Policy engine (OPA + local fallback) ✅"]
+        B3["Policy engine (OPA, fail closed) ✅"]
         B4["Approvals · autonomy leases ✅"]
         B5["Temporal durable workflows ✅"]
         B6["Sandboxed executor · DLP ✅"]
@@ -659,11 +655,11 @@ Every arrow into a ⛔ node is an enforcement point: a denial stops the request,
 flowchart LR
     IN(["user intent"])
     G1{{"⛔ Identity gate<br/>SPIFFE ID + attestation<br/>✅ in-app"}}
-    G2{{"⛔ Policy decision<br/>OPA HTTP · local fallback<br/>FAIL-CLOSED ✅ in-app"}}
+    G2{{"⛔ Policy decision<br/>OPA HTTP · no fallback<br/>fail closed, once per intent ✅ in-app"}}
     G3{{"⛔ Approval gate<br/>auto / async / multi-signer<br/>✅ in-app"}}
     G4{{"⛔ Pre-execution guard<br/>sandbox · DLP · idempotency<br/>✅ in-app"}}
     EX(["tool execution<br/>via Temporal workflow"])
-    G5{{"⛔ Post-execution audit<br/>hash-chained, signed event<br/>✅ in-app"}}
+    G5{{"⛔ Post-execution audit<br/>hash-chained, Ed25519-signed event<br/>✅ in-app"}}
     OUT(["audited outcome"])
     DENY(["halted — audit event recorded"])
 
@@ -684,7 +680,7 @@ flowchart TB
     subgraph APP ["Main app — Node/TypeScript (in-process)"]
         direction TB
         GW2["Intent Gateway + planner ✅"]
-        PE2["Policy engine<br/>OPA HTTP client + local fallback ✅"]
+        PE2["Policy engine<br/>OPA HTTP client, fail closed ✅"]
         TWW["Temporal client + worker<br/>durable workflows ✅"]
         AUD2["Hash-chained audit ledger ✅"]
         ST["State: better-sqlite3<br/>dev/reference — Postgres 📋 for production"]
@@ -800,7 +796,7 @@ aegis-t2a/
 │   └── providers/               # LLM and cloud providers
 ├── controlplane/                # Enterprise control plane (optional)
 │   ├── identity_service/        # Agent identity and PKI
-│   ├── eventstore/              # Immutable event logging
+│   ├── eventstore/              # Event logging (deprecated, F11)
 │   ├── policyengine/            # OPA policy enforcement
 │   ├── autonomy/                # Lease-based autonomy control
 │   ├── approval/                # Human approval workflows
@@ -1001,9 +997,11 @@ const json = reporter.exportToJSON(report);
 const summary = reporter.generateExecutiveSummary(report);
 ```
 
-### Immutable Audit Logging
+### Control-Plane Event Store (deprecated)
 
-Append events to tamper-evident audit log:
+> ⚠️ This client talks to the control-plane event-store service, which is deprecated (F11) and does not start. The in-app audit ledger is `src/audit/`.
+
+Append events to the event store:
 
 ```typescript
 import { getEventStoreClient } from 'aegis-t2a';
@@ -1105,9 +1103,7 @@ npm test -- tests/security/enterprise-security.test.ts
 npm test -- tests/security/phase2-components.test.ts
 ```
 
-> **Test status (measured 2026-09-14, `npm run test:coverage`, Node v24.20.0):**
-> 212 tests — **184 passing, 28 failing**. Coverage: **26.5% lines** (71.8% branches, 72.8% functions).
-> The 28 failures are pre-existing test/implementation contract mismatches (compensation validator, Merkle proof timing, ACL semantics, sandbox tuning, risk weights) — none were introduced by this branch. Note: the suite could not run at all before this change because vitest 1.x is incompatible with current Node; upgrading to vitest 3 was required to measure anything.
+> **Test status (measured 2026-12-20):** TypeScript 630 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 101/101 with 100% rule coverage; control-plane Python 24/24. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
 
 ---
 
@@ -1124,7 +1120,7 @@ Detailed system constraints are documented in [`docs/constraints/`](./docs/const
 
 ## License
 
-MIT License — See [LICENSE](./LICENSE) for details.
+No license has been chosen yet, and the repository has no `LICENSE` file. Until one is added, no license is granted. (Earlier versions of this README showed an MIT badge without a license file.)
 
 ---
 
