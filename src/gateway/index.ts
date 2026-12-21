@@ -495,19 +495,6 @@ export type {
   AffectedRequest,
 } from './policy-impact-analyzer.js';
 
-// Policy Compliance Mapper
-export {
-  PolicyComplianceMapper,
-  getPolicyComplianceMapper,
-  COMPLIANCE_CONTROLS,
-} from './policy-compliance-mapper.js';
-export type {
-  ComplianceControl,
-  PolicyComplianceMapping,
-  ComplianceReport,
-  ComplianceGap,
-} from './policy-compliance-mapper.js';
-
 // Policy Analytics Engine
 export {
   PolicyAnalyticsEngine,

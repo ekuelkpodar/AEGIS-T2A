@@ -121,7 +121,7 @@ Capabilities are grouped by how they are actually delivered today — **in the a
 - **Safety** — Pattern + statistical-anomaly prompt-injection detection with auto-blocking, Luhn-validated credit-card detection, PII/secret redaction, LLM output guardrails wired into the completion path, intent/plan alignment checks, risk-based human approvals, autonomy leases, emergency stop.
 - **Resilience** — Idempotency, per-resource circuit breakers, exponential backoff with jitter, rate limiting.
 - **Observability** — OpenTelemetry tracing and a Prometheus-format `/metrics` endpoint.
-- **Compliance tooling** — SOC 2 report generator, RoPA records, DPIA templates, and control mappings for SOC 2, ISO 27001, NIST 800-53, PCI-DSS, GDPR, and HIPAA.
+- **Compliance tooling** — SOC 2 report generator, RoPA records, DPIA templates, and a control catalog (NIST SP 800-171 / CMMC L2, NIST AI RMF, OWASP LLM and Agentic Top 10) with AEGIS rule mappings and a gap report.
 - **DevEx** — CLI, web dashboard, evaluation harness, feature flags, model routing, prompt cache, Telegram/Slack/WhatsApp channels.
 - **Cost attribution** — Measured per-agent LLM token usage with per-model pricing, wired into the completion path (`TokenUsageTracker`; forwards to budget recording when attached).
 - **Supply chain** — SPDX SBOM generated on every push/schedule and uploaded as a CI artifact; weekly Dependabot for npm + GitHub Actions; advisory `npm audit` (high/critical) scan.
@@ -243,9 +243,9 @@ Production-grade fault tolerance with circuit breakers and intelligent retry:
 - **Build Status**: see the CI badge above. `.github/workflows/ci.yml` runs typecheck, lint, tests with coverage, and `opa fmt`/`check`/`test` over all Rego on every pull request
 - **Type Safety**: 100% TypeScript
 - **GitHub Commits**: 7 major feature commits
-- **SOC 2 Controls**: 4 sample controls in the compliance mapper; the SOC 2 reporter covers the 5 Trust Services Criteria (mappings, not a certification)
+- **SOC 2 Controls**: the SOC 2 reporter covers the 5 Trust Services Criteria (mappings, not a certification); SOC 2 is not in the compliance catalog
 - **Policy Templates**: 17 ready-to-use
-- **Compliance Frameworks**: sample mappings only — `src/gateway/policy-compliance-mapper.ts` holds 12 controls across 6 frameworks (SOC 2: 4, ISO 27001 (2013 Annex A numbering): 2, NIST 800-53: 2, PCI-DSS: 2, GDPR: 1, HIPAA: 1); FedRAMP is declared but has no controls. A data-driven catalog (NIST AI RMF, NIST SP 800-171 / CMMC L2, OWASP LLM Top 10) is WS2 in [PLAN.md](./PLAN.md)
+- **Compliance Frameworks**: a JSON catalog in [`compliance/catalog/`](./compliance/catalog/README.md) holds NIST SP 800-171 Rev. 2 (with CMMC L2 aliases), NIST AI RMF 1.0, OWASP Top 10 for LLM Applications 2025 and OWASP Top 10 for Agentic Applications 2026 (the last pending verification against OWASP's own PDF). AEGIS policy rules map to controls as implements / partial / supports, never "met"; `GET /api/v1/compliance/gaps` and `npm run catalog:gaps` list what no rule covers. The earlier hardcoded SOC 2 / ISO 27001 / PCI-DSS / GDPR / HIPAA / FedRAMP samples were removed in WS2 M6
 
 📖 **Full Report**: See [IMPLEMENTATION_REPORT.md](./docs/IMPLEMENTATION_REPORT.md) for detailed documentation.
 
@@ -941,7 +941,8 @@ Settings → Advanced → API Access Token in the dashboard.
 | `GET` | `/api/v1/registry/adapters` | List tool adapters |
 | `GET` | `/api/v1/integrations/search` | Search integration catalog |
 | `GET` | `/api/v1/integrations/health` | Integration health status |
-| `GET` | `/api/v1/compliance/controls` | Compliance control mappings |
+| `GET` | `/api/v1/compliance/controls` | Catalog frameworks and controls, each with the AEGIS rules mapped to it (`?framework=<catalog id>`) |
+| `GET` | `/api/v1/compliance/gaps` | Leaf controls no AEGIS rule covers, per framework (`?framework=<catalog id>`) |
 | `GET` | `/api/v1/feature-flags` | List feature flags |
 | `GET` | `/api/v1/metrics` | Prometheus-format metrics endpoint |
 

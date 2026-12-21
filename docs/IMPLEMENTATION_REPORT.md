@@ -263,7 +263,7 @@ For the full, detailed list of 250 improvements, see `AEGIS_T2A_250_IMPROVEMENTS
    - Automated recommendations
    - Canary rollout suggestions
 
-7. **Policy Compliance Mapper** ([gateway/policy-compliance-mapper.ts](../src/gateway/policy-compliance-mapper.ts))
+7. **Policy Compliance Mapper** (`gateway/policy-compliance-mapper.ts`) — **removed in WS2 M6 (2026-12-21)**; replaced by the JSON catalog in `compliance/catalog/` and `GET /compliance/gaps`. The list below describes what it was.
    - Framework support: sample controls for SOC 2, ISO 27001 (2013 Annex A), NIST 800-53, PCI-DSS, GDPR and HIPAA; FedRAMP is declared but has no controls
    - 12 sample controls (counted in F13)
    - Auto-mapping from policy content
@@ -537,7 +537,7 @@ The platform is now ready for production deployment with comprehensive fault tol
 
 ### Implemented Components
 
-1. **Compliance control mapping** (`src/compliance/mappings.ts`)
+1. **Compliance control mapping** (`src/compliance/mappings.ts`) — **removed in WS2 M6 (2026-12-21)**; `GET /compliance/controls` is now served from `compliance/catalog/`. The list below describes what it was.
    - SOC 2, GDPR, EU AI Act, HIPAA, NIST AI RMF, ISO 42001 alignment
    - Evidence source pointers for audit readiness
 
