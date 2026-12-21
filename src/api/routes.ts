@@ -14,7 +14,8 @@ import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
 import { getExecutor } from '../executor/index.js';
 import { getIntegrationCatalog } from '../integrations/index.js';
-import { listControlMappings, listControlMappingsByFramework } from '../compliance/mappings.js';
+import { getCatalog } from '../compliance/catalog.js';
+import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/catalog-api.js';
 import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
 import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../compliance/dpia.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -648,17 +649,29 @@ export function createRouter(auth: AuthSettings): Router {
   // Compliance
   // ==========================================================================
 
-  router.get('/compliance/controls', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const framework = req.query['framework'] as string | undefined;
-      const mappings = framework
-        ? listControlMappingsByFramework(framework)
-        : listControlMappings();
-      res.json({ mappings, count: mappings.length });
-    } catch (error) {
-      next(error);
-    }
-  });
+  // Served from the JSON catalog (compliance/catalog, WS2 M6). `framework`
+  // is a catalog id such as nist-800-171-r2; omit it for every framework.
+  const catalogRoute = (view: typeof controlsView | typeof gapsView) =>
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const raw = req.query['framework'];
+        if (raw !== undefined && typeof raw !== 'string') {
+          res.status(400).json({ error: 'framework must be a single catalog id' });
+          return;
+        }
+        const framework = typeof raw === 'string' ? raw : undefined;
+        res.json(view(getCatalog(), framework));
+      } catch (error) {
+        if (error instanceof UnknownFrameworkError) {
+          res.status(404).json({ error: error.message, frameworks: error.known });
+          return;
+        }
+        next(error);
+      }
+    };
+
+  router.get('/compliance/controls', requireRole('assessor'), catalogRoute(controlsView));
+  router.get('/compliance/gaps', requireRole('assessor'), catalogRoute(gapsView));
 
   router.post('/compliance/ropa', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {

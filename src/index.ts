@@ -230,8 +230,14 @@ export {
   CriteriaReport,
 } from './compliance/index.js';
 export {
-  listControlMappings,
-  listControlMappingsByFramework,
+  getCatalog,
+  loadCatalog,
+  CatalogValidationError,
+  computeGaps,
+  formatGapReport,
+  controlsView,
+  gapsView,
+  UnknownFrameworkError,
   createRopaRecord,
   listRopaRecords,
   getRopaRecord,
