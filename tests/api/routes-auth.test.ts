@@ -50,6 +50,7 @@ const MATRIX: Record<string, Role[]> = {
   'GET /feature-flags': ['admin'],
   'POST /feature-flags': ['admin'],
   'GET /compliance/controls': ['assessor'],
+  'GET /compliance/gaps': ['assessor'],
   'POST /compliance/ropa': ['admin'],
   'GET /compliance/ropa': ['assessor'],
   'GET /compliance/ropa/:ropaId': ['assessor'],
@@ -208,6 +209,7 @@ describe('route guards', () => {
   it('lets allowed roles and admin through on read-only routes', async () => {
     const reads: Array<[string, Role[]]> = [
       ['/compliance/controls', ['assessor', 'admin']],
+      ['/compliance/gaps', ['assessor', 'admin']],
       ['/audit/verify', ['assessor', 'admin']],
       ['/registry/adapters', ['operator', 'approver', 'admin']],
       ['/feature-flags', ['admin']],
