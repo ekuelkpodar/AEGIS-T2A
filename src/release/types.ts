@@ -238,7 +238,8 @@ export class ReleaseError extends Error {
       | 'unknown_principal' | 'forbidden' | 'unknown_target' | 'ambiguous_target' | 'unknown_agent'
       | 'invalid_request' | 'idempotency_conflict' | 'not_found' | 'self_review' | 'digest_mismatch'
       | 'already_decided' | 'invalid_state' | 'simulation_only' | 'approval_required' | 'plan_expired'
-      | 'policy_unavailable' | 'provider_unavailable' | 'evidence_unavailable' | 'capability_unavailable',
+      | 'policy_unavailable' | 'provider_unavailable' | 'evidence_unavailable' | 'capability_unavailable'
+      | 'conflict',
     readonly httpStatus: number,
     message: string,
   ) {

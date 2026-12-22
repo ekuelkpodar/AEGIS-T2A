@@ -14,3 +14,7 @@ export {
   upsertPrincipal, upsertTarget, getPrincipal, setPrincipalStatus, findTargets,
   type GovernedPrincipal, type ReleaseTarget, type OutcomeCounts,
 } from './store.js';
+export {
+  TenantRegistry, bootstrapTenant, setTenantStatus, getTenant, listRegistryEvents, checkRegistryChain,
+  type Tenant, type RegistryEvent, type RegistryCaller,
+} from './registry.js';
