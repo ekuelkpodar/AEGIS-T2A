@@ -505,6 +505,145 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       CREATE INDEX IF NOT EXISTS idx_dpia_templates_name ON dpia_templates(name);
     `,
   },
+  {
+    // Enterprise M1. Additive: new tables only, nothing existing is altered.
+    // Rollback: drop the four triggers, then operation_events, operation_attempts,
+    // operation_approvals, governed_operations, release_targets and
+    // governed_principals, and delete schema_version row 9.
+    version: 9,
+    name: 'governed_release',
+    sql: `
+      -- Who AEGIS knows, and which tenant each belongs to. Tenant comes from here, never from a request.
+      CREATE TABLE IF NOT EXISTS governed_principals (
+        principal_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('user', 'agent')),
+        status TEXT NOT NULL CHECK (status IN ('active', 'suspended')),
+        display_name TEXT,
+        scopes TEXT NOT NULL DEFAULT '[]',
+        delegators TEXT NOT NULL DEFAULT '[]',
+        synthetic INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_governed_principals_tenant ON governed_principals(tenant_id);
+
+      -- Where a release may go, and which immutable artifacts are allowed there.
+      CREATE TABLE IF NOT EXISTS release_targets (
+        tenant_id TEXT NOT NULL,
+        project TEXT NOT NULL,
+        service TEXT NOT NULL,
+        environment TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        accountable_team TEXT NOT NULL,
+        adapter_id TEXT NOT NULL,
+        adapter_version TEXT NOT NULL,
+        allowed_artifacts TEXT NOT NULL DEFAULT '[]',
+        dependencies TEXT NOT NULL DEFAULT '[]',
+        synthetic INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, project, service, environment)
+      );
+
+      -- One row per logical operation. (tenant_id, idempotency_key) makes it unique.
+      CREATE TABLE IF NOT EXISTS governed_operations (
+        operation_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK (mode IN ('live', 'simulated')),
+        idempotency_key TEXT NOT NULL,
+        request_hash TEXT NOT NULL,
+        requester_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        intent_id TEXT,
+        plan_id TEXT,
+        plan_revision INTEGER NOT NULL,
+        plan_digest TEXT NOT NULL,
+        plan TEXT NOT NULL,
+        state TEXT NOT NULL,
+        reason_code TEXT,
+        reason_detail TEXT,
+        policy TEXT NOT NULL,
+        simulation TEXT NOT NULL,
+        receipt TEXT,
+        verification TEXT,
+        recovery TEXT,
+        outcome_counted INTEGER NOT NULL DEFAULT 0,
+        row_version INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        UNIQUE (tenant_id, idempotency_key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_governed_operations_tenant_state ON governed_operations(tenant_id, state);
+      CREATE INDEX IF NOT EXISTS idx_governed_operations_plan ON governed_operations(plan_id);
+
+      -- One decision per operation, bound to the exact plan it was made on.
+      CREATE TABLE IF NOT EXISTS operation_approvals (
+        approval_id TEXT PRIMARY KEY,
+        operation_id TEXT NOT NULL UNIQUE,
+        tenant_id TEXT NOT NULL,
+        reviewer_id TEXT NOT NULL,
+        requester_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        decision TEXT NOT NULL CHECK (decision IN ('approved', 'rejected')),
+        reason TEXT,
+        plan_revision INTEGER NOT NULL,
+        plan_digest TEXT NOT NULL,
+        target TEXT NOT NULL,
+        artifact_digest TEXT NOT NULL,
+        adapter_id TEXT NOT NULL,
+        adapter_version TEXT NOT NULL,
+        policy_revision TEXT NOT NULL,
+        decided_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        signature TEXT NOT NULL,
+        FOREIGN KEY (operation_id) REFERENCES governed_operations(operation_id)
+      );
+
+      -- Every provider write AEGIS intends, recorded before it is sent.
+      CREATE TABLE IF NOT EXISTS operation_attempts (
+        attempt_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        operation_id TEXT NOT NULL,
+        tenant_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('deploy', 'restore')),
+        provider_key TEXT NOT NULL,
+        status TEXT NOT NULL,
+        request TEXT NOT NULL,
+        receipt TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (operation_id) REFERENCES governed_operations(operation_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_operation_attempts_operation ON operation_attempts(operation_id);
+
+      -- The decision timeline: append-only, hash-linked per operation, signed.
+      CREATE TABLE IF NOT EXISTS operation_events (
+        operation_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        tenant_id TEXT NOT NULL,
+        type TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        actor_id TEXT NOT NULL,
+        actor_type TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        prev_hash TEXT NOT NULL,
+        record_hash TEXT NOT NULL,
+        signature TEXT NOT NULL,
+        PRIMARY KEY (operation_id, seq),
+        FOREIGN KEY (operation_id) REFERENCES governed_operations(operation_id)
+      );
+      CREATE TRIGGER IF NOT EXISTS operation_events_no_update BEFORE UPDATE ON operation_events
+        BEGIN SELECT RAISE(ABORT, 'operation_events is append-only'); END;
+      CREATE TRIGGER IF NOT EXISTS operation_events_no_delete BEFORE DELETE ON operation_events
+        BEGIN SELECT RAISE(ABORT, 'operation_events is append-only'); END;
+      CREATE TRIGGER IF NOT EXISTS operation_approvals_no_update BEFORE UPDATE ON operation_approvals
+        BEGIN SELECT RAISE(ABORT, 'operation_approvals is immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS operation_approvals_no_delete BEFORE DELETE ON operation_approvals
+        BEGIN SELECT RAISE(ABORT, 'operation_approvals is immutable'); END;
+    `,
+  },
 ];
 
 /**
