@@ -9,6 +9,7 @@ import { Router, type NextFunction, type Request, type RequestHandler, type Resp
 import { z } from 'zod';
 import { exportReleaseEvidence } from '../release/evidence.js';
 import { getReleaseService } from '../release/runtime.js';
+import { TenantRegistry } from '../release/registry.js';
 import { getPrincipal } from '../release/store.js';
 import { OPERATION_STATES, ReleaseError, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
@@ -108,6 +109,43 @@ export function createReleaseRouter(): Router {
     const pkg = tenantId ? exportReleaseEvidence(tenantId, req.params['operationId']!, new Date().toISOString()) : null;
     if (!pkg) throw new ReleaseError('not_found', 404, 'Operation not found');
     res.json({ evidence: pkg });
+  }));
+
+  // ---- Tenant registry (Enterprise M2). The admin role, and only within the caller's own tenant. ----
+  const registry = new TenantRegistry();
+  const admin = requireRole('admin');
+  const enabled = (): void => { getReleaseService(); }; // same capability switch as the release routes
+
+  router.get('/tenant/principals', admin, handle((_req, res) => {
+    enabled();
+    res.json({ principals: registry.listPrincipals(principalOf(res)) });
+  }));
+  router.post('/tenant/users', admin, handle((req, res) => {
+    enabled();
+    res.status(201).json({ principal: registry.registerUser(principalOf(res), req.body) });
+  }));
+  router.put('/tenant/agents', admin, handle((req, res) => {
+    enabled();
+    const { agent, created } = registry.putAgent(principalOf(res), req.body);
+    res.status(created ? 201 : 200).json({ principal: agent, created });
+  }));
+  for (const [action, status] of [['suspend', 'suspended'], ['reactivate', 'active']] as const) {
+    router.post(`/tenant/principals/:principalId/${action}`, admin, handle((req, res) => {
+      enabled();
+      res.json({ principal: registry.setStatus(principalOf(res), req.params['principalId']!, status, req.body) });
+    }));
+  }
+  router.get('/tenant/targets', admin, handle((_req, res) => {
+    enabled();
+    res.json({ targets: registry.listTargets(principalOf(res)) });
+  }));
+  router.put('/tenant/targets', admin, handle((req, res) => {
+    enabled();
+    res.json({ target: registry.putTarget(principalOf(res), req.body) });
+  }));
+  router.get('/tenant/registry-events', admin, handle((_req, res) => {
+    enabled();
+    res.json({ events: registry.events(principalOf(res)) });
   }));
 
   return router;

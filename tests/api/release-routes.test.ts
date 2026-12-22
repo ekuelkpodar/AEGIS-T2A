@@ -23,6 +23,7 @@ import { Command } from 'commander';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { getKeystore } from '../../src/core/crypto.js';
 import { registerReleaseCommands } from '../../src/cli/release.js';
+import { bootstrapTenant, checkRegistryChain } from '../../src/release/index.js';
 
 const SECRET = 'release-route-test-secret-at-least-32-chars!';
 const saved: Record<string, string | undefined> = {};
@@ -203,6 +204,63 @@ describe('governed release API, enabled', () => {
     const after = await call('admin-user', ['admin'], 'POST', `/plans/${op.planId}/execute`, {});
     expect([after.status, after.json.code]).toEqual([409, 'governed_plan']);
     expect(running.fixture.stats().writeRequests).toBe(0);
+  });
+});
+
+describe('tenant registry API (Enterprise M2)', () => {
+  beforeEach(async () => {
+    await start(true);
+    bootstrapTenant({ tenantId: 'northwind', displayName: 'Northwind (synthetic)', adminId: 'ada.admin', adminName: 'Ada Admin' }, new Date().toISOString());
+  });
+  afterEach(stop);
+
+  it('needs the admin role, a registration, and stays inside the caller\'s tenant', async () => {
+    expect((await call('ada.admin', ['operator', 'approver', 'assessor'], 'GET', '/tenant/principals')).status).toBe(403);
+    expect((await call('ghost', ['admin'], 'GET', '/tenant/principals')).json.code).toBe('unknown_principal');
+    expect((await call('ada.admin', ['admin'], 'GET', '/tenant/principals')).json.principals.map((p: any) => p.principalId)).toEqual(['ada.admin']);
+    // alice belongs to tenant-a: invisible and untouchable from northwind, with the same answer as a missing id.
+    const theirs = await call('ada.admin', ['admin'], 'POST', '/tenant/principals/alice/suspend', { reason: 'not mine' });
+    const missing = await call('ada.admin', ['admin'], 'POST', '/tenant/principals/nobody-here/suspend', { reason: 'not mine' });
+    expect([theirs.status, theirs.json.code, theirs.json.error]).toEqual([missing.status, missing.json.code, missing.json.error]);
+    expect(theirs.status).toBe(404);
+  });
+
+  it('registers a user, an agent and a target, then releases with them, and suspension stops the next one', async () => {
+    const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    expect((await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita' })).status).toBe(201);
+    expect((await admin('POST', '/tenant/users', { principalId: 'rex.reviewer', displayName: 'Rex' })).status).toBe(201);
+    expect((await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Again' })).status).toBe(409);
+    expect((await admin('POST', '/tenant/users', { principalId: 'x', displayName: 'Too short', tenantId: 'tenant-a' })).status).toBe(400);
+    const agentBody = { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'] };
+    expect((await admin('PUT', '/tenant/agents', agentBody)).status).toBe(201);
+    expect((await admin('PUT', '/tenant/agents', agentBody)).status).toBe(200);
+    const target = await admin('PUT', '/tenant/targets', { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform', allowedArtifacts: [ARTIFACTS.current, ARTIFACTS.next] });
+    expect([target.status, target.json.target.tenantId, target.json.target.adapterId]).toEqual([200, 'northwind', 'release-service']);
+
+    const run = async (key: string) => {
+      const op = (await call('rita.requester', ['operator'], 'POST', '/operations/releases', release({ agentId: 'deploy-bot', idempotencyKey: key }))).json.operation;
+      if (op.state !== 'pending_review') return op;
+      await call('rex.reviewer', ['approver'], 'POST', `/operations/${op.operationId}/decision`, { decision: 'approved', planDigest: op.planDigest });
+      return op;
+    };
+    const first = await run('m2-route-release-1');
+    expect(first.tenantId).toBe('northwind');
+    const done = await call('rita.requester', ['operator'], 'POST', `/operations/${first.operationId}/execute`, {});
+    expect(done.json.operation.state).toBe('verified');
+    expect(running.fixture.stats().appliedChanges).toBe(1);
+
+    const suspended = await admin('POST', '/tenant/principals/deploy-bot/suspend', { reason: 'unexpected activity' });
+    expect([suspended.status, suspended.json.principal.status]).toEqual([200, 'suspended']);
+    expect(await run('m2-route-release-2')).toMatchObject({ state: 'denied', reasonCode: 'principal_inactive' });
+    expect((await admin('POST', '/tenant/principals/ada.admin/suspend', { reason: 'self' })).status).toBe(403);
+    expect(running.fixture.stats().appliedChanges).toBe(1);
+
+    const events = (await admin('GET', '/tenant/registry-events')).json.events;
+    expect(events.map((e: any) => e.type)).toEqual([
+      'tenant_created', 'user_registered', 'user_registered', 'user_registered', 'agent_registered', 'agent_updated',
+      'target_registered', 'principal_suspended',
+    ]);
+    expect(checkRegistryChain(events)).toEqual([]);
   });
 });
 

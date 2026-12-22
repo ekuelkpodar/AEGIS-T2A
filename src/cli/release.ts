@@ -15,6 +15,8 @@ import { getConfig } from '../core/config.js';
 import type { VerificationKey } from '../core/keystore.js';
 import { verifyReleaseEvidence, type ReleaseEvidencePackage } from '../release/evidence.js';
 import type { OperationView } from '../release/types.js';
+import { runMigrations } from '../core/database.js';
+import { bootstrapTenant, setTenantStatus } from '../release/registry.js';
 
 export class CliError extends Error {}
 
@@ -160,6 +162,43 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
         print(`Wrote ${evidence!.timeline.length} record(s) to ${o.out}`);
       } else print(text.trimEnd());
     });
+
+  // ---- Tenant registry (Enterprise M2) ----
+  const tenant = program.command('tenant').description('Tenant registry: principals, agents and release targets');
+
+  tenant.command('bootstrap').description('Host operation: create a tenant and its first administrator in this machine\'s database')
+    .requiredOption('--tenant <id>').requiredOption('--name <display name>')
+    .requiredOption('--admin <principal id>', 'the token subject of the first administrator').requiredOption('--admin-name <display name>')
+    .action((o: { tenant: string; name: string; admin: string; adminName: string }) => {
+      runMigrations();
+      const created = bootstrapTenant({ tenantId: o.tenant, displayName: o.name, adminId: o.admin, adminName: o.adminName }, new Date().toISOString());
+      print(`Created tenant ${created.tenantId} with administrator ${o.admin}. They also need a token carrying the admin role.`);
+    });
+
+  for (const [name, status] of [['suspend-tenant', 'suspended'], ['reactivate-tenant', 'active']] as const) {
+    tenant.command(`${name} <tenantId>`).description(`Host operation: ${status === 'suspended' ? 'stop' : 'resume'} all governed activity for a tenant`)
+      .requiredOption('--reason <text>')
+      .action((tenantId: string, o: { reason: string }) => {
+        runMigrations();
+        print(`Tenant ${tenantId} is now ${setTenantStatus(tenantId, status, o.reason, new Date().toISOString()).status}.`);
+      });
+  }
+
+  tenant.command('principals').description('List your tenant\'s principals (admin)').action(async () => {
+    const { principals } = await api('GET', '/tenant/principals') as { principals: { principalId: string; kind: string; status: string; ownerId?: string | null; scopes: string[]; delegators: string[] }[] };
+    for (const p of principals) {
+      print(`${p.principalId.padEnd(28)} ${p.kind.padEnd(6)} ${p.status.padEnd(10)}${p.kind === 'agent' ? ` owner ${p.ownerId ?? '-'}; acts for ${p.delegators.join(', ') || '-'}; ${p.scopes.join(', ') || 'no scopes'}` : ''}`);
+    }
+  });
+
+  for (const action of ['suspend', 'reactivate'] as const) {
+    tenant.command(`${action} <principalId>`).description(`${action === 'suspend' ? 'Suspend' : 'Reactivate'} a user or agent in your tenant (admin)`)
+      .requiredOption('--reason <text>')
+      .action(async (id: string, o: { reason: string }) => {
+        const { principal } = await api('POST', `/tenant/principals/${encodeURIComponent(id)}/${action}`, { reason: o.reason }) as { principal: { principalId: string; status: string } };
+        print(`${principal.principalId} is now ${principal.status}.`);
+      });
+  }
 
   release.command('verify-evidence <file>').description('Verify an evidence package offline')
     .option('--keys <file>', 'trusted public keys from `aegis keys export`, obtained separately from the package')
