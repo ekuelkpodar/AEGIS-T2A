@@ -1,0 +1,114 @@
+/**
+ * Governed release API (Enterprise M1), mounted at /api/v1.
+ *
+ * The caller is the verified token's subject. Tenant, requester and reviewer
+ * are never read from the request: bodies are strict and an unknown field is
+ * a 400.
+ */
+import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
+import { z } from 'zod';
+import { exportReleaseEvidence } from '../release/evidence.js';
+import { getReleaseService } from '../release/runtime.js';
+import { getPrincipal } from '../release/store.js';
+import { OPERATION_STATES, ReleaseError, type OperationState } from '../release/types.js';
+import { principalOf, requireRole } from './auth.js';
+
+const DecisionSchema = z.object({
+  decision: z.enum(['approved', 'rejected']),
+  planDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+  reason: z.string().max(500).optional(),
+}).strict();
+
+const ListQuerySchema = z.object({
+  state: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+}).strict();
+
+const NoBody = z.object({}).strict();
+
+function handle(fn: (req: Request, res: Response) => Promise<void> | void): RequestHandler {
+  return async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await fn(req, res);
+    } catch (error) {
+      if (error instanceof ReleaseError) {
+        res.status(error.httpStatus).json({ error: error.message, code: error.code, requestId: req.headers['x-request-id'] });
+        return;
+      }
+      if (error instanceof z.ZodError) {
+        res.status(400).json({
+          error: 'Validation error', code: 'invalid_request',
+          details: error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`),
+          requestId: req.headers['x-request-id'],
+        });
+        return;
+      }
+      next(error);
+    }
+  };
+}
+
+export function createReleaseRouter(): Router {
+  const router = Router();
+  const anyRole = requireRole('operator', 'approver', 'assessor');
+
+  router.post('/operations/releases', requireRole('operator'), handle(async (req, res) => {
+    const { operation, created } = await getReleaseService().request(principalOf(res), req.body);
+    res.status(created ? 201 : 200).json({ operation, created });
+  }));
+
+  router.get('/operations', anyRole, handle((req, res) => {
+    const query = ListQuerySchema.parse(req.query);
+    const states = query.state?.split(',').map((s) => s.trim()).filter(Boolean);
+    const unknown = states?.filter((s) => !(OPERATION_STATES as readonly string[]).includes(s)) ?? [];
+    if (unknown.length > 0) throw new ReleaseError('invalid_request', 400, `Unknown state: ${unknown.join(', ')}`);
+    res.json({ operations: getReleaseService().list(principalOf(res), { states: states as OperationState[] | undefined, limit: query.limit }) });
+  }));
+
+  router.get('/operations/outcomes', anyRole, handle((_req, res) => {
+    res.json({ outcomes: getReleaseService().outcomes(principalOf(res)) });
+  }));
+
+  /** Plans waiting for a decision that the caller could give: pending, and not their own request. */
+  router.get('/approvals/inbox', requireRole('approver'), handle((_req, res) => {
+    const caller = principalOf(res);
+    const pending = getReleaseService().list(caller, { states: ['pending_review'] });
+    res.json({
+      reviewable: pending.filter((o) => o.requesterId !== caller.sub),
+      ownRequests: pending.filter((o) => o.requesterId === caller.sub).map((o) => ({
+        operationId: o.operationId, reason: 'You requested this release, so someone else must review it',
+      })),
+    });
+  }));
+
+  router.get('/operations/:operationId', anyRole, handle((req, res) => {
+    res.json({ operation: getReleaseService().get(principalOf(res), req.params['operationId']!) });
+  }));
+
+  router.post('/operations/:operationId/decision', requireRole('approver'), handle(async (req, res) => {
+    const body = DecisionSchema.parse(req.body);
+    res.json({ operation: await getReleaseService().decide(principalOf(res), req.params['operationId']!, body) });
+  }));
+
+  router.post('/operations/:operationId/execute', requireRole('operator'), handle(async (req, res) => {
+    NoBody.parse(req.body ?? {});
+    res.json({ operation: await getReleaseService().execute(principalOf(res), req.params['operationId']!) });
+  }));
+
+  router.post('/operations/:operationId/reconcile', requireRole('operator'), handle(async (req, res) => {
+    NoBody.parse(req.body ?? {});
+    res.json({ operation: await getReleaseService().reconcile(principalOf(res), req.params['operationId']!) });
+  }));
+
+  router.get('/operations/:operationId/evidence', anyRole, handle((req, res) => {
+    const caller = principalOf(res);
+    getReleaseService(); // capability check
+    // Tenant from the registry; the same 404 for "no such operation" and "another tenant's".
+    const tenantId = getPrincipal(caller.sub)?.tenantId;
+    const pkg = tenantId ? exportReleaseEvidence(tenantId, req.params['operationId']!, new Date().toISOString()) : null;
+    if (!pkg) throw new ReleaseError('not_found', 404, 'Operation not found');
+    res.json({ evidence: pkg });
+  }));
+
+  return router;
+}

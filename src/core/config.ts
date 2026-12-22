@@ -85,6 +85,15 @@ const ConfigSchema = z.object({
   llmGuardrailsEnabled: envBool(true),
   featureFlagsJson: z.string().optional(),
 
+  // Governed release (Enterprise M1). Off by default. The only adapter is the
+  // local release-service fixture, which accepts http on loopback only.
+  governedReleaseEnabled: envBool(false),
+  releaseServiceUrl: z.string().url().optional(),
+  releaseServiceToken: z.string().min(1).optional(),
+  releaseApprovalTtlSeconds: z.coerce.number().int().positive().max(86400).default(900),
+  releaseWriteTimeoutMs: z.coerce.number().int().positive().max(60000).default(5000),
+  releaseVerifyWindowMs: z.coerce.number().int().positive().max(600000).default(5000),
+
   // Observability
   otelEnabled: envBool(false),
   otelEndpoint: z.string().url().optional(),
@@ -203,6 +212,12 @@ function loadConfig(): Config {
     promptCacheTtlSeconds: process.env['PROMPT_CACHE_TTL_SECONDS'],
     llmGuardrailsEnabled: process.env['LLM_GUARDRAILS_ENABLED'],
     featureFlagsJson: process.env['FEATURE_FLAGS_JSON'],
+    governedReleaseEnabled: process.env['GOVERNED_RELEASE_ENABLED'],
+    releaseServiceUrl: process.env['RELEASE_SERVICE_URL'],
+    releaseServiceToken: process.env['RELEASE_SERVICE_TOKEN'],
+    releaseApprovalTtlSeconds: process.env['RELEASE_APPROVAL_TTL_SECONDS'],
+    releaseWriteTimeoutMs: process.env['RELEASE_WRITE_TIMEOUT_MS'],
+    releaseVerifyWindowMs: process.env['RELEASE_VERIFY_WINDOW_MS'],
     otelEndpoint: process.env['OTEL_EXPORTER_OTLP_ENDPOINT'],
     otelServiceName: process.env['OTEL_SERVICE_NAME'],
     otelEnabled: process.env['OTEL_ENABLED'],
