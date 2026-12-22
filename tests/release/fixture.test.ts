@@ -38,15 +38,20 @@ describe('release-service fixture', () => {
     }
   });
 
-  it('is imported by nothing under src/ outside its own folder', () => {
+  it('is reachable only from the demonstration, and the demonstration from nothing in the app', () => {
     const src = resolve(__dirname, '../../src');
     const files = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []);
-    const importers = files(src)
-      .filter((f) => !f.includes(join('src', 'fixtures')))
+    const outside = (folder: string) => files(src).filter((f) => !f.includes(join('src', folder)));
+    // The fixture: only its own folder and src/demo (a developer tool started by an npm script).
+    const fixtureImporters = outside('fixtures')
+      .filter((f) => !f.includes(join('src', 'demo')))
       .filter((f) => /fixtures\/release-service/.test(readFileSync(f, 'utf8')));
-    expect(importers).toEqual([]);
+    expect(fixtureImporters).toEqual([]);
+    // The demonstration: nothing in the application imports it, so no app path reaches the fixture.
+    const demoImporters = outside('demo').filter((f) => /from '[^']*\/demo\/|import\('[^']*\/demo\//.test(readFileSync(f, 'utf8')));
+    expect(demoImporters).toEqual([]);
   });
 
   it('requires its bearer token', async () => {
