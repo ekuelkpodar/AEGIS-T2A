@@ -39,6 +39,16 @@ docker compose up -d   # postgres, vault, identity service (http://localhost:800
 
 See [controlplane/README.md](./controlplane/README.md) for full documentation.
 
+### Governed release demonstration
+
+One approval-bound release, end to end, against a local fixture (synthetic data, loopback only; needs an `opa` binary on `PATH` or `AEGIS_OPA_BIN`):
+
+```bash
+npm run demo:governed-release -- --scenario all
+```
+
+It is off by default in the app and is local integration tested only. See [docs/enterprise/governed-release.md](./docs/enterprise/governed-release.md) and [docs/enterprise/STATUS.md](./docs/enterprise/STATUS.md).
+
 ### CLI Alternative
 
 ```bash

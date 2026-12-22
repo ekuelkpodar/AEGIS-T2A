@@ -1,0 +1,256 @@
+# Governed release (Enterprise M1)
+
+One workflow, end to end: *deploy the already approved artifact for
+`billing-api` to staging, verify that the expected release is healthy, and
+recover the prior release if verification fails.*
+
+**Maturity: local integration tested.** The provider is a release-service
+fixture on loopback (`src/fixtures/release-service/`). It makes real HTTP
+calls and real state changes in that fixture. It has not run against a sandbox
+or a production deployment system, and nothing here is evidence that it would
+work there. The feature is off by default.
+
+Nothing in this document is a claim of certification or of compliance with any
+framework.
+
+## Run it
+
+```bash
+npm ci
+# needs an OPA binary on PATH, or AEGIS_OPA_BIN=/path/to/opa
+npm run demo:governed-release                       # healthy path, scripted review
+npm run demo:governed-release -- --scenario all     # all six acceptance scenarios
+npm run demo:governed-release -- --interactive      # you decide as the reviewer
+npm run demo:governed-release -- --scenario all --out ./demo-out   # also save report + evidence
+```
+
+The command starts OPA, the fixture and the real app on loopback, seeds two
+synthetic people (`riley.requester`, `sam.reviewer`), an agent and a target,
+drives the release over the HTTP API as those two identities, checks the
+fixture's own state and write counts, verifies the evidence offline, then
+stops what it started and deletes its temporary files. In scripted mode the
+review is given by the separate reviewer identity through the same decision
+route a person uses; there is no auto-approval path.
+
+Saved output of one run: [`samples/governed-release/`](./samples/governed-release/)
+(`console-output.txt`, `report.json`, one evidence package per scenario).
+
+| Scenario | Final state | Provider changes applied | Provider ends on |
+|---|---|---|---|
+| healthy | `verified` | 1 | 1.5.0, healthy |
+| denied (agent lacks the deploy scope; real policy) | `denied` | 0 | 1.4.2 |
+| expired (approval older than its 1 s lifetime) | `denied` / `approval_expired` | 0 | 1.4.2 |
+| self-review (requester tries to approve) | stays `pending_review` | 0 | 1.4.2 |
+| timeout-after-accept | `verified`, receipt learned by reconciliation | 1 (one write request, no retry) | 1.5.0, healthy |
+| failed-health | `recovered` | 2 (deploy, then restore) | 1.4.2, healthy |
+
+## Architecture
+
+```
+                 token (sub, roles)
+ requester ──┐                         ┌────────────────────────────────────────────┐
+ reviewer  ──┼──► /api/v1 (auth, roles)│ GovernedReleaseService  src/release/        │
+ CLI / UI  ──┘        │                │                                            │
+                      └───────────────►│ 1 resolve principal, agent, target (registry)
+                                       │ 2 typed plan + canonical digest            │
+        ┌──────────┐  policy input     │ 3 policy + simulation (reads only)         │
+        │ OPA      │◄──────────────────│ 4 approval bound to the plan               │
+        │ aegis.   │  decision + rev   │ 5 pre-dispatch recheck                     │
+        │ release  │──────────────────►│ 6 durable intent ─► one write ─► verify    │
+        └──────────┘                   │ 7 reconcile / restore / escalate           │
+                                       │ 8 evidence export                          │
+                                       └──────┬───────────────────────┬─────────────┘
+                                              │ SQLite (migration 9)  │ HTTP, bearer credential
+                                              ▼                       ▼
+                            governed_principals, release_targets   HttpReleaseServiceAdapter
+                            governed_operations, operation_approvals   (loopback only)
+                            operation_attempts, operation_events        │
+                            (append-only, hash-linked, signed)          ▼
+                                                              release-service fixture
+```
+
+### Data flow and trust boundaries
+
+| Boundary | What crosses it | What is trusted |
+|---|---|---|
+| Caller → API | Bearer token; a strict request body | Only the verified token's subject and roles. Tenant, requester and reviewer are never read from the body; an unknown field is a 400. |
+| API → registry (`governed_principals`, `release_targets`) | Lookups by subject | Tenant, status, agent scopes and who may act through an agent come from here. An unregistered subject has no tenant and can do nothing. |
+| Service → OPA | Input built from registry state | A missing or failed decision is a refusal (`policy_unavailable`); nothing is planned or sent. |
+| Service → provider | One idempotent write per logical operation, keyed `aegis-<operationId>-deploy` / `-restore` | The provider's answer is not trusted as success: the release is read back and compared. A timeout or 5xx is an *unknown* outcome, not a failure. |
+| Service → evidence | Events written in the same transaction as each state change | The intent to write is stored before the adapter is called. If it cannot be stored, nothing is sent. |
+| Evidence → reviewer | A redacted JSON package | Keys inside the package are not a trust anchor; the verifier needs keys obtained separately. |
+
+Secrets: the provider credential lives in server configuration
+(`RELEASE_SERVICE_TOKEN`) and is passed to the adapter as a function. It is
+never written to a plan, an event, a log line, an error message or an
+export. Free text from people (notes, reasons) is passed through a redactor
+before it is stored.
+
+### States
+
+`pending_review → approved → running → verifying → verified`
+
+Other endings: `denied` (policy, reviewer, expiry, or a change found at the
+pre-dispatch recheck), `simulated` (never executable), `failed` (the provider
+refused, or the release is unhealthy and restore was not authorized),
+`recovered` (unhealthy; the previous release was restored and read back
+healthy), `manual_review` (a conflict or an unverifiable restore; AEGIS will
+not write again). `uncertain` and `reconciling` are visible, non-terminal
+states for a write whose outcome is not known. Each operation's outcome is
+counted once (`outcome_counted`), and `recovered` and `failed` are counted
+separately from `verified`. Simulations are never counted as outcomes.
+
+## API
+
+All routes are under `/api/v1` and need a bearer token. With
+`GOVERNED_RELEASE_ENABLED` unset they answer `503 capability_unavailable`.
+
+| Route | Role | Purpose |
+|---|---|---|
+| `POST /operations/releases` | operator | Resolve, plan, evaluate policy, simulate. `201` new, `200` same idempotency key and request. |
+| `GET /operations?state=a,b&limit=n` | operator, approver, assessor | The caller's tenant only. |
+| `GET /operations/outcomes` | same | Counts by state; verified, recovered, failed, unknown. |
+| `GET /operations/:id` | same | Plan, digest, diff, policy, simulation, approval, receipt, verification, recovery, next steps. |
+| `GET /approvals/inbox` | approver | Pending plans the caller did not request. |
+| `POST /operations/:id/decision` | approver | `{decision, planDigest, reason?}`. One decision per operation. |
+| `POST /operations/:id/execute` | operator (the requester) | Recheck, write once, verify, recover. Safe to repeat. |
+| `POST /operations/:id/reconcile` | operator | Ask the provider what happened to an unknown outcome. |
+| `GET /operations/:id/evidence` | operator, approver, assessor | The redacted evidence package. |
+
+```bash
+# Request (as the requester)
+curl -sS -X POST "$AEGIS/api/v1/operations/releases" \
+  -H "authorization: Bearer $REQUESTER_TOKEN" -H 'content-type: application/json' \
+  -d '{"service":"billing-api","environment":"staging",
+       "artifact":{"version":"1.5.0","digest":"sha256:<64 hex>"},
+       "agentId":"release-agent","idempotencyKey":"rel-billing-1.5.0-01"}'
+# -> 201 {"created":true,"operation":{"operationId":"op_...","state":"pending_review","planDigest":"sha256:...","diff":[...]}}
+
+# Decide (as a different person, with the approver role)
+curl -sS -X POST "$AEGIS/api/v1/operations/$OP/decision" \
+  -H "authorization: Bearer $REVIEWER_TOKEN" -H 'content-type: application/json' \
+  -d '{"decision":"approved","planDigest":"sha256:...","reason":"Reviewed the diff"}'
+
+# Execute (as the requester), then export evidence
+curl -sS -X POST "$AEGIS/api/v1/operations/$OP/execute" -H "authorization: Bearer $REQUESTER_TOKEN" \
+  -H 'content-type: application/json' -d '{}'
+curl -sS "$AEGIS/api/v1/operations/$OP/evidence" -H "authorization: Bearer $REVIEWER_TOKEN"
+```
+
+Error answers are `{error, code, requestId}`. Codes a caller should handle:
+
+| Code | HTTP | Meaning | What to do |
+|---|---|---|---|
+| `unknown_target`, `ambiguous_target`, `unknown_agent` | 404 / 409 | Not in your tenant, or in more than one project | Name the project; check the registry |
+| `idempotency_conflict` | 409 | The key was used for a different request | Use a new key |
+| `self_review` | 403 | The reviewer is the requester | Someone else decides |
+| `digest_mismatch`, `already_decided` | 409 | The decision names another plan, or one exists | Re-read the plan |
+| `approval_required`, `simulation_only` | 409 | Not approved, or a simulation | — |
+| `policy_unavailable`, `provider_unavailable`, `evidence_unavailable` | 503 | Nothing was sent; the operation keeps its state | Retry later |
+| `not_found` | 404 | No such operation in your tenant (identical for other tenants' ids) | — |
+
+The legacy `POST /plans/:planId/execute` answers `409 governed_plan` for a
+plan that belongs to a governed release.
+
+## CLI and console
+
+```bash
+export AEGIS_TOKEN=...            # never a flag; never printed
+export AEGIS_API_URL=http://127.0.0.1:3000
+npm run cli -- release request --service billing-api --environment staging \
+  --artifact-version 1.5.0 --artifact-digest sha256:<64 hex> \
+  --agent release-agent --idempotency-key rel-billing-1.5.0-01
+npm run cli -- release inbox
+npm run cli -- release approve <operationId> --digest sha256:<plan digest> --reason "..."
+npm run cli -- release execute <operationId>
+npm run cli -- release list --state uncertain,manual_review
+npm run cli -- release reconcile <operationId>
+npm run cli -- release evidence <operationId> --out evidence.json
+```
+
+The CLI is a client of the API and holds no authority of its own. The web
+console is at `/releases.html` (linked as *Releases* in the sidebar):
+operations list with outcome counts, release detail with the plan diff,
+simulation, review, result and timeline, and the approval inbox.
+
+## Evidence verification
+
+```bash
+# On the issuing system, once, kept by the reviewer:
+AEGIS_KEK=... npm run cli -- keys export --out trusted-keys.json
+# Anywhere, offline:
+npm run cli -- release verify-evidence evidence.json --keys trusted-keys.json
+```
+
+The verifier reports three things separately:
+
+- **Integrity**: each record matches its hash, records link in sequence, the
+  plan matches its digest, the approval is for this plan and not by the
+  requester, and a provider write is preceded by an intent and an approval.
+- **Signatures**: every record and the approval verify against the keys *you*
+  supplied. Without `--keys` the result is "not verified".
+- **Completeness**: `not established`. Nothing outside the package fixes its
+  last record, so removal of the newest records together with a rewritten
+  count is not detectable. Signed checkpoints are PLAN WS1 E1/E2.
+
+A package contains public keys only.
+
+## Operator runbook
+
+Enable (non-production; the only adapter accepts `http` on loopback):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GOVERNED_RELEASE_ENABLED` | `false` | Turns the routes on |
+| `RELEASE_SERVICE_URL` | — | Bare origin of the release service |
+| `RELEASE_SERVICE_TOKEN` | — | Its bearer credential |
+| `RELEASE_APPROVAL_TTL_SECONDS` | `900` | Lifetime of an approval |
+| `RELEASE_WRITE_TIMEOUT_MS` | `5000` | After this a write's outcome is *unknown* |
+| `RELEASE_VERIFY_WINDOW_MS` | `5000` | How long to wait for the expected healthy version |
+
+Principals and targets are rows in `governed_principals` and
+`release_targets`. In M1 they are seeded by the demonstration
+(`src/release/synthetic.ts`); a managed registry with lifecycle and audit is
+M2.
+
+| You see | It means | Do |
+|---|---|---|
+| `uncertain` / `outcome_unknown` | A write was sent and no answer was recorded | `release reconcile`. If the provider has the operation it is verified; if not, the operation returns to `approved` and can be run again through every check. |
+| `uncertain` / `verification_unavailable` | The provider accepted; the release could not be read back | `release reconcile` when the provider is reachable |
+| `manual_review` / `concurrent_change` | Someone else released after this deploy | Inspect the service. AEGIS will not write again for this operation. |
+| `manual_review` / `recovery_unverified`, `recovery_outcome_unknown` | A restore was sent but not confirmed healthy | Inspect the service and its health |
+| `denied` / `target_changed`, `policy_changed`, `approval_expired`, `adapter_changed` | Something material changed after review | Request a new plan |
+| `failed` / `unhealthy_recovery_not_authorized` | The new release is unhealthy and is still running | Decide by hand; request a new release of the previous artifact if wanted |
+
+Migration 9 (`governed_release`) is additive. Rollback: stop the app, then
+drop triggers `operation_events_no_update`, `operation_events_no_delete`,
+`operation_approvals_no_update`, `operation_approvals_no_delete`, drop tables
+`operation_events`, `operation_attempts`, `operation_approvals`,
+`governed_operations`, `release_targets`, `governed_principals`, and delete
+the `schema_version` row for version 9. Rows mirrored into `intents` and
+`plans` for governed operations can be left in place.
+
+## Connector capability matrix
+
+| Connector | Maturity | Reads | Writes | Idempotency | Reconciliation | Rollback | Contract test |
+|---|---|---|---|---|---|---|---|
+| `release-service` 1.0.0 (local fixture) | local integration tested | release, health, operation by key | deploy, restore (revision-guarded) | provider key per logical operation | by operation key | restore previous artifact; not data or schema | `tests/contracts/release-service.contract.test.ts` |
+| `http`, `webhook` (legacy executor) | live code, not on the governed path | — | — | none | none | none | none for governed use |
+| `zapier` (legacy) | live when configured, mock otherwise | — | — | none | none | none | none |
+| `shell`, `file`, `database`, `aws`, `github`, `notification` (legacy) | simulated (mock responses) | — | — | — | — | — | — |
+
+Legacy handlers are classified in `src/executor/capabilities.ts`; none of them
+is reachable from the governed release path.
+
+## Limitations
+
+- One connector, and it is a fixture. No sandbox or production validation.
+- Execution runs inside the `execute` request. If the process dies mid-run the
+  operation stays in a visible in-flight state until someone reconciles it;
+  there is no background worker or durable workflow engine behind it yet (M4).
+- The registry of principals, agents and targets has no management API (M2).
+- Evidence completeness is not established (see above).
+- The legacy intent → plan → workflow path still exists beside this one, with
+  the weaknesses listed in `STATUS.md`; only governed plans are kept off it.
+- The policy stub used in unit tests answers as `aegis.release` does for an
+  in-scope request; rule behaviour is tested in Rego and end to end with OPA.
