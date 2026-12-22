@@ -97,29 +97,23 @@ export class TokenService extends EventEmitter {
   static async generateKeyPair(
     algorithm: TokenServiceConfig['algorithm']
   ): Promise<{ privateKey: string; publicKey: string }> {
+    // Two explicit calls rather than one call with a merged options type, so
+    // each is checked against Node's own overload for that key type.
+    const pem = {
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    } as const;
     return new Promise((resolve, reject) => {
-      const keyType = algorithm.startsWith('RS') ? 'rsa' : 'ec';
-      const options: crypto.RSAKeyPairOptions<'pem', 'pem'> | crypto.ECKeyPairOptions<'pem', 'pem'> =
-        keyType === 'rsa'
-          ? {
-              modulusLength: 2048,
-              publicKeyEncoding: { type: 'spki', format: 'pem' },
-              privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-            }
-          : {
-              namedCurve: algorithm === 'ES256' ? 'P-256' : algorithm === 'ES384' ? 'P-384' : 'P-521',
-              publicKeyEncoding: { type: 'spki', format: 'pem' },
-              privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-            };
-
-      crypto.generateKeyPair(
-        keyType as 'rsa',
-        options as crypto.RSAKeyPairOptions<'pem', 'pem'>,
-        (err, publicKey, privateKey) => {
-          if (err) reject(err);
-          else resolve({ privateKey, publicKey });
-        }
-      );
+      const done = (err: Error | null, publicKey: string, privateKey: string): void => {
+        if (err) reject(err);
+        else resolve({ privateKey, publicKey });
+      };
+      if (algorithm.startsWith('RS')) {
+        crypto.generateKeyPair('rsa', { modulusLength: 2048, ...pem }, done);
+      } else {
+        const namedCurve = algorithm === 'ES256' ? 'P-256' : algorithm === 'ES384' ? 'P-384' : 'P-521';
+        crypto.generateKeyPair('ec', { namedCurve, ...pem }, done);
+      }
     });
   }
 
