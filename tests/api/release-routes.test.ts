@@ -19,6 +19,10 @@ import { resetReleaseService } from '../../src/release/runtime.js';
 import { ARTIFACTS, startFixture, type RunningFixture } from '../helpers/release-fixture.js';
 import { releasePolicy, seedRegistry } from '../helpers/release-harness.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
+import { Command } from 'commander';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { getKeystore } from '../../src/core/crypto.js';
+import { registerReleaseCommands } from '../../src/cli/release.js';
 
 const SECRET = 'release-route-test-secret-at-least-32-chars!';
 const saved: Record<string, string | undefined> = {};
@@ -199,5 +203,83 @@ describe('governed release API, enabled', () => {
     const after = await call('admin-user', ['admin'], 'POST', `/plans/${op.planId}/execute`, {});
     expect([after.status, after.json.code]).toEqual([409, 'governed_plan']);
     expect(running.fixture.stats().writeRequests).toBe(0);
+  });
+});
+
+describe('aegis release CLI, as a client of the API', () => {
+  beforeEach(() => start(true));
+  afterEach(async () => {
+    delete process.env['AEGIS_TOKEN'];
+    delete process.env['AEGIS_API_URL'];
+    await stop();
+  });
+
+  async function cli(sub: string, roles: Role[], ...args: string[]): Promise<string> {
+    const token = issueDevToken(auth, 'test', { sub, roles });
+    process.env['AEGIS_TOKEN'] = token;
+    process.env['AEGIS_API_URL'] = base;
+    const out: string[] = [];
+    const program = new Command().exitOverride();
+    registerReleaseCommands(program, (s) => out.push(s));
+    await program.parseAsync(['release', ...args], { from: 'user' });
+    const text = out.join('\n');
+    expect(text).not.toContain(token);
+    return text;
+  }
+
+  it('requests, reviews, executes, exports and verifies; the CLI cannot skip review', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aegis-release-cli-'));
+    try {
+      const requested = await cli('alice', ['operator'], 'request', '--service', 'billing-api', '--environment', 'staging',
+        '--artifact-version', ARTIFACTS.next.version, '--artifact-digest', ARTIFACTS.next.digest,
+        '--agent', 'release-agent', '--idempotency-key', 'cli-test-release-1');
+      expect(requested).toMatch(/Created\.\n(op_\S+)\s+pending_review/);
+      expect(requested).toContain('Change version: 1.4.2 -> 1.5.0');
+      const id = /op_\S+/.exec(requested)![0];
+      const digest = /plan digest\s+(sha256:[0-9a-f]{64})/.exec(requested)![1]!;
+
+      await expect(cli('alice', ['operator'], 'execute', id)).rejects.toThrow(/not been approved.*approval_required/);
+      await expect(cli('alice', ['operator', 'approver'], 'approve', id, '--digest', digest)).rejects.toThrow(/must not be the requester.*self_review/);
+      await expect(cli('bob', ['approver'], 'approve', id, '--digest', `sha256:${'0'.repeat(64)}`)).rejects.toThrow(/digest_mismatch/);
+
+      expect(await cli('bob', ['approver'], 'inbox')).toContain(id);
+      expect(await cli('bob', ['approver'], 'approve', id, '--digest', digest, '--reason', 'looks right')).toMatch(/decision\s+approved by bob/);
+      const executed = await cli('alice', ['operator'], 'execute', id);
+      expect(executed).toMatch(/verified/);
+      expect(executed).toMatch(/verification verified: version 1\.5\.0, health healthy/);
+      expect(running.fixture.stats().appliedChanges).toBe(1);
+      expect(await cli('alice', ['operator'], 'list', '--state', 'verified')).toContain(id);
+      expect(JSON.parse(await cli('alice', ['operator'], 'show', id, '--json')).operation.state).toBe('verified');
+
+      const file = join(dir, 'evidence.json');
+      const keys = join(dir, 'keys.json');
+      // 10 records for the release itself, plus the two refused approval attempts above.
+      expect(await cli('bob', ['approver'], 'evidence', id, '--out', file)).toMatch(/Wrote 12 record\(s\)/);
+      writeFileSync(keys, JSON.stringify({ keys: getKeystore().verificationKeys() }));
+      const verified = await cli('bob', ['approver'], 'verify-evidence', file, '--keys', keys);
+      expect(verified).toMatch(/Integrity:\s+ok/);
+      expect(verified).toMatch(/Signatures:\s+verified_with_trusted_keys \(13 verified/);
+      expect(verified).toMatch(/Completeness: not established/);
+      expect(verified).toMatch(/Result: verified\./);
+
+      await expect(cli('bob', ['approver'], 'verify-evidence', file)).rejects.toThrow(/did not verify/);
+      const tampered = JSON.parse(readFileSync(file, 'utf8'));
+      tampered.timeline[5].payload.reason = 'changed';
+      writeFileSync(file, JSON.stringify(tampered));
+      await expect(cli('bob', ['approver'], 'verify-evidence', file, '--keys', keys)).rejects.toThrow(/did not verify/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('says what to do when there is no token or no server', async () => {
+    const program = new Command().exitOverride();
+    registerReleaseCommands(program, () => undefined);
+    await expect(program.parseAsync(['release', 'list'], { from: 'user' })).rejects.toThrow(/Set AEGIS_TOKEN/);
+    process.env['AEGIS_TOKEN'] = 'not-a-real-token';
+    process.env['AEGIS_API_URL'] = 'http://127.0.0.1:9';
+    const again = new Command().exitOverride();
+    registerReleaseCommands(again, () => undefined);
+    await expect(again.parseAsync(['release', 'list'], { from: 'user' })).rejects.toThrow(/Could not reach the AEGIS API/);
   });
 });

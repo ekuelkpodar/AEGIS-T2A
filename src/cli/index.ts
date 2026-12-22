@@ -11,6 +11,8 @@ import { runMigrations } from '../core/database.js';
 import { setKeystore } from '../core/crypto.js';
 import { bootstrapKeystore, Keystore, KeystoreError, resolveKek } from '../core/keystore.js';
 import { issueDevToken, resolveAuthSettings, ROLES, type Role } from '../api/auth.js';
+import { writeFileSync } from 'node:fs';
+import { registerReleaseCommands } from './release.js';
 import { loadCatalog, CatalogValidationError } from '../compliance/catalog.js';
 import { checkRuleMappings, computeGaps, formatGapReport } from '../compliance/catalog-gaps.js';
 import { listRegoRules } from '../compliance/rego-rules.js';
@@ -377,6 +379,22 @@ keys
     }
   });
 
+keys
+  .command('export')
+  .description('Write the public verification keys as JSON, to hand to whoever verifies evidence')
+  .requiredOption('--out <file>', 'file to write')
+  .action((options: { out: string }) => {
+    try {
+      const keystore = Keystore.open(getConfig().keystoreDir, requireKek());
+      const exported = keystore.verificationKeys();
+      writeFileSync(options.out, `${JSON.stringify({ format: 'aegis-verification-keys/v1', keys: exported }, null, 2)}\n`);
+      console.log(`Wrote ${exported.length} public key(s) to ${options.out}`);
+    } catch (error) {
+      console.error('Error:', error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
 // Development tokens (F9): HS256 only, refused in production
 program
   .command('token')
@@ -487,5 +505,11 @@ catalogCmd
     }
   });
 
+// Governed releases (Enterprise M1): a client of the running API
+registerReleaseCommands(program);
+
 // Parse and run
-program.parse();
+program.parseAsync().catch((error: unknown) => {
+  console.error('Error:', error instanceof Error ? error.message : error);
+  process.exit(1);
+});
