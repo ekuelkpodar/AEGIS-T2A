@@ -84,4 +84,19 @@ describe('UI assets', () => {
   it('does not fall through to index.html for missing vendor files', async () => {
     expect((await fetch(`${base}/vendor/fonts/inter/nope.css`)).status).toBe(404);
   });
+
+  it('the releases console is served, loads nothing from another origin and never builds HTML from data', async () => {
+    const res = await fetch(`${base}/releases.html`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const refs = [...html.matchAll(/<(?:link|script)[^>]+(?:href|src)="([^"]+)"/g)].map((m) => m[1]!);
+    expect(refs).toEqual(['css/fonts.css', 'css/releases.css', 'js/releases.js']);
+    for (const ref of refs) expect((await fetch(`${base}/${ref}`)).status, ref).toBe(200);
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/); // no inline script
+    const js = readFileSync('frontend/js/releases.js', 'utf8');
+    expect(js).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/);
+    expect(js).not.toMatch(/localStorage/); // the token lives in this tab's sessionStorage only
+    expect(js).not.toMatch(/https?:\/\//);
+    expect(readFileSync('frontend/index.html', 'utf8')).toContain('href="releases.html"');
+  });
 });

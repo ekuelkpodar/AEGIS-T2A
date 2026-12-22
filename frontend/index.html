@@ -424,6 +424,10 @@
                     <i class="fas fa-cog"></i>
                     <span>Settings</span>
                 </a>
+                <a href="releases.html" class="nav-item">
+                    <i class="fas fa-rocket"></i>
+                    <span>Releases</span>
+                </a>
             </nav>
 
             <div class="sidebar-footer">
@@ -1459,9 +1463,10 @@
             var navLinks = $$('.nav-item');
             for (var l = 0; l < navLinks.length; l++) {
                 navLinks[l].addEventListener('click', function(e) {
-                    e.preventDefault();
                     var page = e.currentTarget.getAttribute('data-page');
+                    // Links without data-page (the releases console) are ordinary links.
                     if (page) {
+                        e.preventDefault();
                         // Update nav active state
                         for (var m = 0; m < navLinks.length; m++) {
                             navLinks[m].classList.remove('active');
