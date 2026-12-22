@@ -28,11 +28,12 @@ needOpa('Rego rule extraction (WS2 M5)', () => {
     expect([...rego.keys()]).toEqual([
       'aegis.authz',
       'aegis.gateway',
+      'aegis.release',
       'aegis.industry.finance',
       'aegis.industry.healthcare',
       'aegis.industry.logistics',
     ]);
-    expect([...rego.values()].map((p) => p.ruleIds.length)).toEqual([15, 12, 8, 7, 8]);
+    expect([...rego.values()].map((p) => p.ruleIds.length)).toEqual([15, 12, 12, 8, 7, 8]);
     for (const p of rego.values()) expect(p.ruleIds).toContain('default-deny');
     expect(rego.get('aegis.authz')!.ruleIds).toEqual(
       expect.arrayContaining(['missing-tool-scope', 'budget-exceeded', 'dev-environment-allow', 'system-admin-full-access'])
@@ -99,7 +100,7 @@ default decision := {"rule_id": "default-f"}
 
   it('`catalog rules` exits 0 on the repository', () => {
     const out = execFileSync('npx', ['tsx', 'src/cli/index.ts', 'catalog', 'rules'], { encoding: 'utf8' });
-    expect(out).toContain('Rule mappings OK: 50 rule(s) across 5 polic(ies)');
+    expect(out).toContain('Rule mappings OK: 62 rule(s) across 6 polic(ies)');
   }, 30_000);
 });
 
@@ -128,10 +129,26 @@ describe('repository mappings stay honest (D5)', () => {
     expect(coverages.has('implements')).toBe(false);
   });
 
-  it('map only one rule to nothing, and say why', () => {
+  it('map only two permissive rules to nothing, and say why', () => {
     const empty = catalog.mappings.filter((m) => m.controls.length === 0);
-    expect(empty.map((m) => `${m.policy_id} / ${m.rule_id}`)).toEqual(['aegis.authz / dev-environment-allow']);
-    expect(empty[0].unmapped_reason).toMatch(/enforces nothing/);
+    expect(empty.map((m) => `${m.policy_id} / ${m.rule_id}`)).toEqual([
+      'aegis.authz / dev-environment-allow',
+      'aegis.release / release-allow-read',
+    ]);
+    for (const m of empty) expect(m.unmapped_reason).toMatch(/enforces nothing/);
+  });
+
+  it('say in every aegis.release rationale where that policy is enforced', () => {
+    const release = catalog.mappings.filter((x) => x.policy_id === 'aegis.release');
+    expect(release).toHaveLength(12);
+    for (const m of release) {
+      for (const c of m.controls) {
+        expect(c.rationale, `${m.rule_id} → ${c.control}`).toContain('governed release service');
+        expect(c.coverage, `${m.rule_id} → ${c.control}`).not.toBe('implements');
+        // The agentic catalog's source is still pending verification (M7).
+        expect(c.framework).not.toBe('owasp-agentic-top10-2026');
+      }
+    }
   });
 
   it('say in every aegis.authz rationale where that policy is enforced', () => {
@@ -157,6 +174,7 @@ describe('gap report (WS2 M5)', () => {
     }
     expect(report.unmappedRules).toEqual([
       { rule: 'aegis.authz / dev-environment-allow', reason: expect.stringMatching(/enforces nothing/) },
+      { rule: 'aegis.release / release-allow-read', reason: expect.stringMatching(/enforces nothing/) },
     ]);
   });
 
@@ -204,4 +222,16 @@ describe('gap report (WS2 M5)', () => {
     expect(bad.status).toBe(1);
     expect(bad.stderr).toContain('unknown framework "nope"');
   }, 30_000);
+});
+
+needOpa('release policy rule catalog (Enterprise M1)', () => {
+  it("agrees with the release policy's own rule catalog", () => {
+    const out = JSON.parse(
+      execFileSync(opaBin, ['eval', '--format', 'json', '-d', 'src/governance/policy/opa', 'data.aegis.release.catalog'], {
+        encoding: 'utf8',
+      })
+    );
+    const ids = (out.result[0].expressions[0].value as { id: string }[]).map((e) => e.id);
+    expect(listRegoRules().get('aegis.release')!.ruleIds).toEqual([...ids, 'default-deny'].sort());
+  });
 });
