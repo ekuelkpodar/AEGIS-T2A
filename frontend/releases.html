@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Governed releases | AEGIS-T2A</title>
+    <link rel="stylesheet" href="css/fonts.css">
+    <link rel="stylesheet" href="css/releases.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="top">
+        <div class="brand"><a href="index.html">AEGIS-T2A</a><span>Governed releases</span></div>
+        <nav aria-label="Release views">
+            <a href="#operations" data-view="operations">Operations</a>
+            <a href="#inbox" data-view="inbox">Approval inbox <span id="inbox-count" class="count" hidden></span></a>
+        </nav>
+        <div class="who">
+            <span id="who-label">Not signed in</span>
+            <button type="button" id="sign-out" class="quiet" hidden>Forget token</button>
+        </div>
+    </header>
+
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+
+    <main id="main" tabindex="-1">
+        <section id="view-token" hidden aria-labelledby="token-title">
+            <h1 id="token-title">Sign in with an API token</h1>
+            <p>Paste a bearer token for this AEGIS server. It is kept in this browser tab only and is sent only to this server.</p>
+            <form id="token-form">
+                <label for="token-input">API token</label>
+                <input id="token-input" type="password" autocomplete="off" spellcheck="false" required>
+                <button type="submit">Use token</button>
+            </form>
+        </section>
+
+        <section id="view-operations" hidden aria-labelledby="operations-title">
+            <div class="head">
+                <h1 id="operations-title">Operations</h1>
+                <div class="filters">
+                    <label for="state-filter">Show</label>
+                    <select id="state-filter">
+                        <option value="">All states</option>
+                        <option value="pending_review">Waiting for review</option>
+                        <option value="approved">Approved, not run</option>
+                        <option value="running,verifying,reconciling,recovering">In progress</option>
+                        <option value="uncertain,manual_review">Needs attention</option>
+                        <option value="verified">Verified</option>
+                        <option value="recovered">Recovered</option>
+                        <option value="failed,denied">Failed or denied</option>
+                        <option value="simulated">Simulations</option>
+                    </select>
+                    <button type="button" id="refresh" class="quiet">Refresh</button>
+                </div>
+            </div>
+            <dl id="outcomes" class="outcomes" aria-label="Outcome counts for your tenant"></dl>
+            <div class="table-wrap">
+                <table>
+                    <caption class="sr-only">Release operations in your tenant, newest first</caption>
+                    <thead><tr><th scope="col">State</th><th scope="col">Service</th><th scope="col">Change</th><th scope="col">Requested by</th><th scope="col">Updated</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+                    <tbody id="operations-body"></tbody>
+                </table>
+            </div>
+            <p id="operations-empty" class="empty" hidden></p>
+        </section>
+
+        <section id="view-inbox" hidden aria-labelledby="inbox-title">
+            <h1 id="inbox-title">Approval inbox</h1>
+            <p class="lede">Plans waiting for a decision from someone other than the requester. A decision applies to the exact plan digest shown.</p>
+            <div id="inbox-list"></div>
+            <p id="inbox-empty" class="empty" hidden></p>
+        </section>
+
+        <section id="view-detail" hidden aria-labelledby="detail-title">
+            <p><a href="#operations">&larr; All operations</a></p>
+            <div class="head">
+                <h1 id="detail-title">Release</h1>
+                <span id="detail-state" class="state"></span>
+            </div>
+            <p id="detail-reason" class="reason" hidden></p>
+            <p id="detail-fixture" class="note" hidden></p>
+            <div id="detail-actions" class="actions"></div>
+            <div class="grid">
+                <article aria-labelledby="h-plan"><h2 id="h-plan">Plan</h2><ul id="detail-diff" class="diff"></ul><dl id="detail-plan"></dl></article>
+                <article aria-labelledby="h-sim"><h2 id="h-sim">Simulation</h2><dl id="detail-sim"></dl><h3>Not known</h3><ul id="detail-unknowns"></ul><h3>Dependencies</h3><ul id="detail-deps"></ul></article>
+                <article aria-labelledby="h-decision"><h2 id="h-decision">Policy and review</h2><dl id="detail-decision"></dl></article>
+                <article aria-labelledby="h-result"><h2 id="h-result">Result</h2><dl id="detail-result"></dl><ul id="detail-next" class="next"></ul></article>
+            </div>
+            <article aria-labelledby="h-timeline">
+                <div class="head"><h2 id="h-timeline">Timeline</h2><button type="button" id="download-evidence" class="quiet">Download evidence (JSON)</button></div>
+                <ol id="detail-timeline" class="timeline"></ol>
+            </article>
+        </section>
+    </main>
+
+    <dialog id="decision-dialog" aria-labelledby="decision-title">
+        <form method="dialog" id="decision-form">
+            <h2 id="decision-title">Decision</h2>
+            <p id="decision-summary"></p>
+            <p class="mono" id="decision-digest"></p>
+            <label for="decision-reason">Reason (optional, recorded)</label>
+            <textarea id="decision-reason" maxlength="500" rows="3"></textarea>
+            <p id="decision-error" class="error" role="alert" hidden></p>
+            <div class="actions">
+                <button type="button" id="decision-cancel" class="quiet">Cancel</button>
+                <button type="submit" id="decision-confirm">Confirm</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script src="js/releases.js"></script>
+</body>
+</html>

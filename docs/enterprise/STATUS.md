@@ -1,0 +1,131 @@
+# Enterprise upgrade status
+
+Last updated: 2026-12-22. Branch `claude/vigilant-darwin-d5zzj3`, based on
+`main` at `b59b5a3`. The HEAD this file describes is the commit that adds it;
+see `git log` for the hash.
+
+**Milestone:** M0 complete. M1 complete at *local integration tested*
+maturity. M2–M10 not started.
+
+No statement here is a claim of certification or of legal or framework
+compliance.
+
+## Exactly one next action
+
+**M2, first slice:** replace the seeded `governed_principals` /
+`release_targets` rows with a managed registry: tenant-scoped API and CLI to
+register, suspend and retire principals, agents (owner, scopes, delegators,
+adapter grants) and targets, each change recorded as evidence, with a
+suspension test that blocks an already approved release (the service check
+exists; the management surface does not).
+
+## What works now (and how to see it)
+
+| Capability | Maturity | Evidence |
+|---|---|---|
+| Governed release: request → plan + digest → policy → simulation → bound approval → pre-dispatch recheck → durable intent → one write → verification → reconcile / restore → evidence | local integration tested | `npm run demo:governed-release -- --scenario all`; `tests/release/`, `tests/api/release-routes.test.ts`, `tests/e2e/governed-release.test.ts`; saved run in `docs/enterprise/samples/governed-release/` |
+| `aegis.release` policy (12 rules, mapped in the compliance catalog as `partial` / `supports`) | local integration tested | `src/governance/policy/opa/release.rego`, `release_test.rego` |
+| Release-service fixture and typed HTTP adapter | local integration tested | `src/fixtures/release-service/`, `src/release/adapter.ts`, `tests/contracts/release-service.contract.test.ts` |
+| Evidence export and offline verifier (integrity and signatures; completeness reported as not established) | local integration tested | `src/release/evidence.ts`, `tests/release/evidence.test.ts`, `aegis release verify-evidence` |
+| API, CLI, console for the workflow | local integration tested | `src/api/release-routes.ts`, `src/cli/release.ts`, `frontend/releases.html` (driven in Chromium by hand-run script; no automated browser test in the suite) |
+| Handler capability classification | n/a | `src/executor/capabilities.ts`, `tests/executor/handler-capabilities.test.ts` |
+
+Guide: [`governed-release.md`](./governed-release.md) (architecture, trust
+boundaries, API examples, demo script, runbook, connector matrix, evidence
+verification).
+
+## Commands and results
+
+Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
+
+| Command | Result |
+|---|---|
+| `npm ci` (at M0 baseline, `main` `b59b5a3`) | 639 packages installed |
+| `npx tsc --noEmit -p .` | exit 0 |
+| `npm run lint` | 0 errors, 82 warnings (unchanged from baseline) |
+| `npm run build` | exit 0 |
+| `npx vitest run` | see "Test counts" below |
+| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 129/129 pass; coverage 100% |
+| `npm run catalog:validate` | OK |
+| `npm run catalog:rules` | 62 rules across 6 policies, each mapped exactly once |
+| `python -m unittest discover -s controlplane/tests -t .` | OK (24 tests at baseline) |
+| `npm run demo:governed-release -- --scenario all` | 6/6 scenarios pass, 73 checks; 15.8 s wall clock on this machine |
+
+### Test counts
+
+| When | Files | Passed | Failed | Skipped |
+|---|---|---|---|---|
+| M0 baseline (`main` `b59b5a3`) | 52 | 690 | 0 | 2 |
+| After M0 | 55 | 710 | 0 | 2 |
+| After M1 | 62 | 799 | 0 | 2 |
+
+The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
+provider that this machine does not have. Tests that need OPA are skipped
+when no `opa` binary is found; they ran here.
+
+Baseline coverage (M0, `npm run test:coverage`): 41.8% statements, 37.84%
+branches, 41.11% functions, 42.01% lines. Not re-measured after M1.
+
+## Ground truth found in the existing code
+
+Verified by reading the code at `main` `b59b5a3`. "Open" means M1 did not
+change it; the governed release path does not use it.
+
+| Finding | Where | Test | Status |
+|---|---|---|---|
+| A workflow step with no executor is reported `completed` with `outputs: {mock: true}` | `src/workflow/index.ts` (step execution), `src/workflow/temporal/activities.ts` | `tests/workflow/missing-executor.characterization.test.ts` pins it | Open → M3 / PLAN A6 |
+| Executor handlers `shell`, `file`, `database`, `aws`, `github`, `notification` return mock results; `zapier` mocks when unconfigured | `src/executor/index.ts`, classified in `src/executor/capabilities.ts` | `tests/executor/handler-capabilities.test.ts` | Open → M3 |
+| `POST /plans/:planId/execute` starts a workflow with `skipApproval: true` when the plan does not require approval | `src/api/routes.ts` | — | Open for legacy plans → M3. Governed plans are refused there (`409 governed_plan`, tested) |
+| `POST /workflows/:id/approve` refuses self-approval but binds to no plan digest, target or expiry | `src/api/routes.ts` | existing route tests | Open → M3 / PLAN A5, A7 |
+| An approved workflow re-pauses at a step that itself requires approval | `src/workflow/index.ts` | noted in `tests/e2e/offline-flow.test.ts` | Open → M4 |
+| `workflow approve` in the CLI approves as `cli-user` with no authentication | `src/cli/index.ts` | — | Open → M3. The new `aegis release` commands go through the API |
+| `AuditLedger.verifyChain` checks only `previous_event_hash` linkage, ignores its range arguments, rechecks no content or signature | `src/audit/index.ts` | — | Open → M5 / PLAN E2, E7 |
+| Compensation in the local engine is unverified and continues on failure | `src/workflow/index.ts` | — | Open → M4 |
+| `src/governance/` was excluded from type checking and had 5 type errors | `tsconfig.json` | `tests/governance/governance-compiles.test.ts` | Fixed in M0 |
+| README quick start named scripts that do not exist | `README.md` | — | Fixed in M0 |
+| JWT principals carry `sub` and `roles` only; there is no tenant claim | `src/api/auth.ts` | — | M1 resolves tenant from `governed_principals`; a general tenant model is M2 |
+
+## PLAN.md crosswalk
+
+| Brief milestone | PLAN.md tasks it advances | State |
+|---|---|---|
+| M0 reproducible foundation | F-series follow-ups | Done |
+| M1 governed release | A5 (approval carries a verified approver, bound to the plan), A7 (approvals API and minimal UI) for this workflow only; E1/E2 in miniature (append-only, hash-linked, signed records with an offline verifier, per operation) | Done for one workflow, local integration |
+| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | Not started |
+| M3 single execution boundary | A1, A2, A6 | Not started |
+| M4 durable workflows and connectors | A5, E4 | Not started |
+| M5 evidence and compliance | E1–E9 | Not started; M1's per-operation timeline should be folded into the E1 store, not kept as a second ledger |
+| M6–M10 | WS3, WS4, WS5, benchmarks | Not started |
+
+## Migration status
+
+| Version | Name | Type | Rollback |
+|---|---|---|---|
+| 9 | `governed_release` | Additive: 6 tables, 4 triggers. No existing table changed. | Steps in `governed-release.md` (runbook) and in the migration comment in `src/core/database.ts` |
+
+## Public surface added (additive; nothing removed or changed)
+
+- Routes: `POST /operations/releases`, `GET /operations`, `GET /operations/outcomes`, `GET /operations/:id`, `GET /approvals/inbox`, `POST /operations/:id/decision`, `POST /operations/:id/execute`, `POST /operations/:id/reconcile`, `GET /operations/:id/evidence`.
+- Behaviour change on an existing route: `POST /plans/:planId/execute` answers `409 governed_plan` for plans created by the governed release service (no such plans existed before).
+- CLI: `aegis release …`, `aegis keys export`. The CLI entry now uses `parseAsync`.
+- Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
+- npm script: `demo:governed-release`. No dependency was added.
+- `Executor.listHandlers()`.
+
+## Limitations
+
+- The only provider is a local fixture. Nothing has been run against a sandbox or production system, and no result here counts as live success.
+- Release execution is synchronous inside the API request, with no durable worker; a crash leaves a visible in-flight operation that must be reconciled by a person (M4).
+- No management API for principals, agents or targets (M2).
+- Evidence completeness (truncation at the end) is not established (M5).
+- The console was checked by driving it in headless Chromium at 390 px and 1280 px; there is no automated browser test and no formal accessibility audit.
+- The legacy execution path and its weaknesses listed above remain.
+
+## Open questions (none block the next action)
+
+1. ESLint 10 upgrade (Dependabot PR #22) needs a new `@eslint/js` dev dependency.
+2. Remove the unused `openai` dependency?
+3. Replace the OWASP agentic catalog's pending-verification source with OWASP's own PDF when it is reachable.
+4. License choice.
+5. OWASP LLM 2026 catalog, once a dated document exists.
+6. Should the demonstration and fixture stay under `src/` (they compile into `dist/`; the fixture refuses to start in production) or move to a tools folder outside the build?

@@ -145,6 +145,11 @@ export class Executor {
     logger.info({ adapterType }, 'Tool handler registered');
   }
 
+  /** Names of the registered handlers, sorted. Each must be classified in capabilities.ts. */
+  listHandlers(): string[] {
+    return [...this.toolHandlers.keys()].sort();
+  }
+
   /**
    * Execute a plan step
    */

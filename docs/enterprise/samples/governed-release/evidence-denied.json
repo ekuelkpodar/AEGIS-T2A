@@ -1,0 +1,336 @@
+{
+  "schema": "aegis.release-evidence/v1",
+  "exportedAt": "2026-12-22T10:49:13.117Z",
+  "operationId": "op_336f541d-073e-4a88-a1ba-0d5615f5ae62",
+  "tenantId": "acme-synthetic",
+  "summary": {
+    "mode": "live",
+    "state": "denied",
+    "reasonCode": "policy_denied",
+    "reasonDetail": "release-deny-agent-out-of-scope: The agent holds no scope for this action on this service and environment",
+    "requesterId": "riley.requester",
+    "agentId": "readonly-agent",
+    "reviewerId": null,
+    "target": "payments/billing-api/staging",
+    "artifact": {
+      "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "version": "1.5.0"
+    },
+    "providerWrites": [],
+    "connectorMaturity": "local_integration_tested"
+  },
+  "plan": {
+    "adapter": {
+      "id": "release-service",
+      "version": "1.0.0"
+    },
+    "agentId": "readonly-agent",
+    "artifact": {
+      "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "version": "1.5.0"
+    },
+    "costCeiling": {
+      "amountMinor": 0,
+      "currency": "USD"
+    },
+    "createdAt": "2026-12-22T10:49:13.082Z",
+    "estimatedCost": {
+      "amountMinor": 0,
+      "basis": "local release-service fixture; no charge",
+      "currency": "USD"
+    },
+    "expectedEffects": [
+      {
+        "after": "1.5.0",
+        "before": "1.4.2",
+        "field": "version"
+      },
+      {
+        "after": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "before": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "field": "artifact digest"
+      },
+      {
+        "after": "2",
+        "before": "1",
+        "field": "revision"
+      }
+    ],
+    "expiresAt": "2026-12-22T11:49:13.082Z",
+    "operationKind": "release.deploy",
+    "policy": {
+      "policyId": "aegis.release",
+      "revision": "2026-12-22.1"
+    },
+    "preconditions": {
+      "currentDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "currentRevision": 1,
+      "currentVersion": "1.4.2",
+      "observedAt": "2026-12-22T10:49:13.082Z"
+    },
+    "project": "payments",
+    "recovery": {
+      "authorized": true,
+      "feasible": true,
+      "limitations": [
+        "Restores the artifact version only; data or schema changes made by the new version are not reverted",
+        "Runs only if nobody else has released to the service since this deploy"
+      ],
+      "restoreArtifact": {
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "version": "1.4.2"
+      },
+      "strategy": "restore_previous_release"
+    },
+    "requesterId": "riley.requester",
+    "revision": 1,
+    "riskFactors": [
+      "Changes the running version of a service"
+    ],
+    "schema": "aegis.release-plan/v1",
+    "target": {
+      "accountableTeam": "platform-engineering",
+      "environment": "staging",
+      "owner": "payments-team",
+      "service": "billing-api"
+    },
+    "tenantId": "acme-synthetic",
+    "verification": {
+      "expectedDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "expectedHealth": "healthy",
+      "expectedVersion": "1.5.0",
+      "intervalMs": 250,
+      "windowMs": 1000
+    }
+  },
+  "planDigest": "sha256:7b36f9b6ad0837b62c3156be2f688f6a14cd4e5e0f8599cc7b68cd2b252b73b4",
+  "diff": [
+    "Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)",
+    "Change version: 1.4.2 -> 1.5.0",
+    "Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "Change revision: 1 -> 2",
+    "Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:13.082Z)",
+    "Verify: version 1.5.0 is running and healthy within 1000 ms",
+    "If unhealthy: restore 1.4.2",
+    "Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted",
+    "Recovery limitation: Runs only if nobody else has released to the service since this deploy",
+    "Requested by riley.requester through agent readonly-agent, using adapter release-service@1.0.0",
+    "Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0",
+    "Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:13.082Z",
+    "Unchanged: configuration, data, other services and other environments"
+  ],
+  "policy": {
+    "outcome": "DENY",
+    "policyId": "aegis.release",
+    "revision": "2026-12-22.1",
+    "ruleId": "release-deny-agent-out-of-scope",
+    "ruleIds": [
+      "release-deny-agent-out-of-scope"
+    ],
+    "reason": "The agent holds no scope for this action on this service and environment",
+    "evaluatedAt": "2026-12-22T10:49:13.088Z"
+  },
+  "simulation": {
+    "schema": "aegis.release-simulation/v1",
+    "providerWrites": 0,
+    "observed": {
+      "version": "1.4.2",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "revision": 1,
+      "health": "healthy",
+      "observedAt": "2026-12-22T10:49:13.082Z"
+    },
+    "diff": [
+      "Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)",
+      "Change version: 1.4.2 -> 1.5.0",
+      "Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "Change revision: 1 -> 2",
+      "Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:13.082Z)",
+      "Verify: version 1.5.0 is running and healthy within 1000 ms",
+      "If unhealthy: restore 1.4.2",
+      "Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted",
+      "Recovery limitation: Runs only if nobody else has released to the service since this deploy",
+      "Requested by riley.requester through agent readonly-agent, using adapter release-service@1.0.0",
+      "Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0",
+      "Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:13.082Z",
+      "Unchanged: configuration, data, other services and other environments"
+    ],
+    "dependencies": [
+      {
+        "service": "ledger-api",
+        "relation": "calls",
+        "owner": "ledger-team",
+        "observedAt": "2026-12-22T10:49:11.512Z",
+        "freshness": "fresh",
+        "ageHours": 0
+      },
+      {
+        "service": "invoice-worker",
+        "relation": "is called by",
+        "owner": "billing-team",
+        "observedAt": null,
+        "freshness": "unknown",
+        "ageHours": null
+      }
+    ],
+    "unknowns": [
+      "Dependency invoice-worker (is called by) has never been observed",
+      "Whether the new version will be healthy is not known until it runs"
+    ],
+    "recoveryFeasibility": {
+      "feasible": true,
+      "reason": "The previous artifact 1.4.2 is allowlisted and the adapter can re-apply it"
+    },
+    "reviewRequired": {
+      "required": false,
+      "ruleId": "release-deny-agent-out-of-scope",
+      "reason": "The agent holds no scope for this action on this service and environment"
+    }
+  },
+  "approval": null,
+  "receipt": null,
+  "verification": null,
+  "recovery": null,
+  "timeline": [
+    {
+      "seq": 1,
+      "type": "release_requested",
+      "occurredAt": "2026-12-22T10:49:13.082Z",
+      "actor": {
+        "id": "riley.requester",
+        "type": "user"
+      },
+      "payload": {
+        "agentId": "readonly-agent",
+        "artifact": {
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "version": "1.5.0"
+        },
+        "environment": "staging",
+        "mode": "live",
+        "note": null,
+        "project": "payments",
+        "service": "billing-api"
+      },
+      "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "recordHash": "bf3b81f10918637823e64c10879d8280a2e2148cfbf232f37619af37392e865b",
+      "signature": "v1:e9126c9a270ae20f4afab2b6a7d3cb92ef1f4df165fc9c40e140c3e86cb6dbab:daJWk_ss_oQCjgU7IpXGOO3A6fHk3Y8KSKZxYZefJ5SfstOxAx1pa3IRFq0W8FOYuRxVsby3SXmwJT74IoJQCw"
+    },
+    {
+      "seq": 2,
+      "type": "plan_built",
+      "occurredAt": "2026-12-22T10:49:13.082Z",
+      "actor": {
+        "id": "aegis-release-service",
+        "type": "system"
+      },
+      "payload": {
+        "diff": [
+          "Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)",
+          "Change version: 1.4.2 -> 1.5.0",
+          "Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "Change revision: 1 -> 2",
+          "Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:13.082Z)",
+          "Verify: version 1.5.0 is running and healthy within 1000 ms",
+          "If unhealthy: restore 1.4.2",
+          "Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted",
+          "Recovery limitation: Runs only if nobody else has released to the service since this deploy",
+          "Requested by riley.requester through agent readonly-agent, using adapter release-service@1.0.0",
+          "Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0",
+          "Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:13.082Z",
+          "Unchanged: configuration, data, other services and other environments"
+        ],
+        "planDigest": "sha256:7b36f9b6ad0837b62c3156be2f688f6a14cd4e5e0f8599cc7b68cd2b252b73b4",
+        "planRevision": 1
+      },
+      "prevHash": "bf3b81f10918637823e64c10879d8280a2e2148cfbf232f37619af37392e865b",
+      "recordHash": "64aed343ff4e49ae33f55d4350b173847e51f98531a90d3d23144f57d32b40c7",
+      "signature": "v1:e9126c9a270ae20f4afab2b6a7d3cb92ef1f4df165fc9c40e140c3e86cb6dbab:XKXzh_6_PsB6wWWWTaUbSlJ4oQsjYsAboIEGPOA3aA0lLN2p9SQfWpV_m2_ANWVpbHqMa1qUzwqZinRJoWqUCQ"
+    },
+    {
+      "seq": 3,
+      "type": "policy_evaluated",
+      "occurredAt": "2026-12-22T10:49:13.082Z",
+      "actor": {
+        "id": "aegis-release-service",
+        "type": "system"
+      },
+      "payload": {
+        "action": "deploy_release",
+        "evaluatedAt": "2026-12-22T10:49:13.088Z",
+        "outcome": "DENY",
+        "policyId": "aegis.release",
+        "reason": "The agent holds no scope for this action on this service and environment",
+        "revision": "2026-12-22.1",
+        "ruleId": "release-deny-agent-out-of-scope",
+        "ruleIds": [
+          "release-deny-agent-out-of-scope"
+        ]
+      },
+      "prevHash": "64aed343ff4e49ae33f55d4350b173847e51f98531a90d3d23144f57d32b40c7",
+      "recordHash": "d4d87ee050c79a6e972104e84ff4f3e107ce9e27644c470afd34ce84caf00cde",
+      "signature": "v1:e9126c9a270ae20f4afab2b6a7d3cb92ef1f4df165fc9c40e140c3e86cb6dbab:kEaeWgBy6Gribv7ueE1VBEUxTnqCDQY4uquuEG0pCG1JORW2-Q8JQUZO_UFAIUn-dWzUp8eKad2cksx3hwbqAw"
+    },
+    {
+      "seq": 4,
+      "type": "simulation_completed",
+      "occurredAt": "2026-12-22T10:49:13.082Z",
+      "actor": {
+        "id": "aegis-release-service",
+        "type": "system"
+      },
+      "payload": {
+        "providerWrites": 0,
+        "recoveryFeasible": true,
+        "reviewRequired": {
+          "reason": "The agent holds no scope for this action on this service and environment",
+          "required": false,
+          "ruleId": "release-deny-agent-out-of-scope"
+        },
+        "unknowns": [
+          "Dependency invoice-worker (is called by) has never been observed",
+          "Whether the new version will be healthy is not known until it runs"
+        ]
+      },
+      "prevHash": "d4d87ee050c79a6e972104e84ff4f3e107ce9e27644c470afd34ce84caf00cde",
+      "recordHash": "83f6d805be2ec1f5a6a35188402fae8e06af8251afd867a9b1de48e63fd53dae",
+      "signature": "v1:e9126c9a270ae20f4afab2b6a7d3cb92ef1f4df165fc9c40e140c3e86cb6dbab:nGeJDf2Yee-pjLpOvhkmmlDXWTvIHkJvrvyJcRMiBOTyKQLZoOgap2coeymO_0n1L5QIhDR7pjEVNnxNftCtCA"
+    },
+    {
+      "seq": 5,
+      "type": "request_denied",
+      "occurredAt": "2026-12-22T10:49:13.082Z",
+      "actor": {
+        "id": "aegis-release-service",
+        "type": "system"
+      },
+      "payload": {
+        "detail": "release-deny-agent-out-of-scope: The agent holds no scope for this action on this service and environment",
+        "reasonCode": "policy_denied"
+      },
+      "prevHash": "83f6d805be2ec1f5a6a35188402fae8e06af8251afd867a9b1de48e63fd53dae",
+      "recordHash": "b1d19a4c9028ef89e09e60167029d48c4caeb0874d5565a07bab1f3af1561acf",
+      "signature": "v1:e9126c9a270ae20f4afab2b6a7d3cb92ef1f4df165fc9c40e140c3e86cb6dbab:IhlCwxEXRnh9RKcXGXDGYzgb6TNmUIlNfJEaiLjoJOVxkKIIFVGDq14W6fL0dHkX8gwJVGnXr2Wkkm_KVf69Ag"
+    }
+  ],
+  "chain": {
+    "records": 5,
+    "firstPrevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "headHash": "b1d19a4c9028ef89e09e60167029d48c4caeb0874d5565a07bab1f3af1561acf"
+  },
+  "publicKeys": [
+    {
+      "key_id": "e9126c9a270ae20f4afab2b6a7d3cb92ef1f4df165fc9c40e140c3e86cb6dbab",
+      "algorithm": "ed25519",
+      "created_at": "2026-12-22T10:49:12.678Z",
+      "retired_at": null,
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAYkjCeaJPqdT5VhbCNsli3tXO7JaYpoi6oOWzUOXZnm4=\n-----END PUBLIC KEY-----\n"
+    }
+  ],
+  "limitations": [
+    "The provider is a local release-service fixture (local integration tested). No sandbox or production system was involved.",
+    "The public keys in this package are not a trust anchor. Verify with keys obtained separately.",
+    "Completeness is not established: nothing outside this package fixes its last record.",
+    "This is a record of one operation. It is not a statement of compliance with any framework."
+  ]
+}

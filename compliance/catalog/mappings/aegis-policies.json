@@ -717,6 +717,162 @@
           "rationale": "A logistics action is allowed only when the actor holds both the industry_operator and dispatcher roles. (Example industry pack in policies/examples/industry/.)"
         }
       ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "default-deny",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "A release action that no rule permits is denied, so an agent can perform only the release actions some rule allows. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-malformed-input",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "A release request without a known action, tenant, requester, agent, target, artifact or cost figures is denied before any other rule is considered. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-inactive-principal",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.1",
+          "coverage": "partial",
+          "rationale": "A requester or agent whose registry status is not active is denied every release action, reads included. It covers principals in the AEGIS registry only. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-cross-tenant",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.1",
+          "coverage": "partial",
+          "rationale": "Denies a release when the requester, agent or target belongs to a tenant other than the operation's. Tenant values come from the AEGIS registries; other data paths are not covered by this rule. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-agent-out-of-scope",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.5",
+          "coverage": "partial",
+          "rationale": "An agent may act only on the service and environment it holds a release scope for, and a read scope does not permit a deploy. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        },
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "Limits the release actions an agent can take to the service and environment scopes granted to it. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-environment-not-enabled",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.4.5",
+          "coverage": "partial",
+          "rationale": "Release writes are refused for every environment except staging. It restricts where AEGIS itself may make changes; it does not restrict changes made outside AEGIS. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-artifact-not-allowlisted",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.4.5",
+          "coverage": "partial",
+          "rationale": "Only artifacts on the target's allowlist of approved immutable artifacts may be deployed or restored. The allowlist is maintained in the AEGIS target registry. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-over-cost-ceiling",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM10:2025",
+          "coverage": "partial",
+          "rationale": "Denies a release whose estimated cost exceeds the ceiling fixed in its plan. It checks the plan's estimate, not measured spend. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-unauthorized-recovery",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.4.3",
+          "coverage": "partial",
+          "rationale": "Restoring the previous release is denied unless the approved plan authorized it, so a recovery write is itself an approved change. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-require-independent-approval",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.4",
+          "coverage": "partial",
+          "rationale": "Every deploy needs an approval, and the release service refuses an approval from the requester. It separates requester and reviewer for releases made through AEGIS only. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        },
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.4.3",
+          "coverage": "partial",
+          "rationale": "A deploy proceeds only with a recorded approval bound to the exact plan, and the decision is logged in the operation timeline. Changes made outside AEGIS are not tracked. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        },
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "Requires human approval before an agent's release changes a running service. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-allow-read",
+      "controls": [],
+      "unmapped_reason": "Allows an in-scope agent to read release state and health. It enforces nothing, so it is mapped to no control; the deny rules still outrank it."
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-allow-authorized-recovery",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.4.3",
+          "coverage": "supports",
+          "rationale": "A restore is allowed only as part of an approved plan, and it is recorded in the operation timeline. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
     }
   ]
 }

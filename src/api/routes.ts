@@ -39,6 +39,8 @@ import {
   safeProjectPath,
 } from './builder-safety.js';
 import { authenticate, principalOf, requireRole, type AuthSettings } from './auth.js';
+import { createReleaseRouter } from './release-routes.js';
+import { isGovernedPlan } from '../release/store.js';
 import { guardedFetch, isOffline } from '../core/offline.js';
 
 const outboundFetch = guardedFetch('Cloud connection test');
@@ -127,6 +129,9 @@ export function createRouter(auth: AuthSettings): Router {
 
   // Every route below needs a bearer token (F9)
   router.use(authenticate(auth));
+
+  // Governed release (Enterprise M1). Answers capability_unavailable unless enabled.
+  router.use(createReleaseRouter());
 
   router.get('/metrics', requireRole('admin'), async (_req: Request, res: Response) => {
     const metrics = getMetricsRegistry();
@@ -341,6 +346,15 @@ export function createRouter(auth: AuthSettings): Router {
 
       if (!plan) {
         res.status(404).json({ error: 'Plan not found' });
+        return;
+      }
+
+      // A governed release has one way to run: its own approval-bound path.
+      if (isGovernedPlan(plan.planId)) {
+        res.status(409).json({
+          error: 'This plan belongs to a governed release and cannot be executed here. Use POST /api/v1/operations/{operationId}/execute after an independent approval.',
+          code: 'governed_plan',
+        });
         return;
       }
 

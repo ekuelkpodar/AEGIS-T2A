@@ -282,7 +282,7 @@ export class PolicyEngine extends EventEmitter {
           ],
           effect: {
             decision: 'ALLOW',
-            reason: 'Read-only operation allowed',
+            reason_template: 'Read-only operation allowed',
           },
         },
         {
@@ -296,7 +296,7 @@ export class PolicyEngine extends EventEmitter {
           ],
           effect: {
             decision: 'AWAIT_APPROVAL',
-            reason: 'Destructive operation requires approval',
+            reason_template: 'Destructive operation requires approval',
           },
           approval_config: {
             required_approvers: ['tenant_admin', 'operator'],

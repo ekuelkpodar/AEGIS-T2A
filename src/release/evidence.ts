@@ -1,0 +1,226 @@
+/**
+ * Evidence for one governed release (Enterprise M1): a redacted export of
+ * the decision timeline, the release receipt and the verification result,
+ * and an offline verifier for it.
+ *
+ * What the verifier establishes, and what it does not:
+ *   integrity     every record's hash matches its content, the records link
+ *                 in sequence from the first, and the plan matches its digest.
+ *   signatures    each record and the approval were signed by a key the
+ *                 CALLER trusts. A key that only appears inside the package
+ *                 proves nothing about who issued it; without trusted keys
+ *                 the result says so.
+ *   completeness  not established. Nothing outside the package fixes its
+ *                 last record, so truncation at the end is not detectable
+ *                 here. Signed checkpoints are PLAN WS1 E1/E2.
+ * It makes no statement about compliance with any framework.
+ */
+
+import { createPublicKey, verify as cryptoVerify } from 'node:crypto';
+import { canonicalJson, getKeystore, parseSignature, sha256 } from '../core/crypto.js';
+import type { VerificationKey } from '../core/keystore.js';
+import { RELEASE_SERVICE_MANIFEST } from './adapter.js';
+import { describePlan, planDigest } from './plan.js';
+import { redact } from './redact.js';
+import * as store from './store.js';
+import type {
+  ApprovalRecord, OperationEvent, OperationState, PolicyRecord, ReasonCode, ReceiptRecord, RecoveryRecord,
+  ReleasePlan, SimulationRecord, VerificationRecord,
+} from './types.js';
+
+export interface ReleaseEvidencePackage {
+  schema: 'aegis.release-evidence/v1';
+  exportedAt: string;
+  operationId: string;
+  tenantId: string;
+  summary: {
+    mode: 'live' | 'simulated';
+    state: OperationState;
+    reasonCode: ReasonCode | null;
+    reasonDetail: string | null;
+    requesterId: string;
+    agentId: string;
+    reviewerId: string | null;
+    target: string;
+    artifact: { version: string; digest: string };
+    /** Provider writes AEGIS recorded an intent for, by status. */
+    providerWrites: { kind: 'deploy' | 'restore'; providerKey: string; status: string }[];
+    connectorMaturity: string;
+  };
+  plan: ReleasePlan;
+  planDigest: string;
+  diff: string[];
+  policy: PolicyRecord;
+  simulation: SimulationRecord;
+  approval: ApprovalRecord | null;
+  receipt: ReceiptRecord | null;
+  verification: VerificationRecord | null;
+  recovery: RecoveryRecord | null;
+  timeline: OperationEvent[];
+  chain: { records: number; firstPrevHash: string; headHash: string };
+  /** Public keys only, for convenience. Not a trust anchor: compare them with keys obtained separately. */
+  publicKeys: VerificationKey[];
+  limitations: string[];
+}
+
+export function exportReleaseEvidence(tenantId: string, operationId: string, exportedAt: string): ReleaseEvidencePackage | null {
+  const op = store.getOperation(tenantId, operationId);
+  if (!op) return null;
+  const timeline = store.listEvents(tenantId, operationId);
+  const approval = store.getApproval(tenantId, operationId);
+  const used = new Set(
+    [...timeline.map((e) => e.signature), ...(approval ? [approval.signature] : [])]
+      .map((s) => parseSignature(s)?.keyId)
+      .filter((id): id is string => !!id),
+  );
+  const pkg: ReleaseEvidencePackage = {
+    schema: 'aegis.release-evidence/v1',
+    exportedAt,
+    operationId,
+    tenantId,
+    summary: {
+      mode: op.mode,
+      state: op.state,
+      reasonCode: op.reasonCode,
+      reasonDetail: op.reasonDetail,
+      requesterId: op.requesterId,
+      agentId: op.agentId,
+      reviewerId: approval?.reviewerId ?? null,
+      target: `${op.plan.project}/${op.plan.target.service}/${op.plan.target.environment}`,
+      artifact: op.plan.artifact,
+      providerWrites: store.listAttempts(tenantId, operationId).map((a) => ({ kind: a.kind, providerKey: a.providerKey, status: a.status })),
+      connectorMaturity: RELEASE_SERVICE_MANIFEST.maturity,
+    },
+    plan: op.plan,
+    planDigest: op.planDigest,
+    diff: describePlan(op.plan),
+    policy: op.policy,
+    simulation: op.simulation,
+    approval,
+    receipt: op.receipt,
+    verification: op.verification,
+    recovery: op.recovery,
+    timeline,
+    chain: {
+      records: timeline.length,
+      firstPrevHash: timeline[0]?.prevHash ?? store.GENESIS_HASH,
+      headHash: timeline[timeline.length - 1]?.recordHash ?? store.GENESIS_HASH,
+    },
+    publicKeys: getKeystore().verificationKeys().filter((k) => used.has(k.key_id)),
+    limitations: [
+      'The provider is a local release-service fixture (local integration tested). No sandbox or production system was involved.',
+      'The public keys in this package are not a trust anchor. Verify with keys obtained separately.',
+      'Completeness is not established: nothing outside this package fixes its last record.',
+      'This is a record of one operation. It is not a statement of compliance with any framework.',
+    ],
+  };
+  // Records are redacted when written; redact again so nothing added here can carry a secret.
+  return redact(pkg);
+}
+
+export interface EvidenceVerification {
+  integrity: { ok: boolean; problems: string[] };
+  signatures: {
+    status: 'verified_with_trusted_keys' | 'not_verified_no_trusted_keys' | 'failed';
+    verified: number;
+    failed: number;
+    unknownKey: number;
+    problems: string[];
+  };
+  completeness: 'not_established';
+  records: number;
+  /** True only when integrity holds and every signature verifies against a trusted key. */
+  ok: boolean;
+}
+
+function verifyOne(data: string, signature: string, keys: Map<string, VerificationKey>): 'verified' | 'failed' | 'unknown_key' {
+  const parsed = parseSignature(signature);
+  if (!parsed) return 'failed';
+  const key = keys.get(parsed.keyId);
+  if (!key) return 'unknown_key';
+  try {
+    // Ed25519 signs the message itself; ECDSA P-256 signs its SHA-256.
+    const digest = key.algorithm === 'ed25519' ? null : 'sha256';
+    return cryptoVerify(digest, Buffer.from(data), createPublicKey(key.public_key_pem), parsed.signature) ? 'verified' : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
+/**
+ * Verify a package without a database or a keystore. `trustedKeys` must come
+ * from somewhere other than the package (for example `aegis keys list` on the
+ * issuing system, kept by the reviewer).
+ */
+export function verifyReleaseEvidence(pkg: ReleaseEvidencePackage, trustedKeys: VerificationKey[] = []): EvidenceVerification {
+  const problems: string[] = [];
+  const timeline = Array.isArray(pkg.timeline) ? pkg.timeline : [];
+
+  if (pkg.schema !== 'aegis.release-evidence/v1') problems.push(`Unknown package schema: ${String(pkg.schema)}`);
+  if (planDigest(pkg.plan) !== pkg.planDigest) problems.push('The plan does not match the plan digest');
+  if (pkg.plan?.tenantId !== pkg.tenantId) problems.push('The plan belongs to a different tenant than the package');
+  if (timeline.length === 0) problems.push('The package has no timeline records');
+
+  let prev = store.GENESIS_HASH;
+  timeline.forEach((event, index) => {
+    const label = `record ${event.seq}`;
+    if (event.seq !== index + 1) problems.push(`${label}: expected sequence number ${index + 1} (a record is missing, repeated or out of order)`);
+    if (event.prevHash !== prev) problems.push(`${label}: does not link to the record before it`);
+    const hash = store.eventHash({
+      operationId: pkg.operationId, tenantId: pkg.tenantId, seq: event.seq, type: event.type,
+      occurredAt: event.occurredAt, actor: event.actor, payload: event.payload, prevHash: event.prevHash,
+    });
+    if (hash !== event.recordHash) problems.push(`${label}: content does not match its hash`);
+    prev = event.recordHash;
+  });
+  if (pkg.chain?.records !== timeline.length) problems.push('The record count does not match the timeline');
+  if (timeline.length > 0 && pkg.chain?.headHash !== timeline[timeline.length - 1]!.recordHash) problems.push('The head hash does not match the last record');
+
+  // The timeline must carry the plan and, when there is an approval, the same binding.
+  const built = timeline.find((e) => e.type === 'plan_built');
+  if (built && built.payload['planDigest'] !== pkg.planDigest) problems.push('The timeline records a different plan digest');
+  if (pkg.approval) {
+    if (pkg.approval.planDigest !== pkg.planDigest) problems.push('The approval is for a different plan digest');
+    if (pkg.approval.operationId !== pkg.operationId) problems.push('The approval is for a different operation');
+    if (pkg.approval.decision === 'approved' && pkg.approval.reviewerId === pkg.approval.requesterId) problems.push('The approval was given by the requester');
+    const granted = timeline.find((e) => e.type === 'approval_granted' || e.type === 'approval_rejected');
+    if (!granted || granted.payload['approvalId'] !== pkg.approval.approvalId) problems.push('The timeline has no record of this approval');
+  }
+  const wrote = timeline.some((e) => e.type === 'provider_accepted' || e.type === 'reconciled_applied');
+  const intent = timeline.findIndex((e) => e.type === 'dispatch_intent');
+  const accepted = timeline.findIndex((e) => e.type === 'provider_accepted' || e.type === 'reconciled_applied');
+  if (wrote && (intent === -1 || intent > accepted)) problems.push('A provider write is recorded without an earlier dispatch intent');
+  if (wrote && !timeline.some((e) => e.type === 'approval_granted')) problems.push('A provider write is recorded without an approval');
+  if (pkg.summary?.mode === 'simulated' && (wrote || intent !== -1)) problems.push('A simulated operation records a provider write');
+
+  const keys = new Map(trustedKeys.map((k) => [k.key_id, k]));
+  const sig = { verified: 0, failed: 0, unknownKey: 0, problems: [] as string[] };
+  const tally = (what: string, result: ReturnType<typeof verifyOne>): void => {
+    if (result === 'verified') sig.verified += 1;
+    else if (result === 'unknown_key') { sig.unknownKey += 1; sig.problems.push(`${what}: signed by a key that is not among the trusted keys`); }
+    else { sig.failed += 1; sig.problems.push(`${what}: signature does not verify`); }
+  };
+  if (trustedKeys.length > 0) {
+    for (const event of timeline) tally(`record ${event.seq}`, verifyOne(event.recordHash, event.signature, keys));
+    if (pkg.approval) {
+      const { signature, ...unsigned } = pkg.approval;
+      tally('approval', verifyOne(canonicalJson(store.approvalSigningPayload(unsigned)), signature, keys));
+    }
+  }
+  const status = trustedKeys.length === 0
+    ? 'not_verified_no_trusted_keys' as const
+    : sig.failed + sig.unknownKey === 0 ? 'verified_with_trusted_keys' as const : 'failed' as const;
+
+  return {
+    integrity: { ok: problems.length === 0, problems },
+    signatures: { status, ...sig },
+    completeness: 'not_established',
+    records: timeline.length,
+    ok: problems.length === 0 && status === 'verified_with_trusted_keys',
+  };
+}
+
+/** A digest of the whole package, for a manifest or a ticket. */
+export function evidenceDigest(pkg: ReleaseEvidencePackage): string {
+  return `sha256:${sha256(canonicalJson(pkg))}`;
+}

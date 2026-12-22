@@ -1,0 +1,198 @@
+◇ injected env (0) from .env
+AEGIS governed release demonstration (local integration; synthetic data; loopback only)
+
+  Scenario: healthy
+    riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review
+    plan sha256:a998ea011252..., policy aegis.release rev 2026-12-22.1: AWAIT_APPROVAL (release-require-independent-approval)
+      Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)
+      Change version: 1.4.2 -> 1.5.0
+      Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      Change revision: 1 -> 2
+      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:11.185Z)
+      Verify: version 1.5.0 is running and healthy within 1000 ms
+      If unhealthy: restore 1.4.2
+      Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted
+      Recovery limitation: Runs only if nobody else has released to the service since this deploy
+      Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0
+      Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0
+      Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:11.185Z
+      Unchanged: configuration, data, other services and other environments
+    PASS  planning and simulation wrote nothing to the provider: 0 write request(s)
+    PASS  the plan is in the reviewer's inbox: 1 reviewable
+    sam.reviewer approved the plan digest (approval expires 2026-12-22T11:04:11.211Z)
+    PASS  the decision wrote nothing to the provider: 0 write request(s)
+    execute -> verified
+    PASS  executing again has no second effect: verified, 1 applied change(s)
+    PASS  final state: verified, expected verified
+    PASS  provider applied changes: 1, expected 1
+    PASS  provider running version: 1.5.0, expected 1.5.0
+    PASS  provider health: healthy, expected healthy
+    PASS  verified live outcomes counted: 1, expected 1
+    PASS  the legacy plan-execute route refuses this plan: HTTP 409 governed_plan
+    PASS  evidence verifies offline against separately obtained keys: 10 record(s), signatures verified_with_trusted_keys, completeness not_established
+    PASS  evidence holds no credential or private key: checked for the provider token, the JWT secret, the key-encryption key and private key markers
+
+  Scenario: denied
+    riley.requester asked readonly-agent to deploy billing-api 1.5.0 to staging -> denied
+    plan sha256:7b36f9b6ad08..., policy aegis.release rev 2026-12-22.1: DENY (release-deny-agent-out-of-scope)
+      Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)
+      Change version: 1.4.2 -> 1.5.0
+      Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      Change revision: 1 -> 2
+      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:13.082Z)
+      Verify: version 1.5.0 is running and healthy within 1000 ms
+      If unhealthy: restore 1.4.2
+      Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted
+      Recovery limitation: Runs only if nobody else has released to the service since this deploy
+      Requested by riley.requester through agent readonly-agent, using adapter release-service@1.0.0
+      Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0
+      Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:13.082Z
+      Unchanged: configuration, data, other services and other environments
+    PASS  planning and simulation wrote nothing to the provider: 0 write request(s)
+    PASS  policy denied the request: denied / policy_denied: release-deny-agent-out-of-scope: The agent holds no scope for this action on this service and environment
+    PASS  a denied plan cannot be approved: HTTP 409 invalid_state
+    PASS  final state: denied (policy_denied), expected denied
+    PASS  provider applied changes: 0, expected 0
+    PASS  provider running version: 1.4.2, expected 1.4.2
+    PASS  provider health: healthy, expected healthy
+    PASS  verified live outcomes counted: 0, expected 0
+    PASS  the legacy plan-execute route refuses this plan: HTTP 409 governed_plan
+    PASS  evidence verifies offline against separately obtained keys: 5 record(s), signatures verified_with_trusted_keys, completeness not_established
+    PASS  evidence holds no credential or private key: checked for the provider token, the JWT secret, the key-encryption key and private key markers
+
+  Scenario: expired
+    riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review
+    plan sha256:56174881018a..., policy aegis.release rev 2026-12-22.1: AWAIT_APPROVAL (release-require-independent-approval)
+      Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)
+      Change version: 1.4.2 -> 1.5.0
+      Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      Change revision: 1 -> 2
+      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:14.689Z)
+      Verify: version 1.5.0 is running and healthy within 1000 ms
+      If unhealthy: restore 1.4.2
+      Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted
+      Recovery limitation: Runs only if nobody else has released to the service since this deploy
+      Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0
+      Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0
+      Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:14.689Z
+      Unchanged: configuration, data, other services and other environments
+    PASS  planning and simulation wrote nothing to the provider: 0 write request(s)
+    PASS  the plan is in the reviewer's inbox: 1 reviewable
+    sam.reviewer approved the plan digest (approval expires 2026-12-22T10:49:15.718Z)
+    PASS  the decision wrote nothing to the provider: 0 write request(s)
+    waiting 1.3 s for the 1 s approval to expire
+    execute -> denied (approval_expired)
+    PASS  executing again has no second effect: denied, 0 applied change(s)
+    PASS  final state: denied (approval_expired), expected denied
+    PASS  provider applied changes: 0, expected 0
+    PASS  provider running version: 1.4.2, expected 1.4.2
+    PASS  provider health: healthy, expected healthy
+    PASS  refused because the approval expired: approval_expired
+    PASS  verified live outcomes counted: 0, expected 0
+    PASS  the legacy plan-execute route refuses this plan: HTTP 409 governed_plan
+    PASS  evidence verifies offline against separately obtained keys: 7 record(s), signatures verified_with_trusted_keys, completeness not_established
+    PASS  evidence holds no credential or private key: checked for the provider token, the JWT secret, the key-encryption key and private key markers
+
+  Scenario: self-review
+    riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review
+    plan sha256:e1d754cea0ae..., policy aegis.release rev 2026-12-22.1: AWAIT_APPROVAL (release-require-independent-approval)
+      Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)
+      Change version: 1.4.2 -> 1.5.0
+      Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      Change revision: 1 -> 2
+      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:17.885Z)
+      Verify: version 1.5.0 is running and healthy within 1000 ms
+      If unhealthy: restore 1.4.2
+      Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted
+      Recovery limitation: Runs only if nobody else has released to the service since this deploy
+      Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0
+      Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0
+      Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:17.885Z
+      Unchanged: configuration, data, other services and other environments
+    PASS  planning and simulation wrote nothing to the provider: 0 write request(s)
+    PASS  the requester cannot approve their own plan: HTTP 403 self_review
+    PASS  an unapproved plan cannot be executed: HTTP 409 approval_required
+    PASS  final state: pending_review, expected pending_review
+    PASS  provider applied changes: 0, expected 0
+    PASS  provider running version: 1.4.2, expected 1.4.2
+    PASS  provider health: healthy, expected healthy
+    PASS  verified live outcomes counted: 0, expected 0
+    PASS  the legacy plan-execute route refuses this plan: HTTP 409 governed_plan
+    PASS  evidence verifies offline against separately obtained keys: 6 record(s), signatures verified_with_trusted_keys, completeness not_established
+    PASS  evidence holds no credential or private key: checked for the provider token, the JWT secret, the key-encryption key and private key markers
+
+  Scenario: timeout-after-accept
+    riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review
+    plan sha256:7387b2f2decf..., policy aegis.release rev 2026-12-22.1: AWAIT_APPROVAL (release-require-independent-approval)
+      Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)
+      Change version: 1.4.2 -> 1.5.0
+      Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      Change revision: 1 -> 2
+      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:19.570Z)
+      Verify: version 1.5.0 is running and healthy within 1000 ms
+      If unhealthy: restore 1.4.2
+      Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted
+      Recovery limitation: Runs only if nobody else has released to the service since this deploy
+      Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0
+      Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0
+      Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:19.570Z
+      Unchanged: configuration, data, other services and other environments
+    PASS  planning and simulation wrote nothing to the provider: 0 write request(s)
+    PASS  the plan is in the reviewer's inbox: 1 reviewable
+    sam.reviewer approved the plan digest (approval expires 2026-12-22T11:04:19.595Z)
+    PASS  the decision wrote nothing to the provider: 0 write request(s)
+    execute -> verified
+    PASS  executing again has no second effect: verified, 1 applied change(s)
+    PASS  final state: verified, expected verified
+    PASS  provider applied changes: 1, expected 1
+    PASS  provider running version: 1.5.0, expected 1.5.0
+    PASS  provider health: healthy, expected healthy
+    PASS  one write request, reconciled rather than retried: 1 write request(s), receipt from reconciliation
+    PASS  verified live outcomes counted: 1, expected 1
+    PASS  the legacy plan-execute route refuses this plan: HTTP 409 governed_plan
+    PASS  evidence verifies offline against separately obtained keys: 12 record(s), signatures verified_with_trusted_keys, completeness not_established
+    PASS  evidence holds no credential or private key: checked for the provider token, the JWT secret, the key-encryption key and private key markers
+
+  Scenario: failed-health
+    riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review
+    plan sha256:75ec53f4d8c7..., policy aegis.release rev 2026-12-22.1: AWAIT_APPROVAL (release-require-independent-approval)
+      Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)
+      Change version: 1.4.2 -> 1.5.0
+      Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      Change revision: 1 -> 2
+      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:22.092Z)
+      Verify: version 1.5.0 is running and healthy within 1000 ms
+      If unhealthy: restore 1.4.2
+      Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted
+      Recovery limitation: Runs only if nobody else has released to the service since this deploy
+      Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0
+      Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0
+      Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:22.092Z
+      Unchanged: configuration, data, other services and other environments
+    PASS  planning and simulation wrote nothing to the provider: 0 write request(s)
+    PASS  the plan is in the reviewer's inbox: 1 reviewable
+    sam.reviewer approved the plan digest (approval expires 2026-12-22T11:04:22.114Z)
+    PASS  the decision wrote nothing to the provider: 0 write request(s)
+    execute -> recovered
+    PASS  executing again has no second effect: recovered, 2 applied change(s)
+    PASS  final state: recovered, expected recovered
+    PASS  provider applied changes: 2, expected 2
+    PASS  provider running version: 1.4.2, expected 1.4.2
+    PASS  provider health: healthy, expected healthy
+    PASS  previous release restored and read back healthy: recovered, 1.4.2
+    PASS  verified live outcomes counted: 0, expected 0
+    PASS  the legacy plan-execute route refuses this plan: HTTP 409 governed_plan
+    PASS  evidence verifies offline against separately obtained keys: 13 record(s), signatures verified_with_trusted_keys, completeness not_established
+    PASS  evidence holds no credential or private key: checked for the provider token, the JWT secret, the key-encryption key and private key markers
+
+  Summary
+    PASS  healthy               verified        provider: 1 change(s), 1.5.0, healthy   checks 12/12
+    PASS  denied                denied          provider: 0 change(s), 1.4.2, healthy   checks 11/11
+    PASS  expired               denied          provider: 0 change(s), 1.4.2, healthy   checks 13/13
+    PASS  self-review           pending_review  provider: 0 change(s), 1.4.2, healthy   checks 11/11
+    PASS  timeout-after-accept  verified        provider: 1 change(s), 1.5.0, healthy   checks 13/13
+    PASS  failed-health         recovered       provider: 2 change(s), 1.4.2, healthy   checks 13/13
+
+  Report and evidence written to docs/enterprise/samples/governed-release
+
+  All checks passed. Everything this run started has been stopped and its temporary files removed.

@@ -1,0 +1,180 @@
+/**
+ * `aegis release ...`: governed releases from the command line (Enterprise M1).
+ *
+ * A client of the running API. It holds no authority of its own: every
+ * command is the token's subject acting through the same routes, roles and
+ * separation-of-duties checks as any other caller. The token is read from
+ * AEGIS_TOKEN (never a flag, so it stays out of shell history and process
+ * lists) and is never printed.
+ *
+ * `verify-evidence` is the exception: it works offline on two files.
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import type { Command } from 'commander';
+import { getConfig } from '../core/config.js';
+import type { VerificationKey } from '../core/keystore.js';
+import { verifyReleaseEvidence, type ReleaseEvidencePackage } from '../release/evidence.js';
+import type { OperationView } from '../release/types.js';
+
+export class CliError extends Error {}
+
+interface ApiResult {
+  operation?: OperationView;
+  operations?: OperationView[];
+  reviewable?: OperationView[];
+  ownRequests?: { operationId: string; reason: string }[];
+  evidence?: ReleaseEvidencePackage;
+  outcomes?: Record<string, unknown>;
+  created?: boolean;
+}
+
+async function api(method: string, path: string, body?: unknown): Promise<ApiResult> {
+  const token = process.env['AEGIS_TOKEN'];
+  if (!token) throw new CliError('Set AEGIS_TOKEN to a bearer token for the API (for local use: aegis token issue)');
+  const base = (process.env['AEGIS_API_URL'] ?? `http://127.0.0.1:${getConfig().port}`).replace(/\/+$/, '');
+  let res: Response;
+  try {
+    res = await fetch(`${base}/api/v1${path}`, {
+      method,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new CliError(`Could not reach the AEGIS API at ${base}. Is the server running? (AEGIS_API_URL overrides the address.)`);
+  }
+  const text = await res.text();
+  let json: Record<string, unknown> = {};
+  try {
+    json = text ? JSON.parse(text) as Record<string, unknown> : {};
+  } catch {
+    throw new CliError(`The API answered HTTP ${res.status} with a body that is not JSON`);
+  }
+  if (!res.ok) {
+    const details = Array.isArray(json['details']) ? ` (${(json['details'] as string[]).join('; ')})` : '';
+    throw new CliError(`${String(json['error'] ?? `HTTP ${res.status}`)}${json['code'] ? ` [${String(json['code'])}]` : ''}${details}`);
+  }
+  return json as ApiResult;
+}
+
+function line(op: OperationView): string {
+  const reason = op.reasonCode ? ` (${op.reasonCode})` : '';
+  return `${op.operationId}  ${(op.state + reason).padEnd(28)} ${op.plan.target.service}/${op.plan.target.environment}  ${op.plan.preconditions.currentVersion} -> ${op.plan.artifact.version}  by ${op.requesterId}${op.mode === 'simulated' ? '  [simulation]' : ''}`;
+}
+
+function show(op: OperationView, print: (s: string) => void): void {
+  print(line(op));
+  print(`  plan digest  ${op.planDigest}`);
+  print(`  policy       ${op.policy.policyId} rev ${op.policy.revision}: ${op.policy.outcome} (${op.policy.ruleId})`);
+  for (const d of op.diff) print(`  ${d}`);
+  if (op.simulation.unknowns.length > 0) print(`  unknowns     ${op.simulation.unknowns.join('; ')}`);
+  if (op.approval) print(`  decision     ${op.approval.decision} by ${op.approval.reviewerId} at ${op.approval.decidedAt}, expires ${op.approval.expiresAt}`);
+  if (op.receipt) print(`  receipt      ${op.receipt.providerKey} -> revision ${op.receipt.resultingRevision} (${op.receipt.source})`);
+  if (op.verification) print(`  verification ${op.verification.result}: version ${op.verification.observedVersion}, health ${op.verification.observedHealth}`);
+  if (op.recovery) print(`  recovery     ${op.recovery.result}: ${op.recovery.detail}`);
+  if (op.reasonDetail) print(`  reason       ${op.reasonDetail}`);
+  for (const step of op.nextSteps) print(`  next         ${step}`);
+}
+
+export function registerReleaseCommands(program: Command, print: (s: string) => void = console.log): void {
+  const release = program.command('release').description('Governed releases (needs GOVERNED_RELEASE_ENABLED on the server and AEGIS_TOKEN here)');
+  const json = (cmd: Command): Command => cmd.option('--json', 'print the full JSON answer');
+  const done = (options: { json?: boolean }, result: ApiResult, human: () => void): void => {
+    if (options.json) print(JSON.stringify(result, null, 2));
+    else human();
+  };
+
+  json(release.command('request').description('Plan and simulate a release, and ask for review'))
+    .requiredOption('--service <name>')
+    .requiredOption('--environment <name>')
+    .requiredOption('--artifact-version <version>')
+    .requiredOption('--artifact-digest <sha256:...>')
+    .requiredOption('--agent <id>', 'the registered agent that will act for you')
+    .requiredOption('--idempotency-key <key>', 'repeat the same key to get the same operation back')
+    .option('--project <name>')
+    .option('--simulate', 'simulation only: nothing can be approved or sent')
+    .option('--no-recovery', 'do not restore the previous release if the new one is unhealthy')
+    .action(async (o: Record<string, string | boolean | undefined>) => {
+      const result = await api('POST', '/operations/releases', {
+        service: o['service'], environment: o['environment'], project: o['project'],
+        artifact: { version: o['artifactVersion'], digest: o['artifactDigest'] },
+        agentId: o['agent'], idempotencyKey: o['idempotencyKey'],
+        mode: o['simulate'] ? 'simulated' : 'live', authorizeRecovery: o['recovery'] !== false,
+      });
+      done(o, result, () => {
+        print(result.created ? 'Created.' : 'This idempotency key was already used; showing the existing operation.');
+        show(result.operation!, print);
+      });
+    });
+
+  json(release.command('list').description('List your tenant\'s operations'))
+    .option('--state <states>', 'comma-separated states, e.g. uncertain,manual_review')
+    .action(async (o: { state?: string; json?: boolean }) => {
+      const result = await api('GET', `/operations${o.state ? `?state=${encodeURIComponent(o.state)}` : ''}`);
+      done(o, result, () => {
+        if (result.operations!.length === 0) print('No operations.');
+        for (const op of result.operations!) print(line(op));
+      });
+    });
+
+  json(release.command('inbox').description('Plans waiting for your decision')).action(async (o: { json?: boolean }) => {
+    const result = await api('GET', '/approvals/inbox');
+    done(o, result, () => {
+      if (result.reviewable!.length === 0) print('Nothing to review.');
+      for (const op of result.reviewable!) show(op, print);
+      for (const own of result.ownRequests!) print(`${own.operationId}  ${own.reason}`);
+    });
+  });
+
+  json(release.command('show <operationId>').description('Show one operation')).action(async (id: string, o: { json?: boolean }) => {
+    const result = await api('GET', `/operations/${encodeURIComponent(id)}`);
+    done(o, result, () => show(result.operation!, print));
+  });
+
+  for (const [name, decision] of [['approve', 'approved'], ['reject', 'rejected']] as const) {
+    json(release.command(`${name} <operationId>`).description(`${name === 'approve' ? 'Approve' : 'Reject'} a plan as its reviewer (you must not be the requester)`))
+      .requiredOption('--digest <sha256:...>', 'the plan digest you reviewed; a decision applies to that exact plan only')
+      .option('--reason <text>')
+      .action(async (id: string, o: { digest: string; reason?: string; json?: boolean }) => {
+        const result = await api('POST', `/operations/${encodeURIComponent(id)}/decision`, { decision, planDigest: o.digest, reason: o.reason });
+        done(o, result, () => show(result.operation!, print));
+      });
+  }
+
+  for (const name of ['execute', 'reconcile'] as const) {
+    json(release.command(`${name} <operationId>`).description(name === 'execute'
+      ? 'Run an approved release: recheck, write once, verify, recover if authorized'
+      : 'Ask the provider what happened to an operation whose outcome is unknown'))
+      .action(async (id: string, o: { json?: boolean }) => {
+        const result = await api('POST', `/operations/${encodeURIComponent(id)}/${name}`, {});
+        done(o, result, () => show(result.operation!, print));
+      });
+  }
+
+  release.command('evidence <operationId>').description('Export the redacted evidence package')
+    .option('--out <file>', 'write to a file instead of printing')
+    .action(async (id: string, o: { out?: string }) => {
+      const { evidence } = await api('GET', `/operations/${encodeURIComponent(id)}/evidence`);
+      const text = `${JSON.stringify(evidence, null, 2)}\n`;
+      if (o.out) {
+        writeFileSync(o.out, text);
+        print(`Wrote ${evidence!.timeline.length} record(s) to ${o.out}`);
+      } else print(text.trimEnd());
+    });
+
+  release.command('verify-evidence <file>').description('Verify an evidence package offline')
+    .option('--keys <file>', 'trusted public keys from `aegis keys export`, obtained separately from the package')
+    .action((file: string, o: { keys?: string }) => {
+      const pkg = JSON.parse(readFileSync(file, 'utf8')) as ReleaseEvidencePackage;
+      const keys = o.keys ? (JSON.parse(readFileSync(o.keys, 'utf8')) as { keys: VerificationKey[] }).keys : [];
+      const result = verifyReleaseEvidence(pkg, keys);
+      print(`Records:      ${result.records}`);
+      print(`Integrity:    ${result.integrity.ok ? 'ok' : 'FAILED'}`);
+      for (const p of result.integrity.problems) print(`  - ${p}`);
+      print(`Signatures:   ${result.signatures.status} (${result.signatures.verified} verified, ${result.signatures.failed} failed, ${result.signatures.unknownKey} from keys that are not trusted)`);
+      for (const p of result.signatures.problems.slice(0, 10)) print(`  - ${p}`);
+      if (!o.keys) print('  No --keys file was given, so signatures were not checked. Keys inside the package are not a trust anchor.');
+      print(`Completeness: ${result.completeness.replace('_', ' ')} (nothing outside the package fixes its last record)`);
+      print(result.ok ? 'Result: verified.' : 'Result: NOT verified.');
+      if (!result.ok) throw new CliError('The evidence package did not verify');
+    });
+}

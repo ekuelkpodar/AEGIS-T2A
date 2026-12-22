@@ -1,0 +1,718 @@
+{
+  "schema": "aegis.demo.governed-release/v1",
+  "maturity": "local_integration_tested",
+  "note": "Synthetic principals and a local release-service fixture on loopback. Not evidence of sandbox or production behaviour.",
+  "ok": true,
+  "scenarios": [
+    {
+      "scenario": "healthy",
+      "ok": true,
+      "finalState": "verified",
+      "reasonCode": null,
+      "steps": [
+        "riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review",
+        "plan sha256:a998ea011252..., policy aegis.release rev 2026-12-22.1: AWAIT_APPROVAL (release-require-independent-approval)",
+        "  Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)",
+        "  Change version: 1.4.2 -> 1.5.0",
+        "  Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "  Change revision: 1 -> 2",
+        "  Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:11.185Z)",
+        "  Verify: version 1.5.0 is running and healthy within 1000 ms",
+        "  If unhealthy: restore 1.4.2",
+        "  Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted",
+        "  Recovery limitation: Runs only if nobody else has released to the service since this deploy",
+        "  Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0",
+        "  Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0",
+        "  Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:11.185Z",
+        "  Unchanged: configuration, data, other services and other environments",
+        "sam.reviewer approved the plan digest (approval expires 2026-12-22T11:04:11.211Z)",
+        "execute -> verified"
+      ],
+      "checks": [
+        {
+          "name": "planning and simulation wrote nothing to the provider",
+          "ok": true,
+          "detail": "0 write request(s)"
+        },
+        {
+          "name": "the plan is in the reviewer's inbox",
+          "ok": true,
+          "detail": "1 reviewable"
+        },
+        {
+          "name": "the decision wrote nothing to the provider",
+          "ok": true,
+          "detail": "0 write request(s)"
+        },
+        {
+          "name": "executing again has no second effect",
+          "ok": true,
+          "detail": "verified, 1 applied change(s)"
+        },
+        {
+          "name": "final state",
+          "ok": true,
+          "detail": "verified, expected verified"
+        },
+        {
+          "name": "provider applied changes",
+          "ok": true,
+          "detail": "1, expected 1"
+        },
+        {
+          "name": "provider running version",
+          "ok": true,
+          "detail": "1.5.0, expected 1.5.0"
+        },
+        {
+          "name": "provider health",
+          "ok": true,
+          "detail": "healthy, expected healthy"
+        },
+        {
+          "name": "verified live outcomes counted",
+          "ok": true,
+          "detail": "1, expected 1"
+        },
+        {
+          "name": "the legacy plan-execute route refuses this plan",
+          "ok": true,
+          "detail": "HTTP 409 governed_plan"
+        },
+        {
+          "name": "evidence verifies offline against separately obtained keys",
+          "ok": true,
+          "detail": "10 record(s), signatures verified_with_trusted_keys, completeness not_established"
+        },
+        {
+          "name": "evidence holds no credential or private key",
+          "ok": true,
+          "detail": "checked for the provider token, the JWT secret, the key-encryption key and private key markers"
+        }
+      ],
+      "provider": {
+        "appliedChanges": 1,
+        "writeRequests": 1,
+        "version": "1.5.0",
+        "revision": 2,
+        "health": "healthy"
+      },
+      "outcomes": {
+        "tenantId": "acme-synthetic",
+        "byState": [
+          {
+            "mode": "live",
+            "state": "verified",
+            "count": 1
+          }
+        ],
+        "liveOperations": 1,
+        "simulatedOperations": 0,
+        "verifiedLiveOutcomes": 1,
+        "recoveredLiveOutcomes": 0,
+        "failedLiveOutcomes": 0,
+        "unknownOutcomes": 0,
+        "countedOutcomes": 1
+      },
+      "evidenceVerification": {
+        "ok": true,
+        "integrity": true,
+        "signatures": "verified_with_trusted_keys",
+        "records": 10,
+        "completeness": "not_established"
+      }
+    },
+    {
+      "scenario": "denied",
+      "ok": true,
+      "finalState": "denied",
+      "reasonCode": "policy_denied",
+      "steps": [
+        "riley.requester asked readonly-agent to deploy billing-api 1.5.0 to staging -> denied",
+        "plan sha256:7b36f9b6ad08..., policy aegis.release rev 2026-12-22.1: DENY (release-deny-agent-out-of-scope)",
+        "  Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)",
+        "  Change version: 1.4.2 -> 1.5.0",
+        "  Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "  Change revision: 1 -> 2",
+        "  Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:13.082Z)",
+        "  Verify: version 1.5.0 is running and healthy within 1000 ms",
+        "  If unhealthy: restore 1.4.2",
+        "  Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted",
+        "  Recovery limitation: Runs only if nobody else has released to the service since this deploy",
+        "  Requested by riley.requester through agent readonly-agent, using adapter release-service@1.0.0",
+        "  Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0",
+        "  Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:13.082Z",
+        "  Unchanged: configuration, data, other services and other environments"
+      ],
+      "checks": [
+        {
+          "name": "planning and simulation wrote nothing to the provider",
+          "ok": true,
+          "detail": "0 write request(s)"
+        },
+        {
+          "name": "policy denied the request",
+          "ok": true,
+          "detail": "denied / policy_denied: release-deny-agent-out-of-scope: The agent holds no scope for this action on this service and environment"
+        },
+        {
+          "name": "a denied plan cannot be approved",
+          "ok": true,
+          "detail": "HTTP 409 invalid_state"
+        },
+        {
+          "name": "final state",
+          "ok": true,
+          "detail": "denied (policy_denied), expected denied"
+        },
+        {
+          "name": "provider applied changes",
+          "ok": true,
+          "detail": "0, expected 0"
+        },
+        {
+          "name": "provider running version",
+          "ok": true,
+          "detail": "1.4.2, expected 1.4.2"
+        },
+        {
+          "name": "provider health",
+          "ok": true,
+          "detail": "healthy, expected healthy"
+        },
+        {
+          "name": "verified live outcomes counted",
+          "ok": true,
+          "detail": "0, expected 0"
+        },
+        {
+          "name": "the legacy plan-execute route refuses this plan",
+          "ok": true,
+          "detail": "HTTP 409 governed_plan"
+        },
+        {
+          "name": "evidence verifies offline against separately obtained keys",
+          "ok": true,
+          "detail": "5 record(s), signatures verified_with_trusted_keys, completeness not_established"
+        },
+        {
+          "name": "evidence holds no credential or private key",
+          "ok": true,
+          "detail": "checked for the provider token, the JWT secret, the key-encryption key and private key markers"
+        }
+      ],
+      "provider": {
+        "appliedChanges": 0,
+        "writeRequests": 0,
+        "version": "1.4.2",
+        "revision": 1,
+        "health": "healthy"
+      },
+      "outcomes": {
+        "tenantId": "acme-synthetic",
+        "byState": [
+          {
+            "mode": "live",
+            "state": "denied",
+            "count": 1
+          }
+        ],
+        "liveOperations": 1,
+        "simulatedOperations": 0,
+        "verifiedLiveOutcomes": 0,
+        "recoveredLiveOutcomes": 0,
+        "failedLiveOutcomes": 0,
+        "unknownOutcomes": 0,
+        "countedOutcomes": 0
+      },
+      "evidenceVerification": {
+        "ok": true,
+        "integrity": true,
+        "signatures": "verified_with_trusted_keys",
+        "records": 5,
+        "completeness": "not_established"
+      }
+    },
+    {
+      "scenario": "expired",
+      "ok": true,
+      "finalState": "denied",
+      "reasonCode": "approval_expired",
+      "steps": [
+        "riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review",
+        "plan sha256:56174881018a..., policy aegis.release rev 2026-12-22.1: AWAIT_APPROVAL (release-require-independent-approval)",
+        "  Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)",
+        "  Change version: 1.4.2 -> 1.5.0",
+        "  Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "  Change revision: 1 -> 2",
+        "  Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:14.689Z)",
+        "  Verify: version 1.5.0 is running and healthy within 1000 ms",
+        "  If unhealthy: restore 1.4.2",
+        "  Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted",
+        "  Recovery limitation: Runs only if nobody else has released to the service since this deploy",
+        "  Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0",
+        "  Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0",
+        "  Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:14.689Z",
+        "  Unchanged: configuration, data, other services and other environments",
+        "sam.reviewer approved the plan digest (approval expires 2026-12-22T10:49:15.718Z)",
+        "waiting 1.3 s for the 1 s approval to expire",
+        "execute -> denied (approval_expired)"
+      ],
+      "checks": [
+        {
+          "name": "planning and simulation wrote nothing to the provider",
+          "ok": true,
+          "detail": "0 write request(s)"
+        },
+        {
+          "name": "the plan is in the reviewer's inbox",
+          "ok": true,
+          "detail": "1 reviewable"
+        },
+        {
+          "name": "the decision wrote nothing to the provider",
+          "ok": true,
+          "detail": "0 write request(s)"
+        },
+        {
+          "name": "executing again has no second effect",
+          "ok": true,
+          "detail": "denied, 0 applied change(s)"
+        },
+        {
+          "name": "final state",
+          "ok": true,
+          "detail": "denied (approval_expired), expected denied"
+        },
+        {
+          "name": "provider applied changes",
+          "ok": true,
+          "detail": "0, expected 0"
+        },
+        {
+          "name": "provider running version",
+          "ok": true,
+          "detail": "1.4.2, expected 1.4.2"
+        },
+        {
+          "name": "provider health",
+          "ok": true,
+          "detail": "healthy, expected healthy"
+        },
+        {
+          "name": "refused because the approval expired",
+          "ok": true,
+          "detail": "approval_expired"
+        },
+        {
+          "name": "verified live outcomes counted",
+          "ok": true,
+          "detail": "0, expected 0"
+        },
+        {
+          "name": "the legacy plan-execute route refuses this plan",
+          "ok": true,
+          "detail": "HTTP 409 governed_plan"
+        },
+        {
+          "name": "evidence verifies offline against separately obtained keys",
+          "ok": true,
+          "detail": "7 record(s), signatures verified_with_trusted_keys, completeness not_established"
+        },
+        {
+          "name": "evidence holds no credential or private key",
+          "ok": true,
+          "detail": "checked for the provider token, the JWT secret, the key-encryption key and private key markers"
+        }
+      ],
+      "provider": {
+        "appliedChanges": 0,
+        "writeRequests": 0,
+        "version": "1.4.2",
+        "revision": 1,
+        "health": "healthy"
+      },
+      "outcomes": {
+        "tenantId": "acme-synthetic",
+        "byState": [
+          {
+            "mode": "live",
+            "state": "denied",
+            "count": 1
+          }
+        ],
+        "liveOperations": 1,
+        "simulatedOperations": 0,
+        "verifiedLiveOutcomes": 0,
+        "recoveredLiveOutcomes": 0,
+        "failedLiveOutcomes": 0,
+        "unknownOutcomes": 0,
+        "countedOutcomes": 0
+      },
+      "evidenceVerification": {
+        "ok": true,
+        "integrity": true,
+        "signatures": "verified_with_trusted_keys",
+        "records": 7,
+        "completeness": "not_established"
+      }
+    },
+    {
+      "scenario": "self-review",
+      "ok": true,
+      "finalState": "pending_review",
+      "reasonCode": null,
+      "steps": [
+        "riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review",
+        "plan sha256:e1d754cea0ae..., policy aegis.release rev 2026-12-22.1: AWAIT_APPROVAL (release-require-independent-approval)",
+        "  Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)",
+        "  Change version: 1.4.2 -> 1.5.0",
+        "  Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "  Change revision: 1 -> 2",
+        "  Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:17.885Z)",
+        "  Verify: version 1.5.0 is running and healthy within 1000 ms",
+        "  If unhealthy: restore 1.4.2",
+        "  Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted",
+        "  Recovery limitation: Runs only if nobody else has released to the service since this deploy",
+        "  Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0",
+        "  Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0",
+        "  Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:17.885Z",
+        "  Unchanged: configuration, data, other services and other environments"
+      ],
+      "checks": [
+        {
+          "name": "planning and simulation wrote nothing to the provider",
+          "ok": true,
+          "detail": "0 write request(s)"
+        },
+        {
+          "name": "the requester cannot approve their own plan",
+          "ok": true,
+          "detail": "HTTP 403 self_review"
+        },
+        {
+          "name": "an unapproved plan cannot be executed",
+          "ok": true,
+          "detail": "HTTP 409 approval_required"
+        },
+        {
+          "name": "final state",
+          "ok": true,
+          "detail": "pending_review, expected pending_review"
+        },
+        {
+          "name": "provider applied changes",
+          "ok": true,
+          "detail": "0, expected 0"
+        },
+        {
+          "name": "provider running version",
+          "ok": true,
+          "detail": "1.4.2, expected 1.4.2"
+        },
+        {
+          "name": "provider health",
+          "ok": true,
+          "detail": "healthy, expected healthy"
+        },
+        {
+          "name": "verified live outcomes counted",
+          "ok": true,
+          "detail": "0, expected 0"
+        },
+        {
+          "name": "the legacy plan-execute route refuses this plan",
+          "ok": true,
+          "detail": "HTTP 409 governed_plan"
+        },
+        {
+          "name": "evidence verifies offline against separately obtained keys",
+          "ok": true,
+          "detail": "6 record(s), signatures verified_with_trusted_keys, completeness not_established"
+        },
+        {
+          "name": "evidence holds no credential or private key",
+          "ok": true,
+          "detail": "checked for the provider token, the JWT secret, the key-encryption key and private key markers"
+        }
+      ],
+      "provider": {
+        "appliedChanges": 0,
+        "writeRequests": 0,
+        "version": "1.4.2",
+        "revision": 1,
+        "health": "healthy"
+      },
+      "outcomes": {
+        "tenantId": "acme-synthetic",
+        "byState": [
+          {
+            "mode": "live",
+            "state": "pending_review",
+            "count": 1
+          }
+        ],
+        "liveOperations": 1,
+        "simulatedOperations": 0,
+        "verifiedLiveOutcomes": 0,
+        "recoveredLiveOutcomes": 0,
+        "failedLiveOutcomes": 0,
+        "unknownOutcomes": 0,
+        "countedOutcomes": 0
+      },
+      "evidenceVerification": {
+        "ok": true,
+        "integrity": true,
+        "signatures": "verified_with_trusted_keys",
+        "records": 6,
+        "completeness": "not_established"
+      }
+    },
+    {
+      "scenario": "timeout-after-accept",
+      "ok": true,
+      "finalState": "verified",
+      "reasonCode": null,
+      "steps": [
+        "riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review",
+        "plan sha256:7387b2f2decf..., policy aegis.release rev 2026-12-22.1: AWAIT_APPROVAL (release-require-independent-approval)",
+        "  Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)",
+        "  Change version: 1.4.2 -> 1.5.0",
+        "  Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "  Change revision: 1 -> 2",
+        "  Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:19.570Z)",
+        "  Verify: version 1.5.0 is running and healthy within 1000 ms",
+        "  If unhealthy: restore 1.4.2",
+        "  Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted",
+        "  Recovery limitation: Runs only if nobody else has released to the service since this deploy",
+        "  Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0",
+        "  Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0",
+        "  Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:19.570Z",
+        "  Unchanged: configuration, data, other services and other environments",
+        "sam.reviewer approved the plan digest (approval expires 2026-12-22T11:04:19.595Z)",
+        "execute -> verified"
+      ],
+      "checks": [
+        {
+          "name": "planning and simulation wrote nothing to the provider",
+          "ok": true,
+          "detail": "0 write request(s)"
+        },
+        {
+          "name": "the plan is in the reviewer's inbox",
+          "ok": true,
+          "detail": "1 reviewable"
+        },
+        {
+          "name": "the decision wrote nothing to the provider",
+          "ok": true,
+          "detail": "0 write request(s)"
+        },
+        {
+          "name": "executing again has no second effect",
+          "ok": true,
+          "detail": "verified, 1 applied change(s)"
+        },
+        {
+          "name": "final state",
+          "ok": true,
+          "detail": "verified, expected verified"
+        },
+        {
+          "name": "provider applied changes",
+          "ok": true,
+          "detail": "1, expected 1"
+        },
+        {
+          "name": "provider running version",
+          "ok": true,
+          "detail": "1.5.0, expected 1.5.0"
+        },
+        {
+          "name": "provider health",
+          "ok": true,
+          "detail": "healthy, expected healthy"
+        },
+        {
+          "name": "one write request, reconciled rather than retried",
+          "ok": true,
+          "detail": "1 write request(s), receipt from reconciliation"
+        },
+        {
+          "name": "verified live outcomes counted",
+          "ok": true,
+          "detail": "1, expected 1"
+        },
+        {
+          "name": "the legacy plan-execute route refuses this plan",
+          "ok": true,
+          "detail": "HTTP 409 governed_plan"
+        },
+        {
+          "name": "evidence verifies offline against separately obtained keys",
+          "ok": true,
+          "detail": "12 record(s), signatures verified_with_trusted_keys, completeness not_established"
+        },
+        {
+          "name": "evidence holds no credential or private key",
+          "ok": true,
+          "detail": "checked for the provider token, the JWT secret, the key-encryption key and private key markers"
+        }
+      ],
+      "provider": {
+        "appliedChanges": 1,
+        "writeRequests": 1,
+        "version": "1.5.0",
+        "revision": 2,
+        "health": "healthy"
+      },
+      "outcomes": {
+        "tenantId": "acme-synthetic",
+        "byState": [
+          {
+            "mode": "live",
+            "state": "verified",
+            "count": 1
+          }
+        ],
+        "liveOperations": 1,
+        "simulatedOperations": 0,
+        "verifiedLiveOutcomes": 1,
+        "recoveredLiveOutcomes": 0,
+        "failedLiveOutcomes": 0,
+        "unknownOutcomes": 0,
+        "countedOutcomes": 1
+      },
+      "evidenceVerification": {
+        "ok": true,
+        "integrity": true,
+        "signatures": "verified_with_trusted_keys",
+        "records": 12,
+        "completeness": "not_established"
+      }
+    },
+    {
+      "scenario": "failed-health",
+      "ok": true,
+      "finalState": "recovered",
+      "reasonCode": null,
+      "steps": [
+        "riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review",
+        "plan sha256:75ec53f4d8c7..., policy aegis.release rev 2026-12-22.1: AWAIT_APPROVAL (release-require-independent-approval)",
+        "  Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)",
+        "  Change version: 1.4.2 -> 1.5.0",
+        "  Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "  Change revision: 1 -> 2",
+        "  Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-22T10:49:22.092Z)",
+        "  Verify: version 1.5.0 is running and healthy within 1000 ms",
+        "  If unhealthy: restore 1.4.2",
+        "  Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted",
+        "  Recovery limitation: Runs only if nobody else has released to the service since this deploy",
+        "  Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0",
+        "  Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0",
+        "  Policy aegis.release revision 2026-12-22.1; plan expires 2026-12-22T11:49:22.092Z",
+        "  Unchanged: configuration, data, other services and other environments",
+        "sam.reviewer approved the plan digest (approval expires 2026-12-22T11:04:22.114Z)",
+        "execute -> recovered"
+      ],
+      "checks": [
+        {
+          "name": "planning and simulation wrote nothing to the provider",
+          "ok": true,
+          "detail": "0 write request(s)"
+        },
+        {
+          "name": "the plan is in the reviewer's inbox",
+          "ok": true,
+          "detail": "1 reviewable"
+        },
+        {
+          "name": "the decision wrote nothing to the provider",
+          "ok": true,
+          "detail": "0 write request(s)"
+        },
+        {
+          "name": "executing again has no second effect",
+          "ok": true,
+          "detail": "recovered, 2 applied change(s)"
+        },
+        {
+          "name": "final state",
+          "ok": true,
+          "detail": "recovered, expected recovered"
+        },
+        {
+          "name": "provider applied changes",
+          "ok": true,
+          "detail": "2, expected 2"
+        },
+        {
+          "name": "provider running version",
+          "ok": true,
+          "detail": "1.4.2, expected 1.4.2"
+        },
+        {
+          "name": "provider health",
+          "ok": true,
+          "detail": "healthy, expected healthy"
+        },
+        {
+          "name": "previous release restored and read back healthy",
+          "ok": true,
+          "detail": "recovered, 1.4.2"
+        },
+        {
+          "name": "verified live outcomes counted",
+          "ok": true,
+          "detail": "0, expected 0"
+        },
+        {
+          "name": "the legacy plan-execute route refuses this plan",
+          "ok": true,
+          "detail": "HTTP 409 governed_plan"
+        },
+        {
+          "name": "evidence verifies offline against separately obtained keys",
+          "ok": true,
+          "detail": "13 record(s), signatures verified_with_trusted_keys, completeness not_established"
+        },
+        {
+          "name": "evidence holds no credential or private key",
+          "ok": true,
+          "detail": "checked for the provider token, the JWT secret, the key-encryption key and private key markers"
+        }
+      ],
+      "provider": {
+        "appliedChanges": 2,
+        "writeRequests": 2,
+        "version": "1.4.2",
+        "revision": 3,
+        "health": "healthy"
+      },
+      "outcomes": {
+        "tenantId": "acme-synthetic",
+        "byState": [
+          {
+            "mode": "live",
+            "state": "recovered",
+            "count": 1
+          }
+        ],
+        "liveOperations": 1,
+        "simulatedOperations": 0,
+        "verifiedLiveOutcomes": 0,
+        "recoveredLiveOutcomes": 1,
+        "failedLiveOutcomes": 0,
+        "unknownOutcomes": 0,
+        "countedOutcomes": 1
+      },
+      "evidenceVerification": {
+        "ok": true,
+        "integrity": true,
+        "signatures": "verified_with_trusted_keys",
+        "records": 13,
+        "completeness": "not_established"
+      }
+    }
+  ]
+}

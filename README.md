@@ -17,9 +17,10 @@ Transform natural language into safe, auditable, compensatable actions across an
 ```bash
 # Clone and install
 git clone https://github.com/ekuelkpodar/aegis-t2a.git && cd aegis-t2a
-npm install
+npm ci
 
-# Launch with setup wizard
+# Build, then launch with the setup wizard
+npm run build
 npm start
 # Open http://localhost:3000 → Complete 4-step wizard → Done!
 ```
@@ -38,11 +39,20 @@ docker compose up -d   # postgres, vault, identity service (http://localhost:800
 
 See [controlplane/README.md](./controlplane/README.md) for full documentation.
 
+### Governed release demonstration
+
+One approval-bound release, end to end, against a local fixture (synthetic data, loopback only; needs an `opa` binary on `PATH` or `AEGIS_OPA_BIN`):
+
+```bash
+npm run demo:governed-release -- --scenario all
+```
+
+It is off by default in the app and is local integration tested only. See [docs/enterprise/governed-release.md](./docs/enterprise/governed-release.md) and [docs/enterprise/STATUS.md](./docs/enterprise/STATUS.md).
+
 ### CLI Alternative
 
 ```bash
-npm run setup          # Interactive terminal wizard
-npm run dev            # Development mode with hot reload
+npm run dev            # Development mode with hot reload (no build step)
 npm run cli -- intent "List all S3 buckets" --execute
 ```
 
@@ -1081,14 +1091,13 @@ npm run dev
 npm test
 
 # Run security tests
-npm test -- --grep "security"
+npm test -- tests/security
 
 # Type checking
 npm run typecheck
 
-# Lint and format
+# Lint
 npm run lint
-npm run format
 
 # Build for production
 npm run build

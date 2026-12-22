@@ -1,0 +1,16 @@
+/**
+ * Governed releases (Enterprise M1).
+ */
+export * from './adapter.js';
+export * from './types.js';
+export { planDigest, describePlan } from './plan.js';
+export { redact, redactText, REDACTED } from './redact.js';
+export { GovernedReleaseService, RELEASE_POLICY_PATH, type Caller, type ReleaseServiceDeps } from './service.js';
+export {
+  exportReleaseEvidence, verifyReleaseEvidence, evidenceDigest,
+  type ReleaseEvidencePackage, type EvidenceVerification,
+} from './evidence.js';
+export {
+  upsertPrincipal, upsertTarget, getPrincipal, setPrincipalStatus, findTargets,
+  type GovernedPrincipal, type ReleaseTarget, type OutcomeCounts,
+} from './store.js';
