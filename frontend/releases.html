@@ -5,103 +5,174 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Governed releases | AEGIS-T2A</title>
     <link rel="stylesheet" href="css/fonts.css">
+    <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
     <link rel="stylesheet" href="css/releases.css">
 </head>
 <body>
     <a class="skip-link" href="#main">Skip to content</a>
-    <header class="top">
-        <div class="brand"><a href="index.html">AEGIS-T2A</a><span>Governed releases</span></div>
-        <nav aria-label="Release views">
-            <a href="#operations" data-view="operations">Operations</a>
-            <a href="#inbox" data-view="inbox">Approval inbox <span id="inbox-count" class="count" hidden></span></a>
-        </nav>
-        <div class="who">
-            <span id="who-label">Not signed in</span>
-            <button type="button" id="sign-out" class="quiet" hidden>Forget token</button>
-        </div>
-    </header>
-
-    <p id="status" class="status" role="status" aria-live="polite"></p>
-
-    <main id="main" tabindex="-1">
-        <section id="view-token" hidden aria-labelledby="token-title">
-            <h1 id="token-title">Sign in with an API token</h1>
-            <p>Paste a bearer token for this AEGIS server. It is kept in this browser tab only and is sent only to this server.</p>
-            <form id="token-form">
-                <label for="token-input">API token</label>
-                <input id="token-input" type="password" autocomplete="off" spellcheck="false" required>
-                <button type="submit">Use token</button>
-            </form>
-        </section>
-
-        <section id="view-operations" hidden aria-labelledby="operations-title">
-            <div class="head">
-                <h1 id="operations-title">Operations</h1>
-                <div class="filters">
-                    <label for="state-filter">Show</label>
-                    <select id="state-filter">
-                        <option value="">All states</option>
-                        <option value="pending_review">Waiting for review</option>
-                        <option value="approved">Approved, not run</option>
-                        <option value="running,verifying,reconciling,recovering">In progress</option>
-                        <option value="uncertain,manual_review">Needs attention</option>
-                        <option value="verified">Verified</option>
-                        <option value="recovered">Recovered</option>
-                        <option value="failed,denied">Failed or denied</option>
-                        <option value="simulated">Simulations</option>
-                    </select>
-                    <button type="button" id="refresh" class="quiet">Refresh</button>
+    <div class="shell">
+        <aside class="side" id="side">
+            <a class="brand" href="index.html"><i class="fas fa-shield-halved" aria-hidden="true"></i><span>AEGIS-T2A</span></a>
+            <nav aria-label="Main">
+                <p class="nav-label">Workspace</p>
+                <a href="index.html"><i class="fas fa-home" aria-hidden="true"></i><span>Dashboard</span></a>
+                <a href="index.html#settings"><i class="fas fa-cog" aria-hidden="true"></i><span>Settings</span></a>
+                <p class="nav-label">Governed releases</p>
+                <a href="#operations" data-view="operations"><i class="fas fa-rocket" aria-hidden="true"></i><span>Operations</span></a>
+                <a href="#inbox" data-view="inbox"><i class="fas fa-inbox" aria-hidden="true"></i><span>Approval inbox</span><span id="inbox-count" class="count" hidden></span></a>
+            </nav>
+            <div class="who">
+                <span class="avatar" id="who-avatar" aria-hidden="true">?</span>
+                <div class="who-text">
+                    <span id="who-label">Not signed in</span>
+                    <span id="who-roles" class="roles"></span>
                 </div>
+                <button type="button" id="sign-out" class="icon quiet" hidden aria-label="Sign out and forget the token" title="Sign out"><i class="fas fa-right-from-bracket" aria-hidden="true"></i></button>
             </div>
-            <dl id="outcomes" class="outcomes" aria-label="Outcome counts for your tenant"></dl>
-            <div class="table-wrap">
-                <table>
-                    <caption class="sr-only">Release operations in your tenant, newest first</caption>
-                    <thead><tr><th scope="col">State</th><th scope="col">Service</th><th scope="col">Change</th><th scope="col">Requested by</th><th scope="col">Updated</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
-                    <tbody id="operations-body"></tbody>
-                </table>
-            </div>
-            <p id="operations-empty" class="empty" hidden></p>
-        </section>
+        </aside>
 
-        <section id="view-inbox" hidden aria-labelledby="inbox-title">
-            <h1 id="inbox-title">Approval inbox</h1>
-            <p class="lede">Plans waiting for a decision from someone other than the requester. A decision applies to the exact plan digest shown.</p>
-            <div id="inbox-list"></div>
-            <p id="inbox-empty" class="empty" hidden></p>
-        </section>
+        <div class="content">
+            <header class="bar">
+                <button type="button" id="menu" class="icon quiet menu" aria-label="Open navigation" aria-controls="side" aria-expanded="false"><i class="fas fa-bars" aria-hidden="true"></i></button>
+                <span class="bar-title">Governed releases</span>
+                <span id="busy" class="busy" hidden><i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i> Loading</span>
+                <p id="status" class="status" role="status" aria-live="polite"></p>
+            </header>
 
-        <section id="view-detail" hidden aria-labelledby="detail-title">
-            <p><a href="#operations">&larr; All operations</a></p>
-            <div class="head">
-                <h1 id="detail-title">Release</h1>
-                <span id="detail-state" class="state"></span>
-            </div>
-            <p id="detail-reason" class="reason" hidden></p>
-            <p id="detail-fixture" class="note" hidden></p>
-            <div id="detail-actions" class="actions"></div>
-            <div class="grid">
-                <article aria-labelledby="h-plan"><h2 id="h-plan">Plan</h2><ul id="detail-diff" class="diff"></ul><dl id="detail-plan"></dl></article>
-                <article aria-labelledby="h-sim"><h2 id="h-sim">Simulation</h2><dl id="detail-sim"></dl><h3>Not known</h3><ul id="detail-unknowns"></ul><h3>Dependencies</h3><ul id="detail-deps"></ul></article>
-                <article aria-labelledby="h-decision"><h2 id="h-decision">Policy and review</h2><dl id="detail-decision"></dl></article>
-                <article aria-labelledby="h-result"><h2 id="h-result">Result</h2><dl id="detail-result"></dl><ul id="detail-next" class="next"></ul></article>
-            </div>
-            <article aria-labelledby="h-timeline">
-                <div class="head"><h2 id="h-timeline">Timeline</h2><button type="button" id="download-evidence" class="quiet">Download evidence (JSON)</button></div>
-                <ol id="detail-timeline" class="timeline"></ol>
-            </article>
-        </section>
-    </main>
+            <main id="main" tabindex="-1">
+
+                <section id="view-token" class="signin" hidden aria-labelledby="token-title">
+                    <div class="signin-card">
+                        <i class="fas fa-shield-halved signin-mark" aria-hidden="true"></i>
+                        <h1 id="token-title">Sign in to governed releases</h1>
+                        <p class="lede">Paste an API token for this AEGIS server. Your role and tenant come from the token and the server's registry.</p>
+                        <form id="token-form">
+                            <label for="token-input">API token</label>
+                            <div class="field-row">
+                                <input id="token-input" type="password" autocomplete="off" spellcheck="false" required placeholder="eyJ…">
+                                <button type="button" id="token-show" class="quiet" aria-pressed="false">Show</button>
+                            </div>
+                            <button type="submit" class="wide">Sign in</button>
+                        </form>
+                        <ul class="assurances">
+                            <li><i class="fas fa-lock" aria-hidden="true"></i><span>Kept in this browser tab only and cleared when you close it.</span></li>
+                            <li><i class="fas fa-server" aria-hidden="true"></i><span>Sent only to this server, never anywhere else.</span></li>
+                            <li><i class="fas fa-terminal" aria-hidden="true"></i><span>On a development machine, create one with <code>npm run cli -- token issue --sub &lt;you&gt; --role operator</code>.</span></li>
+                        </ul>
+                    </div>
+                </section>
+
+                <section id="view-operations" hidden aria-labelledby="operations-title">
+                    <div class="head">
+                        <div>
+                            <h1 id="operations-title">Operations</h1>
+                            <p class="lede">Every release requested in your tenant, newest first.</p>
+                        </div>
+                        <button type="button" id="refresh" class="quiet"><i class="fas fa-rotate" aria-hidden="true"></i> Refresh</button>
+                    </div>
+                    <dl id="outcomes" class="outcomes" aria-label="Outcome counts for your tenant"></dl>
+                    <div class="toolbar">
+                        <div id="state-filter" class="segments" role="group" aria-label="Filter by state"></div>
+                        <div class="search">
+                            <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                            <label for="search" class="sr-only">Search services, versions and people</label>
+                            <input id="search" type="search" placeholder="Search service, version or person" autocomplete="off">
+                        </div>
+                    </div>
+                    <div class="table-wrap">
+                        <table>
+                            <caption class="sr-only">Release operations in your tenant, newest first</caption>
+                            <thead><tr><th scope="col">Service</th><th scope="col">Change</th><th scope="col">State</th><th scope="col">Requested by</th><th scope="col">Updated</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+                            <tbody id="operations-body"></tbody>
+                        </table>
+                    </div>
+                    <div id="operations-empty" class="empty" hidden>
+                        <i class="fas fa-rocket" aria-hidden="true"></i>
+                        <p id="operations-empty-text"></p>
+                        <code id="operations-empty-hint" hidden>aegis release request --service &lt;name&gt; --environment staging --artifact-version &lt;v&gt; --artifact-digest &lt;sha256:…&gt; --agent &lt;id&gt; --idempotency-key &lt;key&gt;</code>
+                    </div>
+                </section>
+
+                <section id="view-inbox" hidden aria-labelledby="inbox-title">
+                    <div class="head">
+                        <div>
+                            <h1 id="inbox-title">Approval inbox</h1>
+                            <p class="lede">Plans waiting for a decision from someone other than the requester. Your decision applies only to the exact plan shown.</p>
+                        </div>
+                    </div>
+                    <div id="inbox-list" class="inbox"></div>
+                    <div id="inbox-empty" class="empty" hidden>
+                        <i class="fas fa-circle-check" aria-hidden="true"></i>
+                        <p id="inbox-empty-text"></p>
+                    </div>
+                </section>
+
+                <section id="view-detail" hidden aria-labelledby="detail-title">
+                    <nav class="crumbs" aria-label="Breadcrumb"><a href="#operations">Operations</a><i class="fas fa-chevron-right" aria-hidden="true"></i><span id="detail-crumb">Release</span></nav>
+                    <div class="head detail-head">
+                        <div>
+                            <h1 id="detail-title">Release</h1>
+                            <p id="detail-sub" class="lede"></p>
+                        </div>
+                        <div class="head-right">
+                            <span id="detail-state" class="state"></span>
+                            <div id="detail-actions" class="actions"></div>
+                        </div>
+                    </div>
+                    <ol id="detail-steps" class="steps" aria-label="Progress"></ol>
+                    <p id="detail-reason" class="callout" hidden></p>
+                    <ul id="detail-next" class="callout next" hidden></ul>
+                    <p id="detail-fixture" class="note" hidden></p>
+                    <div class="grid">
+                        <article aria-labelledby="h-plan">
+                            <h2 id="h-plan"><i class="fas fa-file-signature" aria-hidden="true"></i> Plan</h2>
+                            <table class="changes"><caption class="sr-only">What this release changes</caption>
+                                <thead><tr><th scope="col">Field</th><th scope="col">Now</th><th scope="col">After</th></tr></thead>
+                                <tbody id="detail-effects"></tbody>
+                            </table>
+                            <dl id="detail-plan"></dl>
+                            <details><summary>Full plan text, as reviewed</summary><ul id="detail-diff" class="diff"></ul></details>
+                        </article>
+                        <article aria-labelledby="h-sim">
+                            <h2 id="h-sim"><i class="fas fa-flask" aria-hidden="true"></i> Simulation</h2>
+                            <dl id="detail-sim"></dl>
+                            <h3>Not known</h3><ul id="detail-unknowns" class="unknowns"></ul>
+                            <h3>Dependencies</h3><ul id="detail-deps" class="deps"></ul>
+                        </article>
+                        <article aria-labelledby="h-decision">
+                            <h2 id="h-decision"><i class="fas fa-scale-balanced" aria-hidden="true"></i> Policy and review</h2>
+                            <dl id="detail-decision"></dl>
+                        </article>
+                        <article aria-labelledby="h-result">
+                            <h2 id="h-result"><i class="fas fa-clipboard-check" aria-hidden="true"></i> Result</h2>
+                            <dl id="detail-result"></dl>
+                        </article>
+                    </div>
+                    <article aria-labelledby="h-timeline" class="timeline-card">
+                        <div class="head">
+                            <div>
+                                <h2 id="h-timeline"><i class="fas fa-timeline" aria-hidden="true"></i> Timeline</h2>
+                                <p class="lede small">Each record is hash-linked to the one before it and signed.</p>
+                            </div>
+                            <button type="button" id="download-evidence" class="quiet"><i class="fas fa-download" aria-hidden="true"></i> Download evidence (JSON)</button>
+                        </div>
+                        <ol id="detail-timeline" class="timeline"></ol>
+                    </article>
+                </section>
+            </main>
+        </div>
+    </div>
 
     <dialog id="decision-dialog" aria-labelledby="decision-title">
         <form method="dialog" id="decision-form">
             <h2 id="decision-title">Decision</h2>
             <p id="decision-summary"></p>
-            <p class="mono" id="decision-digest"></p>
-            <label for="decision-reason">Reason (optional, recorded)</label>
+            <p class="digest-label">Plan digest</p>
+            <p class="mono digest-box" id="decision-digest"></p>
+            <label for="decision-reason">Reason (optional, recorded with your decision)</label>
             <textarea id="decision-reason" maxlength="500" rows="3"></textarea>
             <p id="decision-error" class="error" role="alert" hidden></p>
-            <div class="actions">
+            <div class="actions end">
                 <button type="button" id="decision-cancel" class="quiet">Cancel</button>
                 <button type="submit" id="decision-confirm">Confirm</button>
             </div>
