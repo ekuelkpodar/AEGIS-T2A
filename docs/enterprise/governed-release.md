@@ -170,8 +170,14 @@ npm run cli -- release evidence <operationId> --out evidence.json
 
 The CLI is a client of the API and holds no authority of its own. The web
 console is at `/releases.html` (linked as *Releases* in the sidebar):
-operations list with outcome counts, release detail with the plan diff,
-simulation, review, result and timeline, and the approval inbox.
+it shares the main console's sidebar and palette. The operations list has
+outcome tiles, state filters with counts and a search box; release detail
+shows five progress steps (requested, planned and simulated, review, sent to
+provider, verified), a now/after table of what changes, the simulation,
+review, result and a signed timeline; the approval inbox shows each plan with
+its expiry. A release that is still running refreshes itself every three
+seconds. Icons come from the bundled Font Awesome files; nothing is loaded
+from another origin.
 
 ## Evidence verification
 

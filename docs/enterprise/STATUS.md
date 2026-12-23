@@ -61,6 +61,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After M0 | 55 | 710 | 0 | 2 |
 | After M1 | 62 | 799 | 0 | 2 |
 | After M2 slice 1 | 63 | 812 | 0 | 2 |
+| After console redesign | 63 | 814 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -125,7 +126,7 @@ change it; the governed release path does not use it.
 - Registry events are per tenant and are not yet part of an exportable evidence package (M5).
 - Roles (`operator`, `approver`, `admin`) come from the token; the registry does not yet hold them.
 - Evidence completeness (truncation at the end) is not established (M5).
-- The console was checked by driving it in headless Chromium at 390 px and 1280 px; there is no automated browser test and no formal accessibility audit.
+- The console (redesigned 2026-12-23) was checked by driving it in headless Chromium at 390 px and 1440 px: no console errors, no horizontal overflow. There is no automated browser test and no formal accessibility audit. The main console (`index.html`) had three layout bugs fixed but was not redesigned; `frontend/js/app.js` is not loaded by any page.
 - The legacy execution path and its weaknesses listed above remain.
 
 ## Open questions (none block the next action)
