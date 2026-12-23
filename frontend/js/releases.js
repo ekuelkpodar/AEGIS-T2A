@@ -14,12 +14,31 @@
   var views = ['token', 'operations', 'inbox', 'detail'];
   var current = null; // the operation shown in the detail view
   var pendingDecision = null;
+  var filter = '';
+  var inFlight = 0;
+  var pollTimer = null;
+
+  var LIVE = ['running', 'reconciling', 'verifying', 'recovering'];
+  var FILTERS = [
+    ['', 'All'], ['pending_review', 'Needs review'], ['approved', 'Ready to run'],
+    ['running,verifying,reconciling,recovering', 'In progress'], ['uncertain,manual_review', 'Needs attention'],
+    ['verified,recovered', 'Completed'], ['failed,denied,canceled', 'Failed or denied'], ['simulated', 'Simulations']
+  ];
+  var TONE_ICON = { ok: 'fa-check', bad: 'fa-xmark', warn: 'fa-exclamation', info: 'fa-circle' };
+  var EVENT_TONE = {
+    approval_granted: 'ok', pre_dispatch_checks_passed: 'ok', provider_accepted: 'ok', reconciled_applied: 'ok',
+    verification_passed: 'ok', recovery_verified: 'ok', recovery_accepted: 'ok',
+    request_denied: 'bad', approval_rejected: 'bad', approval_refused: 'bad', plan_expired: 'bad', dispatch_blocked: 'bad',
+    provider_refused: 'bad', verification_failed: 'bad', release_failed: 'bad', escalated_to_manual_review: 'bad',
+    outcome_unknown: 'warn', reconciliation_unavailable: 'warn', verification_unavailable: 'warn', dispatch_deferred: 'warn',
+    dispatch_not_sent: 'warn', reconciled_not_applied: 'warn', recovery_intent: 'warn'
+  };
 
   var STATE = {
     pending_review: ['Waiting for review', 'warn'], approved: ['Approved, not run', 'info'], denied: ['Denied', 'bad'],
     simulated: ['Simulation only', 'info'], running: ['Running', 'info'], uncertain: ['Outcome unknown', 'warn'],
     reconciling: ['Reconciling', 'info'], verifying: ['Verifying', 'info'], verified: ['Verified', 'ok'],
-    failed: ['Failed', 'bad'], recovering: ['Restoring previous release', 'warn'], recovered: ['Recovered (previous release restored)', 'warn'],
+    failed: ['Failed', 'bad'], recovering: ['Restoring', 'warn'], recovered: ['Recovered', 'warn'],
     manual_review: ['Needs a person', 'bad'], canceled: ['Canceled', 'bad']
   };
   var EVENT = {
@@ -52,7 +71,10 @@
     el.className = isError ? 'status error' : 'status';
   }
 
+  function busy(delta) { inFlight += delta; $('busy').hidden = inFlight <= 0; }
+
   function api(method, path, body) {
+    busy(1);
     return fetch('/api/v1' + path, {
       method: method,
       headers: { 'Authorization': 'Bearer ' + token(), 'Content-Type': 'application/json' },
@@ -68,7 +90,7 @@
         }
         return json;
       });
-    });
+    }).then(function (v) { busy(-1); return v; }, function (e) { busy(-1); throw e; });
   }
 
   function explain(err) {
@@ -90,23 +112,69 @@
     dl.appendChild(el('dt', term));
     dl.appendChild(el('dd', value));
   }
+  function icon(name) { var i = el('i', null, 'fas ' + name); i.setAttribute('aria-hidden', 'true'); return i; }
+  function pairNode(dl, term, node) { dl.appendChild(el('dt', term)); var dd = el('dd'); dd.appendChild(node); dl.appendChild(dd); return dd; }
   function stateBadge(node, op) {
     var s = STATE[op.state] || [op.state, 'info'];
     node.textContent = s[0];
-    node.className = 'state ' + s[1];
+    node.className = 'state ' + s[1] + (LIVE.indexOf(op.state) !== -1 ? ' live' : '');
     return node;
   }
   function when(iso) { var d = new Date(iso); return isNaN(d) ? String(iso) : d.toLocaleString(); }
+  /** "5 min ago" / "in 12 min", falling back to the date after a week. */
+  function relative(iso) {
+    var d = new Date(iso); if (isNaN(d)) return String(iso);
+    var s = Math.round((d.getTime() - Date.now()) / 1000), a = Math.abs(s);
+    if (a < 45) return s <= 0 ? 'just now' : 'in a moment';
+    var text = a < 3600 ? Math.round(a / 60) + ' min' : a < 86400 ? Math.round(a / 3600) + ' h' : a < 604800 ? Math.round(a / 86400) + ' d' : null;
+    if (text === null) return d.toLocaleDateString();
+    return s < 0 ? text + ' ago' : 'in ' + text;
+  }
+  function timeNode(iso, absolute) {
+    var t = el('time', absolute ? when(iso) : relative(iso)); t.dateTime = iso; t.title = when(iso); return t;
+  }
   function change(op) { return op.plan.preconditions.currentVersion + ' \u2192 ' + op.plan.artifact.version; }
+  function versionNode(op) {
+    var v = el('span', null, 'ver');
+    v.appendChild(el('span', op.plan.preconditions.currentVersion, 'from'));
+    v.appendChild(el('span', '\u2192', 'arrow'));
+    v.appendChild(el('span', op.plan.artifact.version, 'to'));
+    v.setAttribute('aria-label', 'from ' + op.plan.preconditions.currentVersion + ' to ' + op.plan.artifact.version);
+    return v;
+  }
+  function envNode(op) { return el('span', op.plan.target.environment, 'env ' + op.plan.target.environment); }
+  function shorten(value) { var v = String(value); return v.length > 30 ? v.slice(0, 15) + '\u2026' + v.slice(-6) : v; }
+  function copyButton(text, what) {
+    var b = el('button', null, 'copy'); b.type = 'button'; b.appendChild(icon('fa-copy'));
+    b.setAttribute('aria-label', 'Copy ' + what); b.title = 'Copy ' + what;
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (!navigator.clipboard) { status('Copying is not available here; select the text instead.', true); return; }
+      navigator.clipboard.writeText(text).then(function () { status('Copied ' + what + '.'); },
+        function () { status('The browser did not allow copying; select the text instead.', true); });
+    });
+    return b;
+  }
+  function copyable(text, what, short) {
+    var wrap = el('span'); var code = el('span', short ? shorten(text) : text, 'mono'); if (short) code.title = text;
+    wrap.appendChild(code); wrap.appendChild(copyButton(text, what)); return wrap;
+  }
+  function age(hours) { return hours < 1 ? 'less than an hour ago' : hours < 48 ? Math.round(hours) + ' h ago' : Math.round(hours / 24) + ' days ago'; }
+  function stopPolling() { if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; } }
 
   function show(view) {
     views.forEach(function (v) { $('view-' + v).hidden = v !== view; });
-    document.querySelectorAll('nav a').forEach(function (a) {
+    document.querySelectorAll('.side nav a').forEach(function (a) {
       if (a.getAttribute('data-view') === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     var who = subject();
-    $('who-label').textContent = who.sub ? 'Signed in as ' + who.sub + (who.roles.length ? ' (' + who.roles.join(', ') + ')' : '') : 'Not signed in';
+    $('who-label').textContent = who.sub || 'Not signed in';
+    $('who-label').title = who.sub ? 'Signed in as ' + who.sub : '';
+    $('who-roles').textContent = who.roles.join(', ');
+    $('who-avatar').textContent = who.sub ? who.sub.replace(/[^A-Za-z0-9]/g, '').slice(0, 2) || '?' : '?';
     $('sign-out').hidden = !token();
+    $('side').classList.remove('open'); $('menu').setAttribute('aria-expanded', 'false');
+    document.title = ({ operations: 'Operations', inbox: 'Approval inbox', detail: 'Release', token: 'Sign in' })[view] + ' | AEGIS-T2A';
   }
 
   // ---- Operations list ------------------------------------------------------
@@ -115,40 +183,75 @@
       .reduce(function (n, r) { return n + r.count; }, 0);
   }
 
+  function countFor(outcomes, states) {
+    return outcomes.byState.filter(function (r) { return states === '' || states.split(',').indexOf(r.state) !== -1; })
+      .reduce(function (n, r) { return n + r.count; }, 0);
+  }
+
+  function renderFilters(outcomes) {
+    var group = clear($('state-filter'));
+    FILTERS.forEach(function (f) {
+      var b = el('button', f[1]); b.type = 'button';
+      b.setAttribute('aria-pressed', String(f[0] === filter));
+      if (outcomes) b.appendChild(el('span', countFor(outcomes, f[0]), 'n'));
+      b.addEventListener('click', function () { filter = f[0]; loadOperations(); });
+      group.appendChild(b);
+    });
+  }
+
+  function applySearch() {
+    var q = $('search').value.trim().toLowerCase(), shown = 0, rows = $('operations-body').children;
+    for (var i = 0; i < rows.length; i++) {
+      var match = q === '' || rows[i].getAttribute('data-text').indexOf(q) !== -1;
+      rows[i].hidden = !match; if (match) shown++;
+    }
+    var empty = $('operations-empty'), none = shown === 0;
+    empty.hidden = !none;
+    document.querySelector('#view-operations .table-wrap').hidden = none;
+    $('operations-empty-hint').hidden = !(none && rows.length === 0 && filter === '');
+    $('operations-empty-text').textContent = rows.length > 0 ? 'No operation matches your search.'
+      : filter ? 'Nothing is in this state right now.' : 'No releases have been requested yet. Request the first one from the command line:';
+    return shown;
+  }
+
   function loadOperations() {
     show('operations');
-    status('Loading operations\u2026');
-    var filter = $('state-filter').value;
     return Promise.all([
       api('GET', '/operations' + (filter ? '?state=' + encodeURIComponent(filter) : '')),
       api('GET', '/operations/outcomes')
     ]).then(function (results) {
       var ops = results[0].operations, o = results[1].outcomes;
+      renderFilters(o);
       var body = clear($('operations-body'));
       ops.forEach(function (op) {
-        var tr = document.createElement('tr');
-        var st = el('td'); st.appendChild(stateBadge(el('span'), op));
-        if (op.mode === 'simulated') st.appendChild(el('div', 'no writes', 'more'));
-        tr.appendChild(st);
-        tr.appendChild(el('td', op.plan.target.service + ' / ' + op.plan.target.environment));
-        tr.appendChild(el('td', change(op)));
-        tr.appendChild(el('td', op.requesterId + ' via ' + op.agentId));
-        tr.appendChild(el('td', when(op.updatedAt)));
-        var open = el('td'); var a = el('a', 'Open'); a.href = '#operation/' + encodeURIComponent(op.operationId);
+        var tr = document.createElement('tr'), href = '#operation/' + encodeURIComponent(op.operationId);
+        tr.setAttribute('data-text', [op.plan.target.service, op.plan.target.environment, op.plan.project, change(op), op.requesterId, op.agentId,
+          (STATE[op.state] || [op.state])[0]].join(' ').toLowerCase());
+        var svc = el('td'); var a = el('a', op.plan.target.service); a.href = href;
         a.setAttribute('aria-label', 'Open release of ' + op.plan.target.service + ' ' + change(op));
-        open.appendChild(a); tr.appendChild(open);
+        svc.appendChild(a); svc.appendChild(envNode(op)); svc.appendChild(el('span', op.plan.project, 'sub'));
+        tr.appendChild(svc);
+        var ch = el('td'); ch.appendChild(versionNode(op)); tr.appendChild(ch);
+        var st = el('td'); st.appendChild(stateBadge(el('span'), op));
+        if (op.mode === 'simulated') st.appendChild(el('span', 'no writes', 'sub'));
+        tr.appendChild(st);
+        var by = el('td', op.requesterId); by.appendChild(el('span', 'via ' + op.agentId, 'sub')); tr.appendChild(by);
+        var up = el('td'); up.appendChild(timeNode(op.updatedAt)); tr.appendChild(up);
+        var chev = el('td', null, 'chev'); chev.appendChild(icon('fa-chevron-right')); tr.appendChild(chev);
+        tr.addEventListener('click', function (e) { if (!e.target.closest('a, button')) window.location.hash = href; });
         body.appendChild(tr);
       });
-      var empty = $('operations-empty');
-      empty.hidden = ops.length > 0;
-      empty.textContent = filter ? 'No operations in this state.' : 'No operations yet. Request a release with the API or `aegis release request`.';
       var dl = clear($('outcomes'));
-      [['Verified', o.verifiedLiveOutcomes], ['Recovered', o.recoveredLiveOutcomes], ['Failed', o.failedLiveOutcomes],
-        ['Needs a person', liveCount(o, 'manual_review')], ['Outcome unknown', o.unknownOutcomes], ['Simulations (not counted)', o.simulatedOperations]
+      [['Verified', o.verifiedLiveOutcomes, 'ok', 'fa-circle-check'], ['Recovered', o.recoveredLiveOutcomes, 'warn', 'fa-rotate-left'],
+        ['Failed', o.failedLiveOutcomes, 'bad', 'fa-circle-xmark'], ['Needs a person', liveCount(o, 'manual_review'), 'bad', 'fa-user-clock'],
+        ['Outcome unknown', o.unknownOutcomes, 'warn', 'fa-circle-question'], ['Simulations (not counted)', o.simulatedOperations, 'info', 'fa-flask']
       ].forEach(function (row) {
-        var box = el('div'); box.appendChild(el('dt', row[0])); box.appendChild(el('dd', row[1] === undefined ? '\u2013' : row[1])); dl.appendChild(box);
+        var box = el('div', null, 'tone-' + row[2] + (row[1] ? '' : ' zero'));
+        var ic = el('span', null, 'tile-icon'); ic.appendChild(icon(row[3])); box.appendChild(ic);
+        box.appendChild(el('dt', row[0])); box.appendChild(el('dd', row[1] === undefined ? '\u2013' : row[1])); dl.appendChild(box);
       });
-      status(ops.length + ' operation' + (ops.length === 1 ? '' : 's') + ' shown.');
+      var shown = applySearch();
+      status(shown + ' operation' + (shown === 1 ? '' : 's') + ' shown.');
     }).catch(function (err) { status(explain(err), true); if (err.status === 401) askToken(); });
   }
 
@@ -168,21 +271,24 @@
     show('inbox');
     var list = clear($('inbox-list')), empty = $('inbox-empty');
     if (!can('approver')) {
-      empty.hidden = false; empty.textContent = 'Your token does not carry the approver role, so you cannot review plans.';
+      empty.hidden = false; $('inbox-empty-text').textContent = 'Your token does not carry the approver role, so you cannot review plans.';
       status(''); return Promise.resolve();
     }
-    status('Loading inbox\u2026');
     return api('GET', '/approvals/inbox').then(function (r) {
       r.reviewable.forEach(function (op) {
         var card = el('div', null, 'card');
-        card.appendChild(el('h2', op.plan.target.service + ' / ' + op.plan.target.environment + ': ' + change(op)));
+        var head = el('div', null, 'card-head');
+        var h = el('h2', op.plan.target.service); h.appendChild(envNode(op)); h.appendChild(versionNode(op)); head.appendChild(h);
+        var left = (new Date(op.plan.expiresAt).getTime() - Date.now()) / 60000;
+        var exp = el('span', null, 'expires' + (left < 10 ? ' soon' : '')); exp.appendChild(icon('fa-clock'));
+        exp.appendChild(document.createTextNode(' Plan expires ' + relative(op.plan.expiresAt))); exp.title = when(op.plan.expiresAt);
+        head.appendChild(exp); card.appendChild(head);
         var dl = el('dl');
         pair(dl, 'Requested by', op.requesterId + ' via agent ' + op.agentId);
         pair(dl, 'Why review', op.simulation.reviewRequired.reason);
         pair(dl, 'If unhealthy', op.plan.recovery.authorized ? 'Restore ' + op.plan.recovery.restoreArtifact.version : 'No automatic restore');
         pair(dl, 'Not known', op.simulation.unknowns.join('; '));
-        pair(dl, 'Plan expires', when(op.plan.expiresAt));
-        pair(dl, 'Plan digest', op.planDigest);
+        pairNode(dl, 'Plan digest', copyable(op.planDigest, 'plan digest', true));
         card.appendChild(dl);
         var actions = el('div', null, 'actions');
         var open = el('a', 'Read the full plan'); open.href = '#operation/' + encodeURIComponent(op.operationId);
@@ -199,15 +305,16 @@
         list.appendChild(card);
       });
       empty.hidden = r.reviewable.length + r.ownRequests.length > 0;
-      empty.textContent = 'Nothing is waiting for your review.';
+      $('inbox-empty-text').textContent = 'You are all caught up. Nothing is waiting for your review.';
       $('inbox-count').hidden = r.reviewable.length === 0; $('inbox-count').textContent = r.reviewable.length;
       status(r.reviewable.length + ' plan' + (r.reviewable.length === 1 ? '' : 's') + ' waiting for your decision.');
     }).catch(function (err) { status(explain(err), true); if (err.status === 401) askToken(); });
   }
 
   function decisionButton(op, decision) {
-    var b = el('button', decision === 'approved' ? 'Approve\u2026' : 'Reject\u2026', decision === 'approved' ? '' : 'danger');
-    b.type = 'button';
+    var b = el('button', null, decision === 'approved' ? '' : 'danger');
+    b.type = 'button'; b.appendChild(icon(decision === 'approved' ? 'fa-check' : 'fa-xmark'));
+    b.appendChild(document.createTextNode(decision === 'approved' ? 'Approve\u2026' : 'Reject\u2026'));
     b.addEventListener('click', function () { openDecision(op, decision, b); });
     return b;
   }
@@ -244,31 +351,99 @@
   }
 
   // ---- Release detail -------------------------------------------------------
-  function loadDetail(id) {
+  /** Five steps, each done, current, bad, warn or todo, worked out from the state the server reports. */
+  function stepsFor(op) {
+    var s = ['done', 'done', 'todo', 'todo', 'todo'];
+    var hint = ['by ' + op.requesterId, op.policy.outcome === 'DENY' ? 'Policy refused it' : 'No provider writes', '', '', ''];
+    var sent = !!(op.receipt || op.verification);
+    var reviewed = function () { s[2] = 'done'; hint[2] = op.approval ? 'Approved by ' + op.approval.reviewerId : 'Not required'; };
+    switch (op.state) {
+      case 'pending_review': s[2] = 'current'; hint[2] = 'Waiting for a reviewer'; break;
+      case 'simulated': hint[1] = 'Simulation only'; hint[2] = 'Not applicable'; break;
+      case 'canceled': s[2] = 'bad'; hint[2] = 'Canceled'; break;
+      case 'denied':
+        if (!op.approval) { if (op.policy.outcome === 'DENY') s[1] = 'bad'; else { s[2] = 'bad'; hint[2] = 'Not approved in time'; } }
+        else if (op.approval.decision === 'rejected') { s[2] = 'bad'; hint[2] = 'Rejected by ' + op.approval.reviewerId; }
+        else { reviewed(); s[3] = 'bad'; hint[3] = 'Stopped before sending'; }
+        break;
+      case 'approved': reviewed(); s[3] = 'current'; hint[3] = 'Ready to run'; break;
+      case 'running': case 'reconciling': reviewed(); s[3] = 'current'; hint[3] = op.state === 'running' ? 'Sending' : 'Asking the provider'; break;
+      case 'uncertain': reviewed(); s[3] = 'warn'; hint[3] = 'Outcome unknown'; break;
+      case 'verifying': reviewed(); s[3] = 'done'; s[4] = 'current'; hint[4] = 'Checking health'; break;
+      case 'verified': reviewed(); s[3] = 'done'; s[4] = 'done'; hint[4] = 'Healthy'; break;
+      case 'recovering': case 'recovered': reviewed(); s[3] = 'done'; s[4] = 'warn'; hint[4] = op.state === 'recovered' ? 'Previous release restored' : 'Restoring previous release'; break;
+      case 'failed': case 'manual_review':
+        reviewed();
+        if (sent) { s[3] = 'done'; s[4] = 'bad'; hint[4] = op.state === 'failed' ? 'Failed' : 'Needs a person'; }
+        else { s[3] = 'bad'; hint[3] = op.state === 'failed' ? 'Provider refused' : 'Needs a person'; }
+        break;
+      default: break;
+    }
+    return ['Requested', 'Planned and simulated', 'Review', 'Sent to provider', 'Verified'].map(function (label, i) {
+      return { label: label, status: s[i], hint: hint[i] };
+    });
+  }
+
+  function renderSteps(op) {
+    var ol = clear($('detail-steps'));
+    var mark = { done: 'fa-check', bad: 'fa-xmark', warn: 'fa-exclamation', current: 'fa-circle', todo: '' };
+    var word = { done: 'done', bad: 'stopped here', warn: 'needs attention', current: 'in progress', todo: 'not reached' };
+    stepsFor(op).forEach(function (step) {
+      var li = el('li', null, step.status);
+      if (step.status === 'current') li.setAttribute('aria-current', 'step');
+      var dot = el('span', null, 'dot'); if (mark[step.status]) dot.appendChild(icon(mark[step.status])); li.appendChild(dot);
+      li.appendChild(el('span', step.label, 'label'));
+      li.appendChild(el('span', word[step.status], 'sr-only'));
+      if (step.hint) li.appendChild(el('span', step.hint, 'hint'));
+      ol.appendChild(li);
+    });
+  }
+
+  function loadDetail(id, quiet) {
     show('detail');
-    status('Loading release\u2026');
+    stopPolling();
     return Promise.all([
       api('GET', '/operations/' + encodeURIComponent(id)),
       api('GET', '/operations/' + encodeURIComponent(id) + '/evidence')
     ]).then(function (results) {
       var op = results[0].operation, ev = results[1].evidence;
       current = { op: op, evidence: ev };
-      $('detail-title').textContent = op.plan.target.service + ' / ' + op.plan.target.environment + ': ' + change(op);
+      var tone = (STATE[op.state] || ['', 'info'])[1];
+      var title = clear($('detail-title')); title.appendChild(document.createTextNode(op.plan.target.service)); title.appendChild(envNode(op));
+      $('detail-crumb').textContent = op.plan.target.service + ' ' + change(op);
+      var sub = clear($('detail-sub')); sub.appendChild(versionNode(op));
+      sub.appendChild(document.createTextNode(' \u00b7 requested by ' + op.requesterId + ' \u00b7 updated ' + relative(op.updatedAt)));
+      document.title = op.plan.target.service + ' ' + change(op) + ' | AEGIS-T2A';
       stateBadge($('detail-state'), op);
+      renderSteps(op);
       var reason = $('detail-reason');
-      reason.hidden = !op.reasonDetail; reason.textContent = op.reasonDetail || '';
+      reason.hidden = !op.reasonDetail; reason.textContent = op.reasonDetail || ''; reason.className = 'callout ' + tone;
       var note = $('detail-fixture');
       note.hidden = false;
       note.textContent = (op.mode === 'simulated' ? 'Simulation: nothing was sent to the provider. ' : '')
         + 'Connector maturity: ' + String(ev.summary.connectorMaturity).replace(/_/g, ' ') + '. ' + ev.limitations[0];
 
+      var effects = clear($('detail-effects'));
+      op.plan.expectedEffects.forEach(function (e) {
+        var tr = document.createElement('tr');
+        tr.appendChild(el('td', e.field.charAt(0).toUpperCase() + e.field.slice(1).replace(/([A-Z])/g, ' $1').toLowerCase()));
+        var b = el('td', shorten(e.before), 'before'); b.title = e.before; tr.appendChild(b);
+        var a = el('td', shorten(e.after), 'after'); a.title = e.after; tr.appendChild(a);
+        effects.appendChild(tr);
+      });
       var diff = clear($('detail-diff'));
       op.diff.forEach(function (line) { diff.appendChild(el('li', line, /^Change /.test(line) ? 'change' : '')); });
       var plan = clear($('detail-plan'));
-      pair(plan, 'Plan digest', op.planDigest);
-      pair(plan, 'Operation', op.operationId);
-      pair(plan, 'Expires', when(op.plan.expiresAt));
+      pair(plan, 'Target', op.plan.target.service + ' in ' + op.plan.target.environment + ', project ' + op.plan.project);
+      pair(plan, 'Owner', op.plan.target.owner + ' (accountable: ' + op.plan.target.accountableTeam + ')');
+      pair(plan, 'Acting agent', op.agentId + ', adapter ' + op.plan.adapter.id + '@' + op.plan.adapter.version);
+      pair(plan, 'Success means', 'Version ' + op.plan.verification.expectedVersion + ' is running and healthy within ' + op.plan.verification.windowMs + ' ms');
+      pair(plan, 'If unhealthy', op.plan.recovery.authorized ? 'Restore ' + op.plan.recovery.restoreArtifact.version + '. ' + op.plan.recovery.limitations.join('. ') : 'No automatic restore was authorized');
+      pair(plan, 'Estimated cost', op.plan.estimatedCost.amountMinor + ' ' + op.plan.estimatedCost.currency + ' minor units (' + op.plan.estimatedCost.basis + ')');
       pair(plan, 'Risk factors', op.plan.riskFactors.join('; '));
+      pair(plan, 'Plan expires', when(op.plan.expiresAt) + ' (' + relative(op.plan.expiresAt) + ')');
+      pairNode(plan, 'Plan digest', copyable(op.planDigest, 'plan digest'));
+      pairNode(plan, 'Operation', copyable(op.operationId, 'operation id'));
 
       var sim = clear($('detail-sim'));
       pair(sim, 'Provider writes', op.simulation.providerWrites);
@@ -276,21 +451,25 @@
       pair(sim, 'Restore', (op.simulation.recoveryFeasibility.feasible ? 'Possible. ' : 'Not possible. ') + op.simulation.recoveryFeasibility.reason);
       pair(sim, 'Review', op.simulation.reviewRequired.reason);
       var unknowns = clear($('detail-unknowns'));
-      op.simulation.unknowns.forEach(function (u) { unknowns.appendChild(el('li', u)); });
+      op.simulation.unknowns.forEach(function (u) { var li = el('li'); li.appendChild(icon('fa-circle-question')); li.appendChild(el('span', u)); unknowns.appendChild(li); });
+      if (op.simulation.unknowns.length === 0) unknowns.appendChild(el('li', 'Nothing flagged.'));
       var deps = clear($('detail-deps'));
       op.simulation.dependencies.forEach(function (d) {
-        deps.appendChild(el('li', d.relation + ' ' + d.service + ' (owner ' + d.owner + '): '
-          + (d.freshness === 'fresh' ? 'observed ' + d.ageHours + ' h ago' : d.freshness === 'stale' ? 'stale, last observed ' + d.ageHours + ' h ago' : 'never observed')));
+        var li = el('li', null, d.freshness === 'fresh' ? 'fresh' : 'stale');
+        li.appendChild(icon(d.freshness === 'fresh' ? 'fa-link' : 'fa-triangle-exclamation'));
+        li.appendChild(el('span', d.relation + ' ' + d.service + ' (owner ' + d.owner + '): '
+          + (d.freshness === 'fresh' ? 'observed ' + age(d.ageHours) : d.freshness === 'stale' ? 'stale, last observed ' + age(d.ageHours) : 'never observed')));
+        deps.appendChild(li);
       });
       if (op.simulation.dependencies.length === 0) deps.appendChild(el('li', 'None recorded.'));
 
       var dec = clear($('detail-decision'));
       pair(dec, 'Policy', op.policy.policyId + ', revision ' + op.policy.revision);
-      pair(dec, 'Decision', op.policy.outcome + ' by rule ' + op.policy.ruleId);
+      pair(dec, 'Decision', ({ ALLOW: 'Allowed', AWAIT_APPROVAL: 'Needs approval', DENY: 'Denied' })[op.policy.outcome] + ' by rule ' + op.policy.ruleId);
       pair(dec, 'Reason', op.policy.reason);
       pair(dec, 'Requested by', op.requesterId + ' via agent ' + op.agentId);
       if (op.approval) {
-        pair(dec, 'Review', op.approval.decision + ' by ' + op.approval.reviewerId + ' on ' + when(op.approval.decidedAt));
+        pair(dec, 'Review', (op.approval.decision === 'approved' ? 'Approved' : 'Rejected') + ' by ' + op.approval.reviewerId + ' on ' + when(op.approval.decidedAt));
         pair(dec, 'Reviewer note', op.approval.reason);
         pair(dec, 'Approval expires', when(op.approval.expiresAt));
         pair(dec, 'Bound to', 'digest ' + op.approval.planDigest.slice(0, 19) + '\u2026, ' + op.approval.target + ', adapter ' + op.approval.adapterId + '@' + op.approval.adapterVersion + ', policy ' + op.approval.policyRevision);
@@ -302,37 +481,45 @@
       if (op.recovery) pair(res, 'Recovery', op.recovery.detail);
       if (!op.receipt && !op.verification && !op.recovery) pair(res, 'Provider', 'Nothing has been sent to the provider.');
       var next = clear($('detail-next'));
-      op.nextSteps.forEach(function (n) { next.appendChild(el('li', 'Next: ' + n)); });
+      op.nextSteps.forEach(function (n) { next.appendChild(el('li', n)); });
+      next.hidden = op.nextSteps.length === 0;
 
       var actions = clear($('detail-actions'));
       var me = subject().sub;
       if (op.state === 'pending_review' && can('approver') && me !== op.requesterId) {
         actions.appendChild(decisionButton(op, 'approved')); actions.appendChild(decisionButton(op, 'rejected'));
       }
-      if (op.state === 'approved' && can('operator') && me === op.requesterId) actions.appendChild(actionButton('Run the approved release', 'execute', op));
+      if (op.state === 'approved' && can('operator') && me === op.requesterId) actions.appendChild(actionButton('Run the approved release', 'execute', op, 'fa-play'));
       if (['uncertain', 'running', 'reconciling', 'verifying', 'recovering'].indexOf(op.state) !== -1 && can('operator')) {
-        actions.appendChild(actionButton('Ask the provider what happened', 'reconcile', op));
+        actions.appendChild(actionButton('Ask the provider what happened', 'reconcile', op, 'fa-satellite-dish'));
       }
 
       var tl = clear($('detail-timeline'));
       ev.timeline.forEach(function (e) {
-        var li = el('li');
-        li.appendChild(el('span', e.seq, 'seq'));
-        var t = el('time', when(e.occurredAt)); t.dateTime = e.occurredAt; li.appendChild(t);
+        var kind = EVENT_TONE[e.type] || 'info';
+        var li = el('li', null, kind);
+        var dot = el('span', null, 'dot'); dot.appendChild(icon(TONE_ICON[kind])); li.appendChild(dot);
         var body = el('div', null, 'body');
         body.appendChild(el('div', EVENT[e.type] || e.type, 'what'));
-        body.appendChild(el('div', 'by ' + e.actor.id + ' (' + e.actor.type + ')', 'by'));
+        body.appendChild(el('div', 'Record ' + e.seq + ' \u00b7 by ' + e.actor.id + ' (' + e.actor.type + ')', 'by'));
         var detail = e.payload.detail || e.payload.reason || e.payload.reasonCode;
         if (detail) body.appendChild(el('div', String(detail), 'more'));
         li.appendChild(body);
+        li.appendChild(timeNode(e.occurredAt, true));
         tl.appendChild(li);
       });
-      status('Showing ' + ev.timeline.length + ' timeline records.');
+      if (!quiet) status(ev.timeline.length + ' timeline records.');
+      // While the server is still working on it, look again shortly.
+      if (LIVE.indexOf(op.state) !== -1) {
+        pollTimer = setTimeout(function () {
+          if (current && current.op.operationId === id && !$('view-detail').hidden && !$('decision-dialog').open) loadDetail(id, true);
+        }, 3000);
+      }
     }).catch(function (err) { status(explain(err), true); if (err.status === 401) askToken(); });
   }
 
-  function actionButton(label, action, op) {
-    var b = el('button', label); b.type = 'button';
+  function actionButton(label, action, op, iconName) {
+    var b = el('button'); b.type = 'button'; b.appendChild(icon(iconName)); b.appendChild(document.createTextNode(label));
     b.addEventListener('click', function () {
       b.disabled = true; status(label + '\u2026');
       api('POST', '/operations/' + encodeURIComponent(op.operationId) + '/' + action, {})
@@ -354,9 +541,10 @@
   }
 
   // ---- Token and routing ----------------------------------------------------
-  function askToken() { show('token'); $('token-input').focus(); }
+  function askToken() { stopPolling(); show('token'); $('token-input').focus(); }
 
   function route() {
+    stopPolling();
     if (!token()) { status(''); askToken(); return Promise.resolve(); }
     var hash = window.location.hash.replace(/^#/, '') || 'operations';
     var done;
@@ -370,14 +558,28 @@
   $('token-form').addEventListener('submit', function (e) {
     e.preventDefault();
     try { window.sessionStorage.setItem(TOKEN_KEY, $('token-input').value.trim()); } catch (err) { status('This browser will not store the token for this tab.', true); return; }
-    $('token-input').value = '';
+    $('token-input').value = ''; $('token-input').type = 'password';
     route();
   });
   $('sign-out').addEventListener('click', function () {
     try { window.sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* nothing stored */ }
     route();
   });
-  $('state-filter').addEventListener('change', loadOperations);
+  $('search').addEventListener('input', function () {
+    var shown = applySearch(); status(shown + ' operation' + (shown === 1 ? '' : 's') + ' shown.');
+  });
+  $('token-show').addEventListener('click', function () {
+    var input = $('token-input'), showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    this.textContent = showing ? 'Show' : 'Hide'; this.setAttribute('aria-pressed', String(!showing));
+  });
+  $('menu').addEventListener('click', function () {
+    this.setAttribute('aria-expanded', String($('side').classList.toggle('open')));
+  });
+  document.querySelector('.content').addEventListener('click', function (e) {
+    if (!e.target.closest('#menu')) { $('side').classList.remove('open'); $('menu').setAttribute('aria-expanded', 'false'); }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { $('side').classList.remove('open'); $('menu').setAttribute('aria-expanded', 'false'); } });
   $('refresh').addEventListener('click', route);
   $('download-evidence').addEventListener('click', downloadEvidence);
   $('decision-form').addEventListener('submit', submitDecision);

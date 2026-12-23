@@ -1,23 +1,24 @@
 # Enterprise upgrade status
 
 Last updated: 2026-12-22. Branch `claude/vigilant-darwin-d5zzj3`, based on
-`main` at `b59b5a3`. The HEAD this file describes is the commit that adds it;
+`main` at `271d4cf`. The HEAD this file describes is the commit that adds it;
 see `git log` for the hash.
 
 **Milestone:** M0 complete. M1 complete at *local integration tested*
-maturity. M2–M10 not started.
+maturity (merged as PR #23). M2 in progress: first slice (managed tenant
+registry) done; the rest of M2 and M3–M10 not started.
 
 No statement here is a claim of certification or of legal or framework
 compliance.
 
 ## Exactly one next action
 
-**M2, first slice:** replace the seeded `governed_principals` /
-`release_targets` rows with a managed registry: tenant-scoped API and CLI to
-register, suspend and retire principals, agents (owner, scopes, delegators,
-adapter grants) and targets, each change recorded as evidence, with a
-suspension test that blocks an already approved release (the service check
-exists; the management surface does not).
+**M2, second slice:** move the release policy's identity facts from request
+input to data the policy reads itself. Today `GovernedReleaseService` builds
+the OPA input from registry rows; a bug there could misstate a scope. Publish
+the tenant's principals, agents and targets to OPA as data (pushed on every
+registry change, with a revision), have `aegis.release` look them up by id,
+and add a test that a wrong input field cannot widen what an agent may do.
 
 ## What works now (and how to see it)
 
@@ -28,6 +29,7 @@ exists; the management surface does not).
 | Release-service fixture and typed HTTP adapter | local integration tested | `src/fixtures/release-service/`, `src/release/adapter.ts`, `tests/contracts/release-service.contract.test.ts` |
 | Evidence export and offline verifier (integrity and signatures; completeness reported as not established) | local integration tested | `src/release/evidence.ts`, `tests/release/evidence.test.ts`, `aegis release verify-evidence` |
 | API, CLI, console for the workflow | local integration tested | `src/api/release-routes.ts`, `src/cli/release.ts`, `frontend/releases.html` (driven in Chromium by hand-run script; no automated browser test in the suite) |
+| Tenant registry: bootstrap a tenant (host CLI); register users and agents (owner, scopes, delegators), suspend and reactivate, manage release targets; tenant suspension; every change a hash-linked signed event | local integration tested | `src/release/registry.ts`, `tests/release/registry.test.ts`, registry tests in `tests/api/release-routes.test.ts` |
 | Handler capability classification | n/a | `src/executor/capabilities.ts`, `tests/executor/handler-capabilities.test.ts` |
 
 Guide: [`governed-release.md`](./governed-release.md) (architecture, trust
@@ -58,6 +60,8 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | M0 baseline (`main` `b59b5a3`) | 52 | 690 | 0 | 2 |
 | After M0 | 55 | 710 | 0 | 2 |
 | After M1 | 62 | 799 | 0 | 2 |
+| After M2 slice 1 | 63 | 812 | 0 | 2 |
+| After console redesign | 63 | 814 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -83,7 +87,7 @@ change it; the governed release path does not use it.
 | Compensation in the local engine is unverified and continues on failure | `src/workflow/index.ts` | — | Open → M4 |
 | `src/governance/` was excluded from type checking and had 5 type errors | `tsconfig.json` | `tests/governance/governance-compiles.test.ts` | Fixed in M0 |
 | README quick start named scripts that do not exist | `README.md` | — | Fixed in M0 |
-| JWT principals carry `sub` and `roles` only; there is no tenant claim | `src/api/auth.ts` | — | M1 resolves tenant from `governed_principals`; a general tenant model is M2 |
+| JWT principals carry `sub` and `roles` only; there is no tenant claim | `src/api/auth.ts` | `tests/release/registry.test.ts` | Tenant comes from `governed_principals`, now managed through the tenant registry. Roles still come from the token, not the registry (open, M2) |
 
 ## PLAN.md crosswalk
 
@@ -91,7 +95,7 @@ change it; the governed release path does not use it.
 |---|---|---|
 | M0 reproducible foundation | F-series follow-ups | Done |
 | M1 governed release | A5 (approval carries a verified approver, bound to the plan), A7 (approvals API and minimal UI) for this workflow only; E1/E2 in miniature (append-only, hash-linked, signed records with an offline verifier, per operation) | Done for one workflow, local integration |
-| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | Not started |
+| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events. Not done: registry data in OPA, roles from the registry, 2-person rule for suspension, agent credentials, retiring principals |
 | M3 single execution boundary | A1, A2, A6 | Not started |
 | M4 durable workflows and connectors | A5, E4 | Not started |
 | M5 evidence and compliance | E1–E9 | Not started; M1's per-operation timeline should be folded into the E1 store, not kept as a second ledger |
@@ -102,6 +106,7 @@ change it; the governed release path does not use it.
 | Version | Name | Type | Rollback |
 |---|---|---|---|
 | 9 | `governed_release` | Additive: 6 tables, 4 triggers. No existing table changed. | Steps in `governed-release.md` (runbook) and in the migration comment in `src/core/database.ts` |
+| 10 | `tenant_registry` | Additive: 2 tables, 2 triggers, one nullable column (`governed_principals.owner_id`). | Drop the two `registry_events` triggers, drop `registry_events` and `tenants`, delete `schema_version` row 10. The column can stay. Steps in the migration comment |
 
 ## Public surface added (additive; nothing removed or changed)
 
@@ -111,14 +116,17 @@ change it; the governed release path does not use it.
 - Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
+- M2: routes `GET /tenant/principals`, `POST /tenant/users`, `PUT /tenant/agents`, `POST /tenant/principals/:id/suspend`, `POST /tenant/principals/:id/reactivate`, `GET|PUT /tenant/targets`, `GET /tenant/registry-events` (admin role; same capability switch). CLI `aegis tenant bootstrap|suspend-tenant|reactivate-tenant|principals|suspend|reactivate`.
 
 ## Limitations
 
 - The only provider is a local fixture. Nothing has been run against a sandbox or production system, and no result here counts as live success.
 - Release execution is synchronous inside the API request, with no durable worker; a crash leaves a visible in-flight operation that must be reconciled by a person (M4).
-- No management API for principals, agents or targets (M2).
+- The registry cannot retire or delete a principal, has no 2-person rule, and a tenant with no second administrator cannot suspend its only one (by design; a host operator can suspend the tenant).
+- Registry events are per tenant and are not yet part of an exportable evidence package (M5).
+- Roles (`operator`, `approver`, `admin`) come from the token; the registry does not yet hold them.
 - Evidence completeness (truncation at the end) is not established (M5).
-- The console was checked by driving it in headless Chromium at 390 px and 1280 px; there is no automated browser test and no formal accessibility audit.
+- The console (redesigned 2026-12-23) was checked by driving it in headless Chromium at 390 px and 1440 px: no console errors, no horizontal overflow. There is no automated browser test and no formal accessibility audit. The main console (`index.html`) had three layout bugs fixed but was not redesigned; `frontend/js/app.js` is not loaded by any page.
 - The legacy execution path and its weaknesses listed above remain.
 
 ## Open questions (none block the next action)

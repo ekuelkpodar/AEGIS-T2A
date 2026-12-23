@@ -90,7 +90,7 @@ describe('UI assets', () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     const refs = [...html.matchAll(/<(?:link|script)[^>]+(?:href|src)="([^"]+)"/g)].map((m) => m[1]!);
-    expect(refs).toEqual(['css/fonts.css', 'css/releases.css', 'js/releases.js']);
+    expect(refs).toEqual(['css/fonts.css', 'vendor/fontawesome/css/all.min.css', 'css/releases.css', 'js/releases.js']);
     for (const ref of refs) expect((await fetch(`${base}/${ref}`)).status, ref).toBe(200);
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/); // no inline script
     const js = readFileSync('frontend/js/releases.js', 'utf8');
@@ -98,5 +98,33 @@ describe('UI assets', () => {
     expect(js).not.toMatch(/localStorage/); // the token lives in this tab's sessionStorage only
     expect(js).not.toMatch(/https?:\/\//);
     expect(readFileSync('frontend/index.html', 'utf8')).toContain('href="releases.html"');
+  });
+
+  it('the releases console has every element its script looks up, and labels its icon-only buttons', () => {
+    const html = readFileSync('frontend/releases.html', 'utf8');
+    const js = readFileSync('frontend/js/releases.js', 'utf8');
+    const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]!));
+    const looked = [...new Set([...js.matchAll(/\$\('([a-z-]+)'\)/g)].map((m) => m[1]!))];
+    expect(looked.length).toBeGreaterThan(30);
+    expect(looked.filter((id) => !ids.has(id))).toEqual([]);
+    for (const view of ['token', 'operations', 'inbox', 'detail']) expect(ids.has(`view-${view}`), view).toBe(true);
+    const iconOnly = [...html.matchAll(/<button[^>]*class="[^"]*\bicon\b[^"]*"[^>]*>/g)].map((m) => m[0]);
+    expect(iconOnly.length).toBeGreaterThan(0);
+    for (const button of iconOnly) expect(button).toMatch(/aria-label="[^"]+"/);
+    // Both consoles link to each other.
+    expect(html).toContain('href="index.html#settings"');
+  });
+
+  it('the main console shows one page at a time', () => {
+    // A bare "#page-settings { display: flex }" once showed Settings under every page.
+    for (const file of ['dashboard.css', 'ux-fixes.css', 'enhanced-features.css', 'styles.css']) {
+      const css = readFileSync(`frontend/css/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+      const offenders = rules.filter(([, sel, body]) => /display\s*:\s*(?!none|\s)/.test(body!)
+        && sel!.split(',').some((s) => /^(#page-[a-z-]+|\.page)$/.test(s.trim())));
+      expect(offenders.map(([, sel]) => sel!.trim()), file).toEqual([]);
+    }
+    const html = readFileSync('frontend/index.html', 'utf8');
+    expect([...html.matchAll(/class="page active"/g)].length).toBe(1);
   });
 });

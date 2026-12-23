@@ -644,6 +644,47 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
         BEGIN SELECT RAISE(ABORT, 'operation_approvals is immutable'); END;
     `,
   },
+  {
+    // Enterprise M2. Additive: two new tables, two triggers and one nullable column.
+    // Rollback: drop triggers registry_events_no_update and registry_events_no_delete,
+    // drop tables registry_events and tenants, delete schema_version row 10. The
+    // owner_id column on governed_principals can stay (it is nullable and unused by
+    // version 9 code); on SQLite 3.35+ it can be removed with ALTER TABLE ... DROP COLUMN.
+    version: 10,
+    name: 'tenant_registry',
+    sql: `
+      CREATE TABLE IF NOT EXISTS tenants (
+        tenant_id TEXT PRIMARY KEY,
+        display_name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('active', 'suspended')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      -- Agents: the user accountable for the agent.
+      ALTER TABLE governed_principals ADD COLUMN owner_id TEXT;
+
+      -- Every change to a tenant's registry, hash-linked per tenant and signed.
+      CREATE TABLE IF NOT EXISTS registry_events (
+        tenant_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        type TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        actor_id TEXT NOT NULL,
+        actor_type TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        prev_hash TEXT NOT NULL,
+        record_hash TEXT NOT NULL,
+        signature TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, seq)
+      );
+      CREATE TRIGGER IF NOT EXISTS registry_events_no_update BEFORE UPDATE ON registry_events
+      BEGIN SELECT RAISE(ABORT, 'registry_events is append-only'); END;
+      CREATE TRIGGER IF NOT EXISTS registry_events_no_delete BEFORE DELETE ON registry_events
+      BEGIN SELECT RAISE(ABORT, 'registry_events is append-only'); END;
+    `,
+  },
 ];
 
 /**

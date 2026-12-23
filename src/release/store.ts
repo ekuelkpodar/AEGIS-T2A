@@ -27,6 +27,8 @@ export interface GovernedPrincipal {
   scopes: string[];
   /** Agents: the users who may act through it. */
   delegators: string[];
+  /** Agents: the user accountable for it. */
+  ownerId?: string | null;
   synthetic: boolean;
 }
 
@@ -114,6 +116,7 @@ export function getPrincipal(principalId: string): GovernedPrincipal | null {
     displayName: (row['display_name'] as string | null) ?? null,
     scopes: JSON.parse(row['scopes'] as string) as string[],
     delegators: JSON.parse(row['delegators'] as string) as string[],
+    ownerId: (row['owner_id'] as string | null | undefined) ?? null,
     synthetic: row['synthetic'] === 1,
   };
 }

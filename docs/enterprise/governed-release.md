@@ -170,8 +170,14 @@ npm run cli -- release evidence <operationId> --out evidence.json
 
 The CLI is a client of the API and holds no authority of its own. The web
 console is at `/releases.html` (linked as *Releases* in the sidebar):
-operations list with outcome counts, release detail with the plan diff,
-simulation, review, result and timeline, and the approval inbox.
+it shares the main console's sidebar and palette. The operations list has
+outcome tiles, state filters with counts and a search box; release detail
+shows five progress steps (requested, planned and simulated, review, sent to
+provider, verified), a now/after table of what changes, the simulation,
+review, result and a signed timeline; the approval inbox shows each plan with
+its expiry. A release that is still running refreshes itself every three
+seconds. Icons come from the bundled Font Awesome files; nothing is loaded
+from another origin.
 
 ## Evidence verification
 
@@ -208,10 +214,42 @@ Enable (non-production; the only adapter accepts `http` on loopback):
 | `RELEASE_WRITE_TIMEOUT_MS` | `5000` | After this a write's outcome is *unknown* |
 | `RELEASE_VERIFY_WINDOW_MS` | `5000` | How long to wait for the expected healthy version |
 
-Principals and targets are rows in `governed_principals` and
-`release_targets`. In M1 they are seeded by the demonstration
-(`src/release/synthetic.ts`); a managed registry with lifecycle and audit is
-M2.
+### Tenant registry
+
+Principals, agents and release targets are managed per tenant. Creating a
+tenant and its first administrator is a host operation on the machine that
+holds the database; everything after that goes through the API as an
+administrator of that tenant (token `admin` role **and** an active
+registration in the tenant). Each change writes a hash-linked, signed
+registry event in the same transaction.
+
+```bash
+# Host, once per tenant
+npm run cli -- tenant bootstrap --tenant northwind --name "Northwind" \
+  --admin ada.admin --admin-name "Ada Admin"
+npm run cli -- tenant suspend-tenant northwind --reason "emergency stop"   # blocks everything for the tenant
+
+# Administrator, through the API (AEGIS_TOKEN with the admin role)
+curl -sS -X POST "$AEGIS/api/v1/tenant/users" -H "authorization: Bearer $ADMIN_TOKEN" \
+  -H 'content-type: application/json' -d '{"principalId":"rita.requester","displayName":"Rita"}'
+curl -sS -X PUT "$AEGIS/api/v1/tenant/agents" -H "authorization: Bearer $ADMIN_TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"principalId":"deploy-bot","displayName":"Deploy bot","ownerId":"rita.requester",
+       "scopes":["release:deploy:billing-api:staging"],"delegators":["rita.requester"]}'
+npm run cli -- tenant suspend deploy-bot --reason "unexpected activity"
+npm run cli -- tenant principals
+```
+
+Suspending an agent, removing a delegation, removing an artifact from a
+target's allowlist or suspending the tenant stops a release that was already
+approved: the pre-dispatch recheck reads the registry again and nothing is
+sent. An administrator cannot suspend themselves, and cannot see or change
+another tenant (the answer for another tenant's id is the same 404 as for an
+id that does not exist). Not yet available: retiring a principal, a 2-person
+rule, roles held in the registry.
+
+The demonstration still seeds its own synthetic rows
+(`src/release/synthetic.ts`).
 
 | You see | It means | Do |
 |---|---|---|
@@ -248,7 +286,7 @@ is reachable from the governed release path.
 - Execution runs inside the `execute` request. If the process dies mid-run the
   operation stays in a visible in-flight state until someone reconciles it;
   there is no background worker or durable workflow engine behind it yet (M4).
-- The registry of principals, agents and targets has no management API (M2).
+- The tenant registry cannot retire principals and has no 2-person rule; roles still come from the token.
 - Evidence completeness is not established (see above).
 - The legacy intent → plan → workflow path still exists beside this one, with
   the weaknesses listed in `STATUS.md`; only governed plans are kept off it.

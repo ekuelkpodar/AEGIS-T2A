@@ -24,6 +24,7 @@ import { getMetricsRegistry } from '../observability/metrics.js';
 import { ReleaseAdapterError, type ReleaseAdapter, type ReleaseState } from './adapter.js';
 import { describePlan, planDigest } from './plan.js';
 import { redactText } from './redact.js';
+import { tenantIsActive } from './registry.js';
 import * as store from './store.js';
 import type { GovernedPrincipal, NewEvent, OperationRow, ReleaseTarget } from './store.js';
 import {
@@ -92,6 +93,9 @@ export class GovernedReleaseService {
     }
     if (principal.status !== 'active') {
       throw new ReleaseError('forbidden', 403, 'The caller is suspended');
+    }
+    if (!tenantIsActive(principal.tenantId)) {
+      throw new ReleaseError('forbidden', 403, 'The caller\'s tenant is suspended');
     }
     if (role && !has(caller, role)) {
       throw new ReleaseError('forbidden', 403, `The ${role} role is required`);
@@ -572,6 +576,8 @@ export class GovernedReleaseService {
     }
     if (Date.parse(approval.expiresAt) <= at.getTime()) return stop('approval_expired', `The approval expired at ${approval.expiresAt}`);
     if (Date.parse(plan.expiresAt) <= at.getTime()) return stop('plan_expired', `The plan expired at ${plan.expiresAt}`);
+
+    if (!tenantIsActive(op.tenantId)) return stop('principal_inactive', 'The tenant is suspended');
 
     // Identity, suspension and delegation, as they are now.
     const requester = store.getPrincipal(op.requesterId);

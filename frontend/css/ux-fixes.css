@@ -105,7 +105,7 @@ body > .settings-panel:not(.hidden),
    ============================================================================= */
 
 /* Main settings page container */
-#page-settings {
+#page-settings.active {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
@@ -689,3 +689,35 @@ body > .settings-panel:not(.hidden),
 .mt-4 { margin-top: var(--space-4); }
 .mt-6 { margin-top: var(--space-6); }
 .mt-8 { margin-top: var(--space-8); }
+
+/* =============================================================================
+   Layout corrections
+   ============================================================================= */
+
+/* A tall wizard used to be centred past the top of the window, hiding its header. */
+.wizard-overlay { align-items: flex-start; }
+.wizard-container { margin: auto; }
+
+/* Provider badges sat on top of the provider icon and were clipped by the card. */
+.provider-card .badge {
+    position: static;
+    display: inline-block;
+    margin-top: var(--spacing-xs);
+    padding: 0.125rem 0.5rem;
+    border-radius: var(--radius-full);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: none;
+    white-space: nowrap;
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-light);
+    box-shadow: none;
+}
+.provider-card .badge::before { content: none; }
+.provider-card .badge.recommended {
+    background: rgba(16, 185, 129, 0.15);
+    color: #6ee7b7;
+    border-color: rgba(16, 185, 129, 0.4);
+}

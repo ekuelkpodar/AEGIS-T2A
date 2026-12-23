@@ -446,13 +446,13 @@
                 <div class="intent-bar">
                     <i class="fas fa-magic"></i>
                     <input type="text" id="intent-input" placeholder="What would you like to do? (e.g., 'Build a graphic sandbox locally')">
-                    <button class="btn btn-primary" id="submit-intent-btn">
+                    <button class="btn btn-primary" id="submit-intent-btn" title="Submit" aria-label="Submit">
                         <i class="fas fa-paper-plane"></i>
                     </button>
-                    <button class="btn btn-secondary" data-action="open-sandbox" title="Sandbox Builder">
+                    <button class="btn btn-secondary" data-action="open-sandbox" title="Sandbox Builder" aria-label="Sandbox Builder">
                         <i class="fas fa-cube"></i>
                     </button>
-                    <button class="btn btn-secondary" data-action="open-settings" title="Settings">
+                    <button class="btn btn-secondary" data-action="open-settings" title="Settings" aria-label="Settings">
                         <i class="fas fa-cog"></i>
                     </button>
                 </div>
@@ -1482,6 +1482,12 @@
                         if (targetPage) targetPage.classList.add('active');
                     }
                 });
+            }
+
+            // Open the page named in the address, e.g. index.html#settings from the releases console.
+            var requestedPage = window.location.hash.replace(/^#/, '');
+            for (var h = 0; h < navLinks.length; h++) {
+                if (requestedPage && navLinks[h].getAttribute('data-page') === requestedPage) navLinks[h].click();
             }
 
             // Rerun wizard button

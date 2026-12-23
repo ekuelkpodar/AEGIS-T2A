@@ -49,6 +49,38 @@ npm run demo:governed-release -- --scenario all
 
 It is off by default in the app and is local integration tested only. See [docs/enterprise/governed-release.md](./docs/enterprise/governed-release.md) and [docs/enterprise/STATUS.md](./docs/enterprise/STATUS.md).
 
+### Releases console
+
+With `GOVERNED_RELEASE_ENABLED=true`, the web console at `/releases.html` (linked as *Releases* in the sidebar) shows every release requested in your tenant, lets a reviewer approve or reject the exact plan, and lets the requester run it. The screenshots below were taken from the running app with synthetic data and the local fixture.
+
+**Operations** — outcome counts, state filters, search, and one row per release:
+
+![Operations list in the releases console](./docs/images/console-operations.png)
+
+**Release detail** — progress steps, what changes, the simulation, the review and the signed timeline:
+
+![Release detail with progress steps and plan](./docs/images/console-release-detail.png)
+
+**Approval inbox** — plans waiting for someone other than the requester:
+
+![Approval inbox with one plan waiting](./docs/images/console-approval-inbox.png)
+
+**Sign in** — an API token, kept in the browser tab only:
+
+![Sign-in card of the releases console](./docs/images/console-sign-in.png)
+
+### Tenant registry
+
+Users, agents and release targets are managed per tenant. A host operator creates the tenant and its first administrator; after that, administrators work through the API inside their own tenant, and every change is recorded as a signed, hash-linked event. Suspending an agent or a tenant stops a release that was already approved.
+
+```bash
+npm run cli -- tenant bootstrap --tenant northwind --name "Northwind" --admin ada.admin --admin-name "Ada Admin"
+npm run cli -- tenant principals          # as an administrator, with AEGIS_TOKEN set
+npm run cli -- tenant suspend deploy-bot --reason "unexpected activity"
+```
+
+Details are in [docs/enterprise/governed-release.md](./docs/enterprise/governed-release.md#tenant-registry).
+
 ### CLI Alternative
 
 ```bash
