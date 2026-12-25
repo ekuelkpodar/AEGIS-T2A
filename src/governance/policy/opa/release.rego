@@ -5,17 +5,27 @@
 # or restore a release on a registered target. It is evaluated when a release
 # is planned and again immediately before each provider write.
 #
-# The caller builds the input from server state (the principal and target
-# registries and the stored plan), never from request fields.
+# Who the requester and agent are, what the agent may do and what the target
+# allows are NOT taken from the input. The input names them by id, and this
+# policy looks them up in the tenant's registry, which the release service
+# publishes to OPA as data (src/release/registry-publication.ts). A field such
+# as input.agent.scopes is ignored.
 #
 # Input:
-#   action:    "read_release" | "deploy_release" | "restore_release"
-#   tenant_id: tenant of the operation
-#   requester: {id, tenant_id, status}
-#   agent:     {id, tenant_id, status, scopes}
-#   target:    {tenant_id, service, environment}
-#   artifact:  {version, digest, allowlisted}
-#   plan:      {estimated_cost_minor, cost_ceiling_minor, recovery_authorized}
+#   action:          "read_release" | "deploy_release" | "restore_release"
+#   tenant_id:       tenant of the operation
+#   requester_id:    registered user asking for the release
+#   agent_id:        registered agent acting for the requester
+#   target:          {project, service, environment}
+#   artifact:        {version, digest}
+#   plan:            {estimated_cost_minor, cost_ceiling_minor, recovery_authorized}
+#   registry_digest: digest of the tenant registry the caller read from its database
+#
+# Data (data.aegis_registry.tenants[tenant_id]):
+#   digest:        digest of this snapshot
+#   tenant_status: "active" | "suspended"
+#   principals:    {id: {kind, status, scopes, delegators}}
+#   targets:       {"project/service/environment": {allowed_artifacts: [{version, digest}]}}
 #
 # Output (`decision`): decision ALLOW | AWAIT_APPROVAL | DENY, allow, reason,
 # policy_id, policy_revision, rule_id and rule_ids. Tier precedence:
@@ -30,7 +40,7 @@ policy_id := "aegis.release"
 
 # Bump on every change to the rules below. A plan is pinned to the revision it
 # was reviewed under; a different revision at dispatch needs a new review.
-policy_revision := "2026-12-22.1"
+policy_revision := "2026-12-25.1"
 
 actions := {"read_release", "deploy_release", "restore_release"}
 
@@ -39,11 +49,27 @@ write_actions := {"deploy_release", "restore_release"}
 # Environments this policy lets AEGIS write to. Production is not enabled.
 writable_environments := {"staging"}
 
-requester := object.get(input, "requester", {})
+# The tenant's registry as published to OPA. Empty when nothing was published.
+default registry := {}
 
-agent := object.get(input, "agent", {})
+registry := data.aegis_registry.tenants[input.tenant_id]
+
+principals := object.get(registry, "principals", {})
+
+# Looked up by id. A principal of another tenant is not in this registry, so it comes back empty.
+requester := object.get(principals, object.get(input, "requester_id", ""), {})
+
+agent := object.get(principals, object.get(input, "agent_id", ""), {})
 
 target := object.get(input, "target", {})
+
+target_key := sprintf("%s/%s/%s", [
+	object.get(target, "project", ""),
+	object.get(target, "service", ""),
+	object.get(target, "environment", ""),
+])
+
+registered_target := object.get(object.get(registry, "targets", {}), target_key, null)
 
 artifact := object.get(input, "artifact", {})
 
@@ -58,7 +84,7 @@ scopes := object.get(agent, "scopes", [])
 deny_rules contains {
 	"id": "release-deny-malformed-input",
 	"priority": 200,
-	"reason": "The release request is missing a known action, tenant, requester, agent, target or artifact",
+	"reason": "The release request is missing a known action, tenant, requester id, agent id, target or artifact",
 } if {
 	not well_formed
 }
@@ -66,14 +92,32 @@ deny_rules contains {
 well_formed if {
 	input.action in actions
 	is_string(input.tenant_id)
-	is_string(requester.id)
-	is_string(agent.id)
+	is_string(input.requester_id)
+	is_string(input.agent_id)
+	is_string(input.registry_digest)
+	is_string(target.project)
 	is_string(target.service)
 	is_string(target.environment)
 	is_string(artifact.version)
 	is_string(artifact.digest)
 	is_number(plan.estimated_cost_minor)
 	is_number(plan.cost_ceiling_minor)
+}
+
+deny_rules contains {
+	"id": "release-deny-registry-not-current",
+	"priority": 195,
+	"reason": "The tenant registry held by the policy engine is not the one the release service read, so no decision is made on it",
+} if {
+	object.get(registry, "digest", null) != object.get(input, "registry_digest", "")
+}
+
+deny_rules contains {
+	"id": "release-deny-tenant-suspended",
+	"priority": 192,
+	"reason": "The tenant is suspended",
+} if {
+	object.get(registry, "tenant_status", null) != "active"
 }
 
 deny_rules contains {
@@ -88,10 +132,23 @@ deny_rules contains {
 deny_rules contains {
 	"id": "release-deny-cross-tenant",
 	"priority": 180,
-	"reason": "The requester, agent and target must all belong to the operation's tenant",
+	"reason": "The requester, agent and target must all be registered in the operation's tenant, the requester as a user and the agent as an agent",
 } if {
-	some party in [requester, agent, target]
-	object.get(party, "tenant_id", null) != object.get(input, "tenant_id", null)
+	not all_registered
+}
+
+all_registered if {
+	requester.kind == "user"
+	agent.kind == "agent"
+	registered_target != null
+}
+
+deny_rules contains {
+	"id": "release-deny-delegation-missing",
+	"priority": 175,
+	"reason": "The requester is not one of the users who may act through this agent",
+} if {
+	not input.requester_id in object.get(agent, "delegators", [])
 }
 
 deny_rules contains {
@@ -128,7 +185,13 @@ deny_rules contains {
 	"reason": "The artifact is not on the target's allowlist of approved immutable artifacts",
 } if {
 	input.action in write_actions
-	object.get(artifact, "allowlisted", false) != true
+	not artifact_allowlisted
+}
+
+artifact_allowlisted if {
+	some allowed in object.get(registered_target, "allowed_artifacts", [])
+	allowed.version == artifact.version
+	allowed.digest == artifact.digest
 }
 
 deny_rules contains {
@@ -197,7 +260,7 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.release",
-	"policy_revision": "2026-12-22.1",
+	"policy_revision": "2026-12-25.1",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
 }
@@ -219,8 +282,11 @@ decision := {
 # The rule catalog. test_catalog_matches_rules checks it against the rules.
 catalog := [
 	{"id": "release-deny-malformed-input", "tier": "deny", "priority": 200},
+	{"id": "release-deny-registry-not-current", "tier": "deny", "priority": 195},
+	{"id": "release-deny-tenant-suspended", "tier": "deny", "priority": 192},
 	{"id": "release-deny-inactive-principal", "tier": "deny", "priority": 190},
 	{"id": "release-deny-cross-tenant", "tier": "deny", "priority": 180},
+	{"id": "release-deny-delegation-missing", "tier": "deny", "priority": 175},
 	{"id": "release-deny-agent-out-of-scope", "tier": "deny", "priority": 170},
 	{"id": "release-deny-environment-not-enabled", "tier": "deny", "priority": 160},
 	{"id": "release-deny-artifact-not-allowlisted", "tier": "deny", "priority": 150},

@@ -14,7 +14,7 @@ import type { FixtureMode } from '../../src/fixtures/release-service/server.js';
 import { ARTIFACTS, startFixture, type RunningFixture } from './release-fixture.js';
 import { stubPdp, type StubDecision } from './stub-pdp.js';
 
-export const POLICY_REVISION = '2026-12-22.1';
+export const POLICY_REVISION = '2026-12-25.1';
 
 export const ALICE: Caller = { sub: 'alice', roles: ['operator'] }; // requester, tenant-a
 export const BOB: Caller = { sub: 'bob', roles: ['approver'] }; // reviewer, tenant-a
@@ -48,6 +48,7 @@ export interface Harness {
   /** Replace what the policy decision point answers. */
   policy: { decide: (path: string, input: any) => StubDecision };
   pdpCalls: { path: string; input: any }[];
+  pdp: ReturnType<typeof stubPdp>;
   clock: { now: Date };
   adapter: { current: ReleaseAdapter };
   request: (overrides?: Partial<ReleaseRequestInput>, caller?: Caller) => ReturnType<GovernedReleaseService['request']>;
@@ -110,7 +111,7 @@ export async function startHarness(mode: FixtureMode = 'healthy', options: Parti
   });
 
   return {
-    service, running, policy, pdpCalls: pdp.calls, clock, adapter,
+    service, running, policy, pdpCalls: pdp.calls, pdp, clock, adapter,
     request: (overrides = {}, caller = ALICE) => service.request(caller, {
       service: 'billing-api', environment: 'staging', artifact: ARTIFACTS.next, agentId: 'release-agent',
       idempotencyKey: `release-test-${++counter}-${randomUUID().slice(0, 8)}`, ...overrides,

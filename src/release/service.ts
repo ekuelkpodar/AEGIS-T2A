@@ -25,6 +25,7 @@ import { ReleaseAdapterError, type ReleaseAdapter, type ReleaseState } from './a
 import { describePlan, planDigest } from './plan.js';
 import { redactText } from './redact.js';
 import { tenantIsActive } from './registry.js';
+import { RegistryBoundPolicy } from './registry-publication.js';
 import * as store from './store.js';
 import type { GovernedPrincipal, NewEvent, OperationRow, ReleaseTarget } from './store.js';
 import {
@@ -70,8 +71,10 @@ export class GovernedReleaseService {
   private readonly verification: { windowMs: number; intervalMs: number };
   private readonly dependencyFreshHours: number;
   private readonly inFlightGraceMs: number;
+  private readonly policy: RegistryBoundPolicy;
 
   constructor(private readonly deps: ReleaseServiceDeps) {
+    this.policy = new RegistryBoundPolicy(deps.pdp);
     this.now = deps.now ?? (() => new Date());
     this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.planTtlMs = deps.planTtlMs ?? 60 * 60 * 1000;
@@ -115,30 +118,31 @@ export class GovernedReleaseService {
     return found.length === 1 ? found[0]! : null;
   }
 
+  /**
+   * What the policy is told: ids and the plan. Who the requester and agent
+   * are, what the agent may do and what the target allows are looked up by
+   * the policy in the published registry, not stated here.
+   */
   private policyInput(
     action: 'deploy_release' | 'restore_release' | 'read_release',
     plan: ReleasePlan, artifact: { version: string; digest: string },
-    requester: GovernedPrincipal | null, agent: GovernedPrincipal | null, target: ReleaseTarget | null,
   ): Record<string, unknown> {
     return {
       action,
-      tenant_id: plan.tenantId,
-      requester: requester ? { id: requester.principalId, tenant_id: requester.tenantId, status: requester.status } : {},
-      agent: agent ? { id: agent.principalId, tenant_id: agent.tenantId, status: agent.status, scopes: agent.scopes } : {},
-      target: target
-        ? { tenant_id: target.tenantId, service: target.service, environment: target.environment }
-        : {},
-      artifact: {
-        version: artifact.version,
-        digest: artifact.digest,
-        allowlisted: !!target?.allowedArtifacts.some((a) => a.version === artifact.version && a.digest === artifact.digest),
-      },
+      requester_id: plan.requesterId,
+      agent_id: plan.agentId,
+      target: { project: plan.project, service: plan.target.service, environment: plan.target.environment },
+      artifact: { version: artifact.version, digest: artifact.digest },
       plan: {
         estimated_cost_minor: plan.estimatedCost.amountMinor,
         cost_ceiling_minor: plan.costCeiling.amountMinor,
         recovery_authorized: plan.recovery.authorized,
       },
     };
+  }
+
+  private askPolicy(action: 'deploy_release' | 'restore_release' | 'read_release', plan: ReleasePlan, artifact: { version: string; digest: string }): Promise<PdpDecision> {
+    return this.policy.decide(RELEASE_POLICY_PATH, plan.tenantId, this.policyInput(action, plan, artifact));
   }
 
   private policyRecord(decision: PdpDecision): PolicyRecord {
@@ -308,7 +312,7 @@ export class GovernedReleaseService {
       expiresAt: new Date(at.getTime() + this.planTtlMs).toISOString(),
     };
 
-    const decision = await this.deps.pdp.decide(RELEASE_POLICY_PATH, this.policyInput('deploy_release', plan, plan.artifact, requester, agent, target));
+    const decision = await this.askPolicy('deploy_release', plan, plan.artifact);
     const policy = this.policyRecord(decision);
     if (decision.failure || !policy.revision || !policy.policyId) {
       // No decision, no plan: nothing is stored and nothing can be approved.
@@ -601,7 +605,7 @@ export class GovernedReleaseService {
     if (plan.estimatedCost.amountMinor > plan.costCeiling.amountMinor) return stop('over_cost_ceiling', 'The estimated cost exceeds the ceiling');
 
     // Policy, as it is now. A deny wins over the approval; a different revision needs a new review.
-    const decision = await this.deps.pdp.decide(RELEASE_POLICY_PATH, this.policyInput('deploy_release', plan, plan.artifact, requester, agent, target));
+    const decision = await this.askPolicy('deploy_release', plan, plan.artifact);
     const policy = this.policyRecord(decision);
     if (decision.failure || !policy.revision) {
       store.appendEvents(op.operationId, op.tenantId, [{
@@ -761,9 +765,7 @@ export class GovernedReleaseService {
     }
 
     // Authority for the restore, as it is now.
-    const requester = store.getPrincipal(op.requesterId);
-    const agent = store.getPrincipal(op.agentId);
-    const decision = await this.deps.pdp.decide(RELEASE_POLICY_PATH, this.policyInput('restore_release', plan, plan.recovery.restoreArtifact, requester, agent, this.targetOf(plan)));
+    const decision = await this.askPolicy('restore_release', plan, plan.recovery.restoreArtifact);
     if (decision.outcome !== 'ALLOW') {
       const detail = decision.failure
         ? 'The release is unhealthy, and the policy for restoring it could not be evaluated'

@@ -18,3 +18,4 @@ export {
   TenantRegistry, bootstrapTenant, setTenantStatus, getTenant, listRegistryEvents, checkRegistryChain,
   type Tenant, type RegistryEvent, type RegistryCaller,
 } from './registry.js';
+export { RegistryBoundPolicy, registrySnapshot, REGISTRY_DATA_ROOT, REGISTRY_NOT_CURRENT_RULE, type RegistrySnapshot } from './registry-publication.js';
