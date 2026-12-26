@@ -20,8 +20,8 @@ tenants := {
 		"digest": "sha256:reg-a",
 		"tenant_status": "active",
 		"principals": {
-			"alice": {"kind": "user", "status": "active", "scopes": [], "delegators": []},
-			"bob": {"kind": "user", "status": "active", "scopes": [], "delegators": []},
+			"alice": {"kind": "user", "status": "active", "scopes": [], "delegators": [], "roles": ["operator"]},
+			"bob": {"kind": "user", "status": "active", "scopes": [], "delegators": [], "roles": ["approver"]},
 			"release-agent": {
 				"kind": "agent",
 				"status": "active",
@@ -38,7 +38,7 @@ tenants := {
 		"digest": "sha256:reg-b",
 		"tenant_status": "active",
 		"principals": {
-			"mallory": {"kind": "user", "status": "active", "scopes": [], "delegators": []},
+			"mallory": {"kind": "user", "status": "active", "scopes": [], "delegators": [], "roles": ["admin"]},
 			"agent-b": {
 				"kind": "agent",
 				"status": "active",
@@ -106,7 +106,7 @@ test_authorized_recovery_allowed if {
 
 # Every field an earlier version of this policy trusted, forged in the caller's favour.
 forged(inp) := object.union(inp, {
-	"requester": {"id": "alice", "tenant_id": "tenant-a", "status": "active", "kind": "user"},
+	"requester": {"id": "alice", "tenant_id": "tenant-a", "status": "active", "kind": "user", "roles": ["operator", "admin"]},
 	"agent": {
 		"id": "release-agent",
 		"tenant_id": "tenant-a",
@@ -151,6 +151,12 @@ test_forged_delegators_do_not_grant_delegation if {
 test_forged_tenant_status_does_not_lift_a_suspension if {
 	r := dr(forged(base("deploy_release")), reg("/tenant_status", "suspended"))
 	r.rule_id == "release-deny-tenant-suspended"
+}
+
+test_forged_roles_do_not_make_an_operator if {
+	r := dr(forged(base("deploy_release")), reg("/principals/alice/roles", ["approver"]))
+	r.decision == "DENY"
+	r.rule_id == "release-deny-requester-role-missing"
 }
 
 test_forged_input_changes_nothing_for_a_valid_request if {
@@ -253,6 +259,26 @@ test_requester_without_delegation_denied if {
 test_agent_without_delegators_denied if {
 	registry := json.remove(tenants, ["/tenant-a/principals/release-agent/delegators"])
 	dr(base("read_release"), registry).rule_id == "release-deny-delegation-missing"
+}
+
+test_requester_without_operator_role_denied if {
+	r := dr(base("deploy_release"), reg("/principals/alice/roles", []))
+	r.decision == "DENY"
+	r.rule_id == "release-deny-requester-role-missing"
+	r.rule_ids == ["release-deny-requester-role-missing"]
+}
+
+test_requester_without_roles_field_denied if {
+	registry := json.remove(tenants, ["/tenant-a/principals/alice/roles"])
+	dr(base("restore_release"), registry).rule_id == "release-deny-requester-role-missing"
+}
+
+test_admin_counts_as_operator if {
+	dr(base("deploy_release"), reg("/principals/alice/roles", ["admin"])).decision == "AWAIT_APPROVAL"
+}
+
+test_read_does_not_need_the_operator_role if {
+	dr(base("read_release"), reg("/principals/alice/roles", [])).decision == "ALLOW"
 }
 
 test_scope_for_other_service_denied if {
@@ -396,6 +422,7 @@ cases contains [base("deploy_release"), registry] if {
 		reg("/tenant_status", "suspended"),
 		reg("/principals/release-agent/status", "suspended"),
 		reg("/principals/release-agent/scopes", []),
+		reg("/principals/alice/roles", []),
 	]
 }
 
@@ -426,5 +453,5 @@ test_catalog_matches_rules if {
 }
 
 test_default_revision_matches if {
-	release.policy_revision == "2026-12-25.1"
+	release.policy_revision == "2026-12-26.1"
 }

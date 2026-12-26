@@ -804,6 +804,18 @@
     },
     {
       "policy_id": "aegis.release",
+      "rule_id": "release-deny-requester-role-missing",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "Denies a deploy or restore when the requester does not hold the operator role in the tenant's published registry. The role is read from the registry, so removing it there takes effect at the next decision whatever a token issued earlier says. It covers release changes only, and the reviewer's approver role is checked in the service, not by this rule. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
       "rule_id": "release-deny-agent-out-of-scope",
       "controls": [
         {

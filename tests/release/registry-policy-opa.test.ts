@@ -66,7 +66,7 @@ describe.skipIf(!haveOpa)('release policy on the published registry, with a real
   const decide = (tenant = 'tenant-a', overrides: Record<string, unknown> = {}) => policy.decide(RELEASE_POLICY_PATH, tenant, input(overrides));
   /** Everything an earlier policy version read from the request, stated in the caller's favour. */
   const forged = {
-    requester: { id: 'alice', tenant_id: 'tenant-a', status: 'active', kind: 'user' },
+    requester: { id: 'alice', tenant_id: 'tenant-a', status: 'active', kind: 'user', roles: ['operator', 'admin'] },
     agent: { id: 'release-agent', tenant_id: 'tenant-a', status: 'active', kind: 'agent', delegators: ['alice', 'bob', 'mallory'],
       scopes: ['release:deploy:billing-api:staging', 'release:deploy:billing-api:production', 'release:deploy:ledger-api:staging'] },
     tenant_status: 'active',
@@ -93,6 +93,7 @@ describe.skipIf(!haveOpa)('release policy on the published registry, with a real
     ['scopes removed', () => sql("UPDATE governed_principals SET scopes = '[]' WHERE principal_id = 'release-agent'"), {}, 'release-deny-agent-out-of-scope'],
     ['agent suspended', () => setPrincipalStatus('tenant-a', 'release-agent', 'suspended', NOW), {}, 'release-deny-inactive-principal'],
     ['requester suspended', () => setPrincipalStatus('tenant-a', 'alice', 'suspended', NOW), {}, 'release-deny-inactive-principal'],
+    ['operator role removed', () => sql("UPDATE governed_principals SET roles = '[\"approver\"]' WHERE principal_id = 'alice'"), {}, 'release-deny-requester-role-missing'],
     ['delegation removed', () => sql("UPDATE governed_principals SET delegators = '[]' WHERE principal_id = 'release-agent'"), {}, 'release-deny-delegation-missing'],
     ['artifact not on the allowlist', () => undefined, { artifact: { version: '6.6.6', digest: 'sha256:' + 'e'.repeat(64), allowlisted: true } }, 'release-deny-artifact-not-allowlisted'],
     ['target that is not registered', () => undefined, { target: { project: 'payments', service: 'ledger-api', environment: 'staging', tenant_id: 'tenant-a' } }, 'release-deny-cross-tenant'],

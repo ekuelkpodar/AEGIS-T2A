@@ -24,7 +24,7 @@
 # Data (data.aegis_registry.tenants[tenant_id]):
 #   digest:        digest of this snapshot
 #   tenant_status: "active" | "suspended"
-#   principals:    {id: {kind, status, scopes, delegators}}
+#   principals:    {id: {kind, status, scopes, delegators, roles}}
 #   targets:       {"project/service/environment": {allowed_artifacts: [{version, digest}]}}
 #
 # Output (`decision`): decision ALLOW | AWAIT_APPROVAL | DENY, allow, reason,
@@ -40,7 +40,7 @@ policy_id := "aegis.release"
 
 # Bump on every change to the rules below. A plan is pinned to the revision it
 # was reviewed under; a different revision at dispatch needs a new review.
-policy_revision := "2026-12-25.1"
+policy_revision := "2026-12-26.1"
 
 actions := {"read_release", "deploy_release", "restore_release"}
 
@@ -152,6 +152,20 @@ deny_rules contains {
 }
 
 deny_rules contains {
+	"id": "release-deny-requester-role-missing",
+	"priority": 172,
+	"reason": "The requester does not hold the operator role in the tenant registry, which a change to a release target needs",
+} if {
+	input.action in write_actions
+	not requester_is_operator
+}
+
+requester_is_operator if {
+	some role in object.get(requester, "roles", [])
+	role in {"operator", "admin"}
+}
+
+deny_rules contains {
 	"id": "release-deny-agent-out-of-scope",
 	"priority": 170,
 	"reason": "The agent holds no scope for this action on this service and environment",
@@ -260,7 +274,7 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.release",
-	"policy_revision": "2026-12-25.1",
+	"policy_revision": "2026-12-26.1",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
 }
@@ -287,6 +301,7 @@ catalog := [
 	{"id": "release-deny-inactive-principal", "tier": "deny", "priority": 190},
 	{"id": "release-deny-cross-tenant", "tier": "deny", "priority": 180},
 	{"id": "release-deny-delegation-missing", "tier": "deny", "priority": 175},
+	{"id": "release-deny-requester-role-missing", "tier": "deny", "priority": 172},
 	{"id": "release-deny-agent-out-of-scope", "tier": "deny", "priority": 170},
 	{"id": "release-deny-environment-not-enabled", "tier": "deny", "priority": 160},
 	{"id": "release-deny-artifact-not-allowlisted", "tier": "deny", "priority": 150},
