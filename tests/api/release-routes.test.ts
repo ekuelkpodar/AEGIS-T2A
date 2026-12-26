@@ -225,10 +225,36 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect(theirs.status).toBe(404);
   });
 
+  it('changes a user\'s roles, and a removed role stops the same token at once', async () => {
+    const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] });
+    await admin('PUT', '/tenant/agents', { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'] });
+    await admin('PUT', '/tenant/targets', { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform', allowedArtifacts: [ARTIFACTS.current, ARTIFACTS.next] });
+    const ask = (key: string) => call('rita.requester', ['operator'], 'POST', '/operations/releases', release({ agentId: 'deploy-bot', idempotencyKey: key }));
+    expect((await ask('m2-roles-route-1')).status).toBe(201);
+
+    const removed = await admin('PUT', '/tenant/principals/rita.requester/roles', { roles: ['assessor'], reason: 'moved to audit' });
+    expect([removed.status, removed.json.principal.roles]).toEqual([200, ['assessor']]);
+    expect((await ask('m2-roles-route-2')).status).toBe(403);
+    expect((await call('rita.requester', ['operator', 'admin'], 'GET', '/tenant/principals')).status).toBe(403); // a token cannot grant itself admin
+
+    expect((await admin('PUT', '/tenant/principals/rita.requester/roles', { roles: ['root'], reason: 'not a role' })).status).toBe(400);
+    expect((await admin('PUT', '/tenant/principals/rita.requester/roles', { roles: ['operator'] })).status).toBe(400);
+    expect((await admin('PUT', '/tenant/principals/ada.admin/roles', { roles: [], reason: 'self' })).status).toBe(403);
+    expect((await admin('PUT', '/tenant/principals/alice/roles', { roles: ['admin'], reason: 'other tenant' })).status).toBe(404);
+    expect((await call('rita.requester', ['operator'], 'PUT', '/tenant/principals/rita.requester/roles', { roles: ['operator'], reason: 'self service' })).status).toBe(403);
+
+    expect((await admin('PUT', '/tenant/principals/rita.requester/roles', { roles: ['operator'], reason: 'back on the team' })).status).toBe(200);
+    expect((await ask('m2-roles-route-3')).status).toBe(201);
+    const listed = (await admin('GET', '/tenant/principals')).json.principals.find((p: any) => p.principalId === 'rita.requester');
+    expect(listed.roles).toEqual(['operator']);
+    expect(running.fixture.stats().writeRequests).toBe(0);
+  });
+
   it('registers a user, an agent and a target, then releases with them, and suspension stops the next one', async () => {
     const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
-    expect((await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita' })).status).toBe(201);
-    expect((await admin('POST', '/tenant/users', { principalId: 'rex.reviewer', displayName: 'Rex' })).status).toBe(201);
+    expect((await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] })).status).toBe(201);
+    expect((await admin('POST', '/tenant/users', { principalId: 'rex.reviewer', displayName: 'Rex', roles: ['approver'] })).status).toBe(201);
     expect((await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Again' })).status).toBe(409);
     expect((await admin('POST', '/tenant/users', { principalId: 'x', displayName: 'Too short', tenantId: 'tenant-a' })).status).toBe(400);
     const agentBody = { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'] };

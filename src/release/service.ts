@@ -61,7 +61,14 @@ export interface ReleaseServiceDeps {
   inFlightGraceMs?: number;
 }
 
-const has = (caller: Caller, role: string): boolean => caller.roles.includes(role) || caller.roles.includes('admin');
+/**
+ * A caller holds a role only when two sources agree: the verified token (how
+ * they signed in) and the tenant registry (what the tenant grants them now).
+ * Taking the role away in the registry ends it at once, whatever a token
+ * issued earlier still says.
+ */
+const has = (caller: Caller, principal: GovernedPrincipal, role: store.RegistryRole): boolean =>
+  (caller.roles.includes(role) || caller.roles.includes('admin')) && store.holdsRole(principal, role);
 
 export class GovernedReleaseService {
   private readonly now: () => Date;
@@ -100,7 +107,7 @@ export class GovernedReleaseService {
     if (!tenantIsActive(principal.tenantId)) {
       throw new ReleaseError('forbidden', 403, 'The caller\'s tenant is suspended');
     }
-    if (role && !has(caller, role)) {
+    if (role && !has(caller, principal, role)) {
       throw new ReleaseError('forbidden', 403, `The ${role} role is required`);
     }
     return principal;
@@ -591,6 +598,9 @@ export class GovernedReleaseService {
     if (!agent || agent.status !== 'active' || agent.tenantId !== op.tenantId) return stop('principal_inactive', 'The agent is suspended or no longer registered');
     if (!reviewer || reviewer.status !== 'active' || reviewer.tenantId !== op.tenantId) return stop('principal_inactive', 'The reviewer is suspended or no longer registered');
     if (!agent.delegators.includes(requester.principalId)) return stop('delegation_missing', 'The requester may no longer act through this agent');
+    // Roles, as the registry holds them now: the approval was given by an approver for an operator.
+    if (!store.holdsRole(requester, 'operator')) return stop('role_missing', 'The requester no longer holds the operator role');
+    if (!store.holdsRole(reviewer, 'approver')) return stop('role_missing', 'The reviewer no longer holds the approver role');
 
     // Target and adapter, as registered now.
     const target = this.targetOf(plan);
@@ -861,7 +871,7 @@ export class GovernedReleaseService {
   async reconcile(caller: Caller, operationId: string): Promise<OperationView> {
     const user = this.user(caller, 'operator');
     const op = this.operationFor(user.tenantId, operationId);
-    if (user.principalId !== op.requesterId && !caller.roles.includes('admin')) {
+    if (user.principalId !== op.requesterId && !has(caller, user, 'admin')) {
       throw new ReleaseError('forbidden', 403, 'Only the requester or an administrator may reconcile this operation');
     }
     if (TERMINAL_STATES.includes(op.state) || op.state === 'pending_review' || op.state === 'approved') return this.view(op);

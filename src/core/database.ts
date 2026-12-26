@@ -685,6 +685,19 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       BEGIN SELECT RAISE(ABORT, 'registry_events is append-only'); END;
     `,
   },
+  {
+    // Rollback: none needed for version 10 code, which ignores the column; on
+    // SQLite 3.35+ it can be removed with ALTER TABLE governed_principals DROP
+    // COLUMN roles. Then delete schema_version row 11.
+    // Upgrade note: existing users start with no roles. Give them back with
+    // `aegis tenant host-set-roles` on the host (pre-1.0 data is not migrated).
+    version: 11,
+    name: 'registry_roles',
+    sql: `
+      -- Users: the roles this tenant grants. A token role counts only if it is also here.
+      ALTER TABLE governed_principals ADD COLUMN roles TEXT NOT NULL DEFAULT '[]';
+    `,
+  },
 ];
 
 /**

@@ -37,6 +37,7 @@ export type ReasonCode =
   | 'approval_mismatch'
   | 'principal_inactive'
   | 'delegation_missing'
+  | 'role_missing'
   | 'adapter_changed'
   | 'policy_changed'
   | 'target_changed'

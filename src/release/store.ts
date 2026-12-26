@@ -29,6 +29,8 @@ export interface GovernedPrincipal {
   delegators: string[];
   /** Agents: the user accountable for it. */
   ownerId?: string | null;
+  /** Users: the roles the tenant grants. A role in a token counts only if it is also here. Always set when read. */
+  roles?: string[];
   synthetic: boolean;
 }
 
@@ -95,13 +97,13 @@ const json = <T>(text: string | null): T | null => (text === null ? null : (JSON
 export function upsertPrincipal(p: GovernedPrincipal, at: string): void {
   execute(
     `INSERT INTO governed_principals
-       (principal_id, tenant_id, kind, status, display_name, scopes, delegators, synthetic, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (principal_id, tenant_id, kind, status, display_name, scopes, delegators, roles, synthetic, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(principal_id) DO UPDATE SET
        status = excluded.status, display_name = excluded.display_name, scopes = excluded.scopes,
-       delegators = excluded.delegators, updated_at = excluded.updated_at
+       delegators = excluded.delegators, roles = excluded.roles, updated_at = excluded.updated_at
      WHERE governed_principals.tenant_id = excluded.tenant_id AND governed_principals.kind = excluded.kind`,
-    [p.principalId, p.tenantId, p.kind, p.status, p.displayName, JSON.stringify(p.scopes), JSON.stringify(p.delegators), p.synthetic ? 1 : 0, at, at],
+    [p.principalId, p.tenantId, p.kind, p.status, p.displayName, JSON.stringify(p.scopes), JSON.stringify(p.delegators), JSON.stringify(p.kind === 'user' ? [...new Set(p.roles ?? [])].sort() : []), p.synthetic ? 1 : 0, at, at],
   );
 }
 
@@ -117,8 +119,22 @@ export function getPrincipal(principalId: string): GovernedPrincipal | null {
     scopes: JSON.parse(row['scopes'] as string) as string[],
     delegators: JSON.parse(row['delegators'] as string) as string[],
     ownerId: (row['owner_id'] as string | null | undefined) ?? null,
+    roles: JSON.parse((row['roles'] as string | undefined) ?? '[]') as string[],
     synthetic: row['synthetic'] === 1,
   };
+}
+
+export const REGISTRY_ROLES = ['operator', 'approver', 'assessor', 'admin'] as const;
+export type RegistryRole = (typeof REGISTRY_ROLES)[number];
+
+/**
+ * Whether a principal holds a role in its tenant's registry. As with token
+ * roles, `admin` stands for every role.
+ */
+export function holdsRole(principal: Pick<GovernedPrincipal, 'kind' | 'roles'> | null, role: RegistryRole): boolean {
+  if (!principal || principal.kind !== 'user') return false;
+  const roles = principal.roles ?? [];
+  return roles.includes(role) || roles.includes('admin');
 }
 
 /** Suspend or reactivate a principal within its own tenant. Returns false when there is no such principal there. */

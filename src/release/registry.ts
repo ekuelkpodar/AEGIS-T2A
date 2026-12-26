@@ -18,7 +18,7 @@ import { canonicalJson, sha256, sign } from '../core/crypto.js';
 import { ArtifactSchema, RELEASE_ADAPTER_ID, RELEASE_ADAPTER_VERSION } from './adapter.js';
 import { redact } from './redact.js';
 import {
-  GENESIS_HASH, getPrincipal, upsertPrincipal, upsertTarget,
+  GENESIS_HASH, REGISTRY_ROLES, getPrincipal, holdsRole, upsertPrincipal, upsertTarget,
   type GovernedPrincipal, type ReleaseTarget,
 } from './store.js';
 import { ReleaseError } from './types.js';
@@ -28,7 +28,9 @@ const SCOPE = /^release:(deploy|read):[a-z0-9][a-z0-9-]{0,62}:(development|stagi
 const idSchema = z.string().regex(ID, 'lowercase letters, digits, ".", "_" or "-", 3 to 64 characters');
 const name = z.string().min(1).max(120);
 
-export const NewUserSchema = z.object({ principalId: idSchema, displayName: name }).strict();
+const rolesSchema = z.array(z.enum(REGISTRY_ROLES)).max(REGISTRY_ROLES.length);
+export const NewUserSchema = z.object({ principalId: idSchema, displayName: name, roles: rolesSchema.default([]) }).strict();
+export const RolesSchema = z.object({ roles: rolesSchema, reason: z.string().min(3).max(300) }).strict();
 export const AgentSchema = z.object({
   principalId: idSchema,
   displayName: name,
@@ -113,7 +115,8 @@ function toPrincipal(row: Record<string, unknown>): GovernedPrincipal {
     kind: row['kind'] as 'user' | 'agent', status: row['status'] as 'active' | 'suspended',
     displayName: (row['display_name'] as string | null) ?? null,
     scopes: JSON.parse(row['scopes'] as string) as string[], delegators: JSON.parse(row['delegators'] as string) as string[],
-    ownerId: (row['owner_id'] as string | null) ?? null, synthetic: row['synthetic'] === 1,
+    ownerId: (row['owner_id'] as string | null) ?? null, roles: JSON.parse((row['roles'] as string | undefined) ?? '[]') as string[],
+    synthetic: row['synthetic'] === 1,
   };
 }
 
@@ -134,9 +137,9 @@ export function bootstrapTenant(input: { tenantId: string; displayName: string; 
     if (getPrincipal(adminId)) throw new ReleaseError('conflict', 409, 'This principal id is not available');
     execute('INSERT INTO tenants (tenant_id, display_name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
       [tenantId, name.parse(input.displayName), 'active', at, at]);
-    upsertPrincipal({ principalId: adminId, tenantId, kind: 'user', status: 'active', displayName: name.parse(input.adminName), scopes: [], delegators: [], synthetic: false }, at);
+    upsertPrincipal({ principalId: adminId, tenantId, kind: 'user', status: 'active', displayName: name.parse(input.adminName), scopes: [], delegators: [], roles: ['admin'], synthetic: false }, at);
     record(tenantId, 'tenant_created', HOST, tenantId, { displayName: input.displayName }, at);
-    record(tenantId, 'user_registered', HOST, adminId, { displayName: input.adminName, firstAdministrator: true }, at);
+    record(tenantId, 'user_registered', HOST, adminId, { displayName: input.adminName, roles: ['admin'], firstAdministrator: true }, at);
     return getTenant(tenantId)!;
   });
 }
@@ -153,6 +156,28 @@ export function setTenantStatus(tenantId: string, status: Tenant['status'], reas
   });
 }
 
+/** Host operation: set a user's roles, e.g. to restore an administrator. */
+export function setPrincipalRoles(tenantId: string, principalId: string, roles: readonly string[], reason: string, at: string): GovernedPrincipal {
+  const parsed = RolesSchema.parse({ roles, reason });
+  return transaction(() => {
+    const target = getPrincipal(principalId);
+    if (!target || target.tenantId !== tenantId) throw new ReleaseError('not_found', 404, 'No such principal in that tenant');
+    if (target.kind !== 'user') throw new ReleaseError('invalid_request', 400, 'Only users hold roles; an agent has scopes');
+    return writeRoles(target, parsed.roles, parsed.reason, HOST, at);
+  });
+}
+
+/** Must run inside a transaction. */
+function writeRoles(target: GovernedPrincipal, roles: readonly string[], reason: string, actor: RegistryEvent['actor'], at: string): GovernedPrincipal {
+  const next = [...new Set(roles)].sort();
+  const before = [...(target.roles ?? [])].sort();
+  if (canonicalJson(next) === canonicalJson(before)) return target;
+  execute('UPDATE governed_principals SET roles = ?, updated_at = ? WHERE principal_id = ? AND tenant_id = ?',
+    [JSON.stringify(next), at, target.principalId, target.tenantId]);
+  record(target.tenantId, 'roles_changed', actor, target.principalId, { roles: next, before, reason }, at);
+  return getPrincipal(target.principalId)!;
+}
+
 // ---------------------------------------------------------------------------
 // Tenant administration (API)
 // ---------------------------------------------------------------------------
@@ -163,7 +188,8 @@ export class TenantRegistry {
   /** The caller as an active administrator of their own active tenant. */
   private admin(caller: RegistryCaller): GovernedPrincipal {
     const me = this.member(caller);
-    if (!caller.roles.includes('admin')) throw new ReleaseError('forbidden', 403, 'The admin role is required');
+    // Both must agree: the token says the caller signed in as an administrator, the registry says the tenant made them one.
+    if (!caller.roles.includes('admin') || !holdsRole(me, 'admin')) throw new ReleaseError('forbidden', 403, 'The admin role is required');
     return me;
   }
 
@@ -202,8 +228,8 @@ export class TenantRegistry {
     return transaction(() => {
       // One answer whether the id is taken here or in another tenant.
       if (getPrincipal(user.principalId)) throw new ReleaseError('conflict', 409, 'This principal id is not available');
-      upsertPrincipal({ principalId: user.principalId, tenantId: me.tenantId, kind: 'user', status: 'active', displayName: user.displayName, scopes: [], delegators: [], synthetic: false }, at);
-      record(me.tenantId, 'user_registered', { id: me.principalId, type: 'user' }, user.principalId, { displayName: user.displayName }, at);
+      upsertPrincipal({ principalId: user.principalId, tenantId: me.tenantId, kind: 'user', status: 'active', displayName: user.displayName, scopes: [], delegators: [], roles: user.roles, synthetic: false }, at);
+      record(me.tenantId, 'user_registered', { id: me.principalId, type: 'user' }, user.principalId, { displayName: user.displayName, roles: [...new Set(user.roles)].sort() }, at);
       return getPrincipal(user.principalId)!;
     });
   }
@@ -249,6 +275,21 @@ export class TenantRegistry {
       record(me.tenantId, status === 'suspended' ? 'principal_suspended' : 'principal_reactivated',
         { id: me.principalId, type: 'user' }, principalId, { kind: target.kind, reason }, at);
       return getPrincipal(principalId)!;
+    });
+  }
+
+  /** Replace the roles a user holds in the caller's tenant. */
+  setRoles(caller: RegistryCaller, principalId: string, input: unknown): GovernedPrincipal {
+    const me = this.admin(caller);
+    const { roles, reason } = RolesSchema.parse(input);
+    const at = this.now().toISOString();
+    return transaction(() => {
+      const target = this.inTenant(me.tenantId, principalId);
+      if (target.kind !== 'user') throw new ReleaseError('invalid_request', 400, 'Only users hold roles; an agent has scopes');
+      if (target.principalId === me.principalId) {
+        throw new ReleaseError('forbidden', 403, 'You cannot change your own roles; another administrator must');
+      }
+      return writeRoles(target, roles, reason, { id: me.principalId, type: 'user' }, at);
     });
   }
 

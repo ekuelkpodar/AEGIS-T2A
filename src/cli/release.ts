@@ -16,7 +16,7 @@ import type { VerificationKey } from '../core/keystore.js';
 import { verifyReleaseEvidence, type ReleaseEvidencePackage } from '../release/evidence.js';
 import type { OperationView } from '../release/types.js';
 import { runMigrations } from '../core/database.js';
-import { bootstrapTenant, setTenantStatus } from '../release/registry.js';
+import { bootstrapTenant, setPrincipalRoles, setTenantStatus } from '../release/registry.js';
 
 export class CliError extends Error {}
 
@@ -184,10 +184,27 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
       });
   }
 
+  const roleList = (text: string): string[] => text.split(',').map((r) => r.trim()).filter(Boolean);
+
+  tenant.command('set-roles <principalId>').description('Replace the roles a user holds in your tenant (admin). Use --roles "" to remove all.')
+    .requiredOption('--roles <operator,approver,assessor,admin>').requiredOption('--reason <text>')
+    .action(async (id: string, o: { roles: string; reason: string }) => {
+      const { principal } = await api('PUT', `/tenant/principals/${encodeURIComponent(id)}/roles`, { roles: roleList(o.roles), reason: o.reason }) as { principal: { principalId: string; roles: string[] } };
+      print(`${principal.principalId} now holds: ${principal.roles.join(', ') || 'no roles'}.`);
+    });
+
+  tenant.command('host-set-roles <principalId>').description('Host operation: set a user\'s roles directly in this machine\'s database, e.g. to restore an administrator')
+    .requiredOption('--tenant <id>').requiredOption('--roles <operator,approver,assessor,admin>').requiredOption('--reason <text>')
+    .action((id: string, o: { tenant: string; roles: string; reason: string }) => {
+      runMigrations();
+      const principal = setPrincipalRoles(o.tenant, id, roleList(o.roles), o.reason, new Date().toISOString());
+      print(`${principal.principalId} now holds: ${(principal.roles ?? []).join(', ') || 'no roles'}. They also need a token carrying the role.`);
+    });
+
   tenant.command('principals').description('List your tenant\'s principals (admin)').action(async () => {
-    const { principals } = await api('GET', '/tenant/principals') as { principals: { principalId: string; kind: string; status: string; ownerId?: string | null; scopes: string[]; delegators: string[] }[] };
+    const { principals } = await api('GET', '/tenant/principals') as { principals: { principalId: string; kind: string; status: string; ownerId?: string | null; roles?: string[]; scopes: string[]; delegators: string[] }[] };
     for (const p of principals) {
-      print(`${p.principalId.padEnd(28)} ${p.kind.padEnd(6)} ${p.status.padEnd(10)}${p.kind === 'agent' ? ` owner ${p.ownerId ?? '-'}; acts for ${p.delegators.join(', ') || '-'}; ${p.scopes.join(', ') || 'no scopes'}` : ''}`);
+      print(`${p.principalId.padEnd(28)} ${p.kind.padEnd(6)} ${p.status.padEnd(10)}${p.kind === 'user' ? ` roles: ${(p.roles ?? []).join(', ') || 'none'}` : ''}${p.kind === 'agent' ? ` owner ${p.ownerId ?? '-'}; acts for ${p.delegators.join(', ') || '-'}; ${p.scopes.join(', ') || 'no scopes'}` : ''}`);
     }
   });
 

@@ -15,7 +15,7 @@ export {
   type GovernedPrincipal, type ReleaseTarget, type OutcomeCounts,
 } from './store.js';
 export {
-  TenantRegistry, bootstrapTenant, setTenantStatus, getTenant, listRegistryEvents, checkRegistryChain,
+  TenantRegistry, bootstrapTenant, setPrincipalRoles, setTenantStatus, getTenant, listRegistryEvents, checkRegistryChain,
   type Tenant, type RegistryEvent, type RegistryCaller,
 } from './registry.js';
 export { RegistryBoundPolicy, registrySnapshot, REGISTRY_DATA_ROOT, REGISTRY_NOT_CURRENT_RULE, type RegistrySnapshot } from './registry-publication.js';

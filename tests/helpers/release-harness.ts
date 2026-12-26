@@ -14,7 +14,7 @@ import type { FixtureMode } from '../../src/fixtures/release-service/server.js';
 import { ARTIFACTS, startFixture, type RunningFixture } from './release-fixture.js';
 import { stubPdp, type StubDecision } from './stub-pdp.js';
 
-export const POLICY_REVISION = '2026-12-25.1';
+export const POLICY_REVISION = '2026-12-26.1';
 
 export const ALICE: Caller = { sub: 'alice', roles: ['operator'] }; // requester, tenant-a
 export const BOB: Caller = { sub: 'bob', roles: ['approver'] }; // reviewer, tenant-a
@@ -59,7 +59,8 @@ let counter = 0;
 
 export function seedRegistry(at: string): void {
   for (const [id, tenant] of [['alice', 'tenant-a'], ['bob', 'tenant-a'], ['mallory', 'tenant-b']] as const) {
-    upsertPrincipal({ principalId: id, tenantId: tenant, kind: 'user', status: 'active', displayName: `${id} (synthetic)`, scopes: [], delegators: [], synthetic: true }, at);
+    upsertPrincipal({ principalId: id, tenantId: tenant, kind: 'user', status: 'active', displayName: `${id} (synthetic)`, scopes: [], delegators: [],
+      roles: ['operator', 'approver', 'assessor', 'admin'], synthetic: true }, at); // every role here; each test's token narrows it
   }
   upsertPrincipal({
     principalId: 'release-agent', tenantId: 'tenant-a', kind: 'agent', status: 'active', displayName: 'Release agent (synthetic)',

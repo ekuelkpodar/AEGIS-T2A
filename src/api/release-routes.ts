@@ -135,6 +135,10 @@ export function createReleaseRouter(): Router {
       res.json({ principal: registry.setStatus(principalOf(res), req.params['principalId']!, status, req.body) });
     }));
   }
+  router.put('/tenant/principals/:principalId/roles', admin, handle((req, res) => {
+    enabled();
+    res.json({ principal: registry.setRoles(principalOf(res), req.params['principalId']!, req.body) });
+  }));
   router.get('/tenant/targets', admin, handle((_req, res) => {
     enabled();
     res.json({ targets: registry.listTargets(principalOf(res)) });

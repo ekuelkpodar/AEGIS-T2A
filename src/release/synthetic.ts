@@ -31,8 +31,8 @@ export function seedSyntheticReleaseRegistry(at: string): void {
   }
   const { tenantId } = SYNTHETIC;
   const user = { tenantId, kind: 'user' as const, status: 'active' as const, scopes: [], delegators: [], synthetic: true };
-  upsertPrincipal({ ...user, principalId: SYNTHETIC.requester, displayName: 'Riley Requester (synthetic)' }, at);
-  upsertPrincipal({ ...user, principalId: SYNTHETIC.reviewer, displayName: 'Sam Reviewer (synthetic)' }, at);
+  upsertPrincipal({ ...user, principalId: SYNTHETIC.requester, displayName: 'Riley Requester (synthetic)', roles: ['operator', 'approver'] }, at);
+  upsertPrincipal({ ...user, principalId: SYNTHETIC.reviewer, displayName: 'Sam Reviewer (synthetic)', roles: ['approver'] }, at);
   const agent = { tenantId, kind: 'agent' as const, status: 'active' as const, delegators: [SYNTHETIC.requester], synthetic: true };
   upsertPrincipal({
     ...agent, principalId: SYNTHETIC.agent, displayName: 'Release agent (synthetic)',

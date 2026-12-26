@@ -23,7 +23,7 @@ export const REGISTRY_NOT_CURRENT_RULE = 'release-deny-registry-not-current';
 export interface RegistrySnapshot {
   digest: string;
   tenant_status: 'active' | 'suspended';
-  principals: Record<string, { kind: 'user' | 'agent'; status: 'active' | 'suspended'; scopes: string[]; delegators: string[] }>;
+  principals: Record<string, { kind: 'user' | 'agent'; status: 'active' | 'suspended'; scopes: string[]; delegators: string[]; roles: string[] }>;
   /** Keyed "project/service/environment". */
   targets: Record<string, { allowed_artifacts: { version: string; digest: string }[]; adapter: string }>;
 }
@@ -32,11 +32,12 @@ export interface RegistrySnapshot {
 export function registrySnapshot(tenantId: string): RegistrySnapshot {
   const principals: RegistrySnapshot['principals'] = {};
   for (const row of queryAll<Record<string, unknown>>(
-    'SELECT principal_id, kind, status, scopes, delegators FROM governed_principals WHERE tenant_id = ? ORDER BY principal_id', [tenantId],
+    'SELECT principal_id, kind, status, scopes, delegators, roles FROM governed_principals WHERE tenant_id = ? ORDER BY principal_id', [tenantId],
   )) {
     principals[row['principal_id'] as string] = {
       kind: row['kind'] as 'user' | 'agent', status: row['status'] as 'active' | 'suspended',
       scopes: JSON.parse(row['scopes'] as string) as string[], delegators: JSON.parse(row['delegators'] as string) as string[],
+      roles: JSON.parse(row['roles'] as string) as string[],
     };
   }
   const targets: RegistrySnapshot['targets'] = {};
