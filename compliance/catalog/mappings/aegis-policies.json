@@ -744,6 +744,30 @@
     },
     {
       "policy_id": "aegis.release",
+      "rule_id": "release-deny-registry-not-current",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.1",
+          "coverage": "partial",
+          "rationale": "Refuses every release action unless the policy engine holds exactly the tenant registry snapshot the release service read from its database, so a decision is never made on a missing or older list of principals and targets. It does not detect a registry that is wrong at its source. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-tenant-suspended",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.1",
+          "coverage": "partial",
+          "rationale": "Denies every release action, reads included, for a tenant whose registry status is not active. The status is looked up in the published registry, not taken from the request. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
       "rule_id": "release-deny-inactive-principal",
       "controls": [
         {
@@ -762,7 +786,19 @@
           "framework": "nist-800-171-r2",
           "control": "3.1.1",
           "coverage": "partial",
-          "rationale": "Denies a release when the requester, agent or target belongs to a tenant other than the operation's. Tenant values come from the AEGIS registries; other data paths are not covered by this rule. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+          "rationale": "Denies a release unless the requester (as a user), the agent (as an agent) and the target are all found in the operation tenant's published registry; a principal or target of another tenant is not found there. The lookup is by id and the request cannot supply tenant values. Other data paths are not covered by this rule. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-delegation-missing",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "Denies every release action when the requester is not listed among the users who may act through the agent. The list is read from the published registry. It limits which users can use an agent; it does not limit what those users may ask the agent to do beyond the agent's scopes. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
         }
       ]
     },

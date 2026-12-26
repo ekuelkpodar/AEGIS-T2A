@@ -75,7 +75,7 @@ Saved output of one run: [`samples/governed-release/`](./samples/governed-releas
 |---|---|---|
 | Caller → API | Bearer token; a strict request body | Only the verified token's subject and roles. Tenant, requester and reviewer are never read from the body; an unknown field is a 400. |
 | API → registry (`governed_principals`, `release_targets`) | Lookups by subject | Tenant, status, agent scopes and who may act through an agent come from here. An unregistered subject has no tenant and can do nothing. |
-| Service → OPA | Input built from registry state | A missing or failed decision is a refusal (`policy_unavailable`); nothing is planned or sent. |
+| Service → OPA | The request carries ids only. The policy looks up status, scopes, delegation, tenant and allowlist in the tenant registry the service publishes as data, and refuses unless it holds exactly the snapshot the service read ([ADR 0001](./adr/0001-registry-facts-as-policy-data.md)) | A missing or failed decision, or a snapshot that cannot be published, is a refusal (`policy_unavailable`); nothing is planned or sent. Forged request fields are ignored. |
 | Service → provider | One idempotent write per logical operation, keyed `aegis-<operationId>-deploy` / `-restore` | The provider's answer is not trusted as success: the release is read back and compared. A timeout or 5xx is an *unknown* outcome, not a failure. |
 | Service → evidence | Events written in the same transaction as each state change | The intent to write is stored before the adapter is called. If it cannot be stored, nothing is sent. |
 | Evidence → reviewer | A redacted JSON package | Keys inside the package are not a trust anchor; the verifier needs keys obtained separately. |
