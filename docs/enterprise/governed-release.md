@@ -231,22 +231,40 @@ npm run cli -- tenant suspend-tenant northwind --reason "emergency stop"   # blo
 
 # Administrator, through the API (AEGIS_TOKEN with the admin role)
 curl -sS -X POST "$AEGIS/api/v1/tenant/users" -H "authorization: Bearer $ADMIN_TOKEN" \
-  -H 'content-type: application/json' -d '{"principalId":"rita.requester","displayName":"Rita"}'
+  -H 'content-type: application/json' -d '{"principalId":"rita.requester","displayName":"Rita","roles":["operator"]}'
 curl -sS -X PUT "$AEGIS/api/v1/tenant/agents" -H "authorization: Bearer $ADMIN_TOKEN" \
   -H 'content-type: application/json' \
   -d '{"principalId":"deploy-bot","displayName":"Deploy bot","ownerId":"rita.requester",
        "scopes":["release:deploy:billing-api:staging"],"delegators":["rita.requester"]}'
 npm run cli -- tenant suspend deploy-bot --reason "unexpected activity"
+npm run cli -- tenant set-roles rita.requester --roles operator,approver --reason "now also reviews"
 npm run cli -- tenant principals
+
+# Host: set roles directly, for example to restore an administrator
+npm run cli -- tenant host-set-roles ada.admin --tenant northwind --roles admin --reason "restore access"
 ```
+
+**Roles.** A user's roles (`operator`, `approver`, `assessor`, `admin`) are
+held in the registry. A role counts only when the verified token carries it
+**and** the registry grants it; `admin` stands for every role on either side.
+Removing a role in the registry therefore takes effect on the next call,
+whatever a token issued earlier still says: the requester can no longer
+request or dispatch, a reviewer can no longer decide, and a release approved
+by someone who has since lost the approver role is stopped before any write
+(`role_missing`). The policy also denies a deploy or restore whose requester
+is not an operator in the published registry. A user with no roles can still
+read their tenant's operations. A new user has no roles unless they are given
+at registration; the first administrator has `admin`. After upgrading an
+existing database, users have no roles until they are set (pre-1.0 data is
+not migrated).
 
 Suspending an agent, removing a delegation, removing an artifact from a
 target's allowlist or suspending the tenant stops a release that was already
 approved: the pre-dispatch recheck reads the registry again and nothing is
 sent. An administrator cannot suspend themselves, and cannot see or change
 another tenant (the answer for another tenant's id is the same 404 as for an
-id that does not exist). Not yet available: retiring a principal, a 2-person
-rule, roles held in the registry.
+id that does not exist). An administrator cannot change their own roles.
+Not yet available: retiring a principal, a 2-person rule.
 
 The demonstration still seeds its own synthetic rows
 (`src/release/synthetic.ts`).

@@ -71,12 +71,13 @@ With `GOVERNED_RELEASE_ENABLED=true`, the web console at `/releases.html` (linke
 
 ### Tenant registry
 
-Users, agents and release targets are managed per tenant. A host operator creates the tenant and its first administrator; after that, administrators work through the API inside their own tenant, and every change is recorded as a signed, hash-linked event. Suspending an agent or a tenant stops a release that was already approved.
+Users, agents and release targets are managed per tenant. A host operator creates the tenant and its first administrator; after that, administrators work through the API inside their own tenant, and every change is recorded as a signed, hash-linked event. Suspending an agent or a tenant stops a release that was already approved. Roles are held in the registry too: a role in a token counts only if the tenant also grants it, so removing it takes effect at once.
 
 ```bash
 npm run cli -- tenant bootstrap --tenant northwind --name "Northwind" --admin ada.admin --admin-name "Ada Admin"
 npm run cli -- tenant principals          # as an administrator, with AEGIS_TOKEN set
 npm run cli -- tenant suspend deploy-bot --reason "unexpected activity"
+npm run cli -- tenant set-roles rita.requester --roles operator --reason "joined the release team"
 ```
 
 Details are in [docs/enterprise/governed-release.md](./docs/enterprise/governed-release.md#tenant-registry).

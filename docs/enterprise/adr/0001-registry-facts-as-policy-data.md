@@ -57,7 +57,7 @@ API on the connection the service already has.
   authenticated listener), as it already must for its policies.
 - The whole tenant registry is sent, so its size bounds the write. Not
   measured; tenants here are small and synthetic.
-- Policy revision is `2026-12-25.1`. Plans approved under an earlier revision
+- Policy revision was `2026-12-25.1` when this was adopted (`2026-12-26.1` since roles were added). Plans approved under an earlier revision
   are refused at dispatch with `policy_changed` and need a new review.
 
 ## Rollback

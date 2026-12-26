@@ -1,12 +1,12 @@
 # Enterprise upgrade status
 
-Last updated: 2026-12-25. Branch `claude/vigilant-darwin-d5zzj3`, based on
+Last updated: 2026-12-26. Branch `claude/vigilant-darwin-d5zzj3`, based on
 `main` at `1522f54`. The HEAD this file describes is the commit that adds it;
 see `git log` for the hash.
 
 **Milestone:** M0 complete. M1 complete at *local integration tested*
 maturity (merged as PR #23). M2 in progress: the managed tenant registry
-(PR #24) and registry facts as policy data are done; the rest of M2 and
+(PR #24), registry facts as policy data and roles held in the registry are done; the rest of M2 and
 M3–M10 not started.
 
 No statement here is a claim of certification or of legal or framework
@@ -14,19 +14,18 @@ compliance.
 
 ## Exactly one next action
 
-**M2, third slice:** hold roles in the registry. Today `operator`, `approver`
-and `admin` come from the token alone, so the registry cannot take a role
-away. Add roles to registered users (migration, registry API and CLI, change
-events), publish them in the snapshot, have the service require both the
-token role and the registry role, and test that removing a role stops an
-approval and a dispatch.
+**M2, fourth slice:** retire principals and add a two-person rule. Add a
+`retired` status that cannot be reactivated and whose id cannot be reused.
+Require a second administrator (one proposes, a different one confirms) for
+two changes: removing the `admin` role from a user, and retiring a user. Test
+that one administrator alone cannot complete either.
 
 ## What works now (and how to see it)
 
 | Capability | Maturity | Evidence |
 |---|---|---|
 | Governed release: request → plan + digest → policy → simulation → bound approval → pre-dispatch recheck → durable intent → one write → verification → reconcile / restore → evidence | local integration tested | `npm run demo:governed-release -- --scenario all`; `tests/release/`, `tests/api/release-routes.test.ts`, `tests/e2e/governed-release.test.ts`; saved run in `docs/enterprise/samples/governed-release/` |
-| `aegis.release` policy (15 rules; identity facts looked up in the published tenant registry, not taken from the request; [ADR 0001](./adr/0001-registry-facts-as-policy-data.md); mapped in the compliance catalog as `partial` / `supports`) | local integration tested | `src/governance/policy/opa/release.rego`, `release_test.rego` |
+| `aegis.release` policy (16 rules; identity facts looked up in the published tenant registry, not taken from the request; [ADR 0001](./adr/0001-registry-facts-as-policy-data.md); mapped in the compliance catalog as `partial` / `supports`) | local integration tested | `src/governance/policy/opa/release.rego`, `release_test.rego` |
 | Release-service fixture and typed HTTP adapter | local integration tested | `src/fixtures/release-service/`, `src/release/adapter.ts`, `tests/contracts/release-service.contract.test.ts` |
 | Evidence export and offline verifier (integrity and signatures; completeness reported as not established) | local integration tested | `src/release/evidence.ts`, `tests/release/evidence.test.ts`, `aegis release verify-evidence` |
 | API, CLI, console for the workflow | local integration tested | `src/api/release-routes.ts`, `src/cli/release.ts`, `frontend/releases.html` (driven in Chromium by hand-run script; no automated browser test in the suite) |
@@ -48,9 +47,9 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | `npm run lint` | 0 errors, 82 warnings (unchanged from baseline) |
 | `npm run build` | exit 0 |
 | `npx vitest run` | see "Test counts" below |
-| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 146/146 pass; coverage 100% |
+| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 151/151 pass; coverage 100% |
 | `npm run catalog:validate` | OK |
-| `npm run catalog:rules` | 65 rules across 6 policies, each mapped exactly once |
+| `npm run catalog:rules` | 66 rules across 6 policies, each mapped exactly once |
 | `python -m unittest discover -s controlplane/tests -t .` | OK (24 tests at baseline) |
 | `npm run demo:governed-release -- --scenario all` | 6/6 scenarios pass, 73 checks; 15.8 s wall clock on this machine |
 
@@ -64,6 +63,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After M2 slice 1 | 63 | 812 | 0 | 2 |
 | After console redesign | 63 | 814 | 0 | 2 |
 | After M2 slice 2 | 65 | 835 | 0 | 2 |
+| After M2 slice 3 | 66 | 849 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -97,7 +97,7 @@ change it; the governed release path does not use it.
 |---|---|---|
 | M0 reproducible foundation | F-series follow-ups | Done |
 | M1 governed release | A5 (approval carries a verified approver, bound to the plan), A7 (approvals API and minimal UI) for this workflow only; E1/E2 in miniature (append-only, hash-linked, signed records with an offline verifier, per operation) | Done for one workflow, local integration |
-| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy. Not done: roles from the registry, 2-person rule for suspension, agent credentials, retiring principals |
+| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role). Not done: 2-person rule for suspension, agent credentials, retiring principals |
 | M3 single execution boundary | A1, A2, A6 | Not started |
 | M4 durable workflows and connectors | A5, E4 | Not started |
 | M5 evidence and compliance | E1–E9 | Not started; M1's per-operation timeline should be folded into the E1 store, not kept as a second ledger |
@@ -118,6 +118,7 @@ change it; the governed release path does not use it.
 - Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
+- M2 roles: route `PUT /tenant/principals/:id/roles`; optional `roles` on `POST /tenant/users`; `roles` on returned principals; CLI `tenant set-roles` and `tenant host-set-roles`; reason code `role_missing`; migration 11 (`governed_principals.roles`). Behaviour change: a token role now also needs the registry role.
 - M2: routes `GET /tenant/principals`, `POST /tenant/users`, `PUT /tenant/agents`, `POST /tenant/principals/:id/suspend`, `POST /tenant/principals/:id/reactivate`, `GET|PUT /tenant/targets`, `GET /tenant/registry-events` (admin role; same capability switch). CLI `aegis tenant bootstrap|suspend-tenant|reactivate-tenant|principals|suspend|reactivate`.
 
 ## Limitations
