@@ -29,8 +29,10 @@ and it resumes once an approval is on record. The decision is written on
 the step's audit event and signed with it (`policy@revision/rule/outcome`), with the
 refusal code when the step was refused. (Native engine; the Temporal path
 was not run.) Undoing
-a step that already ran is checked against the stored plan but is not put
-to the policy.
+a step that already ran is checked against the stored plan and put to the
+policy marked as a compensation: the policy does not hold it for an
+approval, but a deny, or no answer, stops it, and the workflow records what
+was not undone.
 
 ## Not behind the step gate
 
