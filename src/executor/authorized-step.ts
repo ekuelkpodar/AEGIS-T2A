@@ -109,6 +109,8 @@ function checkStored(step: PlanStep, context: ExecutionContext): StoredCheck {
 }
 
 export const STEP_POLICY_PATH = 'aegis.step.decision';
+/** The step policy's rule catalog, for listing. */
+export const STEP_CATALOG_PATH = 'aegis.step.catalog';
 
 /**
  * Wrap a step runner so that no step reaches it unless the stored state allows it and the policy

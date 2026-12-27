@@ -13,7 +13,7 @@ import { getWorkflowEngine } from '../workflow/index.js';
 import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
 import { getExecutor } from '../executor/index.js';
-import { authorizedStepExecutor } from '../executor/authorized-step.js';
+import { STEP_CATALOG_PATH, authorizedStepExecutor } from '../executor/authorized-step.js';
 import { recordWorkflowApproval } from '../workflow/approval-records.js';
 import { getIntegrationCatalog } from '../integrations/index.js';
 import { getCatalog } from '../compliance/catalog.js';
@@ -30,7 +30,7 @@ import {
   OllamaProvider
 } from '../providers/llm/index.js';
 import { getIdentitySystemHealth } from '../identity/initialization.js';
-import { PdpError } from '../core/pdp.js';
+import { PdpError, getPolicyDecisionPoint } from '../core/pdp.js';
 import { getConfig } from '../core/config.js';
 import { randomBytes } from 'crypto';
 import {
@@ -779,8 +779,16 @@ export function createRouter(auth: AuthSettings): Router {
     try {
       const gateway = getGateway();
       const rules = await gateway.getPolicyEngine().getRules();
+      // The rules asked about each workflow step just before it runs (aegis.step), beside the gateway's.
+      const stepRules = (await getPolicyDecisionPoint().readData(STEP_CATALOG_PATH)) as unknown[];
 
-      res.json({ policyId: 'aegis.gateway', rules, count: rules.length });
+      res.json({
+        policyId: 'aegis.gateway', rules, count: rules.length,
+        policies: [
+          { policyId: 'aegis.gateway', decides: 'each intent, once, before planning', rules, count: rules.length },
+          { policyId: 'aegis.step', decides: 'each workflow step, just before it would run', rules: stepRules, count: stepRules.length },
+        ],
+      });
     } catch (error) {
       if (error instanceof PdpError) {
         res.status(503).json({ error: 'Policy rules unavailable', detail: error.message });
