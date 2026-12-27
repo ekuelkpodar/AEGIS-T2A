@@ -16,7 +16,7 @@ import type { PlanManifest, PlanStep } from '../../src/core/types.js';
 import { authorizedStepExecutor } from '../../src/executor/authorized-step.js';
 import { HANDLER_CAPABILITIES } from '../../src/executor/capabilities.js';
 import { Executor } from '../../src/executor/index.js';
-import { HTTP_MANIFEST, WEBHOOK_MANIFEST, isGenericWrite, manifestFor, operationFor, parameterProblem } from '../../src/executor/manifests.js';
+import { HTTP_MANIFEST, WEBHOOK_MANIFEST, ZAPIER_MANIFEST, isGenericWrite, manifestFor, operationFor, parameterProblem } from '../../src/executor/manifests.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
 
 const dbPath = join(tmpdir(), `aegis-manifests-${randomUUID()}.db`);
@@ -35,7 +35,12 @@ describe('the manifests', () => {
     expect(live).toEqual(['http', 'webhook']);
     for (const adapter of live) expect(manifestFor(adapter)?.id).toBe(adapter);
     expect(manifestFor('http:request')).toBe(HTTP_MANIFEST);
-    expect(manifestFor('zapier')).toBeUndefined(); // not verified against any endpoint; no manifest yet
+    // zapier is listed, at the maturity its capability entry gives, as one write that can reach anywhere.
+    expect(manifestFor('zapier')).toBe(ZAPIER_MANIFEST);
+    expect([ZAPIER_MANIFEST.maturity, ZAPIER_MANIFEST.generic, ZAPIER_MANIFEST.contractTests]).toEqual([HANDLER_CAPABILITIES.find((c) => c.adapter === 'zapier')!.maturity, true, []]);
+    expect(ZAPIER_MANIFEST.operations.map((o) => [o.operationId, o.effect])).toEqual([['zapier.execute', 'write']]);
+    // Every adapter the capability list calls live has a manifest; the stand-ins have none.
+    for (const c of HANDLER_CAPABILITIES) expect(manifestFor(c.adapter) !== undefined, c.adapter).toBe(c.mode === 'live');
     expect(HTTP_MANIFEST.operations.map((o) => [o.operationId, o.effect, o.providerIdempotency])).toEqual([['http.read', 'read', true], ['http.write', 'write', false]]);
     expect(WEBHOOK_MANIFEST.operations.map((o) => [o.operationId, o.effect])).toEqual([['webhook.invoke', 'write']]);
     for (const m of [HTTP_MANIFEST, WEBHOOK_MANIFEST]) {
@@ -64,6 +69,9 @@ describe('the manifests', () => {
     expect(parameterProblem('webhook', { url: 'https://example.com', method: 'GET' })).toMatch(/^webhook\.invoke: method: /);
     expect(parameterProblem('http', { url: 'https://example.com', headers: { authorization: 42 } })).toMatch(/^http\.read: headers\.authorization: /);
     expect(parameterProblem('mainframe', { anything: true })).toBeNull(); // no manifest, nothing to check against
+    expect(parameterProblem('zapier', { actionId: 'send_email', input: { to: 'a' } })).toBeNull();
+    expect(parameterProblem('zapier:run', { capability: 'send_email', anything: 'else' })).toBeNull();
+    expect(parameterProblem('zapier', { input: { to: 'a' } })).toBe('zapier.execute: (parameters): actionId (or action, or capability) must name the Zapier action');
   });
 });
 
@@ -136,6 +144,7 @@ describe('at the step gate', () => {
     expect(await flagged('http:request', { url: 'https://example.com/items', method: 'POST', body: {} })).toBe(true);
     expect(await flagged('webhook:invoke', { url: 'https://example.com/hook' })).toBe(true);
     expect(await flagged('http:request', { url: 'https://example.com/items' })).toBe(false);
+    expect(await flagged('zapier:run', { actionId: 'lookup_row' })).toBe(true); // what a Zapier action does is not known here
     expect(await flagged('mainframe:batch', { job: 'x' })).toBe(false); // no manifest: not known to be generic; it has no handler either
     expect(isGenericWrite('http', { url: 'https://example.com', method: 'delete' })).toBe(true);
   });

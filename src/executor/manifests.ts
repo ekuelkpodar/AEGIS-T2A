@@ -12,8 +12,10 @@
  *    labels it a read.
  *
  * The shape is the release adapter's (`ConnectorManifest`), with a
- * parameter schema per operation. `zapier` has no manifest yet: it is not
- * verified against any endpoint, and its actions are not enumerable here.
+ * parameter schema per operation. `zapier` is listed at `planned` maturity:
+ * it is not verified against any endpoint and its actions are not
+ * enumerable here, so its one operation is a write to anywhere, which is
+ * what the policy needs to know about it.
  */
 import { z } from 'zod';
 import type { ConnectorManifest, ConnectorOperation } from '../release/adapter.js';
@@ -71,7 +73,24 @@ export const WEBHOOK_MANIFEST: StepConnectorManifest = {
   select: () => 'webhook.invoke',
 };
 
-const MANIFESTS: readonly StepConnectorManifest[] = [HTTP_MANIFEST, WEBHOOK_MANIFEST];
+const actionName = (parameters: Record<string, unknown>) => parameters['actionId'] ?? parameters['action'] ?? parameters['capability'];
+
+export const ZAPIER_MANIFEST: StepConnectorManifest = {
+  id: 'zapier', generic: true, ...SHARED, maturity: 'planned',
+  allowedDestinations: 'Whatever the configured Zapier MCP endpoint can reach; not constrained here',
+  verification: 'An answer that says success: false fails the step; nothing else is checked',
+  contractTests: [],
+  operations: [
+    {
+      operationId: 'zapier.execute', effect: 'write', providerIdempotency: false, timeoutMs: 30_000,
+      description: 'Run a Zapier action by name. What it does is not known here, so it is treated as a write.',
+      parameters: z.object({}).passthrough().refine((p) => typeof actionName(p) === 'string' && actionName(p) !== '', 'actionId (or action, or capability) must name the Zapier action'),
+    },
+  ],
+  select: () => 'zapier.execute',
+};
+
+const MANIFESTS: readonly StepConnectorManifest[] = [HTTP_MANIFEST, WEBHOOK_MANIFEST, ZAPIER_MANIFEST];
 
 /** The manifest for an adapter name, by the executor's exact-then-prefix rule. */
 export function manifestFor(toolAdapter: string): StepConnectorManifest | undefined {
