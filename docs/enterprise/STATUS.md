@@ -14,20 +14,22 @@ compliance.
 
 ## Exactly one next action
 
-**M3, first step: one list of every path that can reach a provider or
-change state outside AEGIS.** `docs/enterprise/tenant-isolation.md` now has
-two rows left under "Not scoped", and both are execution paths rather than
-stores: the separate governance proxy (`src/governance/server.ts`, about 30
-routes, tenant read from the request, no authentication step found) and the
-Temporal workflow engine (never run in these tests). M3 asks for a single
-execution boundary, so start there: write a characterization test that
-lists every code path able to call a tool adapter, a provider, a channel or
-an outbound URL (the older workflow engine, Temporal activities, the
-governance proxy, the builder, channels, the governed release adapter), and
-for each records whether it passes through the policy decision point, the
-tenant check and the audit ledger. Then route the first one that does not
-through the governed path. M2 stays "in progress" until those two rows are
-gone; do not claim enterprise isolation before then.
+**M3 slice 2, the executor's stand-in handlers.** `src/executor/index.ts`
+registers `shell`, `file`, `database`, `aws`, `github` and `notification`
+handlers that do nothing and return a success (`mock: true`), and `zapier`
+does the same when unconfigured; a workflow using them completes and is
+audited as if work was done. Make each return a typed `simulation_only`
+failure outside dry runs and simulation (`src/executor/capabilities.ts`
+already classifies them; `tests/executor/handler-capabilities.test.ts` pins
+today's behaviour), update the tests and the offline end-to-end flow that
+lean on them, and say in the README which adapters really act (`http`,
+`webhook`, configured `zapier`, the governed release adapter). After that:
+the list of every path that can reach a provider (older engine, Temporal
+activities, the governance proxy, builder, channels) and whether each
+passes the policy decision point, the tenant check and the audit ledger.
+M2 stays "in progress" until the two rows under "Not scoped" in
+`tenant-isolation.md` are gone; do not claim enterprise isolation before
+then.
 
 ## What works now (and how to see it)
 
@@ -86,6 +88,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After M2 slice 14 | 74 | 948 | 0 | 2 |
 | After M2 slice 15 | 75 | 952 | 0 | 2 |
 | After M2 slice 16 | 75 | 954 | 0 | 2 |
+| After M3 slice 1 | 75 | 955 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -101,7 +104,7 @@ change it; the governed release path does not use it.
 
 | Finding | Where | Test | Status |
 |---|---|---|---|
-| A workflow step with no executor is reported `completed` with `outputs: {mock: true}` | `src/workflow/index.ts` (step execution), `src/workflow/temporal/activities.ts` | `tests/workflow/missing-executor.characterization.test.ts` pins it | Open → M3 / PLAN A6 |
+| A workflow step with no executor was reported `completed` with `outputs: {mock: true}` and charged its estimated cost; a compensation with no executor was logged as completed | `src/workflow/index.ts` (step execution, compensation), `src/workflow/temporal/activities.ts` | `tests/workflow/missing-executor.characterization.test.ts` | **Closed in M3 slice 1.** The step fails with `executor_unavailable`, nothing is charged, and a compensation that did not run or failed is written on the workflow as `compensation_incomplete` |
 | Executor handlers `shell`, `file`, `database`, `aws`, `github`, `notification` return mock results; `zapier` mocks when unconfigured | `src/executor/index.ts`, classified in `src/executor/capabilities.ts` | `tests/executor/handler-capabilities.test.ts` | Open → M3 |
 | `POST /plans/:planId/execute` starts a workflow with `skipApproval: true` when the plan does not require approval | `src/api/routes.ts` | — | Open for legacy plans → M3. Governed plans are refused there (`409 governed_plan`, tested) |
 | `POST /workflows/:id/approve` refuses self-approval but binds to no plan digest, target or expiry | `src/api/routes.ts` | existing route tests | Open → M3 / PLAN A5, A7 |
@@ -120,7 +123,7 @@ change it; the governed release path does not use it.
 | M0 reproducible foundation | F-series follow-ups | Done |
 | M1 governed release | A5 (approval carries a verified approver, bound to the plan), A7 (approvals API and minimal UI) for this workflow only; E1/E2 in miniature (append-only, hash-linked, signed records with an offline verifier, per operation) | Done for one workflow, local integration |
 | M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role), retiring principals, a second administrator for removing the admin role or retiring a user, agent credentials (optional per agent), registry records in the evidence package, the agent record and lifecycle (registered, approved, active; review dates; inventory-only; autonomy ceiling; budget). scoped delegation grants (expiry, two levels, revocation that carries down, effective scope by intersection). sign-in through one OpenID Connect provider with a local test issuer (local integration tested; not tried against a real provider). tenant scoping of records of processing, intents, plans, simulations, workflows and audit events. a separate installation-operator duty for installation settings, and registry role checks on the older routes. the separate duties the brief names (operator, approver, policy author, auditor as `assessor`, tenant administrator, plus installation operator), with a tenant policy that only a policy author proposes and someone else approves. the tenant written on intents, plans, workflows and audit events, and per-tenant release counters. Not done, from the brief's M2: the separate governance proxy (not authenticated or tenant-scoped; see `tenant-isolation.md`), a run against Temporal (see `tenant-isolation.md`; isolation is not claimed), enforcement of approved models and data classes, delegation from one agent to another with depth, expiry and revocation propagation, an OIDC provider, separate policy-author and auditor duties, tenant scoping checked on every other path (audit, metrics, search), agent credentials tied to workload identity |
-| M3 single execution boundary | A1, A2, A6 | Not started |
+| M3 single execution boundary | A1, A2, A6 | Started. Slice 1 done: no made-up success when there is no step executor (native engine and Temporal activity), incomplete compensation recorded on the workflow. Not done: stand-in handlers, one execution service, connector manifests, decision shape, Temporal alignment |
 | M4 durable workflows and connectors | A5, E4 | Not started |
 | M5 evidence and compliance | E1–E9 | Not started; M1's per-operation timeline should be folded into the E1 store, not kept as a second ledger |
 | M6–M10 | WS3, WS4, WS5, benchmarks | Not started |
@@ -148,6 +151,7 @@ change it; the governed release path does not use it.
 - M2 tenant column: migration 16 (`tenant_id` on `intents` and `audit_events`); optional `tenantId` on audit events (signed when present) and on `AuditEventInput`; `verifyChain` takes a tenant; for a registered caller `GET /audit/verify` reports the caller's own event count.
 - M2 tenant policy: role `policy_author` (token and registry); routes `GET /tenant/policy`, `GET|POST /tenant/policy/changes`, `POST /tenant/policy/changes/:id/approve|reject`; CLI `policy show|propose|approve|reject`; `policy` in the published registry; rules `release-deny-tenant-freeze`, `release-deny-over-tenant-cost-limit` (policy revision 2026-12-27.3); migration 17.
 - M2 below the API: migration 18 (`tenant_id` on `plans` and `workflows`); metric family `aegis_release_events_by_tenant_total{tenant,event}`; `MetricsRegistry.incLabelled`.
+- M3 slice 1: `StepExecutionResult.errorCode` (`executor_unavailable`), exported `EXECUTOR_UNAVAILABLE`; workflow `error` may now carry `compensation_incomplete: …`. Behaviour change: a workflow run with no step executor now fails instead of completing.
 - M2 evidence: optional `registry` section in the evidence package (`aegis.release-evidence/v1`, additive; older packages still verify); `registryRecords` in the verification result.
 - M2 agent credentials: routes `POST|GET /tenant/agents/:id/credentials`, `POST /tenant/agents/:id/credentials/:credentialId/revoke`; optional `credentialRequired` on `PUT /tenant/agents`; optional `agentCredential` on `POST /operations/releases`; error code `agent_credential_invalid`, reason code `agent_credential_revoked`; CLI `tenant issue-agent-credential|revoke-agent-credential` and `AEGIS_AGENT_CREDENTIAL`; migration 13.
 - M2 retirement and proposals: routes `POST /tenant/principals/:id/retire`, `GET /tenant/proposals`, `POST /tenant/proposals/:id/confirm|reject`; `PUT /tenant/principals/:id/roles` and retire answer `202` with a proposal when a second administrator is needed, and the roles route now returns `{principal, proposal}`; `retiredAt` on principals; CLI `tenant retire|proposals|confirm|reject`; migration 12.

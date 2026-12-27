@@ -407,11 +407,16 @@ export interface StepDlpFinding {
   action: 'redacted' | 'passed_to_tool' | 'blocked' | 'recorded_only';
 }
 
+/** Why a step could not be run at all, as opposed to having run and failed. */
+export type StepUnavailableCode = 'executor_unavailable';
+
 export interface StepExecutionResult {
   stepId: string;
   status: StepStatus;
   outputs: Record<string, unknown>;
   error?: string;
+  /** Set when nothing was run. A step is never reported as completed in that case. */
+  errorCode?: StepUnavailableCode;
   durationMs: number;
   costIncurred: number;
   /** The step's parameters as recorded: redacted unless DLP is off or in shadow mode (F15). */

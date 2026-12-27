@@ -346,15 +346,17 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       };
     }
 
-    // If no executor set, return mock result
+    // With no executor nothing can be run. Say so; a made-up success would be recorded as a real one.
     if (!this.stepExecutor) {
-      logger.warn({ stepId: step.stepId }, 'No step executor configured, using mock');
+      logger.error({ stepId: step.stepId }, 'No step executor configured; the step was not run');
       return {
         stepId: step.stepId,
-        status: 'completed',
-        outputs: { mock: true },
+        status: 'failed',
+        outputs: {},
+        error: EXECUTOR_UNAVAILABLE,
+        errorCode: 'executor_unavailable',
         durationMs: Date.now() - startTime,
-        costIncurred: step.estimatedCost,
+        costIncurred: 0,
       };
     }
 
@@ -420,6 +422,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
     // Execute compensations in reverse order
     const compensations = [...workflow.compensationStack].reverse();
+    const notUndone: string[] = [];
 
     for (const comp of compensations) {
       try {
@@ -452,6 +455,9 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
           };
 
           await this.stepExecutor(compensationStep, context);
+        } else {
+          // Nothing undid this step: it must not be logged as compensated.
+          throw new Error(EXECUTOR_UNAVAILABLE);
         }
 
         logStep(comp.stepId, workflow.workflowId, 'compensation_completed', {});
@@ -464,16 +470,21 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         logStep(comp.stepId, workflow.workflowId, 'compensation_failed', {
           error: error instanceof Error ? error.message : 'Unknown error',
         });
+        notUndone.push(`${comp.stepId} (${error instanceof Error ? error.message : 'unknown error'})`);
 
         // Continue with other compensations even if one fails
       }
     }
 
     workflow.status = 'failed';
+    if (notUndone.length > 0) {
+      // The workflow's own record says what is still in place, not only the log.
+      workflow.error = [workflow.error, `compensation_incomplete: not undone: ${notUndone.join('; ')}`].filter(Boolean).join(' | ');
+    }
     workflow.updatedAt = new Date().toISOString();
     await this.persistWorkflow(workflow);
 
-    logWorkflow(workflow.workflowId, 'compensation_completed', {});
+    logWorkflow(workflow.workflowId, notUndone.length > 0 ? 'compensation_incomplete' : 'compensation_completed', { notUndone: notUndone.length });
   }
 
   /**
@@ -812,3 +823,7 @@ export async function initializeWorkflowEngine(): Promise<WorkflowEngineAdapter>
   await e.initialize();
   return e;
 }
+
+/** The error a step carries when there is nothing to run it with. */
+export const EXECUTOR_UNAVAILABLE = 'executor_unavailable: no step executor is configured; nothing was run';
+
