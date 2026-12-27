@@ -963,6 +963,15 @@ test issuer and prints a token and the two settings to start AEGIS with.
 This has been tested against that local issuer only, not against a real
 provider.
 
+**Tenants.** Once the tenant registry holds anyone, every caller must be a
+registered user of a tenant, sees only that tenant's intents, plans,
+workflows, audit events and records of processing, and needs each role from
+the registry as well as the token. Installation-wide routes (settings,
+feature flags, cloud and channel connections, builds, metrics) are then only
+for the principals named in `AEGIS_HOST_OPERATORS`. Tenant isolation is not
+complete; `docs/enterprise/tenant-isolation.md` lists what is scoped, with
+the test for each, and what is not.
+
 ### Core Endpoints
 
 | Method | Endpoint | Description |

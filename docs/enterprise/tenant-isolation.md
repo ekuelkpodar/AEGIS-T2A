@@ -26,16 +26,16 @@ route (`src/api/tenancy.ts`).
 | `/compliance/ropa*` | The record's tenant column; a named tenant must be the caller's | `tests/api/release-routes.test.ts`, "records of processing are kept per tenant" |
 | `/intents*`, `/plans*`, `/simulations/*`, `/workflows*` | These records have no tenant column. They belong to the tenant of the user who made the intent (for a governed release's plan, the release's tenant). Unknown ownership is visible to nobody | `tests/api/release-routes.test.ts`, "intents, plans, simulations and workflows are visible only to the tenant" |
 | `/audit/events` | Events whose actor is one of the tenant's principals, or that belong to an intent one of its users made. System events tied to neither are shown to no tenant | same test |
+| `/settings*`, `/feature-flags`, `/cloud/*`, `/channels/*`, `/build*`, `/metrics`, `/health/identity` | Installation-wide, so not for any tenant: once the registry is in use only the principals named in `AEGIS_HOST_OPERATORS` reach them (with an `admin` token). A tenant's administrator gets `403 installation_operator_required`. Being a host operator gives no access to any tenant's data | `tests/api/release-routes.test.ts`, "installation settings are for the installation's operators" |
+| Role checks on every older route | The token must give the role and, once the registry is in use, so must the registry; a caller the registry does not know reaches nothing, shared reference data included | `tests/api/release-routes.test.ts`, "a role must be given by the registry as well as the token" |
 | Policy data published to OPA | One document per tenant, `data.aegis_registry.tenants[<tenant>]`; a decision reads only the caller's | `tests/release/registry-policy-opa.test.ts` |
 
 ## Not scoped
 
 | Path | What a caller from one tenant can see or do | What it needs |
 |---|---|---|
-| `/settings*`, `/feature-flags`, `/cloud/*`, `/channels/*`, `/build*` | Any token with the `admin` role reads and changes installation-wide settings. A tenant's administrator is not the installation's operator, but these routes do not tell them apart | A separate installation-operator duty, checked on these routes when the registry is in use |
-| `/metrics`, `/health/identity` | Installation-wide totals, readable with the `admin` role | The same operator duty, or per-tenant figures |
+| Metrics | There are no per-tenant figures: a tenant cannot see its own, and the host operator sees totals only | Per-tenant labels on the counters that matter |
 | `/audit/verify` | Verifies the whole ledger and reports how many events it checked and any errors, for all tenants together. The ledger is one hash chain across tenants | A per-tenant chain or a per-tenant view of the result |
-| Role checks on the older routes | Roles come from the token only. Removing a role in the registry stops the governed release and registry routes at once, but not `/intents`, `/plans`, `/workflows`, `/audit`, `/compliance` | Check the registry role as well, as the release routes do |
 | Evidence for the older workflow path (audit export) | Not looked at in this pass | Review |
 | Temporal workflows, the idempotency-key table, ephemeral credentials, step executions, approvals of the older workflow path | No tenant column and no tenant in their keys. Reached only through a workflow, which is scoped at the API, but nothing below the API checks | A tenant column or key prefix, and tests below the API |
 | Knowledge, memory and ontology stores | No tenant column. Not looked at in detail in this pass, including whether any API route or model prompt reads them across tenants | Review, then a tenant column |
@@ -44,8 +44,9 @@ route (`src/api/tenancy.ts`).
 
 Reference data that is the same for every tenant: `/health`,
 `/compliance/controls`, `/compliance/gaps`, `/compliance/dpia/templates*`,
-`/policy/rules`, `/registry/adapters*`, `/integrations/*`. Not checked in this
-pass: whether any of these can be changed through a route a tenant
+`/policy/rules`, `/registry/adapters*`, `/integrations/*`. Once the registry
+is in use they need a registered caller with the right role. Not checked in
+this pass: whether any of these can be changed through a route a tenant
 administrator can reach.
 
 ## Limits of what is scoped
