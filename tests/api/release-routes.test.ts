@@ -286,6 +286,33 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect(running.fixture.stats().writeRequests).toBe(0);
   });
 
+  it('a delegator grants a colleague the agent for a while over the API, and revoking ends it', async () => {
+    const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    const rita = (method: string, path: string, body?: unknown) => call('rita.requester', ['operator'], method, path, body);
+    const omar = (method: string, path: string, body?: unknown) => call('omar.oncall', ['operator'], method, path, body);
+    for (const id of ['rita.requester', 'omar.oncall']) await admin('POST', '/tenant/users', { principalId: id, displayName: id, roles: ['operator'] });
+    await admin('PUT', '/tenant/agents', { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'] });
+    await admin('POST', '/tenant/agents/deploy-bot/approve', { reason: 'reviewed' });
+    await admin('POST', '/tenant/agents/deploy-bot/activate', { reason: 'go live' });
+    await admin('PUT', '/tenant/targets', { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform', allowedArtifacts: [ARTIFACTS.current, ARTIFACTS.next] });
+    const ask = (key: string) => omar('POST', '/operations/releases', release({ agentId: 'deploy-bot', idempotencyKey: key }));
+
+    expect((await ask('m2-delegation-route-0')).json.operation).toMatchObject({ state: 'denied', reasonCode: 'delegation_missing' });
+    const body = { agentId: 'deploy-bot', granteeId: 'omar.oncall', scopes: ['release:deploy:billing-api:staging'], reason: 'on call this week' };
+    expect((await omar('POST', '/delegations', { ...body, granteeId: 'rita.requester' })).status).toBe(403); // holds nothing to give
+    expect((await rita('POST', '/delegations', { ...body, grantorId: 'ada.admin' })).status).toBe(400); // who grants is the caller, never a field
+    const granted = await rita('POST', '/delegations', body);
+    expect([granted.status, granted.json.grant.grantorId, granted.json.grant.depth]).toEqual([201, 'rita.requester', 1]);
+    expect((await ask('m2-delegation-route-1')).json.operation.state).toBe('pending_review');
+    expect((await omar('GET', '/delegations')).json.grants.map((g: { effective: string[] }) => g.effective)).toEqual([['release:deploy:billing-api:staging']]);
+
+    const id = granted.json.grant.grantId;
+    expect((await omar('POST', `/delegations/${id}/revoke`, { reason: 'not mine to revoke' })).status).toBe(404);
+    expect((await call('alice', ['admin'], 'POST', `/delegations/${id}/revoke`, { reason: 'other tenant' })).status).toBe(404);
+    expect((await rita('POST', `/delegations/${id}/revoke`, { reason: 'week is over' })).json.grant.revokedBy).toBe('rita.requester');
+    expect((await ask('m2-delegation-route-2')).json.operation).toMatchObject({ state: 'denied', reasonCode: 'delegation_missing' });
+  });
+
   it('removing the admin role and retiring a user wait for a second administrator', async () => {
     const ada = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
     const cy = (method: string, path: string, body?: unknown) => call('cy.admin', ['admin'], method, path, body);

@@ -783,6 +783,31 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       );
     `,
   },
+  {
+    // Rollback: drop table delegation_grants and delete schema_version row 15.
+    // Version 14 code does not read it; only an agent's listed delegators can then act through it.
+    version: 15,
+    name: 'delegation_grants',
+    sql: `
+      -- A temporary, narrower right to act through an agent, passed on by someone who holds that right.
+      CREATE TABLE IF NOT EXISTS delegation_grants (
+        grant_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        grantor_id TEXT NOT NULL,
+        grantee_id TEXT NOT NULL,
+        scopes TEXT NOT NULL,
+        parent_grant_id TEXT,
+        depth INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        revoked_by TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_delegation_grants_grantee ON delegation_grants(tenant_id, agent_id, grantee_id);
+    `,
+  },
 ];
 
 /**

@@ -16,6 +16,8 @@ import { canonicalJson, sha256 } from '../core/crypto.js';
 import { queryAll } from '../core/database.js';
 import type { PdpDecision, PolicyDecisionPoint } from '../core/pdp.js';
 import { publishedStanding } from './agent-records.js';
+import { publishedGrants } from './delegation.js';
+import { getPrincipal } from './store.js';
 import { getTenant } from './registry.js';
 
 export const REGISTRY_DATA_ROOT = ['aegis_registry', 'tenants'] as const;
@@ -27,16 +29,18 @@ export interface RegistrySnapshot {
   principals: Record<string, { kind: 'user' | 'agent'; status: 'active' | 'suspended'; scopes: string[]; delegators: string[]; roles: string[];
     /** Agents only: where the agent is in its lifecycle, and whether AEGIS governs it or only lists it. */
     lifecycle?: string; governance?: string;
+    /** Agents only, when any are live: grantee id to the scopes a delegation grant gives them now. */
+    grants?: Record<string, string[]>;
   }>;
   /** Keyed "project/service/environment". */
   targets: Record<string, { allowed_artifacts: { version: string; digest: string }[]; adapter: string }>;
 }
 
 /** The tenant's registry as stored now. A tenant with no row predates the registry and is active. */
-export function registrySnapshot(tenantId: string): RegistrySnapshot {
+export function registrySnapshot(tenantId: string, at: Date = new Date()): RegistrySnapshot {
   const principals: RegistrySnapshot['principals'] = {};
   for (const row of queryAll<Record<string, unknown>>(
-    'SELECT principal_id, kind, status, scopes, delegators, roles FROM governed_principals WHERE tenant_id = ? ORDER BY principal_id', [tenantId],
+    'SELECT * FROM governed_principals WHERE tenant_id = ? ORDER BY principal_id', [tenantId],
   )) {
     principals[row['principal_id'] as string] = {
       kind: row['kind'] as 'user' | 'agent', status: row['status'] as 'active' | 'suspended',
@@ -44,6 +48,11 @@ export function registrySnapshot(tenantId: string): RegistrySnapshot {
       roles: JSON.parse(row['roles'] as string) as string[],
       ...(row['kind'] === 'agent' ? publishedStanding(tenantId, row['principal_id'] as string) : {}),
     };
+    if (row['kind'] === 'agent') {
+      const agent = getPrincipal(row['principal_id'] as string);
+      const grants = agent ? publishedGrants(agent, at) : {};
+      if (Object.keys(grants).length > 0) principals[row['principal_id'] as string]!.grants = grants;
+    }
   }
   const targets: RegistrySnapshot['targets'] = {};
   for (const row of queryAll<Record<string, unknown>>(
@@ -70,10 +79,10 @@ export class RegistryBoundPolicy {
   /** Digest last confirmed written, per tenant. Only saves a write; the policy checks the digest every time. */
   private readonly published = new Map<string, string>();
 
-  constructor(private readonly pdp: PolicyDecisionPoint) {}
+  constructor(private readonly pdp: PolicyDecisionPoint, private readonly now: () => Date = () => new Date()) {}
 
   async decide(policyPath: string, tenantId: string, input: Record<string, unknown>): Promise<PdpDecision> {
-    const snapshot = registrySnapshot(tenantId);
+    const snapshot = registrySnapshot(tenantId, this.now());
     const ask = (): Promise<PdpDecision> => this.pdp.decide(policyPath, { ...input, tenant_id: tenantId, registry_digest: snapshot.digest });
     const publish = async (): Promise<PdpDecision | null> => {
       try {

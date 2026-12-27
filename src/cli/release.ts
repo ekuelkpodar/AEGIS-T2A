@@ -166,6 +166,28 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
     });
 
   // ---- Tenant registry (Enterprise M2) ----
+  const delegation = program.command('delegation').description('Pass on, for a while, part of what you may do through an agent');
+  delegation.command('grant').description('Grant another user some of your scopes on an agent (operator)')
+    .requiredOption('--agent <id>').requiredOption('--to <userId>').requiredOption('--scopes <a,b>', 'e.g. release:deploy:billing-api:staging')
+    .requiredOption('--reason <text>').option('--expires <ISO date-time>', 'default 8 hours; at most 7 days').option('--parent <grantId>', 'grant under a grant you hold')
+    .action(async (o: { agent: string; to: string; scopes: string; reason: string; expires?: string; parent?: string }) => {
+      const { grant } = await api('POST', '/delegations', {
+        agentId: o.agent, granteeId: o.to, scopes: o.scopes.split(',').map((x) => x.trim()).filter(Boolean), reason: o.reason,
+        ...(o.expires ? { expiresAt: o.expires } : {}), ...(o.parent ? { parentGrantId: o.parent } : {}),
+      }) as { grant: { grantId: string; expiresAt: string; scopes: string[] } };
+      print(`Grant ${grant.grantId}: ${o.to} may use ${o.agent} for ${grant.scopes.join(', ')} until ${grant.expiresAt}.`);
+    });
+  delegation.command('list').description('Grants you made or hold (an administrator sees the tenant\'s)').action(async () => {
+    const { grants } = await api('GET', '/delegations') as { grants: { grantId: string; agentId: string; grantorId: string; granteeId: string; expiresAt: string; revokedAt: string | null; effective: string[] }[] };
+    if (grants.length === 0) print('No grants.');
+    for (const g of grants) print(`${g.grantId}  ${g.agentId}  ${g.grantorId} -> ${g.granteeId}  until ${g.expiresAt}  ${g.revokedAt ? 'revoked' : g.effective.length ? `gives now: ${g.effective.join(', ')}` : 'gives nothing now'}`);
+  });
+  delegation.command('revoke <grantId>').description('Revoke a grant and every grant made under it').requiredOption('--reason <text>')
+    .action(async (id: string, o: { reason: string }) => {
+      await api('POST', `/delegations/${encodeURIComponent(id)}/revoke`, { reason: o.reason });
+      print(`Grant ${id} is revoked, with every grant made under it.`);
+    });
+
   const tenant = program.command('tenant').description('Tenant registry: principals, agents and release targets');
 
   tenant.command('bootstrap').description('Host operation: create a tenant and its first administrator in this machine\'s database')

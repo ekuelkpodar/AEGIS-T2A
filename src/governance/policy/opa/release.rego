@@ -24,7 +24,7 @@
 # Data (data.aegis_registry.tenants[tenant_id]):
 #   digest:        digest of this snapshot
 #   tenant_status: "active" | "suspended"
-#   principals:    {id: {kind, status, scopes, delegators, roles}}; agents also {lifecycle, governance}
+#   principals:    {id: {kind, status, scopes, delegators, roles}}; agents also {lifecycle, governance, grants}
 #   targets:       {"project/service/environment": {allowed_artifacts: [{version, digest}]}}
 #
 # Output (`decision`): decision ALLOW | AWAIT_APPROVAL | DENY, allow, reason,
@@ -40,7 +40,7 @@ policy_id := "aegis.release"
 
 # Bump on every change to the rules below. A plan is pinned to the revision it
 # was reviewed under; a different revision at dispatch needs a new review.
-policy_revision := "2026-12-27.1"
+policy_revision := "2026-12-27.2"
 
 actions := {"read_release", "deploy_release", "restore_release"}
 
@@ -159,9 +159,29 @@ all_registered if {
 deny_rules contains {
 	"id": "release-deny-delegation-missing",
 	"priority": 175,
-	"reason": "The requester is not one of the users who may act through this agent",
+	"reason": "The requester is not one of the agent's delegators and holds no live delegation grant for this action on this target",
 } if {
-	not input.requester_id in object.get(agent, "delegators", [])
+	not requester_may_use_agent
+}
+
+# As one of the agent's delegators.
+requester_may_use_agent if {
+	input.requester_id in object.get(agent, "delegators", [])
+}
+
+# Under a delegation grant. The registry publishes, per grantee, only what a grant gives right now:
+# already narrowed by every grant above it and by the agent's own scopes, and dropped once any link
+# has expired or been revoked.
+requester_may_use_agent if {
+	granted := object.get(object.get(agent, "grants", {}), input.requester_id, [])
+	some scope in needed_scopes
+	scope in granted
+}
+
+needed_scopes contains sprintf("release:deploy:%s:%s", [target.service, target.environment])
+
+needed_scopes contains sprintf("release:read:%s:%s", [target.service, target.environment]) if {
+	input.action == "read_release"
 }
 
 deny_rules contains {
@@ -287,7 +307,7 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.release",
-	"policy_revision": "2026-12-27.1",
+	"policy_revision": "2026-12-27.2",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
 }

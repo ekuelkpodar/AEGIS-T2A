@@ -28,6 +28,7 @@ import { tenantIsActive } from './registry.js';
 import { RegistryBoundPolicy } from './registry-publication.js';
 import { getAgentCredential, verifyAgentCredential } from './agent-credentials.js';
 import { agentStandingProblem, type StandingProblem } from './agent-records.js';
+import { delegationAuthority } from './delegation.js';
 import * as store from './store.js';
 import type { GovernedPrincipal, NewEvent, OperationRow, ReleaseTarget } from './store.js';
 import {
@@ -83,7 +84,7 @@ export class GovernedReleaseService {
   private readonly policy: RegistryBoundPolicy;
 
   constructor(private readonly deps: ReleaseServiceDeps) {
-    this.policy = new RegistryBoundPolicy(deps.pdp);
+    this.policy = new RegistryBoundPolicy(deps.pdp, () => this.now());
     this.now = deps.now ?? (() => new Date());
     this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.planTtlMs = deps.planTtlMs ?? 60 * 60 * 1000;
@@ -342,10 +343,12 @@ export class GovernedReleaseService {
     plan.policy = { policyId: policy.policyId, revision: policy.revision };
 
     // Checks in code as well as in policy: a policy mistake must not open these.
+    // By what right the requester uses this agent here: as one of its delegators, or under a live grant.
+    const authority = delegationAuthority(agent, requester.principalId, `release:deploy:${target.service}:${target.environment}`, at);
     let denial: { code: ReasonCode; detail: string } | null = null;
     let standing: StandingProblem | null;
     if (agent.status !== 'active') denial = { code: 'principal_inactive', detail: 'The agent is suspended' };
-    else if (!agent.delegators.includes(requester.principalId)) denial = { code: 'delegation_missing', detail: 'The requester may not act through this agent' };
+    else if (!authority) denial = { code: 'delegation_missing', detail: 'The requester may not act through this agent for this target' };
     else if ((standing = agentStandingProblem(agent, at, { mode: req.mode, costCeilingMinor: req.costCeilingMinor }))) denial = standing;
     else if (!target.allowedArtifacts.some((a) => a.version === req.artifact.version && a.digest === req.artifact.digest)) {
       denial = { code: 'artifact_not_allowed', detail: 'The artifact is not on the target\'s allowlist' };
@@ -364,6 +367,8 @@ export class GovernedReleaseService {
         // The id of the credential that vouched for the agent (never the credential), or null when none was needed.
         // Named "proof" because the redactor blanks any field whose name contains "credential".
         agentProofId: agentCredentialId,
+        // The delegation grant relied on, or null when the requester is one of the agent's delegators.
+        delegationGrantId: authority && authority.via !== 'direct' ? authority.via : null,
       } },
       { type: 'plan_built', actor: SYSTEM, payload: { planRevision: plan.revision, planDigest: digest, diff: describePlan(plan) } },
       { type: 'policy_evaluated', actor: SYSTEM, payload: { action: 'deploy_release', ...policy } },
@@ -616,7 +621,9 @@ export class GovernedReleaseService {
     if (!requester || requester.status !== 'active' || requester.tenantId !== op.tenantId) return stop('principal_inactive', 'The requester is suspended or no longer registered');
     if (!agent || agent.status !== 'active' || agent.tenantId !== op.tenantId) return stop('principal_inactive', 'The agent is suspended or no longer registered');
     if (!reviewer || reviewer.status !== 'active' || reviewer.tenantId !== op.tenantId) return stop('principal_inactive', 'The reviewer is suspended or no longer registered');
-    if (!agent.delegators.includes(requester.principalId)) return stop('delegation_missing', 'The requester may no longer act through this agent');
+    if (!delegationAuthority(agent, requester.principalId, `release:deploy:${plan.target.service}:${plan.target.environment}`, at)) {
+      return stop('delegation_missing', 'The requester may no longer act through this agent for this target');
+    }
     // The agent's own standing, as recorded now: still governed, active and within its review date.
     const standing = agentStandingProblem(agent, at);
     if (standing) return stop(standing.code, standing.detail);

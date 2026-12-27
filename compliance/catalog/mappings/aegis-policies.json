@@ -810,7 +810,7 @@
           "framework": "nist-800-171-r2",
           "control": "3.1.2",
           "coverage": "partial",
-          "rationale": "Denies every release action when the requester is not listed among the users who may act through the agent. The list is read from the published registry. It limits which users can use an agent; it does not limit what those users may ask the agent to do beyond the agent's scopes. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+          "rationale": "Denies every release action when the requester is neither listed among the users who may act through the agent nor holds a live delegation grant covering the action on the target. Both are read from the published registry, which lists for each grantee only what a grant gives at that moment: narrowed by every grant above it and dropped once any grant in the chain has expired or been revoked. It limits which users can use an agent and for what; it does not judge whether a grant should have been made. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
         }
       ]
     },

@@ -148,6 +148,11 @@ export function registryEventHash(e: Omit<RegistryEvent, 'recordHash' | 'signatu
   }));
 }
 
+/** For other registry modules (delegation). Must run inside a transaction with the change it records. */
+export function recordRegistryEvent(tenantId: string, type: string, actor: RegistryEvent['actor'], subject: string, payload: Record<string, unknown>, at: string): void {
+  record(tenantId, type, actor, subject, payload, at);
+}
+
 /** Must run inside a transaction with the change it records. */
 function record(tenantId: string, type: string, actor: RegistryEvent['actor'], subject: string, payload: Record<string, unknown>, at: string): void {
   const head = queryOne<{ seq: number; record_hash: string }>(

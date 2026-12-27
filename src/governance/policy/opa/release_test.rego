@@ -268,6 +268,32 @@ test_requester_without_delegation_denied if {
 	r.rule_id == "release-deny-delegation-missing"
 }
 
+test_grantee_may_use_the_agent_for_a_granted_scope if {
+	registry := reg("/principals/release-agent/grants", {"bob": ["release:deploy:billing-api:staging"]})
+	r := dr(patch(base("deploy_release"), "/requester_id", "bob"), registry)
+	r.decision == "DENY" # bob is not an operator in this registry ...
+	r.rule_ids == ["release-deny-requester-role-missing"] # ... and that is the only reason left
+	dr(patch(base("read_release"), "/requester_id", "bob"), registry).decision == "ALLOW"
+}
+
+test_read_grant_allows_read_but_not_deploy if {
+	registry := reg("/principals/release-agent/grants", {"bob": ["release:read:billing-api:staging"]})
+	dr(patch(base("read_release"), "/requester_id", "bob"), registry).decision == "ALLOW"
+	"release-deny-delegation-missing" in dr(patch(base("deploy_release"), "/requester_id", "bob"), registry).rule_ids
+}
+
+test_grant_for_another_target_or_person_denied if {
+	other_target := reg("/principals/release-agent/grants", {"bob": ["release:deploy:ledger-api:staging"]})
+	dr(patch(base("read_release"), "/requester_id", "bob"), other_target).rule_id == "release-deny-delegation-missing"
+	other_person := reg("/principals/release-agent/grants", {"carol": ["release:deploy:billing-api:staging"]})
+	dr(patch(base("read_release"), "/requester_id", "bob"), other_person).rule_id == "release-deny-delegation-missing"
+}
+
+test_forged_grants_do_not_grant_delegation if {
+	inp := object.union(forged(patch(base("read_release"), "/requester_id", "bob")), {"grants": {"bob": ["release:deploy:billing-api:staging"]}})
+	dr(inp, tenants).rule_id == "release-deny-delegation-missing"
+}
+
 test_agent_without_delegators_denied if {
 	registry := json.remove(tenants, ["/tenant-a/principals/release-agent/delegators"])
 	dr(base("read_release"), registry).rule_id == "release-deny-delegation-missing"
@@ -487,5 +513,5 @@ test_catalog_matches_rules if {
 }
 
 test_default_revision_matches if {
-	release.policy_revision == "2026-12-27.1"
+	release.policy_revision == "2026-12-27.2"
 }

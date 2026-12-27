@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { exportReleaseEvidence } from '../release/evidence.js';
 import { getReleaseService } from '../release/runtime.js';
 import { TenantRegistry } from '../release/registry.js';
+import { DelegationService } from '../release/delegation.js';
 import { getPrincipal } from '../release/store.js';
 import { OPERATION_STATES, ReleaseError, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
@@ -109,6 +110,21 @@ export function createReleaseRouter(): Router {
     const pkg = tenantId ? exportReleaseEvidence(tenantId, req.params['operationId']!, new Date().toISOString()) : null;
     if (!pkg) throw new ReleaseError('not_found', 404, 'Operation not found');
     res.json({ evidence: pkg });
+  }));
+
+  // ---- Delegation grants (Enterprise M2): pass on, for a while, part of what you may do through an agent. ----
+  const delegation = new DelegationService();
+  router.post('/delegations', requireRole('operator'), handle((req, res) => {
+    getReleaseService();
+    res.status(201).json({ grant: delegation.grant(principalOf(res), req.body) });
+  }));
+  router.get('/delegations', anyRole, handle((_req, res) => {
+    getReleaseService();
+    res.json({ grants: delegation.list(principalOf(res)) });
+  }));
+  router.post('/delegations/:grantId/revoke', anyRole, handle((req, res) => {
+    getReleaseService();
+    res.json({ grant: delegation.revoke(principalOf(res), req.params['grantId']!, req.body) });
   }));
 
   // ---- Tenant registry (Enterprise M2). The admin role, and only within the caller's own tenant. ----
