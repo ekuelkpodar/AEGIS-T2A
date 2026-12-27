@@ -41,7 +41,8 @@ const COMPENSATION_SUFFIX = '-compensation';
 
 type Refusal = { code: StepErrorCode; detail: string };
 /** What the stored state says about a step: a refusal, or the facts the policy is asked about. */
-type StoredCheck = { refusal: Refusal } | { refusal: null; planned: PlanStep | null; approved: boolean };
+/** `planned` is what the policy is asked about: the stored step, or for a compensation the stored undo of it. */
+type StoredCheck = { refusal: Refusal } | { refusal: null; planned: PlanStep; compensation: boolean; approved: boolean };
 
 /** Why this step may not run by stored state alone, or null. The policy decision comes after this. */
 export function stepRefusal(step: PlanStep, context: ExecutionContext): Refusal | null {
@@ -73,6 +74,8 @@ function checkStored(step: PlanStep, context: ExecutionContext): StoredCheck {
     if (canonicalJson(given) !== canonicalJson(undo.parameters ?? {})) {
       return refuse('plan_mismatch', 'this compensation has different parameters than the plan gives');
     }
+    // An undo changes something by definition, and carries the risk level of the step it undoes.
+    plannedStep = { ...original, action: undo.action, toolAdapter: undo.toolAdapter, parameters: undo.parameters ?? {}, sideEffect: true };
   } else {
     const planned = stored.find((s) => s.stepId === step.stepId);
     if (!planned) return refuse('plan_mismatch', 'this step is not part of the stored plan');
@@ -105,7 +108,8 @@ function checkStored(step: PlanStep, context: ExecutionContext): StoredCheck {
       return refuse('approval_required', 'this step needs an approval that is on record for this workflow and plan, unexpired, from someone other than the requester');
     }
   }
-  return { refusal: null, planned: plannedStep, approved };
+  if (!plannedStep) return refuse('plan_mismatch', 'this step is not part of the stored plan');
+  return { refusal: null, planned: plannedStep, compensation: isCompensation, approved };
 }
 
 export const STEP_POLICY_PATH = 'aegis.step.decision';
@@ -116,7 +120,8 @@ export const STEP_CATALOG_PATH = 'aegis.step.catalog';
  * Wrap a step runner so that no step reaches it unless the stored state allows it and the policy
  * decision point says ALLOW for this step. The policy is asked about the step as stored, with the
  * approval as recorded. No answer, or an answer that cannot be read, is a refusal.
- * Undoing a step that already ran is checked against the stored plan but not put to the policy.
+ * Undoing a step that already ran is put to the policy too, marked as a compensation: the policy
+ * does not hold it for an approval, but a deny, or no answer, stops it.
  */
 export function authorizedStepExecutor(run?: StepRunner, pdp?: PolicyDecisionPoint): StepRunner {
   return async (step, context) => {
@@ -133,7 +138,7 @@ export function authorizedStepExecutor(run?: StepRunner, pdp?: PolicyDecisionPoi
     if (!('planned' in stored)) return refused(stored.refusal);
 
     let policyDecision: StepExecutionResult['policyDecision'];
-    if (stored.planned) {
+    {
       const planned = stored.planned;
       const decision = await (pdp ?? getPolicyDecisionPoint()).decide(STEP_POLICY_PATH, {
         // The effect is the operation's own where a manifest gives one: a writing call is a write, whatever the plan labels it.
@@ -143,6 +148,7 @@ export function authorizedStepExecutor(run?: StepRunner, pdp?: PolicyDecisionPoi
           generic_write: isGenericWrite(planned.toolAdapter, planned.parameters ?? {}),
         },
         approved: stored.approved,
+        ...(stored.compensation ? { compensation: true } : {}),
       });
       getMetricsRegistry().inc('aegis_step_policy_decisions_total', 1);
       policyDecision = {

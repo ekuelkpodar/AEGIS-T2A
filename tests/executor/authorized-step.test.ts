@@ -16,7 +16,7 @@ import { closeDatabase, execute, queryAll, runMigrations } from '../../src/core/
 import { OpaPdp, type PolicyDecisionPoint } from '../../src/core/pdp.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
 import { EventType, type PlanManifest, type PlanStep, type StepExecutionResult } from '../../src/core/types.js';
-import { authorizedStepExecutor, stepRefusal } from '../../src/executor/authorized-step.js';
+import { STEP_POLICY_PATH, authorizedStepExecutor, stepRefusal } from '../../src/executor/authorized-step.js';
 import { WORKFLOW_APPROVAL_TTL_MS, recordWorkflowApproval, usableWorkflowApproval } from '../../src/workflow/approval-records.js';
 import { WorkflowEngine } from '../../src/workflow/index.js';
 import { closedPort } from '../helpers/fake-opa.js';
@@ -56,7 +56,7 @@ const ok = (step: PlanStep): StepExecutionResult => ({ stepId: step.stepId, stat
 /** A stand-in for the step policy with its shape: approval for risky steps, otherwise allow. The rules themselves are tested in Rego and, below, with a real OPA. */
 const stepPolicy = () => stubPdp((_path, input) => {
   const risky = input.step.risk_level === 'high' || input.step.risk_level === 'destructive' || (input.step.risk_level === 'medium' && input.step.side_effect);
-  return risky && input.approved !== true
+  return risky && input.approved !== true && input.compensation !== true
     ? { outcome: 'AWAIT_APPROVAL', policyId: 'aegis.step', ruleId: 'step-approval-stub', reason: 'needs a recorded approval' }
     : { outcome: 'ALLOW', policyId: 'aegis.step', ruleId: 'step-allow-stub' };
 });
@@ -314,7 +314,7 @@ describe('the policy decision on the step', () => {
     expect(unavailable.result).toMatchObject({ status: 'failed', errorCode: 'policy_unavailable', costIncurred: 0 });
   });
 
-  it('is not asked when the stored state already refuses, nor for undoing a step', async () => {
+  it('is not asked when the stored state already refuses; it is asked about undoing a step', async () => {
     const pdp = stepPolicy();
     const denied = store({ policyStatus: 'denied' });
     await attempt(denied, denied.steps[0]!, contextOf(denied), pdp);
@@ -322,7 +322,21 @@ describe('the policy decision on the step', () => {
     const undo = plan.steps[0]!.compensationAction!;
     const comp: PlanStep = { ...plan.steps[0]!, stepId: `${plan.steps[0]!.stepId}-compensation`, action: undo.action, toolAdapter: undo.toolAdapter, parameters: { ...undo.parameters } };
     expect((await attempt(plan, comp, contextOf(plan), pdp)).called).toBe(1);
-    expect(pdp.calls).toEqual([]);
+    // The undo is put to the policy as the stored undo, marked as a compensation, as a write, at the risk level of the step it undoes.
+    expect(pdp.calls).toEqual([{ path: STEP_POLICY_PATH, input: {
+      step: { tool_adapter: 'http', action: 'delete_note', risk_level: plan.steps[0]!.riskLevel, side_effect: true, generic_write: false }, approved: false, compensation: true,
+    } }]);
+  });
+
+  it('an undo the policy denies, or gets no answer about, does not run', async () => {
+    const plan = store({ compensation: true });
+    const undo = plan.steps[0]!.compensationAction!;
+    const comp: PlanStep = { ...plan.steps[0]!, stepId: `${plan.steps[0]!.stepId}-compensation`, action: undo.action, toolAdapter: undo.toolAdapter, parameters: { ...undo.parameters } };
+    const denied = await attempt(plan, comp, contextOf(plan), stubPdp(() => ({ outcome: 'DENY', policyId: 'aegis.step', ruleId: 'step-deny-malformed', reason: 'no' })));
+    expect([denied.called, denied.result.errorCode]).toEqual([0, 'policy_denied']);
+    const down = new OpaPdp({ url: `http://127.0.0.1:${await closedPort()}`, timeoutMs: 300 });
+    const unanswered = await attempt(plan, comp, contextOf(plan), down);
+    expect([unanswered.called, unanswered.result.errorCode]).toEqual([0, 'policy_unavailable']);
   });
 
   const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
@@ -359,7 +373,18 @@ describe('the policy decision on the step', () => {
       recordWorkflowApproval({ workflowId: workflow.workflowId, planId: plan.planId, approverId: 'approver-1' });
       const approved = await attempt(plan, plan.steps[0]!, context, pdp);
       expect(approved.called).toBe(1);
-      expect(approved.result.policyDecision).toEqual({ policyId: 'aegis.step', policyRevision: '2026-12-27.2', ruleId: 'step-allow-approved', outcome: 'ALLOW' });
+      expect(approved.result.policyDecision).toEqual({ policyId: 'aegis.step', policyRevision: '2026-12-27.3', ruleId: 'step-allow-approved', outcome: 'ALLOW' });
+
+      // Undoing a high-risk step is allowed by the shipped policy without an approval, and says by which rule.
+      const undoable = store({ compensation: true });
+      undoable.steps[0]!.riskLevel = 'high';
+      undoable.checksum = computePlanChecksum(undoable);
+      execute('UPDATE plans SET steps = ?, checksum = ? WHERE plan_id = ?', [JSON.stringify(undoable.steps), undoable.checksum, undoable.planId]);
+      const u = undoable.steps[0]!.compensationAction!;
+      const comp: PlanStep = { ...undoable.steps[0]!, stepId: `${undoable.steps[0]!.stepId}-compensation`, action: u.action, toolAdapter: u.toolAdapter, parameters: { ...u.parameters } };
+      const undone = await attempt(undoable, comp, contextOf(undoable), pdp);
+      expect(undone.called).toBe(1);
+      expect(undone.result.policyDecision).toMatchObject({ ruleId: 'step-allow-compensation', outcome: 'ALLOW' });
 
       // Through the engine, the audit event names the policy, its revision, the rule and the outcome.
       const fresh = risky();
@@ -367,7 +392,7 @@ describe('the policy decision on the step', () => {
       const held = await engine.createWorkflow(fresh);
       await engine.startWorkflow(held.workflowId, fresh);
       expect(queryAll<{ policy_decision: string }>("SELECT policy_decision FROM audit_events WHERE workflow_id = ? AND event_type = 'step_failed'", [held.workflowId]))
-        .toEqual([{ policy_decision: 'aegis.step@2026-12-27.2/step-approval-high-risk/AWAIT_APPROVAL' }]);
+        .toEqual([{ policy_decision: 'aegis.step@2026-12-27.3/step-approval-high-risk/AWAIT_APPROVAL' }]);
     });
   });
 });

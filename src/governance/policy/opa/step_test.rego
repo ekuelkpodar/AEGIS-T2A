@@ -92,6 +92,23 @@ test_generic_write_waits_for_approval_whatever_its_risk if {
 	other.rule_id == "step-allow-low-risk-side-effect"
 }
 
+test_compensation_is_not_held_for_approval_but_is_still_denied_when_malformed if {
+	every risk in ["low", "medium", "high", "destructive"] {
+		inp := object.union(s(risk, true, false), {"compensation": true, "step": {"generic_write": true}})
+		r := d(inp)
+		r.decision == "ALLOW"
+		r.rule_id == "step-allow-compensation"
+	}
+
+	# Only a true flag counts.
+	d(object.union(s("high", true, false), {"compensation": "true"})).decision == "AWAIT_APPROVAL"
+
+	# A deny still dominates.
+	bad := d({"compensation": true, "step": {"tool_adapter": "", "side_effect": true, "risk_level": "low"}, "approved": true})
+	bad.decision == "DENY"
+	bad.rule_id == "step-deny-malformed"
+}
+
 # ------------------------------------------------------------------------------
 # Deny
 # ------------------------------------------------------------------------------
@@ -133,7 +150,8 @@ grid contains inp if {
 	some side_effect in [true, false]
 	some approved in [true, false]
 	some generic in [true, false]
-	inp := object.union(s(risk, side_effect, approved), {"step": {"generic_write": generic}})
+	some compensation in [true, false]
+	inp := object.union(s(risk, side_effect, approved), {"compensation": compensation, "step": {"generic_write": generic}})
 }
 
 fired contains {"id": r.id, "tier": "deny", "priority": r.priority} if {

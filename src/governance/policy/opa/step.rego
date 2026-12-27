@@ -12,6 +12,8 @@
 #             (true when the step writes through an adapter that can reach
 #             any allowed destination, such as a bare http or webhook call,
 #             rather than through a named operation with a fixed one)
+#   compensation: true when the step undoes a step of this plan that already
+#             ran (the gate has checked it is the undo the stored plan gives)
 #   approved: true when an approval for this workflow and plan is on record,
 #             signed, unexpired, from someone other than the requester
 #
@@ -26,7 +28,7 @@ package aegis.step
 policy_id := "aegis.step"
 
 # Bump on every change to the rules below. Recorded with each decision.
-policy_revision := "2026-12-27.2"
+policy_revision := "2026-12-27.3"
 
 risk_levels := {"low", "medium", "high", "destructive"}
 
@@ -41,6 +43,17 @@ tool_adapter := object.get(step, "tool_adapter", null)
 default approved := false
 
 approved if input.approved == true
+
+default compensation := false
+
+compensation if input.compensation == true
+
+# An approval is wanting only for a step that acts forward. Undoing what
+# already ran is not held for one: the alternative is a half-applied plan.
+unapproved if {
+	not approved
+	not compensation
+}
 
 well_formed if {
 	risk_level in risk_levels
@@ -71,7 +84,7 @@ approval_rules contains {
 	"reason": "A destructive step needs a recorded approval for this workflow and plan",
 } if {
 	risk_level == "destructive"
-	not approved
+	unapproved
 }
 
 approval_rules contains {
@@ -80,7 +93,7 @@ approval_rules contains {
 	"reason": "A high-risk step needs a recorded approval for this workflow and plan",
 } if {
 	risk_level == "high"
-	not approved
+	unapproved
 }
 
 approval_rules contains {
@@ -89,7 +102,7 @@ approval_rules contains {
 	"reason": "A write through a generic adapter, which can reach any allowed destination, needs a recorded approval for this workflow and plan",
 } if {
 	step.generic_write == true
-	not approved
+	unapproved
 }
 
 approval_rules contains {
@@ -99,12 +112,21 @@ approval_rules contains {
 } if {
 	risk_level == "medium"
 	side_effect == true
-	not approved
+	unapproved
 }
 
 # ------------------------------------------------------------------------------
 # Allow
 # ------------------------------------------------------------------------------
+
+allow_rules contains {
+	"id": "step-allow-compensation",
+	"priority": 11,
+	"reason": "Undoing a step of this plan that already ran may run",
+} if {
+	well_formed
+	compensation
+}
 
 allow_rules contains {
 	"id": "step-allow-read",
@@ -150,7 +172,7 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.step",
-	"policy_revision": "2026-12-27.2",
+	"policy_revision": "2026-12-27.3",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
 }
@@ -178,6 +200,7 @@ catalog := [
 	{"id": "step-approval-high-risk", "tier": "approval", "priority": 90},
 	{"id": "step-approval-generic-write", "tier": "approval", "priority": 80},
 	{"id": "step-approval-medium-side-effect", "tier": "approval", "priority": 70},
+	{"id": "step-allow-compensation", "tier": "allow", "priority": 11},
 	{"id": "step-allow-read", "tier": "allow", "priority": 10},
 	{"id": "step-allow-low-risk-side-effect", "tier": "allow", "priority": 9},
 	{"id": "step-allow-approved", "tier": "allow", "priority": 8},
