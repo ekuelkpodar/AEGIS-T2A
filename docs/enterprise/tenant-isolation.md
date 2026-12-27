@@ -38,7 +38,7 @@ route (`src/api/tenancy.ts`).
 | Metrics | There are no per-tenant figures: a tenant cannot see its own, and the host operator sees totals only | Per-tenant labels on the counters that matter |
 | Evidence for the older workflow path (audit export) | Not looked at in this pass | Review |
 | Plans, simulations, workflows, Temporal workflows, the idempotency-key table, ephemeral credentials, step executions, approvals of the older workflow path | No tenant column and no tenant in their keys. Reached only through an intent or workflow, which is scoped at the API, but nothing below the API checks | A tenant column or key prefix, and tests below the API |
-| Knowledge, memory and ontology stores | No tenant column. Not looked at in detail in this pass, including whether any API route or model prompt reads them across tenants | Review, then a tenant column |
+| Knowledge, memory and ontology stores (`src/knowledge`, `src/memory`, `src/ontology`) | No tenant column. Reviewed: no API route, command, job or model prompt reads or writes them; only two pure text helpers (`knowledge/tokenize`, `knowledge/vector`) are used elsewhere. So nothing crosses tenants today, and `tests/core/unscoped-stores.test.ts` fails if anything outside those folders starts using a store | A tenant column before any of them is given a caller |
 
 ## Shared by design
 

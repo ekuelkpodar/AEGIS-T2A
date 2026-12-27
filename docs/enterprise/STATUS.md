@@ -14,14 +14,17 @@ compliance.
 
 ## Exactly one next action
 
-**M2, review the knowledge, memory and ontology stores:** they have no
-tenant column and were not looked at (`docs/enterprise/tenant-isolation.md`,
-"Not scoped"). Find every reader and writer of `knowledge_*`,
-`memory_entries` and `ontology_*`, record on that page whether any API route,
-job or model prompt can carry one tenant's content to another, and scope the
-first one that can, with a two-tenant test. After that the remaining M2 items
-are the tenant on plans and workflows below the API, per-tenant metrics, and
-separate policy-author and auditor duties. Do not claim enterprise isolation
+**M2, separate policy-author and auditor duties:** the brief asks for
+operator, approver, policy author, auditor and tenant administrator as
+separate duties. Today there are operator, approver, assessor, tenant admin
+and host operator; assessor already reads audit and compliance without
+being able to act, so decide in code whether `assessor` is the auditor
+(rename nothing; document it) and add `policy_author`: the only role that
+may propose a policy change, which a different person must approve, with a
+test that an author cannot approve their own change and that no other role
+can propose one. Remaining after that, from
+`docs/enterprise/tenant-isolation.md`: the tenant on plans and workflows
+below the API, and per-tenant metrics. Do not claim enterprise isolation
 until that page has nothing under "Not scoped".
 
 ## What works now (and how to see it)
@@ -77,6 +80,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After M2 slice 10 | 72 | 935 | 0 | 2 |
 | After M2 slice 11 | 72 | 937 | 0 | 2 |
 | After M2 slice 12 | 72 | 938 | 0 | 2 |
+| After M2 slice 13 | 73 | 940 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
