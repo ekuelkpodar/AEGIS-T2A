@@ -78,6 +78,13 @@ describe('networkConfigProblems', () => {
     expect(networkConfigProblems(c)).toEqual([]);
   });
 
+  it('offline mode refuses an identity provider elsewhere unless its keys are on disk', () => {
+    const base = { AEGIS_OFFLINE: 'true', LLM_PROVIDER: 'ollama', OLLAMA_BASE_URL: 'http://127.0.0.1:11434', OIDC_ISSUER_URL: 'https://login.example.com' };
+    expect(networkConfigProblems(withEnv(base))).toEqual([expect.stringContaining('OIDC_ISSUER_URL points at login.example.com')]);
+    expect(networkConfigProblems(withEnv({ ...base, OIDC_JWKS_FILE: '/etc/aegis/jwks.json' }))).toEqual([]);
+    expect(networkConfigProblems(withEnv({ ...base, AEGIS_ALLOWED_HOSTS: 'login.example.com' }))).toEqual([]);
+  });
+
   it('accepts an all-loopback offline configuration', () => {
     const c = withEnv({ AEGIS_OFFLINE: 'true', LLM_PROVIDER: 'ollama', OLLAMA_BASE_URL: 'http://127.0.0.1:11434' });
     expect(networkConfigProblems(c)).toEqual([]);

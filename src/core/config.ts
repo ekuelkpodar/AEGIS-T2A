@@ -59,6 +59,11 @@ const ConfigSchema = z.object({
   jwtPublicKeyFile: z.string().optional(),
   jwtIssuer: z.string().min(1).optional(),
   jwtAudience: z.string().min(1).optional(),
+  // Sign-in through an OpenID Connect provider (Enterprise M2). Setting the issuer switches it on.
+  oidcIssuerUrl: z.string().min(1).optional(),
+  oidcJwksFile: z.string().min(1).optional(),
+  oidcRolesClaim: z.string().regex(/^[A-Za-z0-9_:/-]+(\.[A-Za-z0-9_:/-]+)*$/).default('roles'),
+  oidcSubjectClaim: z.string().regex(/^[A-Za-z0-9_:/-]+$/).default('sub'),
   // Comma-separated allowed browser origins; empty means same-origin only
   corsOrigins: z
     .string()
@@ -194,6 +199,10 @@ function loadConfig(): Config {
     jwtPublicKeyFile: process.env['JWT_PUBLIC_KEY_FILE'],
     jwtIssuer: process.env['JWT_ISSUER'],
     jwtAudience: process.env['JWT_AUDIENCE'],
+    oidcIssuerUrl: process.env['OIDC_ISSUER_URL'],
+    oidcJwksFile: process.env['OIDC_JWKS_FILE'],
+    oidcRolesClaim: process.env['OIDC_ROLES_CLAIM'],
+    oidcSubjectClaim: process.env['OIDC_SUBJECT_CLAIM'],
     corsOrigins: process.env['CORS_ORIGINS'],
     llmProvider: process.env['LLM_PROVIDER'],
     anthropicApiKey: process.env['ANTHROPIC_API_KEY'],

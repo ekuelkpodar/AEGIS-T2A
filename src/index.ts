@@ -62,6 +62,11 @@ async function initialize(): Promise<AuthSettings> {
     { algorithm: authSettings.algorithm, issuer: authSettings.issuer, audience: authSettings.audience },
     'API authentication configured'
   );
+  // Load the identity provider's keys now, so a wrong issuer shows at once. Until they load, every token is refused.
+  authSettings.oidc?.warm().then(
+    (keys) => logger.info({ issuer: authSettings.issuer, keys }, 'Identity provider keys loaded'),
+    (error: unknown) => logger.error({ issuer: authSettings.issuer, reason: error instanceof Error ? error.message : String(error) }, 'Identity provider keys could not be loaded; sign-in is refused until they can'),
+  );
 
   // Load signing and data keys; production refuses to start without them
   const { keystore, source } = bootstrapKeystore({

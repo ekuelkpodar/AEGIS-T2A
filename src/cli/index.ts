@@ -396,9 +396,8 @@ keys
   });
 
 // Development tokens (F9): HS256 only, refused in production
-program
-  .command('token')
-  .description('Development API tokens')
+const tokenCommand = program.command('token').description('Development API tokens');
+tokenCommand
   .command('issue')
   .description('Mint an HS256 bearer token for local use (not in production)')
   .requiredOption('--sub <id>', 'principal id (the token subject)')
@@ -417,6 +416,32 @@ program
         ttl: options.ttl,
       });
       console.log(token);
+    } catch (error) {
+      console.error('Error:', error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+// A local OpenID Connect issuer (Enterprise M2), to try provider sign-in without a real provider
+tokenCommand
+  .command('local-issuer')
+  .description('Run a local OIDC test issuer on loopback and print a token it signed (not in production)')
+  .requiredOption('--sub <id>', 'principal id (the token subject)')
+  .requiredOption('--role <roles...>', `one or more of: ${ROLES.join(', ')}`)
+  .option('--audience <audience>', 'the audience AEGIS expects (JWT_AUDIENCE)', 'aegis-t2a-dev')
+  .option('--port <port>', 'port to listen on', '8089')
+  .option('--ttl-seconds <seconds>', 'token lifetime', '3600')
+  .action(async (options: { sub: string; role: string[]; audience: string; port: string; ttlSeconds: string }) => {
+    try {
+      const unknown = options.role.filter((r) => !(ROLES as readonly string[]).includes(r));
+      if (unknown.length > 0) throw new Error(`Unknown role(s): ${unknown.join(', ')}`);
+      const { startLocalIssuer } = await import('../dev/local-oidc-issuer.js');
+      const idp = await startLocalIssuer({ port: Number(options.port) });
+      console.error(`Local OIDC test issuer at ${idp.issuer} (signs whatever it is asked to; for trying things out only).`);
+      console.error(`Start AEGIS with:  OIDC_ISSUER_URL=${idp.issuer} JWT_AUDIENCE=${options.audience}`);
+      console.error('A token follows. Its signing key lives in this process: stop it (Ctrl-C) and the token stops working within the hour.');
+      console.log(idp.issue({ sub: options.sub, roles: options.role, audience: options.audience, ttlSeconds: Number(options.ttlSeconds) }));
+      process.once('SIGINT', () => { void idp.close().then(() => process.exit(0)); });
     } catch (error) {
       console.error('Error:', error instanceof Error ? error.message : error);
       process.exit(1);

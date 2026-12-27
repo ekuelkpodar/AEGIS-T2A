@@ -115,6 +115,8 @@ export function configuredUrls(config: Config = getConfig()): ConfiguredUrl[] {
     ['ZAPIER_MCP_ENDPOINT', config.zapierMcpEndpoint],
   ];
   for (const [setting, value] of optional) if (value) urls.push({ setting, value });
+  // With a key set on disk the identity provider is never contacted.
+  if (config.oidcIssuerUrl && !config.oidcJwksFile) urls.push({ setting: 'OIDC_ISSUER_URL', value: config.oidcIssuerUrl });
   if (config.temporalEnabled) urls.push({ setting: 'TEMPORAL_ADDRESS', value: config.temporalAddress });
   for (const domain of config.sandboxAllowedDomains) {
     urls.push({ setting: 'SANDBOX_ALLOWED_DOMAINS', value: domain });
