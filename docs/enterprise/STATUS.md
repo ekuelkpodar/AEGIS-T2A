@@ -6,7 +6,7 @@ see `git log` for the hash.
 
 **Milestone:** M0 complete. M1 complete at *local integration tested*
 maturity (merged as PR #23). M2 in progress: the managed tenant registry
-(PR #24), registry facts as policy data, roles held in the registry, retirement, the two-administrator rule, agent credentials, registry records in evidence and the agent record and lifecycle are done; the rest of M2 and
+(PR #24), registry facts as policy data, roles held in the registry, retirement, the two-administrator rule, agent credentials, registry records in evidence, the agent record and lifecycle and delegation grants are done; the rest of M2 and
 M3–M10 not started.
 
 No statement here is a claim of certification or of legal or framework
@@ -14,13 +14,13 @@ compliance.
 
 ## Exactly one next action
 
-**M2, scoped delegation:** today a delegator is a user id on the agent, with
-no end date. Replace it with delegation grants: who granted it, to which
-agent, for which scopes (never more than the grantor may give), until when,
-and from which parent grant, with a maximum depth and no cycles. Revoking a
-grant revokes every grant made under it. Compute the effective scope as the
-intersection of the agent's scopes and the chain of grants, and test expiry,
-revocation of a parent, a cycle, and a grant wider than its parent.
+**M2, sign-in through an OIDC provider:** the brief asks for one OIDC
+provider and a local test issuer. Today the API accepts HS256 tokens signed
+with a shared secret. Add verification of RS256/ES256 tokens against a
+configured issuer's published keys (issuer, audience, expiry, key id), keep
+the subject-to-registry lookup as it is, and add a local test issuer for
+tests and the demonstration. Node's built-in crypto can verify these, so
+check first whether it can be done without a new dependency; if not, ask.
 
 ## What works now (and how to see it)
 
@@ -49,7 +49,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | `npm run lint` | 0 errors, 82 warnings (unchanged from baseline) |
 | `npm run build` | exit 0 |
 | `npx vitest run` | see "Test counts" below |
-| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 156/156 pass; coverage 100% |
+| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 160/160 pass; coverage 100% |
 | `npm run catalog:validate` | OK |
 | `npm run catalog:rules` | 67 rules across 6 policies, each mapped exactly once |
 | `python -m unittest discover -s controlplane/tests -t .` | OK (24 tests at baseline) |
@@ -70,6 +70,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After M2 slice 5 | 68 | 878 | 0 | 2 |
 | After M2 slice 6 | 69 | 890 | 0 | 2 |
 | After M2 slice 7 | 70 | 901 | 0 | 2 |
+| After M2 slice 8 | 71 | 916 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -103,7 +104,7 @@ change it; the governed release path does not use it.
 |---|---|---|
 | M0 reproducible foundation | F-series follow-ups | Done |
 | M1 governed release | A5 (approval carries a verified approver, bound to the plan), A7 (approvals API and minimal UI) for this workflow only; E1/E2 in miniature (append-only, hash-linked, signed records with an offline verifier, per operation) | Done for one workflow, local integration |
-| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role), retiring principals, a second administrator for removing the admin role or retiring a user, agent credentials (optional per agent), registry records in the evidence package, the agent record and lifecycle (registered, approved, active; review dates; inventory-only; autonomy ceiling; budget). Not done, from the brief's M2: enforcement of approved models and data classes, scoped delegation with depth, expiry and revocation propagation, an OIDC provider, separate policy-author and auditor duties, tenant scoping checked on every other path (audit, metrics, search), agent credentials tied to workload identity |
+| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role), retiring principals, a second administrator for removing the admin role or retiring a user, agent credentials (optional per agent), registry records in the evidence package, the agent record and lifecycle (registered, approved, active; review dates; inventory-only; autonomy ceiling; budget). scoped delegation grants (expiry, two levels, revocation that carries down, effective scope by intersection). Not done, from the brief's M2: enforcement of approved models and data classes, delegation from one agent to another with depth, expiry and revocation propagation, an OIDC provider, separate policy-author and auditor duties, tenant scoping checked on every other path (audit, metrics, search), agent credentials tied to workload identity |
 | M3 single execution boundary | A1, A2, A6 | Not started |
 | M4 durable workflows and connectors | A5, E4 | Not started |
 | M5 evidence and compliance | E1–E9 | Not started; M1's per-operation timeline should be folded into the E1 store, not kept as a second ledger |
@@ -125,6 +126,7 @@ change it; the governed release path does not use it.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
 - M2 agent records: routes `GET /tenant/agents/:id`, `POST /tenant/agents/:id/approve|activate`; optional record fields on `PUT /tenant/agents`, which now also returns `record`; reason codes `agent_not_active`, `agent_not_governed`, `agent_review_overdue`, `autonomy_exceeded`, `over_agent_budget`; CLI `tenant agent|approve-agent|activate-agent`; migration 14. Behaviour change: an agent registered through the API cannot act until approved and activated.
+- M2 delegation: routes `POST|GET /delegations`, `POST /delegations/:grantId/revoke`; CLI `delegation grant|list|revoke`; `delegationGrantId` in the `release_requested` record; `grants` per agent in the published registry; migration 15.
 - M2 evidence: optional `registry` section in the evidence package (`aegis.release-evidence/v1`, additive; older packages still verify); `registryRecords` in the verification result.
 - M2 agent credentials: routes `POST|GET /tenant/agents/:id/credentials`, `POST /tenant/agents/:id/credentials/:credentialId/revoke`; optional `credentialRequired` on `PUT /tenant/agents`; optional `agentCredential` on `POST /operations/releases`; error code `agent_credential_invalid`, reason code `agent_credential_revoked`; CLI `tenant issue-agent-credential|revoke-agent-credential` and `AEGIS_AGENT_CREDENTIAL`; migration 13.
 - M2 retirement and proposals: routes `POST /tenant/principals/:id/retire`, `GET /tenant/proposals`, `POST /tenant/proposals/:id/confirm|reject`; `PUT /tenant/principals/:id/roles` and retire answer `202` with a proposal when a second administrator is needed, and the roles route now returns `{principal, proposal}`; `retiredAt` on principals; CLI `tenant retire|proposals|confirm|reject`; migration 12.

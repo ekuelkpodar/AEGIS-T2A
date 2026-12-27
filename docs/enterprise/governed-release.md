@@ -327,6 +327,32 @@ npm run cli -- tenant approve-agent deploy-bot --reason "reviewed scopes and own
 npm run cli -- tenant activate-agent deploy-bot --reason "go live"
 ```
 
+**Delegation grants.** An agent lists the users who may act through it. One
+of them can pass that right on for a while, to another user of the tenant,
+for some of the agent's scopes:
+
+```bash
+npm run cli -- delegation grant --agent deploy-bot --to omar.oncall \
+  --scopes release:deploy:billing-api:staging --reason "on call this week"   # 8 hours by default, 7 days at most
+npm run cli -- delegation list
+npm run cli -- delegation revoke <grantId> --reason "week is over"
+```
+
+The holder of a grant can pass on part of it once more (`--parent <grantId>`;
+two levels at most). A grant can never give more, or last longer, than what
+its grantor holds, and cannot loop back to someone above it. Who grants is
+always the signed-in caller. What a grant gives at any moment is worked out,
+not stored: the agent's scopes intersected with every grant up the chain, and
+nothing at all once any grant in the chain has expired or been revoked, any
+grantor or holder has been suspended, or the first grantor is no longer one
+of the agent's delegators. So revoking a grant ends everything made under it.
+The grantor, anyone above them in the chain, or an administrator can revoke.
+A release requested under a grant records the grant's id, the grant and its
+revocation are in the signed registry records of the evidence package, and a
+grant that ends after approval stops the release before any write
+(`delegation_missing`). The policy sees, per grantee, only what a grant gives
+at that moment.
+
 **Agent credentials.** By default a release request only names its agent.
 An agent registered with `"credentialRequired": true` must also prove it takes
 part: every request through it carries `agentCredential`, a short-lived
