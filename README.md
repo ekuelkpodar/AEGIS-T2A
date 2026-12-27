@@ -968,7 +968,9 @@ registered user of a tenant, sees only that tenant's intents, plans,
 workflows, audit events and records of processing, and needs each role from
 the registry as well as the token. Installation-wide routes (settings,
 feature flags, cloud and channel connections, builds, metrics) are then only
-for the principals named in `AEGIS_HOST_OPERATORS`. Tenant isolation is not
+for the principals named in `AEGIS_HOST_OPERATORS`. A tenant can tighten the release policy for itself (a release
+freeze, a cost limit): a policy author proposes the change and a different
+administrator approves it. Tenant isolation is not
 complete; `docs/enterprise/tenant-isolation.md` lists what is scoped, with
 the test for each, and what is not.
 

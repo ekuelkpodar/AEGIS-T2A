@@ -327,6 +327,36 @@ npm run cli -- tenant approve-agent deploy-bot --reason "reviewed scopes and own
 npm run cli -- tenant activate-agent deploy-bot --reason "go live"
 ```
 
+**The tenant's own policy, and who may change it.** The installation's
+release policy is the same for every tenant. A tenant can tighten it for
+itself, never loosen it, with two settings: a release freeze (no new
+deployment; recovery of a failed release still works) and a highest cost
+ceiling a release may carry. Changing them is a separate duty:
+
+| Duty | Role | What it may do |
+|---|---|---|
+| Operator | `operator` | Request and run releases; pass on delegation |
+| Approver | `approver` | Approve or reject someone else's release |
+| Auditor | `assessor` | Read operations, evidence, audit events and compliance views; change nothing |
+| Policy author | `policy_author` | Propose a change to the tenant's policy; cannot approve one |
+| Tenant administrator | `admin` | Manage the tenant's registry; approve a policy change someone else proposed |
+| Installation operator | named in `AEGIS_HOST_OPERATORS` | Installation settings; no tenant's data |
+
+```bash
+npm run cli -- policy propose --freeze --reason "year-end change freeze"     # policy author
+npm run cli -- policy approve <changeId>                                     # an administrator who is not the author
+npm run cli -- policy show
+```
+
+A change is proposed against one version of the policy; approving one
+supersedes the others made against the old version, and a proposal lapses
+after 7 days. The approved policy is published to the policy engine with the
+registry and is in force at the next decision, including the check before
+each provider write, so a freeze stops a release that was already approved.
+Who proposed and who approved are in the signed registry records and so in
+every release's evidence. `admin` stands for every role, so an administrator
+can also propose, but never approve their own proposal.
+
 **Delegation grants.** An agent lists the users who may act through it. One
 of them can pass that right on for a while, to another user of the tenant,
 for some of the agent's scopes:
