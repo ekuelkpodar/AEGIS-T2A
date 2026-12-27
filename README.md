@@ -939,7 +939,8 @@ The token's `sub` is the caller's identity (the API ignores `X-User-Id` and any
 | `operator` | create intents, plan, simulate, execute, cancel; read intents/plans/workflows, registry and integrations |
 | `approver` | approve or reject workflows (never their own request); read intents/plans/workflows, registry and integrations |
 | `assessor` | read audit events, chain verification, compliance controls, RoPA and DPIA; read intents/plans/workflows |
-| `admin` | everything, including settings, feature flags, metrics, cloud, channels and builds |
+| `policy_author` | propose a change to the tenant's own release policy (governed release); cannot approve one |
+| `admin` | everything, including settings, feature flags, metrics, cloud, channels and builds (once the tenant registry is in use, installation settings need `AEGIS_HOST_OPERATORS`) |
 
 Missing or invalid tokens get `401`; a token without a needed role gets `403`.
 In production AEGIS accepts only RS256 or ES256 tokens verified against

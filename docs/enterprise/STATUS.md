@@ -14,15 +14,16 @@ compliance.
 
 ## Exactly one next action
 
-**M2 close-out, below the API:** `docs/enterprise/tenant-isolation.md` still
-lists two things under "Not scoped": plans, workflows and their step and
-approval records carry no tenant below the API, and metrics have no
-per-tenant figures. Add the tenant to plans and workflows the way migration
-16 did for intents (additive column, written at creation), make the workflow
-engine's own lookups take it, add a tenant label to the release counters,
-and add store-level two-tenant tests. When that page has nothing under "Not
-scoped", mark M2 done and start M3 (single execution boundary) with a
-characterization test of every path that can reach a provider today.
+**M2 close-out, the last tables:** `docs/enterprise/tenant-isolation.md` has
+one row left under "Not scoped": simulations, step executions, approvals of
+the older workflow path, idempotency keys, ephemeral credentials and
+Temporal workflow ids carry no tenant. Add the tenant to each (additive
+columns written from the owning plan or workflow; the tenant as a prefix of
+idempotency keys and Temporal workflow ids), add store-level two-tenant
+tests, and run the workflow tests once with Temporal switched on. When that
+page has nothing under "Not scoped", mark M2 done and start M3 (single
+execution boundary) with a characterization test of every path that can
+reach a provider today.
 
 ## What works now (and how to see it)
 
@@ -79,6 +80,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After M2 slice 12 | 72 | 938 | 0 | 2 |
 | After M2 slice 13 | 73 | 940 | 0 | 2 |
 | After M2 slice 14 | 74 | 948 | 0 | 2 |
+| After M2 slice 15 | 75 | 952 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -112,7 +114,7 @@ change it; the governed release path does not use it.
 |---|---|---|
 | M0 reproducible foundation | F-series follow-ups | Done |
 | M1 governed release | A5 (approval carries a verified approver, bound to the plan), A7 (approvals API and minimal UI) for this workflow only; E1/E2 in miniature (append-only, hash-linked, signed records with an offline verifier, per operation) | Done for one workflow, local integration |
-| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role), retiring principals, a second administrator for removing the admin role or retiring a user, agent credentials (optional per agent), registry records in the evidence package, the agent record and lifecycle (registered, approved, active; review dates; inventory-only; autonomy ceiling; budget). scoped delegation grants (expiry, two levels, revocation that carries down, effective scope by intersection). sign-in through one OpenID Connect provider with a local test issuer (local integration tested; not tried against a real provider). tenant scoping of records of processing, intents, plans, simulations, workflows and audit events. a separate installation-operator duty for installation settings, and registry role checks on the older routes. the separate duties the brief names (operator, approver, policy author, auditor as `assessor`, tenant administrator, plus installation operator), with a tenant policy that only a policy author proposes and someone else approves. Not done, from the brief's M2: per-tenant metrics, tenant scoping of the stores below the API (see `tenant-isolation.md`; isolation is not claimed), enforcement of approved models and data classes, delegation from one agent to another with depth, expiry and revocation propagation, an OIDC provider, separate policy-author and auditor duties, tenant scoping checked on every other path (audit, metrics, search), agent credentials tied to workload identity |
+| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role), retiring principals, a second administrator for removing the admin role or retiring a user, agent credentials (optional per agent), registry records in the evidence package, the agent record and lifecycle (registered, approved, active; review dates; inventory-only; autonomy ceiling; budget). scoped delegation grants (expiry, two levels, revocation that carries down, effective scope by intersection). sign-in through one OpenID Connect provider with a local test issuer (local integration tested; not tried against a real provider). tenant scoping of records of processing, intents, plans, simulations, workflows and audit events. a separate installation-operator duty for installation settings, and registry role checks on the older routes. the separate duties the brief names (operator, approver, policy author, auditor as `assessor`, tenant administrator, plus installation operator), with a tenant policy that only a policy author proposes and someone else approves. the tenant written on intents, plans, workflows and audit events, and per-tenant release counters. Not done, from the brief's M2: the tenant on the last tables below the API (see `tenant-isolation.md`; isolation is not claimed), enforcement of approved models and data classes, delegation from one agent to another with depth, expiry and revocation propagation, an OIDC provider, separate policy-author and auditor duties, tenant scoping checked on every other path (audit, metrics, search), agent credentials tied to workload identity |
 | M3 single execution boundary | A1, A2, A6 | Not started |
 | M4 durable workflows and connectors | A5, E4 | Not started |
 | M5 evidence and compliance | E1–E9 | Not started; M1's per-operation timeline should be folded into the E1 store, not kept as a second ledger |
@@ -140,6 +142,7 @@ change it; the governed release path does not use it.
 - M2 operator duty: setting `AEGIS_HOST_OPERATORS`; error codes `installation_operator_required`, `role_missing`, `unknown_principal` on the older routes. Behaviour change once the registry holds anyone: a tenant administrator no longer reaches `/settings*`, `/feature-flags`, `/cloud/*`, `/channels/*`, `/build*`, `/metrics`, `/health/identity`.
 - M2 tenant column: migration 16 (`tenant_id` on `intents` and `audit_events`); optional `tenantId` on audit events (signed when present) and on `AuditEventInput`; `verifyChain` takes a tenant; for a registered caller `GET /audit/verify` reports the caller's own event count.
 - M2 tenant policy: role `policy_author` (token and registry); routes `GET /tenant/policy`, `GET|POST /tenant/policy/changes`, `POST /tenant/policy/changes/:id/approve|reject`; CLI `policy show|propose|approve|reject`; `policy` in the published registry; rules `release-deny-tenant-freeze`, `release-deny-over-tenant-cost-limit` (policy revision 2026-12-27.3); migration 17.
+- M2 below the API: migration 18 (`tenant_id` on `plans` and `workflows`); metric family `aegis_release_events_by_tenant_total{tenant,event}`; `MetricsRegistry.incLabelled`.
 - M2 evidence: optional `registry` section in the evidence package (`aegis.release-evidence/v1`, additive; older packages still verify); `registryRecords` in the verification result.
 - M2 agent credentials: routes `POST|GET /tenant/agents/:id/credentials`, `POST /tenant/agents/:id/credentials/:credentialId/revoke`; optional `credentialRequired` on `PUT /tenant/agents`; optional `agentCredential` on `POST /operations/releases`; error code `agent_credential_invalid`, reason code `agent_credential_revoked`; CLI `tenant issue-agent-credential|revoke-agent-credential` and `AEGIS_AGENT_CREDENTIAL`; migration 13.
 - M2 retirement and proposals: routes `POST /tenant/principals/:id/retire`, `GET /tenant/proposals`, `POST /tenant/proposals/:id/confirm|reject`; `PUT /tenant/principals/:id/roles` and retire answer `202` with a proposal when a second administrator is needed, and the roles route now returns `{principal, proposal}`; `retiredAt` on principals; CLI `tenant retire|proposals|confirm|reject`; migration 12.
