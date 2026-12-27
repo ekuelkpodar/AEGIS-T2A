@@ -213,8 +213,11 @@ program
             console.error('Workflow ID required');
             process.exit(1);
           }
+          // This command has no authenticated identity, so it records no approval: 'cli-user' is nobody.
+          // It only releases the workflow from waiting. Steps that need an approval stay held at the step gate.
           await workflowEngine.approveWorkflow(workflowId, 'cli-user');
-          console.log('Workflow approved');
+          console.log('Workflow released from waiting. No approval was recorded: this command has no signed-in identity.');
+          console.log('Steps that need an approval run only after an approver other than the requester approves through the API (POST /api/v1/workflows/<id>/approve).');
           break;
 
         case 'reject':

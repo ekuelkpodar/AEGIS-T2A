@@ -414,6 +414,32 @@ describe('in the workflow engine', () => {
   });
 });
 
+describe('where approvals are recorded', () => {
+  it('only the authenticated API route writes approval records; the engine\'s own approve does not make a held step run', async () => {
+    // Source guard: a new writer of approval records (a CLI or channel acting under a made-up identity, say) has to be put here on purpose.
+    const root = join(__dirname, '../../src');
+    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []);
+    const writers = files(root).filter((f) => /recordWorkflowApproval\(|INSERT INTO approvals/.test(readFileSync(f, 'utf8'))).map((f) => f.slice(root.length + 1)).sort();
+    expect(writers).toEqual(['api/routes.ts', 'workflow/approval-records.ts']);
+
+    // What the CLI and the channels do: release the workflow, record nothing. The step stays held.
+    const plan = store();
+    execute('UPDATE plans SET approval_required = 1 WHERE plan_id = ?', [plan.planId]);
+    const stored = { ...plan, approvalRequired: true };
+    const engine = new WorkflowEngine();
+    await engine.initialize();
+    const handler = vi.fn(async (s: PlanStep) => ok(s));
+    engine.setStepExecutor(authorizedStepExecutor(handler, stepPolicy()));
+    const workflow = await engine.createWorkflow(stored);
+    expect(workflow.status).toBe('awaiting_approval');
+    await engine.approveWorkflow(workflow.workflowId, 'cli-user');
+    const after = await engine.startWorkflow(workflow.workflowId, stored);
+    expect(after.status).toBe('awaiting_approval');
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
 describe('in the audit ledger', () => {
   it('each step\'s event carries the decision made on it, and a held or refused step its code; both are signed', async () => {
     // Allowed and run.

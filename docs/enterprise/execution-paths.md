@@ -34,6 +34,22 @@ policy marked as a compensation: the policy does not hold it for an
 approval, but a deny, or no answer, stops it, and the workflow records what
 was not undone.
 
+## Where a usable approval comes from
+
+The gate accepts one kind of approval: a signed record for this workflow
+and the plan as stored, unexpired, from someone other than the requester
+(`src/workflow/approval-records.ts`). Only one entry point writes it:
+
+| Entry point | Records a usable approval | Why |
+|---|---|---|
+| `POST /api/v1/workflows/:id/approve` | Yes | The approver is the authenticated caller, who must hold the `approver` role |
+| `aegis workflow approve` (CLI) | No | The command has no signed-in identity. It releases the workflow from waiting and says that no approval was recorded |
+| Slack, Telegram and WhatsApp approval buttons | No | Telegram and WhatsApp approve as the person who asked, which the gate would refuse anyway; Slack's approver is a Slack user id that is not tied to a registry identity. Off unless their feature flags are on |
+
+So through the CLI or a channel, a step that needs an approval stays held
+(`approval_required`); nothing runs. A test fails if another file starts
+writing approval records.
+
 ## Not behind the step gate
 
 | Path | What it can do | What stands in front of it today |
