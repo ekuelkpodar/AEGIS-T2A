@@ -15,6 +15,7 @@
 import { canonicalJson, sha256 } from '../core/crypto.js';
 import { queryAll } from '../core/database.js';
 import type { PdpDecision, PolicyDecisionPoint } from '../core/pdp.js';
+import { publishedStanding } from './agent-records.js';
 import { getTenant } from './registry.js';
 
 export const REGISTRY_DATA_ROOT = ['aegis_registry', 'tenants'] as const;
@@ -23,7 +24,10 @@ export const REGISTRY_NOT_CURRENT_RULE = 'release-deny-registry-not-current';
 export interface RegistrySnapshot {
   digest: string;
   tenant_status: 'active' | 'suspended';
-  principals: Record<string, { kind: 'user' | 'agent'; status: 'active' | 'suspended'; scopes: string[]; delegators: string[]; roles: string[] }>;
+  principals: Record<string, { kind: 'user' | 'agent'; status: 'active' | 'suspended'; scopes: string[]; delegators: string[]; roles: string[];
+    /** Agents only: where the agent is in its lifecycle, and whether AEGIS governs it or only lists it. */
+    lifecycle?: string; governance?: string;
+  }>;
   /** Keyed "project/service/environment". */
   targets: Record<string, { allowed_artifacts: { version: string; digest: string }[]; adapter: string }>;
 }
@@ -38,6 +42,7 @@ export function registrySnapshot(tenantId: string): RegistrySnapshot {
       kind: row['kind'] as 'user' | 'agent', status: row['status'] as 'active' | 'suspended',
       scopes: JSON.parse(row['scopes'] as string) as string[], delegators: JSON.parse(row['delegators'] as string) as string[],
       roles: JSON.parse(row['roles'] as string) as string[],
+      ...(row['kind'] === 'agent' ? publishedStanding(tenantId, row['principal_id'] as string) : {}),
     };
   }
   const targets: RegistrySnapshot['targets'] = {};

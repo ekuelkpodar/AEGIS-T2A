@@ -27,6 +27,7 @@ import { redactText } from './redact.js';
 import { tenantIsActive } from './registry.js';
 import { RegistryBoundPolicy } from './registry-publication.js';
 import { getAgentCredential, verifyAgentCredential } from './agent-credentials.js';
+import { agentStandingProblem, type StandingProblem } from './agent-records.js';
 import * as store from './store.js';
 import type { GovernedPrincipal, NewEvent, OperationRow, ReleaseTarget } from './store.js';
 import {
@@ -342,8 +343,10 @@ export class GovernedReleaseService {
 
     // Checks in code as well as in policy: a policy mistake must not open these.
     let denial: { code: ReasonCode; detail: string } | null = null;
+    let standing: StandingProblem | null;
     if (agent.status !== 'active') denial = { code: 'principal_inactive', detail: 'The agent is suspended' };
     else if (!agent.delegators.includes(requester.principalId)) denial = { code: 'delegation_missing', detail: 'The requester may not act through this agent' };
+    else if ((standing = agentStandingProblem(agent, at, { mode: req.mode, costCeilingMinor: req.costCeilingMinor }))) denial = standing;
     else if (!target.allowedArtifacts.some((a) => a.version === req.artifact.version && a.digest === req.artifact.digest)) {
       denial = { code: 'artifact_not_allowed', detail: 'The artifact is not on the target\'s allowlist' };
     } else if (policy.outcome === 'DENY') denial = { code: 'policy_denied', detail: `${policy.ruleId}: ${policy.reason}` };
@@ -614,6 +617,9 @@ export class GovernedReleaseService {
     if (!agent || agent.status !== 'active' || agent.tenantId !== op.tenantId) return stop('principal_inactive', 'The agent is suspended or no longer registered');
     if (!reviewer || reviewer.status !== 'active' || reviewer.tenantId !== op.tenantId) return stop('principal_inactive', 'The reviewer is suspended or no longer registered');
     if (!agent.delegators.includes(requester.principalId)) return stop('delegation_missing', 'The requester may no longer act through this agent');
+    // The agent's own standing, as recorded now: still governed, active and within its review date.
+    const standing = agentStandingProblem(agent, at);
+    if (standing) return stop(standing.code, standing.detail);
     // If the agent vouched for this request with a credential that has since been revoked, the request is no longer trusted.
     const requested = store.listEvents(op.tenantId, op.operationId).find((e) => e.type === 'release_requested');
     const credentialId = requested?.payload['agentProofId'];

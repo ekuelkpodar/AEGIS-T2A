@@ -780,6 +780,18 @@
     },
     {
       "policy_id": "aegis.release",
+      "rule_id": "release-deny-agent-not-approved",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.1",
+          "coverage": "partial",
+          "rationale": "Denies every release action through an agent that the tenant has not approved and activated, or that is recorded for inventory only. The agent's lifecycle and governance are read from the published registry. It limits which agents can act; whether the approval was sound is a matter for the people who gave it, and an overdue review is checked in the service, not by this rule. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
       "rule_id": "release-deny-cross-tenant",
       "controls": [
         {

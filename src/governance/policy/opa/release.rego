@@ -24,7 +24,7 @@
 # Data (data.aegis_registry.tenants[tenant_id]):
 #   digest:        digest of this snapshot
 #   tenant_status: "active" | "suspended"
-#   principals:    {id: {kind, status, scopes, delegators, roles}}
+#   principals:    {id: {kind, status, scopes, delegators, roles}}; agents also {lifecycle, governance}
 #   targets:       {"project/service/environment": {allowed_artifacts: [{version, digest}]}}
 #
 # Output (`decision`): decision ALLOW | AWAIT_APPROVAL | DENY, allow, reason,
@@ -40,7 +40,7 @@ policy_id := "aegis.release"
 
 # Bump on every change to the rules below. A plan is pinned to the revision it
 # was reviewed under; a different revision at dispatch needs a new review.
-policy_revision := "2026-12-26.1"
+policy_revision := "2026-12-27.1"
 
 actions := {"read_release", "deploy_release", "restore_release"}
 
@@ -127,6 +127,19 @@ deny_rules contains {
 } if {
 	some principal in [requester, agent]
 	object.get(principal, "status", null) != "active"
+}
+
+deny_rules contains {
+	"id": "release-deny-agent-not-approved",
+	"priority": 188,
+	"reason": "The agent is not an approved, activated agent that AEGIS governs",
+} if {
+	not agent_may_act
+}
+
+agent_may_act if {
+	agent.lifecycle == "active"
+	agent.governance == "governed"
 }
 
 deny_rules contains {
@@ -274,7 +287,7 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.release",
-	"policy_revision": "2026-12-26.1",
+	"policy_revision": "2026-12-27.1",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
 }
@@ -299,6 +312,7 @@ catalog := [
 	{"id": "release-deny-registry-not-current", "tier": "deny", "priority": 195},
 	{"id": "release-deny-tenant-suspended", "tier": "deny", "priority": 192},
 	{"id": "release-deny-inactive-principal", "tier": "deny", "priority": 190},
+	{"id": "release-deny-agent-not-approved", "tier": "deny", "priority": 188},
 	{"id": "release-deny-cross-tenant", "tier": "deny", "priority": 180},
 	{"id": "release-deny-delegation-missing", "tier": "deny", "priority": 175},
 	{"id": "release-deny-requester-role-missing", "tier": "deny", "priority": 172},

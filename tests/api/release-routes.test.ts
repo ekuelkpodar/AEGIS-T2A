@@ -229,9 +229,11 @@ describe('tenant registry API (Enterprise M2)', () => {
     const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
     await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] });
     await admin('PUT', '/tenant/agents', { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'] });
+    await admin('POST', '/tenant/agents/deploy-bot/approve', { reason: 'reviewed' });
+    await admin('POST', '/tenant/agents/deploy-bot/activate', { reason: 'go live' });
     await admin('PUT', '/tenant/targets', { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform', allowedArtifacts: [ARTIFACTS.current, ARTIFACTS.next] });
     const ask = (key: string) => call('rita.requester', ['operator'], 'POST', '/operations/releases', release({ agentId: 'deploy-bot', idempotencyKey: key }));
-    expect((await ask('m2-roles-route-1')).status).toBe(201);
+    expect((await ask('m2-roles-route-1')).json.operation.state).toBe('pending_review');
 
     const removed = await admin('PUT', '/tenant/principals/rita.requester/roles', { roles: ['assessor'], reason: 'moved to audit' });
     expect([removed.status, removed.json.principal.roles]).toEqual([200, ['assessor']]);
@@ -256,6 +258,8 @@ describe('tenant registry API (Enterprise M2)', () => {
     await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] });
     const agent = { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'], credentialRequired: true };
     expect((await admin('PUT', '/tenant/agents', agent)).json.principal.credentialRequired).toBe(true);
+    await admin('POST', '/tenant/agents/deploy-bot/approve', { reason: 'reviewed' });
+    await admin('POST', '/tenant/agents/deploy-bot/activate', { reason: 'go live' });
     await admin('PUT', '/tenant/targets', { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform', allowedArtifacts: [ARTIFACTS.current, ARTIFACTS.next] });
     const ask = (key: string, extra: Record<string, unknown> = {}) => call('rita.requester', ['operator'], 'POST', '/operations/releases', release({ agentId: 'deploy-bot', idempotencyKey: key, ...extra }));
 
@@ -319,18 +323,24 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect((await admin('POST', '/tenant/users', { principalId: 'rex.reviewer', displayName: 'Rex', roles: ['approver'] })).status).toBe(201);
     expect((await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Again' })).status).toBe(409);
     expect((await admin('POST', '/tenant/users', { principalId: 'x', displayName: 'Too short', tenantId: 'tenant-a' })).status).toBe(400);
-    const agentBody = { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'] };
-    expect((await admin('PUT', '/tenant/agents', agentBody)).status).toBe(201);
-    expect((await admin('PUT', '/tenant/agents', agentBody)).status).toBe(200);
     const target = await admin('PUT', '/tenant/targets', { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform', allowedArtifacts: [ARTIFACTS.current, ARTIFACTS.next] });
     expect([target.status, target.json.target.tenantId, target.json.target.adapterId]).toEqual([200, 'northwind', 'release-service']);
-
     const run = async (key: string) => {
       const op = (await call('rita.requester', ['operator'], 'POST', '/operations/releases', release({ agentId: 'deploy-bot', idempotencyKey: key }))).json.operation;
       if (op.state !== 'pending_review') return op;
       await call('rex.reviewer', ['approver'], 'POST', `/operations/${op.operationId}/decision`, { decision: 'approved', planDigest: op.planDigest });
       return op;
     };
+    const agentBody = { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'] };
+    expect((await admin('PUT', '/tenant/agents', agentBody)).status).toBe(201);
+    expect((await admin('PUT', '/tenant/agents', agentBody)).status).toBe(200);
+    // Registered is not enough: the agent cannot act until it is approved and activated.
+    expect(await run('m2-route-release-0')).toMatchObject({ state: 'denied', reasonCode: 'agent_not_active' });
+    expect((await call('rita.requester', ['admin'], 'POST', '/tenant/agents/deploy-bot/approve', { reason: 'my own agent' })).status).toBe(403);
+    expect((await admin('POST', '/tenant/agents/deploy-bot/activate', { reason: 'too early' })).status).toBe(409);
+    expect((await admin('POST', '/tenant/agents/deploy-bot/approve', { reason: 'reviewed scopes and owner' })).json.record.lifecycle).toBe('approved');
+    expect((await admin('POST', '/tenant/agents/deploy-bot/activate', { reason: 'go live' })).json.record.lifecycle).toBe('active');
+
     const first = await run('m2-route-release-1');
     expect(first.tenantId).toBe('northwind');
     const done = await call('rita.requester', ['operator'], 'POST', `/operations/${first.operationId}/execute`, {});
@@ -345,8 +355,8 @@ describe('tenant registry API (Enterprise M2)', () => {
 
     const events = (await admin('GET', '/tenant/registry-events')).json.events;
     expect(events.map((e: any) => e.type)).toEqual([
-      'tenant_created', 'user_registered', 'user_registered', 'user_registered', 'agent_registered', 'agent_updated',
-      'target_registered', 'principal_suspended',
+      'tenant_created', 'user_registered', 'user_registered', 'user_registered', 'target_registered', 'agent_registered', 'agent_updated',
+      'agent_approved', 'agent_activated', 'principal_suspended',
     ]);
     expect(checkRegistryChain(events)).toEqual([]);
   });

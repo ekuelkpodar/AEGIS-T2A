@@ -753,6 +753,36 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       CREATE INDEX IF NOT EXISTS idx_agent_credentials_agent ON agent_credentials(tenant_id, agent_id);
     `,
   },
+  {
+    // Rollback: drop table agent_records and delete schema_version row 14.
+    // Version 13 code does not read it; agents then act as before.
+    version: 14,
+    name: 'agent_records',
+    sql: `
+      -- What the tenant has recorded and decided about an agent. An agent with no row
+      -- predates this table (seed data) and is treated as governed and active.
+      CREATE TABLE IF NOT EXISTS agent_records (
+        tenant_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        purpose TEXT NOT NULL DEFAULT '',
+        accountable_team TEXT NOT NULL DEFAULT '',
+        approved_models TEXT NOT NULL DEFAULT '[]',
+        data_classes TEXT NOT NULL DEFAULT '[]',
+        autonomy_ceiling TEXT NOT NULL CHECK (autonomy_ceiling IN ('read_only', 'propose', 'act_with_approval')),
+        budget_minor INTEGER,
+        governance TEXT NOT NULL CHECK (governance IN ('governed', 'inventory_only')),
+        lifecycle TEXT NOT NULL CHECK (lifecycle IN ('registered', 'approved', 'active')),
+        registered_by TEXT NOT NULL,
+        approved_by TEXT,
+        approved_at TEXT,
+        last_review_at TEXT,
+        next_review_at TEXT,
+        version INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, agent_id)
+      );
+    `,
+  },
 ];
 
 /**

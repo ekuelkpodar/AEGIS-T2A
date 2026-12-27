@@ -21,6 +21,9 @@ import {
   AGENT_CREDENTIAL_DEFAULT_TTL_MS, AGENT_CREDENTIAL_MAX_TTL_MS, getAgentCredential, issueAgentCredential, listAgentCredentials,
   revokeAgentCredential, type AgentCredentialRecord,
 } from './agent-credentials.js';
+import {
+  AUTONOMY_CEILINGS, DATA_CLASSES, DEFAULT_REVIEW_DAYS, MAX_REVIEW_DAYS, getAgentRecord, putAgentRecord, widens, type AgentRecord,
+} from './agent-records.js';
 import { redact } from './redact.js';
 import {
   GENESIS_HASH, REGISTRY_ROLES, getPrincipal, holdsRole, upsertPrincipal, upsertTarget,
@@ -44,6 +47,19 @@ export const AgentSchema = z.object({
   delegators: z.array(idSchema).max(50),
   /** When true, a release request through this agent must carry the agent's own credential. */
   credentialRequired: z.boolean().optional(),
+  // The agent's record. Left as it is when an update does not say.
+  purpose: z.string().max(300).optional(),
+  accountableTeam: z.string().max(120).optional(),
+  approvedModels: z.array(z.string().min(1).max(100)).max(20).optional(),
+  dataClasses: z.array(z.enum(DATA_CLASSES)).max(DATA_CLASSES.length).optional(),
+  autonomyCeiling: z.enum(AUTONOMY_CEILINGS).optional(),
+  budgetMinor: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  governance: z.enum(['governed', 'inventory_only']).optional(),
+}).strict();
+const ApproveAgentSchema = z.object({
+  reason: z.string().min(3).max(300),
+  /** When the agent must be reviewed again. Default 180 days from now; at most 366. */
+  nextReviewAt: z.string().datetime().optional(),
 }).strict();
 const IssueCredentialSchema = z.object({
   ttlMinutes: z.number().int().min(1).max(AGENT_CREDENTIAL_MAX_TTL_MS / 60_000).optional(),
@@ -288,7 +304,7 @@ export class TenantRegistry {
   }
 
   /** Create an agent, or replace an existing agent's owner, scopes and delegators. */
-  putAgent(caller: RegistryCaller, input: unknown): { agent: GovernedPrincipal; created: boolean } {
+  putAgent(caller: RegistryCaller, input: unknown): { agent: GovernedPrincipal; created: boolean; record: AgentRecord } {
     const me = this.admin(caller);
     const agent = AgentSchema.parse(input);
     const at = this.now().toISOString();
@@ -302,19 +318,105 @@ export class TenantRegistry {
       this.activeUsers(me.tenantId, agent.delegators, 'Delegator');
       const scopes = [...new Set(agent.scopes)].sort();
       const delegators = [...new Set(agent.delegators)].sort();
+      // Left as it is when the request does not say: an update that omits it must not switch the requirement off.
+      const credentialRequired = agent.credentialRequired ?? existing?.credentialRequired ?? false;
+
+      const before = existing ? getAgentRecord(me.tenantId, agent.principalId) : null;
+      const next = {
+        purpose: agent.purpose ?? before?.purpose ?? '',
+        accountableTeam: agent.accountableTeam ?? before?.accountableTeam ?? '',
+        approvedModels: [...new Set(agent.approvedModels ?? before?.approvedModels ?? [])].sort(),
+        dataClasses: [...new Set(agent.dataClasses ?? before?.dataClasses ?? [])].sort(),
+        autonomyCeiling: agent.autonomyCeiling ?? before?.autonomyCeiling ?? 'act_with_approval' as const,
+        budgetMinor: agent.budgetMinor !== undefined ? agent.budgetMinor : before?.budgetMinor ?? null,
+        governance: agent.governance ?? before?.governance ?? 'governed' as const,
+      };
+      // A new agent starts as registered and cannot act. An agent that existed before records were kept
+      // carries on as active. Either way, a change that lets it do more than was approved needs approval again.
+      const needsApproval = !existing || widens(
+        { scopes, delegators, credentialRequired, record: next },
+        { scopes: existing.scopes, delegators: existing.delegators, credentialRequired: existing.credentialRequired ?? false, record: before },
+      );
+      const lifecycle = needsApproval ? 'registered' as const : before?.lifecycle ?? 'active' as const;
+      const agentRecord: AgentRecord = {
+        tenantId: me.tenantId, agentId: agent.principalId, ...next, lifecycle,
+        registeredBy: before?.registeredBy ?? me.principalId,
+        approvedBy: needsApproval ? null : before?.approvedBy ?? null, approvedAt: needsApproval ? null : before?.approvedAt ?? null,
+        lastReviewAt: before?.lastReviewAt ?? null, nextReviewAt: needsApproval ? null : before?.nextReviewAt ?? null,
+        version: (before?.version ?? 0) + 1,
+      };
+
       upsertPrincipal({
         principalId: agent.principalId, tenantId: me.tenantId, kind: 'agent', status: existing?.status ?? 'active',
         displayName: agent.displayName, scopes, delegators, synthetic: existing?.synthetic ?? false,
       }, at);
-      // Left as it is when the request does not say: an update that omits it must not switch the requirement off.
-      const credentialRequired = agent.credentialRequired ?? existing?.credentialRequired ?? false;
       execute('UPDATE governed_principals SET owner_id = ?, credential_required = ? WHERE principal_id = ? AND tenant_id = ?',
         [agent.ownerId, credentialRequired ? 1 : 0, agent.principalId, me.tenantId]);
+      putAgentRecord(agentRecord, at);
       record(me.tenantId, existing ? 'agent_updated' : 'agent_registered', { id: me.principalId, type: 'user' }, agent.principalId, {
-        ownerId: agent.ownerId, scopes, delegators, credentialRequired,
+        ownerId: agent.ownerId, scopes, delegators, credentialRequired, ...next, lifecycle, version: agentRecord.version,
+        ...(existing && needsApproval ? { approvalWithdrawn: 'the change lets the agent do more than was approved' } : {}),
         ...(existing ? { before: { ownerId: existing.ownerId ?? null, scopes: existing.scopes, delegators: existing.delegators, credentialRequired: existing.credentialRequired ?? false } } : {}),
       }, at);
-      return { agent: getPrincipal(agent.principalId)!, created: !existing };
+      return { agent: getPrincipal(agent.principalId)!, created: !existing, record: agentRecord };
+    });
+  }
+
+  /** An agent and its record. A seeded agent that was never registered here has no record. */
+  getAgent(caller: RegistryCaller, agentId: string): { agent: GovernedPrincipal; record: AgentRecord | null } {
+    const me = this.admin(caller);
+    const agent = this.agent(me.tenantId, agentId);
+    return { agent, record: getAgentRecord(me.tenantId, agent.principalId) };
+  }
+
+  /**
+   * Approve an agent's record, or review an active agent again. Not by the
+   * agent's owner: the person accountable for an agent does not approve it.
+   * A registered agent becomes approved; an active one stays active with a
+   * new review date.
+   */
+  approveAgent(caller: RegistryCaller, agentId: string, input: unknown): AgentRecord {
+    const me = this.admin(caller);
+    const { reason, nextReviewAt } = ApproveAgentSchema.parse(input);
+    const now = this.now();
+    const at = now.toISOString();
+    const due = nextReviewAt ?? new Date(now.getTime() + DEFAULT_REVIEW_DAYS * 86_400_000).toISOString();
+    if (Date.parse(due) <= now.getTime() || Date.parse(due) > now.getTime() + MAX_REVIEW_DAYS * 86_400_000) {
+      throw new ReleaseError('invalid_request', 400, `The next review must be in the future and within ${MAX_REVIEW_DAYS} days`);
+    }
+    return transaction(() => {
+      const agent = this.agent(me.tenantId, agentId);
+      if (agent.retiredAt) throw new ReleaseError('conflict', 409, 'This agent is retired');
+      if (agent.ownerId === me.principalId) throw new ReleaseError('forbidden', 403, 'An agent\'s owner cannot approve it; another administrator must');
+      const current = getAgentRecord(me.tenantId, agent.principalId);
+      if (!current) throw new ReleaseError('conflict', 409, 'This agent has no record yet; register it through the registry first');
+      if (current.governance !== 'governed') throw new ReleaseError('conflict', 409, 'An inventory-only agent cannot be approved to act');
+      const reviewed = current.lifecycle === 'active';
+      const next: AgentRecord = {
+        ...current, lifecycle: reviewed ? 'active' : 'approved', approvedBy: me.principalId, approvedAt: at, lastReviewAt: at, nextReviewAt: due,
+      };
+      putAgentRecord(next, at);
+      record(me.tenantId, reviewed ? 'agent_reviewed' : 'agent_approved', { id: me.principalId, type: 'user' }, agent.principalId,
+        { reason, recordVersion: current.version, nextReviewAt: due }, at);
+      return next;
+    });
+  }
+
+  /** Switch an approved agent on. */
+  activateAgent(caller: RegistryCaller, agentId: string, input: unknown): AgentRecord {
+    const me = this.admin(caller);
+    const { reason } = ReasonSchema.parse(input);
+    const at = this.now().toISOString();
+    return transaction(() => {
+      const agent = this.agent(me.tenantId, agentId);
+      if (agent.retiredAt) throw new ReleaseError('conflict', 409, 'This agent is retired');
+      const current = getAgentRecord(me.tenantId, agent.principalId);
+      if (!current || current.lifecycle === 'registered') throw new ReleaseError('conflict', 409, 'This agent has not been approved');
+      if (current.lifecycle === 'active') return current;
+      const next: AgentRecord = { ...current, lifecycle: 'active' };
+      putAgentRecord(next, at);
+      record(me.tenantId, 'agent_activated', { id: me.principalId, type: 'user' }, agent.principalId, { reason, recordVersion: current.version }, at);
+      return next;
     });
   }
 

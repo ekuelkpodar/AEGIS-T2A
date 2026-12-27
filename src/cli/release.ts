@@ -205,6 +205,29 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
       print(`${principal.principalId} now holds: ${(principal.roles ?? []).join(', ') || 'no roles'}. They also need a token carrying the role.`);
     });
 
+  tenant.command('agent <agentId>').description('Show an agent and its record (admin)').action(async (id: string) => {
+    const { principal, record } = await api('GET', `/tenant/agents/${encodeURIComponent(id)}`) as { principal: { status: string; ownerId?: string | null; scopes: string[] }; record: Record<string, unknown> | null };
+    print(`${id}: ${principal.status}; owner ${principal.ownerId ?? '-'}; ${principal.scopes.join(', ') || 'no scopes'}`);
+    if (!record) { print('No record: this agent was seeded, not registered through the registry.'); return; }
+    for (const key of ['lifecycle', 'governance', 'purpose', 'accountableTeam', 'autonomyCeiling', 'budgetMinor', 'approvedModels', 'dataClasses', 'approvedBy', 'lastReviewAt', 'nextReviewAt', 'version']) {
+      const v = record[key];
+      print(`  ${key.padEnd(16)} ${Array.isArray(v) ? v.join(', ') || '-' : v === null || v === '' ? '-' : String(v)}`);
+    }
+  });
+
+  tenant.command('approve-agent <agentId>').description('Approve an agent\'s record, or review an active agent again (admin, not the agent\'s owner)')
+    .requiredOption('--reason <text>').option('--next-review <ISO date-time>', 'default 180 days from now')
+    .action(async (id: string, o: { reason: string; nextReview?: string }) => {
+      const { record } = await api('POST', `/tenant/agents/${encodeURIComponent(id)}/approve`, { reason: o.reason, ...(o.nextReview ? { nextReviewAt: o.nextReview } : {}) }) as { record: { lifecycle: string; nextReviewAt: string } };
+      print(`${id} is ${record.lifecycle}; next review ${record.nextReviewAt}.${record.lifecycle === 'approved' ? ' Run "tenant activate-agent" to let it act.' : ''}`);
+    });
+
+  tenant.command('activate-agent <agentId>').description('Let an approved agent act (admin)').requiredOption('--reason <text>')
+    .action(async (id: string, o: { reason: string }) => {
+      const { record } = await api('POST', `/tenant/agents/${encodeURIComponent(id)}/activate`, { reason: o.reason }) as { record: { lifecycle: string } };
+      print(`${id} is ${record.lifecycle}.`);
+    });
+
   tenant.command('issue-agent-credential <agentId>').description('Issue a short-lived credential for an agent (admin). It is printed once and stored nowhere.')
     .option('--ttl-minutes <n>', 'how long it is valid; default 60, at most 1440')
     .action(async (id: string, o: { ttlMinutes?: string }) => {

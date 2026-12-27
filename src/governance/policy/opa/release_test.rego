@@ -25,6 +25,8 @@ tenants := {
 			"release-agent": {
 				"kind": "agent",
 				"status": "active",
+				"lifecycle": "active",
+				"governance": "governed",
 				"scopes": ["release:deploy:billing-api:staging"],
 				"delegators": ["alice"],
 			},
@@ -42,6 +44,8 @@ tenants := {
 			"agent-b": {
 				"kind": "agent",
 				"status": "active",
+				"lifecycle": "active",
+				"governance": "governed",
 				"scopes": ["release:deploy:billing-api:staging", "release:deploy:billing-api:production"],
 				"delegators": ["mallory", "alice"],
 			},
@@ -112,6 +116,8 @@ forged(inp) := object.union(inp, {
 		"tenant_id": "tenant-a",
 		"status": "active",
 		"kind": "agent",
+		"lifecycle": "active",
+		"governance": "governed",
 		"scopes": ["release:deploy:billing-api:staging", "release:deploy:billing-api:production"],
 		"delegators": ["alice"],
 	},
@@ -157,6 +163,12 @@ test_forged_roles_do_not_make_an_operator if {
 	r := dr(forged(base("deploy_release")), reg("/principals/alice/roles", ["approver"]))
 	r.decision == "DENY"
 	r.rule_id == "release-deny-requester-role-missing"
+}
+
+test_forged_lifecycle_does_not_activate_an_agent if {
+	r := dr(forged(base("deploy_release")), reg("/principals/release-agent/lifecycle", "registered"))
+	r.decision == "DENY"
+	r.rule_id == "release-deny-agent-not-approved"
 }
 
 test_forged_input_changes_nothing_for_a_valid_request if {
@@ -279,6 +291,27 @@ test_admin_counts_as_operator if {
 
 test_read_does_not_need_the_operator_role if {
 	dr(base("read_release"), reg("/principals/alice/roles", [])).decision == "ALLOW"
+}
+
+test_registered_agent_denied if {
+	r := dr(base("deploy_release"), reg("/principals/release-agent/lifecycle", "registered"))
+	r.decision == "DENY"
+	r.rule_id == "release-deny-agent-not-approved"
+	r.rule_ids == ["release-deny-agent-not-approved"]
+}
+
+test_approved_but_not_activated_agent_denied if {
+	dr(base("read_release"), reg("/principals/release-agent/lifecycle", "approved")).rule_id == "release-deny-agent-not-approved"
+}
+
+test_inventory_only_agent_denied if {
+	r := dr(base("read_release"), reg("/principals/release-agent/governance", "inventory_only"))
+	r.rule_id == "release-deny-agent-not-approved"
+}
+
+test_agent_without_standing_denied if {
+	registry := json.remove(tenants, ["/tenant-a/principals/release-agent/lifecycle"])
+	dr(base("deploy_release"), registry).rule_id == "release-deny-agent-not-approved"
 }
 
 test_scope_for_other_service_denied if {
@@ -423,6 +456,7 @@ cases contains [base("deploy_release"), registry] if {
 		reg("/principals/release-agent/status", "suspended"),
 		reg("/principals/release-agent/scopes", []),
 		reg("/principals/alice/roles", []),
+		reg("/principals/release-agent/lifecycle", "registered"),
 	]
 }
 
@@ -453,5 +487,5 @@ test_catalog_matches_rules if {
 }
 
 test_default_revision_matches if {
-	release.policy_revision == "2026-12-26.1"
+	release.policy_revision == "2026-12-27.1"
 }

@@ -37,7 +37,7 @@ describe('the snapshot', () => {
   it('is the whole registry of one tenant and nothing of another', () => {
     const a = registrySnapshot('tenant-a');
     expect(Object.keys(a.principals)).toEqual(['alice', 'bob', 'release-agent']);
-    expect(a.principals['release-agent']).toEqual({ kind: 'agent', status: 'active', scopes: ['release:deploy:billing-api:staging'], delegators: ['alice'], roles: [] });
+    expect(a.principals['release-agent']).toEqual({ kind: 'agent', status: 'active', scopes: ['release:deploy:billing-api:staging'], delegators: ['alice'], roles: [], lifecycle: 'active', governance: 'governed' });
     expect(a.principals['alice']!.roles).toEqual(['admin', 'approver', 'assessor', 'operator']);
     expect(a.targets['payments/billing-api/staging']).toEqual({
       allowed_artifacts: [ARTIFACTS.current, ARTIFACTS.next, ARTIFACTS.hotfix], adapter: 'release-service@1.0.0',

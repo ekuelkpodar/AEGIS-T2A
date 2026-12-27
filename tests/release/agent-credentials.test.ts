@@ -83,7 +83,11 @@ describe('an agent that requires its credential', () => {
   });
 
   it('checks a credential that is offered even when the agent does not require one', async () => {
-    registry.putAgent(ADMIN, { ...AGENT, credentialRequired: false });
+    // Dropping the requirement lets the agent do more than was approved, so it needs approval again.
+    expect(registry.putAgent(ADMIN, { ...AGENT, credentialRequired: false }).record.lifecycle).toBe('registered');
+    expect((await h.request()).operation).toMatchObject({ state: 'denied', reasonCode: 'agent_not_active' });
+    registry.approveAgent(ADMIN, 'release-agent', { reason: 'credential no longer needed' });
+    registry.activateAgent(ADMIN, 'release-agent', { reason: 'approved' });
     expect((await h.request()).operation.state).toBe('pending_review');
     expect(await code(() => h.request({ agentCredential: 'aegis-agent.v1.e30.e30' }))).toBe('agent_credential_invalid');
     expect((await h.request({ agentCredential: issue().credential })).operation.state).toBe('pending_review');

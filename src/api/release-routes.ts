@@ -126,8 +126,8 @@ export function createReleaseRouter(): Router {
   }));
   router.put('/tenant/agents', admin, handle((req, res) => {
     enabled();
-    const { agent, created } = registry.putAgent(principalOf(res), req.body);
-    res.status(created ? 201 : 200).json({ principal: agent, created });
+    const { agent, created, record } = registry.putAgent(principalOf(res), req.body);
+    res.status(created ? 201 : 200).json({ principal: agent, created, record });
   }));
   for (const [action, status] of [['suspend', 'suspended'], ['reactivate', 'active']] as const) {
     router.post(`/tenant/principals/:principalId/${action}`, admin, handle((req, res) => {
@@ -157,6 +157,19 @@ export function createReleaseRouter(): Router {
   router.post('/tenant/proposals/:proposalId/reject', admin, handle((req, res) => {
     enabled();
     res.json({ proposal: registry.rejectProposal(principalOf(res), req.params['proposalId']!, req.body) });
+  }));
+  router.get('/tenant/agents/:agentId', admin, handle((req, res) => {
+    enabled();
+    const { agent, record } = registry.getAgent(principalOf(res), req.params['agentId']!);
+    res.json({ principal: agent, record });
+  }));
+  router.post('/tenant/agents/:agentId/approve', admin, handle((req, res) => {
+    enabled();
+    res.json({ record: registry.approveAgent(principalOf(res), req.params['agentId']!, req.body) });
+  }));
+  router.post('/tenant/agents/:agentId/activate', admin, handle((req, res) => {
+    enabled();
+    res.json({ record: registry.activateAgent(principalOf(res), req.params['agentId']!, req.body) });
   }));
   router.post('/tenant/agents/:agentId/credentials', admin, handle((req, res) => {
     enabled();
