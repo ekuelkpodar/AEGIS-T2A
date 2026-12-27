@@ -1,0 +1,39 @@
+# Paths that can act outside AEGIS
+
+Enterprise M3 asks for one policy and execution boundary. This page lists
+every place in `src/` found to make an outbound request, start a process
+or call a tool handler, and says what stands in front of it today. It was
+built by searching the source for outbound-request helpers, `fetch(`,
+process launches and the step-executor setters on 27 December 2026; a path
+this search missed is not listed. Rows marked "not examined" were found but
+not read through.
+
+Do not describe AEGIS as having a single execution boundary until every row
+in the second table has moved to the first.
+
+## Behind a gate
+
+| Path | What stands in front of it | Proved by |
+|---|---|---|
+| Workflow steps, native engine: `POST /plans/:planId/execute`, `POST /workflows/:id/approve`, CLI, Slack / Telegram / WhatsApp channels | `authorizedStepExecutor` (`src/executor/authorized-step.ts`): the step is the stored plan's, the plan matches its checksum, the intent was not denied, the tenant is active. Then the executor: feature flag, input DLP, sandbox guard, egress guard for `http` / `webhook`, audit event per step. Stand-in adapters and missing handlers are refused; no adapter is substituted | `tests/executor/authorized-step.test.ts` (includes a check that every call site uses the gate), `tests/executor/handler-capabilities.test.ts`, `tests/security/egress.test.ts`, `tests/security/input-dlp.test.ts` |
+| Workflow steps, Temporal worker (`src/workflow/temporal/worker.ts`) | The same gate and executor. The worker needs the same database as the application; without it every step is refused (`plan_mismatch`) | Wiring only (the call-site check above). **Not run against Temporal in these tests** |
+| Governed releases (`src/release/`) | Its own, stricter path: registry facts from published policy data, a policy decision at request and again before each provider write, an approval bound to the plan digest by a different person, evidence signed per event | `tests/release/`, `tests/api/release-routes.test.ts`, the `demo:governed-release` scenarios |
+
+What the workflow-step gate does **not** do yet: ask the policy decision
+point about the step itself (the only policy decision on this path is the
+one made on the intent), or bind an approval to the plan's checksum and an
+expiry. `POST /plans/:planId/execute` still starts a plan that does not
+require approval with `skipApproval: true`.
+
+## Not behind the step gate
+
+| Path | What it can do | What stands in front of it today |
+|---|---|---|
+| The governance proxy (`src/governance/server.ts`, a separate process) | Its own token issue, policy evaluation, approvals, audit and budgets, about 30 routes | No authentication step found; tenant read from the request. See `tenant-isolation.md`. Not started by the main application |
+| Cloud connection tests (`/cloud/*` routes in `src/api/routes.ts`, `src/providers/cloud.ts`) | Outbound requests to cloud provider endpoints with stored credentials | `admin` role, installation operators only once the registry is in use, the egress guard. No policy decision, no per-request audit event found |
+| The builder (`/build*` routes, `src/api/builder-safety.ts`) | Writes model-generated files and runs `docker` on them | `admin` role, installation operators only, off unless its feature flag is on, argument-array process launches. No policy decision |
+| Model providers (`src/providers/llm.ts`, `src/providers/llm/index.ts`) | Sends prompts to the configured model endpoint | Offline mode and the egress guard for the configured URL; output guardrails on the completion path. No policy decision per call (brief M7) |
+| Channels (`src/channels/*.ts`) | Send messages to Slack, Telegram, WhatsApp | Off unless their feature flags are on. The workflow steps they start pass the gate; the messages they send do not. Not examined further |
+| Identity attestors (`src/identity/attestors/*.ts`) | Read cloud instance metadata endpoints with a plain `fetch` | Not examined |
+| Setup wizard and control-plane client (`src/cli/setup-wizard.ts`, `src/controlplane/client.ts`) | Outbound requests during setup and to the optional control plane | The egress guard. Not examined further |
+| OIDC key discovery (`src/api/oidc.ts`) | Reads the issuer's discovery document and keys | The egress guard; https required except loopback outside production. Reads only |
