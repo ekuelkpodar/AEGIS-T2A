@@ -1,0 +1,59 @@
+# Tenant isolation: what is scoped and what is not
+
+Status: **not complete. Do not describe AEGIS as isolating tenants yet.**
+This page lists every API route group and every store, says whether it is
+limited to the caller's tenant, and names the test that shows it. It is
+updated whenever a path changes.
+
+## The rule
+
+The tenant is the registry tenant of the signed-in caller. It is never read
+from a request field: a field that names a different tenant is refused.
+Another tenant's record gets the same answer as a record that does not exist.
+
+An installation that has never used the tenant registry is a single-tenant
+installation and behaves as it did before. Once the registry holds anyone, a
+caller it does not know is refused (`403 unknown_principal`) on every scoped
+route (`src/api/tenancy.ts`).
+
+## Scoped, with a two-tenant test
+
+| Routes | How the tenant is decided | Test |
+|---|---|---|
+| `/operations/*`, `/approvals/inbox`, evidence export | The operation's own tenant column | `tests/api/release-routes.test.ts`, "gives another tenant the same 404 for every route"; `tests/release/*.test.ts` |
+| `/tenant/*` (registry, proposals, agent credentials) | The caller's registry tenant | `tests/api/release-routes.test.ts`, "tenant registry API"; `tests/release/registry*.test.ts` |
+| `/delegations*` | The grant's tenant column | `tests/release/delegation.test.ts`; `tests/api/release-routes.test.ts` |
+| `/compliance/ropa*` | The record's tenant column; a named tenant must be the caller's | `tests/api/release-routes.test.ts`, "records of processing are kept per tenant" |
+| `/intents*`, `/plans*`, `/simulations/*`, `/workflows*` | These records have no tenant column. They belong to the tenant of the user who made the intent (for a governed release's plan, the release's tenant). Unknown ownership is visible to nobody | `tests/api/release-routes.test.ts`, "intents, plans, simulations and workflows are visible only to the tenant" |
+| `/audit/events` | Events whose actor is one of the tenant's principals, or that belong to an intent one of its users made. System events tied to neither are shown to no tenant | same test |
+| Policy data published to OPA | One document per tenant, `data.aegis_registry.tenants[<tenant>]`; a decision reads only the caller's | `tests/release/registry-policy-opa.test.ts` |
+
+## Not scoped
+
+| Path | What a caller from one tenant can see or do | What it needs |
+|---|---|---|
+| `/settings*`, `/feature-flags`, `/cloud/*`, `/channels/*`, `/build*` | Any token with the `admin` role reads and changes installation-wide settings. A tenant's administrator is not the installation's operator, but these routes do not tell them apart | A separate installation-operator duty, checked on these routes when the registry is in use |
+| `/metrics`, `/health/identity` | Installation-wide totals, readable with the `admin` role | The same operator duty, or per-tenant figures |
+| `/audit/verify` | Verifies the whole ledger and reports how many events it checked and any errors, for all tenants together. The ledger is one hash chain across tenants | A per-tenant chain or a per-tenant view of the result |
+| Role checks on the older routes | Roles come from the token only. Removing a role in the registry stops the governed release and registry routes at once, but not `/intents`, `/plans`, `/workflows`, `/audit`, `/compliance` | Check the registry role as well, as the release routes do |
+| Evidence for the older workflow path (audit export) | Not looked at in this pass | Review |
+| Temporal workflows, the idempotency-key table, ephemeral credentials, step executions, approvals of the older workflow path | No tenant column and no tenant in their keys. Reached only through a workflow, which is scoped at the API, but nothing below the API checks | A tenant column or key prefix, and tests below the API |
+| Knowledge, memory and ontology stores | No tenant column. Not looked at in detail in this pass, including whether any API route or model prompt reads them across tenants | Review, then a tenant column |
+
+## Shared by design
+
+Reference data that is the same for every tenant: `/health`,
+`/compliance/controls`, `/compliance/gaps`, `/compliance/dpia/templates*`,
+`/policy/rules`, `/registry/adapters*`, `/integrations/*`. Not checked in this
+pass: whether any of these can be changed through a route a tenant
+administrator can reach.
+
+## Limits of what is scoped
+
+- Ownership of an intent is worked out from the user who made it. An intent
+  made before the registry was in use, by a user who was never registered, is
+  visible to nobody once the registry is in use.
+- The scoping is in the API layer. Code that calls the stores directly (the
+  command line on the host, background jobs) is not limited by it.
+- Tested with SQLite, one process, two synthetic tenants. Not tested under
+  load or against a shared cache, because there is none yet.
