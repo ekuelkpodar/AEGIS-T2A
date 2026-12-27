@@ -168,6 +168,16 @@ npm run cli -- release reconcile <operationId>
 npm run cli -- release evidence <operationId> --out evidence.json
 ```
 
+The evidence package also carries the tenant's registry records up to the
+time of export, from the first one: who was registered, with which roles,
+scopes and delegations, every change, who made it, and (for changes that need
+two administrators) who confirmed it. The verifier checks them like the
+timeline: each record against its hash, the sequence from the first record,
+one tenant only, and each signature against the trusted keys. `release
+verify-evidence` prints how many it checked. A principal or target seeded
+before the tenant was created through the registry, as in the demonstration,
+has no registration record there.
+
 The CLI is a client of the API and holds no authority of its own. The web
 console is at `/releases.html` (linked as *Releases* in the sidebar):
 it shares the main console's sidebar and palette. The operations list has
