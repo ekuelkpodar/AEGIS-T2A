@@ -14,21 +14,24 @@ compliance.
 
 ## Exactly one next action
 
-**M3 slice 10, connector manifests.** Each adapter that acts gets a
-manifest in code: operation ids and versions, parameter schema, data
-classes, effect class (read / write / destructive), timeout, whether the
-provider supports idempotency keys, how the outcome is verified and
-undone, allowed destinations and an owner. The step gate validates a
-step's actual parameters against its operation's schema just before use
-and refuses an operation with no manifest; `http` and `webhook` stop being
-unconstrained (allowed destinations per installation). Start with `http`,
-since the governed release adapter already declares most of this. Also
-open in M3: accept `REQUIRE_APPROVAL` as a spelling of `AWAIT_APPROVAL`
-and add expiry and obligations to decisions; run the workflow tests
-against Temporal; the paths in `docs/enterprise/execution-paths.md` that
-are not behind the gate. M2 stays "in progress" until the two rows under
-"Not scoped" in `tenant-isolation.md` are gone; do not claim enterprise
-isolation before then.
+**M3 slice 11, allowed destinations per operation, and a manifest for
+`zapier`.** `http` and `webhook` now have manifests (operations, parameter
+schema, effect) that the executor and the step gate use, but any URL on the
+installation's egress allowlist is still a valid destination for any plan,
+which is the unconstrained generic HTTP adapter the brief warns about.
+Let an installation register named operations on top of `http` (a fixed
+origin and path pattern, method, body schema, data classes, effect, a
+success check on the body for a 200 that carries an application error),
+have the planner offer those by name, and make the bare `http:request` /
+`webhook:invoke` operations something policy can turn off
+(`aegis.step`: deny a generic write unless the installation allows it).
+Give `zapier` a manifest once it has a contract test. Also open in M3:
+`REQUIRE_APPROVAL` as an accepted spelling, expiry and obligations on
+decisions; a run of the workflow tests against Temporal; the paths in
+`docs/enterprise/execution-paths.md` that are not behind the gate. M2 stays
+"in progress" until the two rows under "Not scoped" in
+`tenant-isolation.md` are gone; do not claim enterprise isolation before
+then.
 
 ## What works now (and how to see it)
 
@@ -97,6 +100,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After M3 slice 7 | 76 | 982 | 0 | 2 |
 | After M3 slice 8 | 76 | 982 | 0 | 2 |
 | After M3 slice 9 | 76 | 983 | 0 | 2 |
+| After M3 slice 10 | 77 | 990 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -131,7 +135,7 @@ change it; the governed release path does not use it.
 | M0 reproducible foundation | F-series follow-ups | Done |
 | M1 governed release | A5 (approval carries a verified approver, bound to the plan), A7 (approvals API and minimal UI) for this workflow only; E1/E2 in miniature (append-only, hash-linked, signed records with an offline verifier, per operation) | Done for one workflow, local integration |
 | M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role), retiring principals, a second administrator for removing the admin role or retiring a user, agent credentials (optional per agent), registry records in the evidence package, the agent record and lifecycle (registered, approved, active; review dates; inventory-only; autonomy ceiling; budget). scoped delegation grants (expiry, two levels, revocation that carries down, effective scope by intersection). sign-in through one OpenID Connect provider with a local test issuer (local integration tested; not tried against a real provider). tenant scoping of records of processing, intents, plans, simulations, workflows and audit events. a separate installation-operator duty for installation settings, and registry role checks on the older routes. the separate duties the brief names (operator, approver, policy author, auditor as `assessor`, tenant administrator, plus installation operator), with a tenant policy that only a policy author proposes and someone else approves. the tenant written on intents, plans, workflows and audit events, and per-tenant release counters. Not done, from the brief's M2: the separate governance proxy (not authenticated or tenant-scoped; see `tenant-isolation.md`), a run against Temporal (see `tenant-isolation.md`; isolation is not claimed), enforcement of approved models and data classes, delegation from one agent to another with depth, expiry and revocation propagation, an OIDC provider, separate policy-author and auditor duties, tenant scoping checked on every other path (audit, metrics, search), agent credentials tied to workload identity |
-| M3 single execution boundary | A1, A2, A6 | Started. Slices 1–2 done: no made-up success when there is no step executor (native engine and Temporal activity), incomplete compensation recorded on the workflow, stand-in handlers refused (`simulation_only`), missing handlers typed (`capability_unavailable`), no adapter substitution after authorization; slice 3: one gate before every workflow step (stored plan and checksum, intent not denied, tenant active), used by the API, CLI, channels and the Temporal worker, with a test that fails on a call site that skips it; slice 4: workflow approvals recorded, signed, bound to the plan's checksum and a 24-hour expiry, and required at the gate; slice 5: a policy decision per step (`aegis.step`), fail closed. slice 6: the decision and any refusal code written on the step's signed audit event. slice 7: the planner's prompt names the adapters that act and a plan warns about each step that cannot. slice 8: every policy names its revision in each decision, and the step's audit event records it. slice 9: an `http` or `webhook` answer outside 2xx fails the step. Not done: connector manifests (including a declared success check for a 200 that carries an application error), expiry and obligations on decisions, connector manifests, decision shape, Temporal alignment |
+| M3 single execution boundary | A1, A2, A6 | Started. Slices 1–2 done: no made-up success when there is no step executor (native engine and Temporal activity), incomplete compensation recorded on the workflow, stand-in handlers refused (`simulation_only`), missing handlers typed (`capability_unavailable`), no adapter substitution after authorization; slice 3: one gate before every workflow step (stored plan and checksum, intent not denied, tenant active), used by the API, CLI, channels and the Temporal worker, with a test that fails on a call site that skips it; slice 4: workflow approvals recorded, signed, bound to the plan's checksum and a 24-hour expiry, and required at the gate; slice 5: a policy decision per step (`aegis.step`), fail closed. slice 6: the decision and any refusal code written on the step's signed audit event. slice 7: the planner's prompt names the adapters that act and a plan warns about each step that cannot. slice 8: every policy names its revision in each decision, and the step's audit event records it. slice 9: an `http` or `webhook` answer outside 2xx fails the step. slice 10: manifests for `http` and `webhook` (operations, parameter schema, effect), parameters validated just before use, and the operation's own effect put to the policy. Not done: named operations with fixed destinations and a declared success check for a 200 that carries an application error, a manifest for `zapier`, expiry and obligations on decisions, connector manifests, decision shape, Temporal alignment |
 | M4 durable workflows and connectors | A5, E4 | Not started |
 | M5 evidence and compliance | E1–E9 | Not started; M1's per-operation timeline should be folded into the E1 store, not kept as a second ledger |
 | M6–M10 | WS3, WS4, WS5, benchmarks | Not started |
@@ -168,6 +172,7 @@ change it; the governed release path does not use it.
 - M3 slice 7: `adapterWarning` (planner); plan `warnings` now name steps on stand-in or unknown adapters; the planning prompt lists only `http`, `webhook` and `zapier` as available.
 - M3 slice 8: `policy_revision` in `aegis.step` and `aegis.gateway` decisions (`2026-12-27.1`); `PdpDecision.policyRevision`; the step audit event's decision reads `policy@revision/rule/outcome`.
 - M3 slice 9: behaviour change: an `http` or `webhook` step answered outside 2xx now fails with `http_status_<n>` instead of completing with the status in its outputs.
+- M3 slice 10: `src/executor/manifests.ts` (`HTTP_MANIFEST`, `WEBHOOK_MANIFEST`, `manifestFor`, `operationFor`, `parameterProblem`); step error code `invalid_parameters`. Behaviour changes: an `http` / `webhook` step with a parameter the handler would have ignored (anything but `url`, `method`, `headers`, `body`), a non-http URL, an unknown method, or a body on a read now fails before anything is sent; a step labelled a read that calls a writing method is decided by policy as a write.
 - M2 evidence: optional `registry` section in the evidence package (`aegis.release-evidence/v1`, additive; older packages still verify); `registryRecords` in the verification result.
 - M2 agent credentials: routes `POST|GET /tenant/agents/:id/credentials`, `POST /tenant/agents/:id/credentials/:credentialId/revoke`; optional `credentialRequired` on `PUT /tenant/agents`; optional `agentCredential` on `POST /operations/releases`; error code `agent_credential_invalid`, reason code `agent_credential_revoked`; CLI `tenant issue-agent-credential|revoke-agent-credential` and `AEGIS_AGENT_CREDENTIAL`; migration 13.
 - M2 retirement and proposals: routes `POST /tenant/principals/:id/retire`, `GET /tenant/proposals`, `POST /tenant/proposals/:id/confirm|reject`; `PUT /tenant/principals/:id/roles` and retire answer `202` with a proposal when a second administrator is needed, and the roles route now returns `{principal, proposal}`; `retiredAt` on principals; CLI `tenant retire|proposals|confirm|reject`; migration 12.
