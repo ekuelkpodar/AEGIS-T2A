@@ -355,7 +355,7 @@ AEGIS-T2A implements defense-in-depth security across every layer:
 |---------|------------|----------------|
 | **Hash-Chained Audit** | Tamper-evident logging (chain links only; see Chain Verification) | SHA-256 chain; each event Ed25519-signed, signatures not yet re-verified |
 | **Memory Isolation** | Cross-tenant data separation | HKDF-SHA256 cryptographic namespaces |
-| **Runtime Policy Enforcement** | Policy decision per intent at the gateway | Fails closed when OPA is unavailable; not re-checked per execution step (runtime interceptor not wired) |
+| **Runtime Policy Enforcement** | Policy decision per intent at the gateway (`aegis.gateway`) and per workflow step just before it runs (`aegis.step`) | Fails closed when OPA is unavailable. Covers workflow steps; other outbound paths are listed in `docs/enterprise/execution-paths.md` |
 | **Compensation Validation** | Safe rollback verification | Semantic matching before execution |
 | **Blast Radius Analysis** | Quantitative impact assessment | 15+ risk metrics per operation |
 | **Deterministic Replay** | SOC 2 CC7.2 compliance | Prompt/response capture + replay engine |
