@@ -23,6 +23,7 @@ import { initializePlanner, getPlanner } from '../planner/index.js';
 import { initializeSimulator, getSimulator } from '../simulation/index.js';
 import { initializeWorkflowEngine, getWorkflowEngine } from '../workflow/index.js';
 import { initializeExecutor, getExecutor } from '../executor/index.js';
+import { authorizedStepExecutor } from '../executor/authorized-step.js';
 import { initializeRegistry, getRegistry } from '../registry/index.js';
 import { initializeAuditLedger, getAuditLedger } from '../audit/index.js';
 import { initializeSecretsVault } from '../secrets/index.js';
@@ -157,7 +158,7 @@ program
         } else {
           console.log('\n▶️  Starting execution...');
           const executor = getExecutor();
-          workflowEngine.setStepExecutor((step, ctx) => executor.executeStep(step, ctx));
+          workflowEngine.setStepExecutor(authorizedStepExecutor((step, ctx) => executor.executeStep(step, ctx)));
 
           await workflowEngine.startWorkflow(workflow.workflowId, planResult.plan, {
             dryRun: options.dryRun,

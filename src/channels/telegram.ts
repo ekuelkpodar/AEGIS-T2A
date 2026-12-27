@@ -10,6 +10,7 @@ import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
 import { getWorkflowEngine } from '../workflow/index.js';
 import { getExecutor } from '../executor/index.js';
+import { authorizedStepExecutor } from '../executor/authorized-step.js';
 import { onlineOnlyFetch } from '../core/offline.js';
 
 const outboundFetch = onlineOnlyFetch('Telegram channel');
@@ -455,7 +456,7 @@ export class TelegramBot {
     const executor = getExecutor();
 
     // Set step executor
-    workflowEngine.setStepExecutor((step, ctx) => executor.executeStep(step, ctx));
+    workflowEngine.setStepExecutor(authorizedStepExecutor((step, ctx) => executor.executeStep(step, ctx)));
 
     // Create and start workflow
     const workflow = await workflowEngine.createWorkflow(plan);

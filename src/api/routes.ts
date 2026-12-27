@@ -13,6 +13,7 @@ import { getWorkflowEngine } from '../workflow/index.js';
 import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
 import { getExecutor } from '../executor/index.js';
+import { authorizedStepExecutor } from '../executor/authorized-step.js';
 import { getIntegrationCatalog } from '../integrations/index.js';
 import { getCatalog } from '../compliance/catalog.js';
 import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/catalog-api.js';
@@ -380,7 +381,7 @@ export function createRouter(auth: AuthSettings): Router {
       // Start if no approval required
       if (!workflow.approvalRequired) {
         const executor = getExecutor();
-        workflowEngine.setStepExecutor((step, ctx) => executor.executeStep(step, ctx));
+        workflowEngine.setStepExecutor(authorizedStepExecutor((step, ctx) => executor.executeStep(step, ctx)));
         await workflowEngine.startWorkflow(workflow.workflowId, plan, { skipApproval: true });
       }
 
@@ -469,7 +470,7 @@ export function createRouter(auth: AuthSettings): Router {
 
         if (plan) {
           const executor = getExecutor();
-          workflowEngine.setStepExecutor((step, ctx) => executor.executeStep(step, ctx));
+          workflowEngine.setStepExecutor(authorizedStepExecutor((step, ctx) => executor.executeStep(step, ctx)));
           await workflowEngine.startWorkflow(workflow.workflowId, plan);
         }
       } else {
