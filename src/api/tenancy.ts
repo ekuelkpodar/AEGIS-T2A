@@ -46,10 +46,9 @@ export function scopedTenant(principal: Pick<Principal, 'sub'>, named: string | 
 }
 
 /**
- * Whether the caller may see an intent, plan, simulation or workflow. These
- * older records carry no tenant of their own: they belong to the tenant of
- * the user who made the intent (or, for a governed release, to the release's
- * tenant). Unknown ownership is not visible. In a single-tenant installation
+ * Whether the caller may see an intent, plan, simulation or workflow. An
+ * intent carries its tenant, and plans, simulations and workflows belong to
+ * their intent's (for a governed release, to the release's tenant). Unknown ownership is not visible. In a single-tenant installation
  * everything is.
  */
 export function visibleTo(principal: Pick<Principal, 'sub'>, record: { intentId?: string | undefined; planId?: string | undefined }): boolean {
@@ -62,8 +61,11 @@ export function visibleTo(principal: Pick<Principal, 'sub'>, record: { intentId?
     intentId ??= queryOne<{ intent_id: string }>('SELECT intent_id FROM plans WHERE plan_id = ?', [record.planId])?.intent_id;
   }
   if (!intentId) return false;
-  const row = queryOne<{ user_id: string }>('SELECT user_id FROM intents WHERE intent_id = ?', [intentId]);
-  const owner = row ? getPrincipal(row.user_id) : null;
+  const row = queryOne<{ user_id: string; tenant_id: string | null }>('SELECT user_id, tenant_id FROM intents WHERE intent_id = ?', [intentId]);
+  if (!row) return false;
+  // The tenant written on the intent; for one made before that column existed, the tenant of its user.
+  if (row.tenant_id) return row.tenant_id === tenant;
+  const owner = getPrincipal(row.user_id);
   return !!owner && owner.tenantId === tenant;
 }
 

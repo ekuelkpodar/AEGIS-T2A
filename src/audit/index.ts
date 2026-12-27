@@ -18,6 +18,8 @@ const logger = componentLogger('audit');
 
 export interface AuditEventInput {
   eventType: EventType;
+  /** Normally left out: the ledger takes the tenant of the event's intent, or else of its actor. */
+  tenantId?: string;
   intentId?: string;
   planId?: string;
   planVersion?: number;
@@ -83,6 +85,15 @@ export class AuditLedger {
     logger.info('Audit ledger initialized');
   }
 
+  /** The tenant an event belongs to: that of its intent, or else of its actor; undefined when neither is known. */
+  private tenantOf(intentId: string | undefined, actorId: string): string | undefined {
+    const ofIntent = intentId
+      ? queryOne<{ tenant_id: string | null }>('SELECT tenant_id FROM intents WHERE intent_id = ?', [intentId])?.tenant_id
+      : null;
+    if (ofIntent) return ofIntent;
+    return queryOne<{ tenant_id: string }>('SELECT tenant_id FROM governed_principals WHERE principal_id = ?', [actorId])?.tenant_id ?? undefined;
+  }
+
   /**
    * Record an audit event
    */
@@ -97,6 +108,8 @@ export class AuditLedger {
     const eventData = {
       eventId,
       timestamp,
+      // Left out when unknown, so events of a single-tenant installation are signed as they always were.
+      tenantId: input.tenantId ?? this.tenantOf(input.intentId, input.actorId),
       eventType: input.eventType,
       intentId: input.intentId,
       planId: input.planId,
@@ -135,8 +148,8 @@ export class AuditLedger {
        (event_id, timestamp, event_type, intent_id, plan_id, plan_version, step_id,
         workflow_id, actor_id, actor_type, actor_spiffe_id, parent_spiffe_id, svid_serial_number,
         action, target_resource, inputs_hash, outputs_hash, success, error_code, error_message,
-        risk_level, cost_incurred, duration_ms, signature, previous_event_hash)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        risk_level, cost_incurred, duration_ms, signature, previous_event_hash, tenant_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         event.eventId,
         event.timestamp,
@@ -163,6 +176,7 @@ export class AuditLedger {
         event.durationMs ?? null,
         event.signature,
         event.previousEventHash,
+        event.tenantId ?? null,
       ]
     );
 
@@ -210,9 +224,12 @@ export class AuditLedger {
     }
 
     if (query.tenantId) {
-      conditions.push(`(actor_id IN (SELECT principal_id FROM governed_principals WHERE tenant_id = ?)
-        OR intent_id IN (SELECT i.intent_id FROM intents i JOIN governed_principals p ON p.principal_id = i.user_id WHERE p.tenant_id = ?))`);
-      params.push(query.tenantId, query.tenantId);
+      // The tenant written on the event. Events from before that column existed are matched as before:
+      // by their actor, or by the user who made their intent.
+      conditions.push(`(tenant_id = ? OR (tenant_id IS NULL AND (
+        actor_id IN (SELECT principal_id FROM governed_principals WHERE tenant_id = ?)
+        OR intent_id IN (SELECT i.intent_id FROM intents i JOIN governed_principals p ON p.principal_id = i.user_id WHERE p.tenant_id = ?))))`);
+      params.push(query.tenantId, query.tenantId, query.tenantId);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -282,16 +299,19 @@ export class AuditLedger {
       durationMs: row.duration_ms ?? undefined,
       signature: row.signature,
       previousEventHash: row.previous_event_hash,
+      tenantId: (row as { tenant_id?: string | null }).tenant_id ?? undefined,
     }));
   }
 
   /**
    * Verify chain integrity
    */
-  async verifyChain(_startEventId?: string, _endEventId?: string): Promise<{
+  async verifyChain(_startEventId?: string, _endEventId?: string, tenantId?: string): Promise<{
     valid: boolean;
     errors: string[];
     eventsChecked: number;
+    /** With a tenant: how many of the events checked are that tenant's. */
+    tenantEvents?: number;
   }> {
     const errors: string[] = [];
     const sql = 'SELECT * FROM audit_events ORDER BY timestamp ASC';
@@ -300,7 +320,28 @@ export class AuditLedger {
       event_id: string;
       signature: string;
       previous_event_hash: string;
+      tenant_id: string | null;
     }>(sql);
+
+    if (tenantId) {
+      // The ledger is one chain for the whole installation, so a break anywhere matters to every tenant.
+      // A tenant is told whether the chain holds, how many of its own events are in it, and which of its
+      // own events sit at a break; breaks elsewhere are counted, not described.
+      let expected = '0'.repeat(64);
+      let tenantEvents = 0;
+      let elsewhere = 0;
+      for (const row of rows) {
+        const own = row.tenant_id === tenantId;
+        if (own) tenantEvents++;
+        if (row.previous_event_hash !== expected) {
+          if (own) errors.push(`Chain broken at event ${row.event_id}`);
+          else elsewhere++;
+        }
+        expected = chainHash(row.previous_event_hash, row.signature);
+      }
+      if (elsewhere > 0) errors.push(`The chain is broken at ${elsewhere} event(s) outside your tenant`);
+      return { valid: errors.length === 0, errors, eventsChecked: rows.length, tenantEvents };
+    }
 
     let expectedPreviousHash = '0'.repeat(64);
     let eventsChecked = 0;
@@ -384,6 +425,7 @@ export class AuditLedger {
       durationMs: row.duration_ms ?? undefined,
       signature: row.signature,
       previousEventHash: row.previous_event_hash,
+      tenantId: (row as { tenant_id?: string | null }).tenant_id ?? undefined,
     };
   }
 

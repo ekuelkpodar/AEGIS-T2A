@@ -360,10 +360,10 @@ export function insertOperation(op: NewOperation, events: NewEvent[]): { intentI
   transaction(() => {
     execute(
       `INSERT INTO intents
-         (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at, tenant_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT tenant_id FROM governed_principals WHERE principal_id = ? AND kind = 'user'))`,
       [intentId, intent.userId, intent.nlText, JSON.stringify(intent), intent.riskLevel, intent.sensitivity,
-        JSON.stringify(intent.budget), intent.policyStatus, intent.confidence, op.at, op.at],
+        JSON.stringify(intent.budget), intent.policyStatus, intent.confidence, op.at, op.at, intent.userId],
     );
     execute(
       `INSERT INTO plans

@@ -538,9 +538,10 @@ export function createRouter(auth: AuthSettings): Router {
   router.get('/audit/verify', requireRole('assessor'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const auditLedger = getAuditLedger();
-      const result = await auditLedger.verifyChain();
-
-      res.json(result);
+      const tenantId = callerTenant(principalOf(res));
+      const result = await auditLedger.verifyChain(undefined, undefined, tenantId ?? undefined);
+      // A tenant is not told how many events other tenants have.
+      res.json(tenantId ? { valid: result.valid, errors: result.errors, eventsChecked: result.tenantEvents } : result);
     } catch (error) {
       next(error);
     }

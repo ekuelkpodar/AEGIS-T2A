@@ -361,4 +361,14 @@ describe('records of processing in a single-tenant installation (no registry)', 
     expect(filtered.json.records.map((r: { ropaId: string }) => r.ropaId)).toEqual([one.json.record.ropaId]);
     expect((await call('GET', `/compliance/ropa/${two.json.record.ropaId}`, { bearer: assessor })).status).toBe(200);
   });
+
+  it('audit events carry no tenant, so they are signed and checked as before', async () => {
+    const assessor = token('ivy', ['assessor']);
+    const events = (await call('GET', '/audit/events?limit=5', { bearer: assessor })).json.events as Record<string, unknown>[];
+    expect(events.length).toBeGreaterThan(0);
+    expect(events.every((e) => !('tenantId' in e) || e['tenantId'] === undefined)).toBe(true);
+    const verify = (await call('GET', '/audit/verify', { bearer: assessor })).json;
+    expect(Object.keys(verify).sort()).toEqual(['errors', 'eventsChecked', 'valid']);
+    expect(verify.eventsChecked).toBeGreaterThan(0);
+  });
 });

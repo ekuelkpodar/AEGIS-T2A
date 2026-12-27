@@ -224,8 +224,10 @@ export class IntentGateway {
   private async persistIntent(intent: TypedIntent): Promise<void> {
     execute(
       `INSERT INTO intents
-       (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at, tenant_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+         -- The tenant of the user who made it, from the registry; empty in a single-tenant installation.
+         (SELECT tenant_id FROM governed_principals WHERE principal_id = ? AND kind = 'user'))`,
       [
         intent.intentId,
         intent.userId,
@@ -238,6 +240,7 @@ export class IntentGateway {
         intent.confidence,
         intent.timestamp,
         intent.timestamp,
+        intent.userId,
       ]
     );
   }

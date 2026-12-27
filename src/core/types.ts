@@ -283,6 +283,8 @@ export const AuditEventSchema = z.object({
   eventId: prefixedId('evt'),
   timestamp: z.string().datetime(),
   eventType: z.string(),
+  /** The tenant the event belongs to, when known. Signed with the event. */
+  tenantId: z.string().optional(),
   intentId: prefixedId('int').optional(),
   planId: prefixedId('pln').optional(),
   planVersion: z.number().int().optional(),

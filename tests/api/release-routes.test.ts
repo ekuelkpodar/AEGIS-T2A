@@ -286,6 +286,24 @@ describe('governed release API, enabled', () => {
     const theirs = await events('mallory');
     expect(mine).toHaveLength(2); // alice's event and the system event on her intent
     expect(theirs).toHaveLength(1); // the system event tied to nobody is in neither list
+    // The tenant is written on each event when it is recorded, and signed with it.
+    expect((mine as { tenantId?: string }[]).map((e) => e.tenantId).sort()).toEqual(['tenant-a', undefined]); // the seeded intent predates the column
+    expect((theirs as { tenantId?: string }[])[0]!.tenantId).toBe('tenant-b');
+    // Below the API: the ledger itself answers for one tenant only.
+    expect((await ledger.query({ tenantId: 'tenant-a', limit: 1000 })).every((e) => e.actorId !== 'mallory')).toBe(true);
+    expect(await ledger.query({ tenantId: 'no-such-tenant' })).toEqual([]);
+    // An intent made now carries its tenant, and a system event on it is that tenant's.
+    execute("UPDATE intents SET tenant_id = 'tenant-a' WHERE intent_id = ?", [intentId]);
+    const system = await ledger.record({ eventType: EventType.PLAN_GENERATED, intentId, actorId: 'system', actorType: ActorType.SYSTEM, action: 'generate_plan', inputs: {}, success: true });
+    expect(system.tenantId).toBe('tenant-a');
+    // Checking the chain: each tenant learns whether it holds and how many of its own events are in it.
+    const total = (await ledger.verifyChain()).eventsChecked;
+    const verifyA = await call('bob', ['assessor'], 'GET', '/audit/verify');
+    const verifyB = await call('mallory', ['assessor'], 'GET', '/audit/verify');
+    expect(verifyA.json).toEqual({ valid: true, errors: [], eventsChecked: 2 }); // the two events that carry tenant-a
+    expect(verifyB.json).toEqual({ valid: true, errors: [], eventsChecked: 1 });
+    expect(total).toBeGreaterThan(3);
+    expect((await call('carol-not-registered', ['assessor'], 'GET', '/audit/verify')).status).toBe(403);
     expect(mine.every((e) => ['alice', 'bob'].includes(e.actorId) || e.intentId === intentId)).toBe(true);
     expect(theirs.every((e) => e.actorId === 'mallory')).toBe(true); // nothing of tenant-a
     expect(theirs.some((e) => e.intentId === intentId)).toBe(false);

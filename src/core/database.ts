@@ -808,6 +808,20 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       CREATE INDEX IF NOT EXISTS idx_delegation_grants_grantee ON delegation_grants(tenant_id, agent_id, grantee_id);
     `,
   },
+  {
+    // Rollback: the two columns can stay (version 15 code ignores them) or be dropped with
+    // ALTER TABLE ... DROP COLUMN after dropping the two indexes; then delete schema_version row 16.
+    version: 16,
+    name: 'tenant_on_intents_and_audit_events',
+    sql: `
+      -- The tenant a record belongs to, written when the record is made. Empty for records made
+      -- before this version and in a single-tenant installation.
+      ALTER TABLE intents ADD COLUMN tenant_id TEXT;
+      ALTER TABLE audit_events ADD COLUMN tenant_id TEXT;
+      CREATE INDEX IF NOT EXISTS idx_intents_tenant ON intents(tenant_id);
+      CREATE INDEX IF NOT EXISTS idx_audit_events_tenant ON audit_events(tenant_id, timestamp);
+    `,
+  },
 ];
 
 /**
