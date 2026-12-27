@@ -26,6 +26,7 @@ import { describePlan, planDigest } from './plan.js';
 import { redactText } from './redact.js';
 import { tenantIsActive } from './registry.js';
 import { RegistryBoundPolicy } from './registry-publication.js';
+import { getAgentCredential, verifyAgentCredential } from './agent-credentials.js';
 import * as store from './store.js';
 import type { GovernedPrincipal, NewEvent, OperationRow, ReleaseTarget } from './store.js';
 import {
@@ -230,13 +231,25 @@ export class GovernedReleaseService {
   // -------------------------------------------------------------------------
 
   async request(caller: Caller, input: unknown): Promise<{ operation: OperationView; created: boolean }> {
-    const req: ReleaseRequest = ReleaseRequestSchema.parse(input);
+    // The credential is taken out here and goes no further than its check: not into the plan, an event or a hash.
+    const { agentCredential, ...req }: ReleaseRequest = ReleaseRequestSchema.parse(input);
     const requester = this.user(caller, 'operator');
     const tenantId = requester.tenantId;
 
     const agent = store.getPrincipal(req.agentId);
     if (!agent || agent.kind !== 'agent' || agent.tenantId !== tenantId) {
       throw new ReleaseError('unknown_agent', 404, 'No such registered agent in the caller\'s tenant');
+    }
+    // Proof that the agent itself takes part, where the agent requires it. A credential that is offered is always checked.
+    let agentCredentialId: string | null = null;
+    if (agentCredential !== undefined || agent.credentialRequired) {
+      agentCredentialId = verifyAgentCredential(agentCredential, tenantId, agent.principalId, this.now());
+      if (!agentCredentialId) {
+        getMetricsRegistry().inc('aegis_release_agent_credential_refused_total', 1);
+        throw new ReleaseError('agent_credential_invalid', 403, agentCredential === undefined
+          ? 'This agent requires its own credential with every request'
+          : 'The agent credential is not valid for this agent');
+      }
     }
     const targets = store.findTargets(tenantId, req.service, req.environment, req.project);
     if (targets.length === 0) {
@@ -345,6 +358,9 @@ export class GovernedReleaseService {
       { type: 'release_requested', actor, payload: {
         mode: req.mode, service: target.service, environment: target.environment, project: target.project,
         artifact: plan.artifact, agentId: agent.principalId, note: req.note ? redactText(req.note) : null,
+        // The id of the credential that vouched for the agent (never the credential), or null when none was needed.
+        // Named "proof" because the redactor blanks any field whose name contains "credential".
+        agentProofId: agentCredentialId,
       } },
       { type: 'plan_built', actor: SYSTEM, payload: { planRevision: plan.revision, planDigest: digest, diff: describePlan(plan) } },
       { type: 'policy_evaluated', actor: SYSTEM, payload: { action: 'deploy_release', ...policy } },
@@ -598,6 +614,12 @@ export class GovernedReleaseService {
     if (!agent || agent.status !== 'active' || agent.tenantId !== op.tenantId) return stop('principal_inactive', 'The agent is suspended or no longer registered');
     if (!reviewer || reviewer.status !== 'active' || reviewer.tenantId !== op.tenantId) return stop('principal_inactive', 'The reviewer is suspended or no longer registered');
     if (!agent.delegators.includes(requester.principalId)) return stop('delegation_missing', 'The requester may no longer act through this agent');
+    // If the agent vouched for this request with a credential that has since been revoked, the request is no longer trusted.
+    const requested = store.listEvents(op.tenantId, op.operationId).find((e) => e.type === 'release_requested');
+    const credentialId = requested?.payload['agentProofId'];
+    if (typeof credentialId === 'string' && getAgentCredential(op.tenantId, credentialId)?.revokedAt) {
+      return stop('agent_credential_revoked', 'The agent credential this request was made with has been revoked');
+    }
     // Roles, as the registry holds them now: the approval was given by an approver for an operator.
     if (!store.holdsRole(requester, 'operator')) return stop('role_missing', 'The requester no longer holds the operator role');
     if (!store.holdsRole(reviewer, 'approver')) return stop('role_missing', 'The reviewer no longer holds the approver role');

@@ -38,6 +38,7 @@ export type ReasonCode =
   | 'principal_inactive'
   | 'delegation_missing'
   | 'role_missing'
+  | 'agent_credential_revoked'
   | 'adapter_changed'
   | 'policy_changed'
   | 'target_changed'
@@ -67,6 +68,11 @@ export const ReleaseRequestSchema = z.object({
   authorizeRecovery: z.boolean().default(true),
   costCeilingMinor: z.number().int().min(0).max(1_000_000).default(0),
   note: z.string().max(500).optional(),
+  /**
+   * The agent's own credential, when the agent requires one. Proof that the agent takes part;
+   * never stored, and not part of what makes two requests the same.
+   */
+  agentCredential: z.string().min(1).max(4096).optional(),
 }).strict();
 export type ReleaseRequest = z.infer<typeof ReleaseRequestSchema>;
 export type ReleaseRequestInput = z.input<typeof ReleaseRequestSchema>;
@@ -240,7 +246,7 @@ export class ReleaseError extends Error {
       | 'invalid_request' | 'idempotency_conflict' | 'not_found' | 'self_review' | 'digest_mismatch'
       | 'already_decided' | 'invalid_state' | 'simulation_only' | 'approval_required' | 'plan_expired'
       | 'policy_unavailable' | 'provider_unavailable' | 'evidence_unavailable' | 'capability_unavailable'
-      | 'conflict',
+      | 'conflict' | 'agent_credential_invalid',
     readonly httpStatus: number,
     message: string,
   ) {

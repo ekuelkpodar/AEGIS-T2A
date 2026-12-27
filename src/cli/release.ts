@@ -100,6 +100,8 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
         service: o['service'], environment: o['environment'], project: o['project'],
         artifact: { version: o['artifactVersion'], digest: o['artifactDigest'] },
         agentId: o['agent'], idempotencyKey: o['idempotencyKey'],
+        // From the environment, never a flag, so it stays out of shell history and process listings.
+        ...(process.env['AEGIS_AGENT_CREDENTIAL'] ? { agentCredential: process.env['AEGIS_AGENT_CREDENTIAL'] } : {}),
         mode: o['simulate'] ? 'simulated' : 'live', authorizeRecovery: o['recovery'] !== false,
       });
       done(o, result, () => {
@@ -201,6 +203,20 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
       runMigrations();
       const principal = setPrincipalRoles(o.tenant, id, roleList(o.roles), o.reason, new Date().toISOString());
       print(`${principal.principalId} now holds: ${(principal.roles ?? []).join(', ') || 'no roles'}. They also need a token carrying the role.`);
+    });
+
+  tenant.command('issue-agent-credential <agentId>').description('Issue a short-lived credential for an agent (admin). It is printed once and stored nowhere.')
+    .option('--ttl-minutes <n>', 'how long it is valid; default 60, at most 1440')
+    .action(async (id: string, o: { ttlMinutes?: string }) => {
+      const { credential, record } = await api('POST', `/tenant/agents/${encodeURIComponent(id)}/credentials`, o.ttlMinutes ? { ttlMinutes: Number(o.ttlMinutes) } : {}) as { credential: string; record: { credentialId: string; expiresAt: string } };
+      print(`Credential ${record.credentialId} for ${id}, valid until ${record.expiresAt}. Give it to the agent as AEGIS_AGENT_CREDENTIAL; it cannot be shown again:`);
+      print(credential);
+    });
+
+  tenant.command('revoke-agent-credential <agentId> <credentialId>').description('Revoke an agent credential (admin)').requiredOption('--reason <text>')
+    .action(async (agentId: string, credentialId: string, o: { reason: string }) => {
+      await api('POST', `/tenant/agents/${encodeURIComponent(agentId)}/credentials/${encodeURIComponent(credentialId)}/revoke`, { reason: o.reason });
+      print(`Credential ${credentialId} is revoked. A release already requested with it will be stopped before any write.`);
     });
 
   tenant.command('retire <principalId>').description('Retire a user or agent for good (admin). A user needs a second administrator to confirm.')

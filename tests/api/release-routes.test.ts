@@ -251,6 +251,37 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect(running.fixture.stats().writeRequests).toBe(0);
   });
 
+  it('an agent that requires its credential: issued once over the API, needed on the request, revocable', async () => {
+    const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] });
+    const agent = { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'], credentialRequired: true };
+    expect((await admin('PUT', '/tenant/agents', agent)).json.principal.credentialRequired).toBe(true);
+    await admin('PUT', '/tenant/targets', { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform', allowedArtifacts: [ARTIFACTS.current, ARTIFACTS.next] });
+    const ask = (key: string, extra: Record<string, unknown> = {}) => call('rita.requester', ['operator'], 'POST', '/operations/releases', release({ agentId: 'deploy-bot', idempotencyKey: key, ...extra }));
+
+    const refused = await ask('m2-agent-cred-1');
+    expect([refused.status, refused.json.code]).toEqual([403, 'agent_credential_invalid']);
+
+    expect((await call('rita.requester', ['operator'], 'POST', '/tenant/agents/deploy-bot/credentials', {})).status).toBe(403);
+    expect((await admin('POST', '/tenant/agents/deploy-bot/credentials', { ttlMinutes: 100000 })).status).toBe(400);
+    expect((await call('alice', ['admin'], 'POST', '/tenant/agents/deploy-bot/credentials', {})).status).toBe(404); // another tenant
+    const issued = await admin('POST', '/tenant/agents/deploy-bot/credentials', { ttlMinutes: 30 });
+    expect(issued.status).toBe(201);
+    const { credential, record } = issued.json;
+
+    const accepted = await ask('m2-agent-cred-2', { agentCredential: credential });
+    expect([accepted.status, accepted.json.operation.state]).toEqual([201, 'pending_review']);
+    expect(JSON.stringify(accepted.json)).not.toContain(credential);
+    const listed = await admin('GET', '/tenant/agents/deploy-bot/credentials');
+    expect(listed.json.credentials).toEqual([record]);
+    expect(JSON.stringify(listed.json)).not.toContain(credential);
+
+    const revoked = await admin('POST', `/tenant/agents/deploy-bot/credentials/${record.credentialId}/revoke`, { reason: 'rotated' });
+    expect([revoked.status, revoked.json.credential.revokedBy]).toEqual([200, 'ada.admin']);
+    expect((await ask('m2-agent-cred-3', { agentCredential: credential })).status).toBe(403);
+    expect(running.fixture.stats().writeRequests).toBe(0);
+  });
+
   it('removing the admin role and retiring a user wait for a second administrator', async () => {
     const ada = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
     const cy = (method: string, path: string, body?: unknown) => call('cy.admin', ['admin'], method, path, body);

@@ -728,6 +728,31 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       CREATE INDEX IF NOT EXISTS idx_registry_proposals_tenant ON registry_proposals(tenant_id, status);
     `,
   },
+  {
+    // Rollback: drop table agent_credentials and delete schema_version row 13.
+    // The credential_required column can stay (default 0, unused by version 12
+    // code); on SQLite 3.35+ it can be removed with ALTER TABLE ... DROP COLUMN.
+    version: 13,
+    name: 'agent_credentials',
+    sql: `
+      -- Agents: whether a release request through this agent must carry the agent's own credential.
+      ALTER TABLE governed_principals ADD COLUMN credential_required INTEGER NOT NULL DEFAULT 0;
+
+      -- One row per credential issued. The credential itself is never stored: it is
+      -- verified by its signature, and this row says whether it is still accepted.
+      CREATE TABLE IF NOT EXISTS agent_credentials (
+        credential_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        issued_by TEXT NOT NULL,
+        issued_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        revoked_by TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_agent_credentials_agent ON agent_credentials(tenant_id, agent_id);
+    `,
+  },
 ];
 
 /**

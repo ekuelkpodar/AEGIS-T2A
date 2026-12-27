@@ -33,6 +33,8 @@ export interface GovernedPrincipal {
   roles?: string[];
   /** When the principal was retired. A retired principal is also suspended, for good. */
   retiredAt?: string | null;
+  /** Agents: a release request through this agent must carry the agent's own credential. */
+  credentialRequired?: boolean;
   synthetic: boolean;
 }
 
@@ -124,6 +126,7 @@ export function getPrincipal(principalId: string): GovernedPrincipal | null {
     ownerId: (row['owner_id'] as string | null | undefined) ?? null,
     roles: JSON.parse((row['roles'] as string | undefined) ?? '[]') as string[],
     retiredAt: (row['retired_at'] as string | null | undefined) ?? null,
+    credentialRequired: row['credential_required'] === 1,
     synthetic: row['synthetic'] === 1,
   };
 }

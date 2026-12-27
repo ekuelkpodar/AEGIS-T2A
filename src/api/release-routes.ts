@@ -158,6 +158,20 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ proposal: registry.rejectProposal(principalOf(res), req.params['proposalId']!, req.body) });
   }));
+  router.post('/tenant/agents/:agentId/credentials', admin, handle((req, res) => {
+    enabled();
+    // The only time the credential is ever sent. Not cached by anything in between.
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json(registry.issueAgentCredential(principalOf(res), req.params['agentId']!, req.body));
+  }));
+  router.get('/tenant/agents/:agentId/credentials', admin, handle((req, res) => {
+    enabled();
+    res.json({ credentials: registry.listAgentCredentials(principalOf(res), req.params['agentId']!) });
+  }));
+  router.post('/tenant/agents/:agentId/credentials/:credentialId/revoke', admin, handle((req, res) => {
+    enabled();
+    res.json({ credential: registry.revokeAgentCredential(principalOf(res), req.params['agentId']!, req.params['credentialId']!, req.body) });
+  }));
   router.get('/tenant/targets', admin, handle((_req, res) => {
     enabled();
     res.json({ targets: registry.listTargets(principalOf(res)) });

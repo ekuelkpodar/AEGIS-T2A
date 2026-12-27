@@ -18,4 +18,5 @@ export {
   TenantRegistry, bootstrapTenant, setPrincipalRoles, setTenantStatus, PROPOSAL_TTL_MS, type RegistryProposal, getTenant, listRegistryEvents, checkRegistryChain,
   type Tenant, type RegistryEvent, type RegistryCaller,
 } from './registry.js';
+export { verifyAgentCredential, AGENT_CREDENTIAL_DEFAULT_TTL_MS, AGENT_CREDENTIAL_MAX_TTL_MS, type AgentCredentialRecord } from './agent-credentials.js';
 export { RegistryBoundPolicy, registrySnapshot, REGISTRY_DATA_ROOT, REGISTRY_NOT_CURRENT_RULE, type RegistrySnapshot } from './registry-publication.js';

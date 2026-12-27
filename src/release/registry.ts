@@ -17,6 +17,10 @@ import { z } from 'zod';
 import { execute, queryAll, queryOne, transaction } from '../core/database.js';
 import { canonicalJson, sha256, sign } from '../core/crypto.js';
 import { ArtifactSchema, RELEASE_ADAPTER_ID, RELEASE_ADAPTER_VERSION } from './adapter.js';
+import {
+  AGENT_CREDENTIAL_DEFAULT_TTL_MS, AGENT_CREDENTIAL_MAX_TTL_MS, getAgentCredential, issueAgentCredential, listAgentCredentials,
+  revokeAgentCredential, type AgentCredentialRecord,
+} from './agent-credentials.js';
 import { redact } from './redact.js';
 import {
   GENESIS_HASH, REGISTRY_ROLES, getPrincipal, holdsRole, upsertPrincipal, upsertTarget,
@@ -38,6 +42,11 @@ export const AgentSchema = z.object({
   ownerId: idSchema,
   scopes: z.array(z.string().regex(SCOPE, 'release:<deploy|read>:<service>:<environment>')).max(50),
   delegators: z.array(idSchema).max(50),
+  /** When true, a release request through this agent must carry the agent's own credential. */
+  credentialRequired: z.boolean().optional(),
+}).strict();
+const IssueCredentialSchema = z.object({
+  ttlMinutes: z.number().int().min(1).max(AGENT_CREDENTIAL_MAX_TTL_MS / 60_000).optional(),
 }).strict();
 export const TargetSchema = z.object({
   project: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
@@ -145,6 +154,7 @@ function toPrincipal(row: Record<string, unknown>): GovernedPrincipal {
     kind: row['kind'] as 'user' | 'agent', status: row['status'] as 'active' | 'suspended',
     displayName: (row['display_name'] as string | null) ?? null,
     scopes: JSON.parse(row['scopes'] as string) as string[], delegators: JSON.parse(row['delegators'] as string) as string[],
+    credentialRequired: row['credential_required'] === 1,
     ownerId: (row['owner_id'] as string | null) ?? null, retiredAt: (row['retired_at'] as string | null | undefined) ?? null, roles: JSON.parse((row['roles'] as string | undefined) ?? '[]') as string[],
     synthetic: row['synthetic'] === 1,
   };
@@ -296,10 +306,13 @@ export class TenantRegistry {
         principalId: agent.principalId, tenantId: me.tenantId, kind: 'agent', status: existing?.status ?? 'active',
         displayName: agent.displayName, scopes, delegators, synthetic: existing?.synthetic ?? false,
       }, at);
-      execute('UPDATE governed_principals SET owner_id = ? WHERE principal_id = ? AND tenant_id = ?', [agent.ownerId, agent.principalId, me.tenantId]);
+      // Left as it is when the request does not say: an update that omits it must not switch the requirement off.
+      const credentialRequired = agent.credentialRequired ?? existing?.credentialRequired ?? false;
+      execute('UPDATE governed_principals SET owner_id = ?, credential_required = ? WHERE principal_id = ? AND tenant_id = ?',
+        [agent.ownerId, credentialRequired ? 1 : 0, agent.principalId, me.tenantId]);
       record(me.tenantId, existing ? 'agent_updated' : 'agent_registered', { id: me.principalId, type: 'user' }, agent.principalId, {
-        ownerId: agent.ownerId, scopes, delegators,
-        ...(existing ? { before: { ownerId: existing.ownerId ?? null, scopes: existing.scopes, delegators: existing.delegators } } : {}),
+        ownerId: agent.ownerId, scopes, delegators, credentialRequired,
+        ...(existing ? { before: { ownerId: existing.ownerId ?? null, scopes: existing.scopes, delegators: existing.delegators, credentialRequired: existing.credentialRequired ?? false } } : {}),
       }, at);
       return { agent: getPrincipal(agent.principalId)!, created: !existing };
     });
@@ -387,7 +400,7 @@ export class TenantRegistry {
   /** Must run inside a transaction. A proposal nobody confirmed in time can no longer be confirmed. */
   private expireProposals(tenantId: string, at: string): void {
     for (const row of queryAll<Record<string, unknown>>(
-      "SELECT * FROM registry_proposals WHERE tenant_id = ? AND status = 'pending' AND expires_at <= ? ORDER BY proposed_at, proposal_id", [tenantId, at],
+      "SELECT * FROM registry_proposals WHERE tenant_id = ? AND status = 'pending' AND expires_at <= ? ORDER BY proposed_at, rowid", [tenantId, at],
     )) {
       const p = toProposal(row);
       execute("UPDATE registry_proposals SET status = 'expired', decided_at = ? WHERE proposal_id = ? AND status = 'pending'", [at, p.proposalId]);
@@ -407,7 +420,7 @@ export class TenantRegistry {
     const at = this.now().toISOString();
     return transaction(() => {
       this.expireProposals(me.tenantId, at);
-      return queryAll<Record<string, unknown>>('SELECT * FROM registry_proposals WHERE tenant_id = ? ORDER BY proposed_at, proposal_id', [me.tenantId]).map(toProposal);
+      return queryAll<Record<string, unknown>>('SELECT * FROM registry_proposals WHERE tenant_id = ? ORDER BY proposed_at, rowid', [me.tenantId]).map(toProposal);
     });
   }
 
@@ -452,6 +465,51 @@ export class TenantRegistry {
       execute("UPDATE registry_proposals SET status = 'rejected', decided_by = ?, decided_at = ? WHERE proposal_id = ?", [me.principalId, at, p.proposalId]);
       record(me.tenantId, 'change_rejected', { id: me.principalId, type: 'user' }, p.subject, { proposalId: p.proposalId, change: p.type, reason }, at);
       return this.proposal(me.tenantId, p.proposalId);
+    });
+  }
+
+  /** An active agent of the caller's tenant. */
+  private agent(tenantId: string, agentId: string): GovernedPrincipal {
+    const agent = this.inTenant(tenantId, agentId);
+    if (agent.kind !== 'agent') throw new ReleaseError('not_found', 404, 'No such agent in your tenant');
+    return agent;
+  }
+
+  /**
+   * Issue a credential for an agent. It is returned here and nowhere else:
+   * it is not stored and does not appear in the registry event.
+   */
+  issueAgentCredential(caller: RegistryCaller, agentId: string, input: unknown): { credential: string; record: AgentCredentialRecord } {
+    const me = this.admin(caller);
+    const { ttlMinutes } = IssueCredentialSchema.parse(input ?? {});
+    const at = this.now().toISOString();
+    return transaction(() => {
+      const agent = this.agent(me.tenantId, agentId);
+      if (agent.status !== 'active') throw new ReleaseError('conflict', 409, 'A suspended or retired agent cannot be given a credential');
+      const issued = issueAgentCredential(me.tenantId, agent.principalId, me.principalId, at, ttlMinutes ? ttlMinutes * 60_000 : AGENT_CREDENTIAL_DEFAULT_TTL_MS);
+      record(me.tenantId, 'agent_credential_issued', { id: me.principalId, type: 'user' }, agent.principalId,
+        { proofId: issued.record.credentialId, expiresAt: issued.record.expiresAt }, at); // the id; "credential" in a field name is redacted
+      return issued;
+    });
+  }
+
+  listAgentCredentials(caller: RegistryCaller, agentId: string): AgentCredentialRecord[] {
+    const me = this.admin(caller);
+    return listAgentCredentials(me.tenantId, this.agent(me.tenantId, agentId).principalId);
+  }
+
+  revokeAgentCredential(caller: RegistryCaller, agentId: string, credentialId: string, input: unknown): AgentCredentialRecord {
+    const me = this.admin(caller);
+    const { reason } = ReasonSchema.parse(input);
+    const at = this.now().toISOString();
+    return transaction(() => {
+      const agent = this.agent(me.tenantId, agentId);
+      const found = getAgentCredential(me.tenantId, credentialId);
+      if (!found || found.agentId !== agent.principalId) throw new ReleaseError('not_found', 404, 'No such credential for this agent');
+      if (revokeAgentCredential(me.tenantId, credentialId, me.principalId, at)) {
+        record(me.tenantId, 'agent_credential_revoked', { id: me.principalId, type: 'user' }, agent.principalId, { proofId: credentialId, reason }, at);
+      }
+      return getAgentCredential(me.tenantId, credentialId)!;
     });
   }
 
