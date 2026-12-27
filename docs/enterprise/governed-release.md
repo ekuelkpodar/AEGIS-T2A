@@ -282,6 +282,36 @@ administrator cannot complete these changes through the API; the host command
 `tenant host-set-roles` remains for that case, and is recorded as a host
 action.
 
+**Agent credentials.** By default a release request only names its agent.
+An agent registered with `"credentialRequired": true` must also prove it takes
+part: every request through it carries `agentCredential`, a short-lived
+credential signed by this instance and bound to that agent and tenant.
+
+- An administrator issues one with `tenant issue-agent-credential <agent>`
+  (default 60 minutes, at most 24 hours). It is shown once. AEGIS stores its
+  id and validity, never the credential, and it does not appear in events,
+  evidence or API answers after that.
+- The CLI reads it from `AEGIS_AGENT_CREDENTIAL`, not from a flag.
+- A request without it, or with one that is expired, revoked, altered, or
+  issued for another agent or tenant, is refused with
+  `agent_credential_invalid` (403) before anything is planned. All of those
+  get the same answer.
+- The `release_requested` event records which credential was used
+  (`agentProofId`). Revoking it afterwards stops that release before any
+  write (`agent_credential_revoked`). Expiry after the request does not; the
+  approval window governs from there.
+- A suspended or retired agent cannot be given a credential.
+
+The credential shows that whoever made the request held it. It does not
+identify the software that held it, and it is not tied to a workload identity
+(SPIFFE); that remains future work.
+
+```bash
+npm run cli -- tenant issue-agent-credential deploy-bot --ttl-minutes 30
+AEGIS_AGENT_CREDENTIAL=... npm run cli -- release request --agent deploy-bot ...
+npm run cli -- tenant revoke-agent-credential deploy-bot acred_... --reason "rotated"
+```
+
 ```bash
 npm run cli -- tenant retire old-bot --reason "replaced"
 npm run cli -- tenant set-roles bea.admin --roles operator --reason "leaving the admin group"   # prints a proposal id

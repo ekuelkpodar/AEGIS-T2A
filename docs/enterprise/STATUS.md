@@ -6,7 +6,7 @@ see `git log` for the hash.
 
 **Milestone:** M0 complete. M1 complete at *local integration tested*
 maturity (merged as PR #23). M2 in progress: the managed tenant registry
-(PR #24), registry facts as policy data, roles held in the registry, retirement and the two-administrator rule are done; the rest of M2 and
+(PR #24), registry facts as policy data, roles held in the registry, retirement, the two-administrator rule and agent credentials are done; the rest of M2 and
 M3–M10 not started.
 
 No statement here is a claim of certification or of legal or framework
@@ -14,13 +14,12 @@ compliance.
 
 ## Exactly one next action
 
-**M2, fifth slice:** agent credentials. Today an agent is a name in a
-request made with a user's token; nothing proves the agent itself is the one
-acting. Issue each registered agent a short-lived, signed credential bound to
-its id and tenant (using the existing key store), require it on release
-requests made through that agent, and refuse it once the agent is suspended
-or retired. Test that a request naming an agent without its credential, or
-with another agent's, is refused.
+**M2, last slice:** put the registry in the evidence. Include the tenant's
+registry events that bear on an operation (the requester, agent, reviewer and
+target, up to the time of export) in the evidence package, with their chain
+and signatures checked by the offline verifier, so an assessor can see who
+held which role and scope when the release was approved. Then mark M2
+complete and start M3 (single execution boundary).
 
 ## What works now (and how to see it)
 
@@ -67,6 +66,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After M2 slice 2 | 65 | 835 | 0 | 2 |
 | After M2 slice 3 | 66 | 849 | 0 | 2 |
 | After M2 slice 4 | 67 | 858 | 0 | 2 |
+| After M2 slice 5 | 68 | 878 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -100,7 +100,7 @@ change it; the governed release path does not use it.
 |---|---|---|
 | M0 reproducible foundation | F-series follow-ups | Done |
 | M1 governed release | A5 (approval carries a verified approver, bound to the plan), A7 (approvals API and minimal UI) for this workflow only; E1/E2 in miniature (append-only, hash-linked, signed records with an offline verifier, per operation) | Done for one workflow, local integration |
-| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role), retiring principals, a second administrator for removing the admin role or retiring a user. Not done: agent credentials, registry events in the evidence export |
+| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role), retiring principals, a second administrator for removing the admin role or retiring a user, agent credentials (optional per agent). Not done: registry events in the evidence export, agent credentials tied to workload identity |
 | M3 single execution boundary | A1, A2, A6 | Not started |
 | M4 durable workflows and connectors | A5, E4 | Not started |
 | M5 evidence and compliance | E1–E9 | Not started; M1's per-operation timeline should be folded into the E1 store, not kept as a second ledger |
@@ -121,6 +121,7 @@ change it; the governed release path does not use it.
 - Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
+- M2 agent credentials: routes `POST|GET /tenant/agents/:id/credentials`, `POST /tenant/agents/:id/credentials/:credentialId/revoke`; optional `credentialRequired` on `PUT /tenant/agents`; optional `agentCredential` on `POST /operations/releases`; error code `agent_credential_invalid`, reason code `agent_credential_revoked`; CLI `tenant issue-agent-credential|revoke-agent-credential` and `AEGIS_AGENT_CREDENTIAL`; migration 13.
 - M2 retirement and proposals: routes `POST /tenant/principals/:id/retire`, `GET /tenant/proposals`, `POST /tenant/proposals/:id/confirm|reject`; `PUT /tenant/principals/:id/roles` and retire answer `202` with a proposal when a second administrator is needed, and the roles route now returns `{principal, proposal}`; `retiredAt` on principals; CLI `tenant retire|proposals|confirm|reject`; migration 12.
 - M2 roles: route `PUT /tenant/principals/:id/roles`; optional `roles` on `POST /tenant/users`; `roles` on returned principals; CLI `tenant set-roles` and `tenant host-set-roles`; reason code `role_missing`; migration 11 (`governed_principals.roles`). Behaviour change: a token role now also needs the registry role.
 - M2: routes `GET /tenant/principals`, `POST /tenant/users`, `PUT /tenant/agents`, `POST /tenant/principals/:id/suspend`, `POST /tenant/principals/:id/reactivate`, `GET|PUT /tenant/targets`, `GET /tenant/registry-events` (admin role; same capability switch). CLI `aegis tenant bootstrap|suspend-tenant|reactivate-tenant|principals|suspend|reactivate`.
