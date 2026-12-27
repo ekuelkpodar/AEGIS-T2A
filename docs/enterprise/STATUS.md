@@ -1,12 +1,12 @@
 # Enterprise upgrade status
 
-Last updated: 2026-12-26. Branch `claude/vigilant-darwin-d5zzj3`, based on
+Last updated: 2026-12-27. Branch `claude/vigilant-darwin-d5zzj3`, based on
 `main` at `1522f54`. The HEAD this file describes is the commit that adds it;
 see `git log` for the hash.
 
 **Milestone:** M0 complete. M1 complete at *local integration tested*
 maturity (merged as PR #23). M2 in progress: the managed tenant registry
-(PR #24), registry facts as policy data and roles held in the registry are done; the rest of M2 and
+(PR #24), registry facts as policy data, roles held in the registry, retirement and the two-administrator rule are done; the rest of M2 and
 M3–M10 not started.
 
 No statement here is a claim of certification or of legal or framework
@@ -14,11 +14,13 @@ compliance.
 
 ## Exactly one next action
 
-**M2, fourth slice:** retire principals and add a two-person rule. Add a
-`retired` status that cannot be reactivated and whose id cannot be reused.
-Require a second administrator (one proposes, a different one confirms) for
-two changes: removing the `admin` role from a user, and retiring a user. Test
-that one administrator alone cannot complete either.
+**M2, fifth slice:** agent credentials. Today an agent is a name in a
+request made with a user's token; nothing proves the agent itself is the one
+acting. Issue each registered agent a short-lived, signed credential bound to
+its id and tenant (using the existing key store), require it on release
+requests made through that agent, and refuse it once the agent is suspended
+or retired. Test that a request naming an agent without its credential, or
+with another agent's, is refused.
 
 ## What works now (and how to see it)
 
@@ -64,6 +66,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After console redesign | 63 | 814 | 0 | 2 |
 | After M2 slice 2 | 65 | 835 | 0 | 2 |
 | After M2 slice 3 | 66 | 849 | 0 | 2 |
+| After M2 slice 4 | 67 | 858 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -97,7 +100,7 @@ change it; the governed release path does not use it.
 |---|---|---|
 | M0 reproducible foundation | F-series follow-ups | Done |
 | M1 governed release | A5 (approval carries a verified approver, bound to the plan), A7 (approvals API and minimal UI) for this workflow only; E1/E2 in miniature (append-only, hash-linked, signed records with an offline verifier, per operation) | Done for one workflow, local integration |
-| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role). Not done: 2-person rule for suspension, agent credentials, retiring principals |
+| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role), retiring principals, a second administrator for removing the admin role or retiring a user. Not done: agent credentials, registry events in the evidence export |
 | M3 single execution boundary | A1, A2, A6 | Not started |
 | M4 durable workflows and connectors | A5, E4 | Not started |
 | M5 evidence and compliance | E1–E9 | Not started; M1's per-operation timeline should be folded into the E1 store, not kept as a second ledger |
@@ -118,6 +121,7 @@ change it; the governed release path does not use it.
 - Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
+- M2 retirement and proposals: routes `POST /tenant/principals/:id/retire`, `GET /tenant/proposals`, `POST /tenant/proposals/:id/confirm|reject`; `PUT /tenant/principals/:id/roles` and retire answer `202` with a proposal when a second administrator is needed, and the roles route now returns `{principal, proposal}`; `retiredAt` on principals; CLI `tenant retire|proposals|confirm|reject`; migration 12.
 - M2 roles: route `PUT /tenant/principals/:id/roles`; optional `roles` on `POST /tenant/users`; `roles` on returned principals; CLI `tenant set-roles` and `tenant host-set-roles`; reason code `role_missing`; migration 11 (`governed_principals.roles`). Behaviour change: a token role now also needs the registry role.
 - M2: routes `GET /tenant/principals`, `POST /tenant/users`, `PUT /tenant/agents`, `POST /tenant/principals/:id/suspend`, `POST /tenant/principals/:id/reactivate`, `GET|PUT /tenant/targets`, `GET /tenant/registry-events` (admin role; same capability switch). CLI `aegis tenant bootstrap|suspend-tenant|reactivate-tenant|principals|suspend|reactivate`.
 

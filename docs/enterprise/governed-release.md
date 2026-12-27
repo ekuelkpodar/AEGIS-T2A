@@ -264,7 +264,31 @@ approved: the pre-dispatch recheck reads the registry again and nothing is
 sent. An administrator cannot suspend themselves, and cannot see or change
 another tenant (the answer for another tenant's id is the same 404 as for an
 id that does not exist). An administrator cannot change their own roles.
-Not yet available: retiring a principal, a 2-person rule.
+
+**Retirement.** `tenant retire <id>` ends a principal for good: it stays
+suspended, cannot be reactivated or given roles, and its id is never
+registered again. An agent is retired at once.
+
+**Two administrators.** Two changes take effect only when a second
+administrator confirms them: taking the `admin` role away from a user, and
+retiring a user. The first administrator's call returns `202` with a
+proposal and changes nothing. A different administrator, who is not the
+person the change is about, confirms it (`tenant confirm <proposalId>`) within
+24 hours; any administrator except that person can reject it, and the
+proposer can withdraw it. What is confirmed is exactly what was proposed: if
+the user's roles changed in between, a new proposal is needed. The registry
+event for the change names both administrators. A tenant with one
+administrator cannot complete these changes through the API; the host command
+`tenant host-set-roles` remains for that case, and is recorded as a host
+action.
+
+```bash
+npm run cli -- tenant retire old-bot --reason "replaced"
+npm run cli -- tenant set-roles bea.admin --roles operator --reason "leaving the admin group"   # prints a proposal id
+npm run cli -- tenant proposals
+npm run cli -- tenant confirm prop_...          # as a different administrator
+npm run cli -- tenant reject prop_... --reason "not agreed"
+```
 
 The demonstration still seeds its own synthetic rows
 (`src/release/synthetic.ts`).

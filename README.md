@@ -71,7 +71,7 @@ With `GOVERNED_RELEASE_ENABLED=true`, the web console at `/releases.html` (linke
 
 ### Tenant registry
 
-Users, agents and release targets are managed per tenant. A host operator creates the tenant and its first administrator; after that, administrators work through the API inside their own tenant, and every change is recorded as a signed, hash-linked event. Suspending an agent or a tenant stops a release that was already approved. Roles are held in the registry too: a role in a token counts only if the tenant also grants it, so removing it takes effect at once.
+Users, agents and release targets are managed per tenant. A host operator creates the tenant and its first administrator; after that, administrators work through the API inside their own tenant, and every change is recorded as a signed, hash-linked event. Suspending an agent or a tenant stops a release that was already approved. Roles are held in the registry too: a role in a token counts only if the tenant also grants it, so removing it takes effect at once. Retiring a principal is final, and taking the admin role away or retiring a user needs a second administrator to confirm.
 
 ```bash
 npm run cli -- tenant bootstrap --tenant northwind --name "Northwind" --admin ada.admin --admin-name "Ada Admin"
