@@ -24,8 +24,9 @@ route (`src/api/tenancy.ts`).
 | `/tenant/*` (registry, proposals, agent credentials) | The caller's registry tenant | `tests/api/release-routes.test.ts`, "tenant registry API"; `tests/release/registry*.test.ts` |
 | `/delegations*` | The grant's tenant column | `tests/release/delegation.test.ts`; `tests/api/release-routes.test.ts` |
 | `/compliance/ropa*` | The record's tenant column; a named tenant must be the caller's | `tests/api/release-routes.test.ts`, "records of processing are kept per tenant" |
-| `/intents*`, `/plans*`, `/simulations/*`, `/workflows*` | These records have no tenant column. They belong to the tenant of the user who made the intent (for a governed release's plan, the release's tenant). Unknown ownership is visible to nobody | `tests/api/release-routes.test.ts`, "intents, plans, simulations and workflows are visible only to the tenant" |
-| `/audit/events` | Events whose actor is one of the tenant's principals, or that belong to an intent one of its users made. System events tied to neither are shown to no tenant | same test |
+| `/intents*`, `/plans*`, `/simulations/*`, `/workflows*` | An intent carries its tenant, written when it is made (migration 16); plans, simulations and workflows belong to their intent's tenant (for a governed release's plan, the release's). An intent from before that column belongs to the tenant of the user who made it. Unknown ownership is visible to nobody | `tests/api/release-routes.test.ts`, "intents, plans, simulations and workflows are visible only to the tenant" |
+| `/audit/events` | Each event carries its tenant, written and signed when it is recorded: that of its intent, or else of its actor. Events from before that column are matched by actor or by the user who made their intent. System events tied to neither are shown to no tenant. The ledger's own query takes the tenant, so this holds below the API too | same test |
+| `/audit/verify` | The ledger is one chain for the installation. A tenant is told whether the whole chain holds, how many of its own events are in it, and which of its own events sit at a break; breaks elsewhere are counted, not described | same test |
 | `/settings*`, `/feature-flags`, `/cloud/*`, `/channels/*`, `/build*`, `/metrics`, `/health/identity` | Installation-wide, so not for any tenant: once the registry is in use only the principals named in `AEGIS_HOST_OPERATORS` reach them (with an `admin` token). A tenant's administrator gets `403 installation_operator_required`. Being a host operator gives no access to any tenant's data | `tests/api/release-routes.test.ts`, "installation settings are for the installation's operators" |
 | Role checks on every older route | The token must give the role and, once the registry is in use, so must the registry; a caller the registry does not know reaches nothing, shared reference data included | `tests/api/release-routes.test.ts`, "a role must be given by the registry as well as the token" |
 | Policy data published to OPA | One document per tenant, `data.aegis_registry.tenants[<tenant>]`; a decision reads only the caller's | `tests/release/registry-policy-opa.test.ts` |
@@ -35,9 +36,8 @@ route (`src/api/tenancy.ts`).
 | Path | What a caller from one tenant can see or do | What it needs |
 |---|---|---|
 | Metrics | There are no per-tenant figures: a tenant cannot see its own, and the host operator sees totals only | Per-tenant labels on the counters that matter |
-| `/audit/verify` | Verifies the whole ledger and reports how many events it checked and any errors, for all tenants together. The ledger is one hash chain across tenants | A per-tenant chain or a per-tenant view of the result |
 | Evidence for the older workflow path (audit export) | Not looked at in this pass | Review |
-| Temporal workflows, the idempotency-key table, ephemeral credentials, step executions, approvals of the older workflow path | No tenant column and no tenant in their keys. Reached only through a workflow, which is scoped at the API, but nothing below the API checks | A tenant column or key prefix, and tests below the API |
+| Plans, simulations, workflows, Temporal workflows, the idempotency-key table, ephemeral credentials, step executions, approvals of the older workflow path | No tenant column and no tenant in their keys. Reached only through an intent or workflow, which is scoped at the API, but nothing below the API checks | A tenant column or key prefix, and tests below the API |
 | Knowledge, memory and ontology stores | No tenant column. Not looked at in detail in this pass, including whether any API route or model prompt reads them across tenants | Review, then a tenant column |
 
 ## Shared by design
@@ -51,9 +51,12 @@ administrator can reach.
 
 ## Limits of what is scoped
 
-- Ownership of an intent is worked out from the user who made it. An intent
-  made before the registry was in use, by a user who was never registered, is
-  visible to nobody once the registry is in use.
+- An intent made before the registry was in use, by a user who was never
+  registered, is visible to nobody once the registry is in use. Audit events
+  from before migration 16 carry no tenant: they appear in a tenant's event
+  list by the older matching but are not in its count from `/audit/verify`.
+- An audit event's signature is not re-checked by `/audit/verify`, which
+  checks only that the chain links (as before this work).
 - The scoping is in the API layer. Code that calls the stores directly (the
   command line on the host, background jobs) is not limited by it.
 - Tested with SQLite, one process, two synthetic tenants. Not tested under
