@@ -292,6 +292,41 @@ administrator cannot complete these changes through the API; the host command
 `tenant host-set-roles` remains for that case, and is recorded as a host
 action.
 
+**Agent record and lifecycle.** Registering an agent creates its record:
+purpose, accountable team, approved models, data classes, an autonomy ceiling
+(`read_only`, `propose`, `act_with_approval`), an optional budget, and whether
+AEGIS governs it or only lists it (`inventory_only`). A new agent is
+`registered` and cannot act. It becomes `approved` when an administrator who
+is not the agent's owner approves the record (which sets the next review
+date: 180 days by default, at most 366), and `active` when an administrator
+switches it on.
+
+| Situation | What happens to a release through the agent |
+|---|---|
+| Registered or approved, not yet active | Denied, `agent_not_active` |
+| Inventory only | Denied, `agent_not_governed`; it can never be approved |
+| Review date passed | Denied, `agent_review_overdue`, until `tenant approve-agent` is run again |
+| Ceiling `propose` | Simulation allowed; a live request is denied, `autonomy_exceeded` |
+| Ceiling `read_only` | Any release request is denied, `autonomy_exceeded` |
+| Request cost ceiling above the agent's budget | Denied, `over_agent_budget` |
+
+A change that lets the agent do more than was approved (a new scope or
+delegator, more models or data classes, a higher ceiling or budget, dropping
+the credential requirement, or moving from inventory to governed) puts it
+back to `registered`, and a release already approved through it is stopped
+before any write. Narrowing never needs a new approval. The lifecycle is not
+a request field. The policy also denies any agent that is not active and
+governed in the published registry. Approved models and data classes are
+recorded and reviewed; nothing in the release workflow enforces them yet. An
+agent seeded before records were kept (as in the demonstration) has no record
+and carries on as before until its first update.
+
+```bash
+npm run cli -- tenant agent deploy-bot                         # the record
+npm run cli -- tenant approve-agent deploy-bot --reason "reviewed scopes and owner"
+npm run cli -- tenant activate-agent deploy-bot --reason "go live"
+```
+
 **Agent credentials.** By default a release request only names its agent.
 An agent registered with `"credentialRequired": true` must also prove it takes
 part: every request through it carries `agentCredential`, a short-lived
