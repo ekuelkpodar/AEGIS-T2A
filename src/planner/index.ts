@@ -20,6 +20,7 @@ import {
 } from '../core/ids.js';
 import { componentLogger, logPlan } from '../core/logger.js';
 import { computePlanChecksum, signObject } from '../core/crypto.js';
+import { handlerCapability } from '../executor/capabilities.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { selectModelForTask } from '../providers/llm/router.js';
@@ -58,6 +59,19 @@ interface LLMPlanStep {
   };
 }
 
+/**
+ * Why a step on this adapter will not act, or null when the adapter is one that does.
+ * From the executor's own classification, by the same exact-then-prefix rule it uses.
+ */
+export function adapterWarning(toolAdapter: string): string | null {
+  const capability = handlerCapability(toolAdapter) ?? handlerCapability(toolAdapter.split(':')[0] ?? '');
+  if (!capability) return `no handler is known for adapter ${toolAdapter}; the step will fail with capability_unavailable`;
+  if (capability.mode === 'simulated') {
+    return `adapter ${toolAdapter} is a stand-in that performs no action; the step will fail with simulation_only unless the installation registers its own handler`;
+  }
+  return null;
+}
+
 // =============================================================================
 // Planning Prompt
 // =============================================================================
@@ -68,7 +82,7 @@ Your job is to decompose user intents into a sequence of executable steps.
 Each step must specify:
 1. action: The operation to perform
 2. description: Human-readable description
-3. toolAdapter: The tool/adapter to use (e.g., "aws:ec2", "github:api", "http:request", "shell:command")
+3. toolAdapter: The tool/adapter to use (e.g., "http:request", "webhook:invoke")
 4. parameters: Parameters for the tool
 5. targetResource: The resource being acted upon (optional)
 6. hasSideEffects: Whether this step modifies state (true/false)
@@ -78,16 +92,15 @@ Each step must specify:
 10. dependencies: Array of step indices this step depends on (0-indexed)
 11. compensationAction: For side-effect steps, how to undo (optional but recommended)
 
-Available tool adapters:
+Available tool adapters (these perform real actions):
 - http:request - Make HTTP API calls
-- shell:command - Execute shell commands
-- aws:* - AWS services (ec2, s3, lambda, rds, etc.)
-- github:api - GitHub API operations
-- database:query - Database operations
-- file:* - File system operations
-- notification:* - Send notifications (email, slack, etc.)
 - webhook:invoke - Invoke external webhooks
-- zapier:mcp - Execute Zapier MCP actions
+- zapier:mcp - Execute Zapier MCP actions (only when a Zapier MCP endpoint is configured)
+
+Not available unless the installation has registered its own handler. A step
+that uses one of these does not run; it fails. Prefer an available adapter,
+and use one of these only when nothing else can do the work:
+- shell:command, file:*, database:query, aws:*, github:api, notification:*
 
 Guidelines:
 - Break complex tasks into atomic, idempotent steps
@@ -174,6 +187,10 @@ export class PlannerAgent {
 
       const steps: PlanStep[] = llmSteps.map((llmStep, index) => {
         const stepId = generateStepId();
+
+        // Say at planning time, before anything is authorized, when a step cannot act.
+        const unavailable = adapterWarning(llmStep.toolAdapter);
+        if (unavailable) warnings.push(`Step ${index + 1} (${llmStep.action}): ${unavailable}`);
 
         // Validate compensation for side-effect steps
         if (llmStep.hasSideEffects && !llmStep.compensationAction) {

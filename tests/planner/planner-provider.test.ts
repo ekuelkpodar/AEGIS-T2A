@@ -9,7 +9,8 @@ import { existsSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { AddressInfo } from 'net';
-import { PlannerAgent } from '../../src/planner/index.js';
+import { PlannerAgent, adapterWarning } from '../../src/planner/index.js';
+import { Executor } from '../../src/executor/index.js';
 import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
 import { generateIntentId } from '../../src/core/ids.js';
@@ -89,6 +90,22 @@ afterAll(() => {
   }
 });
 
+describe('which adapters act', () => {
+  it('agrees with the executor: every stand-in and unknown adapter gets a warning, every live one none', async () => {
+    const executor = new Executor({ dlpEnabled: false });
+    await executor.initialize();
+    const context = { workflowId: 'wfl_t', planId: 'pln_t', intentId: 'int_t', variables: new Map(), stepOutputs: new Map() };
+    for (const adapter of ['shell:command', 'file:write', 'database:query', 'aws:ec2', 'github:api', 'notification:email', 'aws', 'mainframe:batch']) {
+      expect(adapterWarning(adapter), adapter).toMatch(/simulation_only|capability_unavailable/);
+      const step = { stepId: 'stp_t', planId: 'pln_t', sequenceNumber: 0, action: 'x', description: 'x', toolAdapter: adapter, parameters: {}, sideEffect: false,
+        dependencies: [], requiredCapabilities: [], idempotencyKey: 'k', estimatedCost: 0, estimatedDuration: 1, riskLevel: 'low' as const, approvalRequired: false, timeout: 1000 };
+      const result = await executor.executeStep(step, context);
+      expect(adapterWarning(adapter), adapter).toContain(result.errorCode!); // the warning names the code the executor gives
+    }
+    for (const adapter of ['http:request', 'http', 'webhook:invoke', 'zapier:mcp']) expect(adapterWarning(adapter), adapter).toBeNull();
+  });
+});
+
 describe('planner provider', () => {
   it('generates steps through the active provider with the routed model', async () => {
     process.env['LLM_MODEL'] = 'plan-model';
@@ -107,6 +124,13 @@ describe('planner provider', () => {
     expect(result.plan?.steps.map((s) => s.toolAdapter)).toEqual(['aws:s3']);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.model).toBe('plan-model');
+    // Said at planning time, before anything is authorized: this adapter is a stand-in (Enterprise M3).
+    expect(result.warnings).toContain(
+      'Step 1 (list_buckets): adapter aws:s3 is a stand-in that performs no action; the step will fail with simulation_only unless the installation registers its own handler');
+    // And the model is told which adapters act.
+    const prompt = calls[0]!.messages.map((m) => m.content).join('\n');
+    expect(prompt).toContain('Available tool adapters (these perform real actions):');
+    expect(prompt).toContain('A step\nthat uses one of these does not run; it fails.');
     delete process.env['LLM_MODEL'];
     resetConfig();
   });
