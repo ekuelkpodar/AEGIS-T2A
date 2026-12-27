@@ -14,16 +14,20 @@ compliance.
 
 ## Exactly one next action
 
-**M2 close-out, the last tables:** `docs/enterprise/tenant-isolation.md` has
-one row left under "Not scoped": simulations, step executions, approvals of
-the older workflow path, idempotency keys, ephemeral credentials and
-Temporal workflow ids carry no tenant. Add the tenant to each (additive
-columns written from the owning plan or workflow; the tenant as a prefix of
-idempotency keys and Temporal workflow ids), add store-level two-tenant
-tests, and run the workflow tests once with Temporal switched on. When that
-page has nothing under "Not scoped", mark M2 done and start M3 (single
-execution boundary) with a characterization test of every path that can
-reach a provider today.
+**M3, first step: one list of every path that can reach a provider or
+change state outside AEGIS.** `docs/enterprise/tenant-isolation.md` now has
+two rows left under "Not scoped", and both are execution paths rather than
+stores: the separate governance proxy (`src/governance/server.ts`, about 30
+routes, tenant read from the request, no authentication step found) and the
+Temporal workflow engine (never run in these tests). M3 asks for a single
+execution boundary, so start there: write a characterization test that
+lists every code path able to call a tool adapter, a provider, a channel or
+an outbound URL (the older workflow engine, Temporal activities, the
+governance proxy, the builder, channels, the governed release adapter), and
+for each records whether it passes through the policy decision point, the
+tenant check and the audit ledger. Then route the first one that does not
+through the governed path. M2 stays "in progress" until those two rows are
+gone; do not claim enterprise isolation before then.
 
 ## What works now (and how to see it)
 
@@ -81,6 +85,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After M2 slice 13 | 73 | 940 | 0 | 2 |
 | After M2 slice 14 | 74 | 948 | 0 | 2 |
 | After M2 slice 15 | 75 | 952 | 0 | 2 |
+| After M2 slice 16 | 75 | 954 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -114,7 +119,7 @@ change it; the governed release path does not use it.
 |---|---|---|
 | M0 reproducible foundation | F-series follow-ups | Done |
 | M1 governed release | A5 (approval carries a verified approver, bound to the plan), A7 (approvals API and minimal UI) for this workflow only; E1/E2 in miniature (append-only, hash-linked, signed records with an offline verifier, per operation) | Done for one workflow, local integration |
-| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role), retiring principals, a second administrator for removing the admin role or retiring a user, agent credentials (optional per agent), registry records in the evidence package, the agent record and lifecycle (registered, approved, active; review dates; inventory-only; autonomy ceiling; budget). scoped delegation grants (expiry, two levels, revocation that carries down, effective scope by intersection). sign-in through one OpenID Connect provider with a local test issuer (local integration tested; not tried against a real provider). tenant scoping of records of processing, intents, plans, simulations, workflows and audit events. a separate installation-operator duty for installation settings, and registry role checks on the older routes. the separate duties the brief names (operator, approver, policy author, auditor as `assessor`, tenant administrator, plus installation operator), with a tenant policy that only a policy author proposes and someone else approves. the tenant written on intents, plans, workflows and audit events, and per-tenant release counters. Not done, from the brief's M2: the tenant on the last tables below the API (see `tenant-isolation.md`; isolation is not claimed), enforcement of approved models and data classes, delegation from one agent to another with depth, expiry and revocation propagation, an OIDC provider, separate policy-author and auditor duties, tenant scoping checked on every other path (audit, metrics, search), agent credentials tied to workload identity |
+| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role), retiring principals, a second administrator for removing the admin role or retiring a user, agent credentials (optional per agent), registry records in the evidence package, the agent record and lifecycle (registered, approved, active; review dates; inventory-only; autonomy ceiling; budget). scoped delegation grants (expiry, two levels, revocation that carries down, effective scope by intersection). sign-in through one OpenID Connect provider with a local test issuer (local integration tested; not tried against a real provider). tenant scoping of records of processing, intents, plans, simulations, workflows and audit events. a separate installation-operator duty for installation settings, and registry role checks on the older routes. the separate duties the brief names (operator, approver, policy author, auditor as `assessor`, tenant administrator, plus installation operator), with a tenant policy that only a policy author proposes and someone else approves. the tenant written on intents, plans, workflows and audit events, and per-tenant release counters. Not done, from the brief's M2: the separate governance proxy (not authenticated or tenant-scoped; see `tenant-isolation.md`), a run against Temporal (see `tenant-isolation.md`; isolation is not claimed), enforcement of approved models and data classes, delegation from one agent to another with depth, expiry and revocation propagation, an OIDC provider, separate policy-author and auditor duties, tenant scoping checked on every other path (audit, metrics, search), agent credentials tied to workload identity |
 | M3 single execution boundary | A1, A2, A6 | Not started |
 | M4 durable workflows and connectors | A5, E4 | Not started |
 | M5 evidence and compliance | E1–E9 | Not started; M1's per-operation timeline should be folded into the E1 store, not kept as a second ledger |

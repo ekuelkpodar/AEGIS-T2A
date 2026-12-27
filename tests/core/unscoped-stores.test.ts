@@ -47,3 +47,53 @@ describe('stores without a tenant', () => {
     }
   });
 });
+
+/**
+ * Tables that hang off a workflow or plan and carry no tenant of their own.
+ * They are safe only while every query reaches them by an id that was handed
+ * out through a tenant-scoped record, never by listing. This pins every
+ * query on them: a new one fails here until it is looked at and added.
+ */
+describe('tables reached only by id', () => {
+  const TABLES = ['step_executions', 'approvals', 'idempotency_keys', 'ephemeral_credentials', 'simulations'];
+  const EXPECTED = [
+    // No tenant data in the answer: counts for the whole installation, with no caller today.
+    "secrets/index.ts: SELECT COUNT(*) as count FROM ephemeral_credentials",
+    "secrets/index.ts: SELECT COUNT(*) as count FROM ephemeral_credentials WHERE expires_at <= ?",
+    "secrets/index.ts: SELECT COUNT(*) as count FROM ephemeral_credentials WHERE revoked = 0 AND expires_at > ?",
+    "secrets/index.ts: SELECT COUNT(*) as count FROM ephemeral_credentials WHERE revoked = 1",
+    // Housekeeping by expiry, for every tenant alike.
+    "secrets/index.ts: DELETE FROM ephemeral_credentials WHERE expires_at < ?",
+    // By the id of one credential, or of one workflow.
+    "secrets/index.ts: SELECT * FROM ephemeral_credentials WHERE credential_id = ?",
+    "secrets/index.ts: UPDATE ephemeral_credentials SET revoked = 1 WHERE credential_id = ?",
+    "secrets/index.ts: UPDATE ephemeral_credentials SET revoked = 1 WHERE workflow_id = ? AND revoked = 0",
+    // By the id of one simulation; the API checks the tenant of its plan.
+    "simulation/index.ts: SELECT * FROM simulations WHERE simulation_id = ?",
+  ].sort();
+
+  it('are queried only in the ways listed here', () => {
+    const found: string[] = [];
+    const pattern = new RegExp(`'((?:SELECT[^']*?\\bFROM|DELETE\\s+FROM|UPDATE)\\s+(?:${TABLES.join('|')})\\b[^']*)'`, 'g');
+    for (const file of sources(SRC)) {
+      const rel = relative(SRC, file).split(sep).join('/');
+      if (rel === 'core/database.ts') continue;
+      for (const match of readFileSync(file, 'utf8').matchAll(pattern)) found.push(`${rel}: ${match[1]!.replace(/\s+/g, ' ').trim()}`);
+    }
+    expect(found.sort()).toEqual(EXPECTED);
+  });
+
+  it('have no other statement that reads them (template strings included)', () => {
+    const readers: string[] = [];
+    for (const file of sources(SRC)) {
+      const rel = relative(SRC, file).split(sep).join('/');
+      if (rel === 'core/database.ts') continue;
+      const text = readFileSync(file, 'utf8');
+      for (const table of TABLES) {
+        const reads = (text.match(new RegExp(`\\b(?:FROM|JOIN)\\s+${table}\\b`, 'g')) ?? []).length;
+        if (reads > 0) readers.push(`${rel}: ${table} x${reads}`);
+      }
+    }
+    expect(readers.sort()).toEqual(['secrets/index.ts: ephemeral_credentials x6', 'simulation/index.ts: simulations x1']);
+  });
+});

@@ -37,8 +37,19 @@ route (`src/api/tenancy.ts`).
 | Path | What a caller from one tenant can see or do | What it needs |
 |---|---|---|
 | Evidence for the older workflow path (audit export) | Not looked at in this pass | Review |
-| Simulations, step executions, approvals of the older workflow path, the idempotency-key table, ephemeral credentials, Temporal workflow ids | No tenant column and no tenant in their keys. Reached only through a plan or workflow, which carries its tenant and is scoped at the API, but nothing below the API checks these tables themselves. Not tested with Temporal switched on | A tenant column or key prefix, and tests below the API |
+| **The governance proxy** (`src/governance/server.ts`, built by `deploy/docker/Dockerfile.proxy`; a separate process the main application does not start) | About 30 routes under `/api/v1/governance`: token issue and validation, policy evaluation and reload, approvals, audit events and export, budgets, rate limits. It reads `tenant_id` from the request body or query. Searching its server and route files for an authentication step found none. It is excluded from the TypeScript build check and from every test in this page. Nothing here applies to it | Do not expose it in an installation with more than one tenant. The plan of record (PLAN.md, D1) is to merge it into the main application, where the rules on this page apply |
+| The Temporal workflow engine | Workflow ids carry no tenant, and the workflow tests have not been run with Temporal switched on | A run of the workflow tests against Temporal, and the tenant in the workflow id |
 | Knowledge, memory and ontology stores (`src/knowledge`, `src/memory`, `src/ontology`) | No tenant column. Reviewed: no API route, command, job or model prompt reads or writes them; only two pure text helpers (`knowledge/tokenize`, `knowledge/vector`) are used elsewhere. So nothing crosses tenants today, and `tests/core/unscoped-stores.test.ts` fails if anything outside those folders starts using a store | A tenant column before any of them is given a caller |
+
+## Reached only by id, through a scoped record
+
+`simulations`, `step_executions`, `ephemeral_credentials`, and the unused
+`approvals` and `idempotency_keys` tables have no tenant column. Each row
+hangs off one plan or workflow, which carries its tenant and is checked at
+the API. They are safe only while nothing lists them: every query on them is
+by the id of one row or one workflow, apart from an expiry clean-up and four
+installation-wide counts that nothing calls. `tests/core/unscoped-stores.test.ts`
+pins that list of queries and fails when one is added.
 
 ## Shared by design
 
