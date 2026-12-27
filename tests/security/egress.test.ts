@@ -114,6 +114,11 @@ describe('egressFetch against a local server', () => {
         res.end('x'.repeat(2048));
         return;
       }
+      if (req.url === '/broken' || req.url === '/forbidden') {
+        res.writeHead(req.url === '/broken' ? 500 : 403, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'no' }));
+        return;
+      }
       let body = '';
       req.on('data', (c) => (body += c));
       req.on('end', () => {
@@ -189,6 +194,28 @@ describe('egressFetch against a local server', () => {
       resetConfig();
       const result = await handler(executor, 'webhook')({ url, body: { a: 1 } });
       expect(result).toMatchObject({ status: 200, body: { ok: true, method: 'POST', body: '{"a":1}' } });
+    });
+
+    it('an answer outside 2xx is a failed step, not a completed one with a bad status inside (Enterprise M3)', async () => {
+      process.env['SANDBOX_ALLOW_LOCALHOST'] = 'true';
+      resetConfig();
+      const executor = new Executor({ dlpEnabled: false });
+      await executor.initialize();
+      const step = (path: string, toolAdapter: string) => ({
+        stepId: 'stp_t', planId: 'pln_t', sequenceNumber: 0, action: 'call', description: 'call', toolAdapter, parameters: { url: `http://127.0.0.1:${port}${path}` },
+        sideEffect: true, dependencies: [], requiredCapabilities: [], idempotencyKey: 'k', estimatedCost: 2, estimatedDuration: 1, riskLevel: 'low' as const,
+        approvalRequired: false, timeout: 2000,
+      });
+      const context = { workflowId: 'wfl_t', planId: 'pln_t', intentId: 'int_t', variables: new Map(), stepOutputs: new Map() };
+      for (const [path, status] of [['/broken', 500], ['/forbidden', 403], ['/redirect', 302]] as const) {
+        for (const adapter of ['http', 'webhook']) {
+          const result = await executor.executeStep(step(path, adapter), context);
+          expect(result, `${adapter} ${path}`).toMatchObject({ status: 'failed', outputs: {}, costIncurred: 0 });
+          expect(result.error, `${adapter} ${path}`).toContain(`http_status_${status}`);
+        }
+      }
+      const fine = await executor.executeStep(step('/echo', 'http'), context);
+      expect(fine).toMatchObject({ status: 'completed', outputs: { status: 200 } });
     });
   });
 });

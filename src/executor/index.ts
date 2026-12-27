@@ -105,6 +105,12 @@ async function outboundHttp(params: Record<string, unknown>, defaultMethod: stri
     body: body ? JSON.stringify(body) : undefined,
   });
 
+  // An answer outside 2xx is not a completed step, whatever the transport did. Redirects are
+  // not followed (egress guard), so a 3xx is also not the answer that was asked for.
+  if (response.status < 200 || response.status > 299) {
+    throw new Error(`http_status_${response.status}: the ${method} request was answered with HTTP ${response.status}; the step is not complete`);
+  }
+
   let parsedBody: unknown;
   try {
     parsedBody = JSON.parse(response.body);
