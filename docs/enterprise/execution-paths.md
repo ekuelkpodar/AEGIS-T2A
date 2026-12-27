@@ -23,7 +23,7 @@ After those stored checks the gate asks the policy decision point about the
 step (`aegis.step`: the adapter, action, side effect and risk level as
 stored, and whether an approval is on record). Anything but ALLOW stops the
 step, including no answer (`policy_unavailable`). The decision is written on
-the step's audit event and signed with it (`policy/rule/outcome`), with the
+the step's audit event and signed with it (`policy@revision/rule/outcome`), with the
 refusal code when the step was refused. (Native engine; the Temporal path
 was not run.) Undoing
 a step that already ran is checked against the stored plan but is not put
