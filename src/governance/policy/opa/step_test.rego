@@ -75,6 +75,23 @@ test_only_a_true_approval_counts if {
 	r.decision == "AWAIT_APPROVAL"
 }
 
+test_generic_write_waits_for_approval_whatever_its_risk if {
+	every risk in ["low", "medium"] {
+		inp := object.union(s(risk, true, false), {"step": {"generic_write": true}})
+		r := d(inp)
+		r.decision == "AWAIT_APPROVAL"
+		"step-approval-generic-write" in r.rule_ids
+	}
+	low := d(object.union(s("low", true, false), {"step": {"generic_write": true}}))
+	low.rule_id == "step-approval-generic-write"
+	approved := d(object.union(s("low", true, true), {"step": {"generic_write": true}}))
+	approved.decision == "ALLOW"
+
+	# Only a true flag counts, and a write that is not generic is unaffected.
+	other := d(object.union(s("low", true, false), {"step": {"generic_write": "true"}}))
+	other.rule_id == "step-allow-low-risk-side-effect"
+}
+
 # ------------------------------------------------------------------------------
 # Deny
 # ------------------------------------------------------------------------------
@@ -115,7 +132,8 @@ grid contains inp if {
 	some risk in ["low", "medium", "high", "destructive", "bogus"]
 	some side_effect in [true, false]
 	some approved in [true, false]
-	inp := s(risk, side_effect, approved)
+	some generic in [true, false]
+	inp := object.union(s(risk, side_effect, approved), {"step": {"generic_write": generic}})
 }
 
 fired contains {"id": r.id, "tier": "deny", "priority": r.priority} if {

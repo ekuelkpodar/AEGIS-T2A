@@ -23,6 +23,8 @@ export interface StepOperation extends ConnectorOperation {
 }
 export interface StepConnectorManifest extends Omit<ConnectorManifest, 'operations'> {
   operations: StepOperation[];
+  /** True when the adapter can reach any allowed destination, as opposed to named operations with a fixed one. */
+  generic: boolean;
   /** Which operation a step's parameters select. */
   select(parameters: Record<string, unknown>): string;
 }
@@ -44,7 +46,7 @@ const SHARED = {
 };
 
 export const HTTP_MANIFEST: StepConnectorManifest = {
-  id: 'http', ...SHARED,
+  id: 'http', generic: true, ...SHARED,
   operations: [
     {
       operationId: 'http.read', effect: 'read', providerIdempotency: true, timeoutMs: 30_000, description: 'GET or HEAD a URL',
@@ -59,7 +61,7 @@ export const HTTP_MANIFEST: StepConnectorManifest = {
 };
 
 export const WEBHOOK_MANIFEST: StepConnectorManifest = {
-  id: 'webhook', ...SHARED,
+  id: 'webhook', generic: true, ...SHARED,
   operations: [
     {
       operationId: 'webhook.invoke', effect: 'write', providerIdempotency: false, timeoutMs: 30_000, description: 'POST (or another writing method) to a webhook URL',
@@ -82,6 +84,11 @@ export function operationFor(toolAdapter: string, parameters: Record<string, unk
   if (!manifest) return undefined;
   const id = manifest.select(parameters);
   return manifest.operations.find((o) => o.operationId === id);
+}
+
+/** Whether a step writes through a generic adapter: one that can reach any allowed destination. */
+export function isGenericWrite(toolAdapter: string, parameters: Record<string, unknown>): boolean {
+  return manifestFor(toolAdapter)?.generic === true && operationFor(toolAdapter, parameters)?.effect === 'write';
 }
 
 /** Why these parameters are not what the operation takes, or null. Never echoes a value. */

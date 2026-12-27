@@ -270,7 +270,7 @@ describe('the policy decision on the step', () => {
     const pdp = stepPolicy();
     // The caller presents the step as low risk and read-only. The stored plan says otherwise.
     const r = await attempt(plan, { ...plan.steps[0]!, riskLevel: 'low', sideEffect: false }, contextOf(plan), pdp);
-    expect(pdp.calls).toEqual([{ path: 'aegis.step.decision', input: { step: { tool_adapter: 'http', action: 'post_note', side_effect: true, risk_level: 'high' }, approved: false } }]);
+    expect(pdp.calls).toEqual([{ path: 'aegis.step.decision', input: { step: { tool_adapter: 'http', action: 'post_note', risk_level: 'high', side_effect: true, generic_write: false }, approved: false } }]);
     expect(r.called).toBe(0);
     expect(r.result).toMatchObject({ status: 'failed', errorCode: 'approval_required', policyDecision: { policyId: 'aegis.step', ruleId: 'step-approval-stub', outcome: 'AWAIT_APPROVAL' } });
 
@@ -335,7 +335,7 @@ describe('the policy decision on the step', () => {
       recordWorkflowApproval({ workflowId: workflow.workflowId, planId: plan.planId, approverId: 'approver-1' });
       const approved = await attempt(plan, plan.steps[0]!, context, pdp);
       expect(approved.called).toBe(1);
-      expect(approved.result.policyDecision).toEqual({ policyId: 'aegis.step', policyRevision: '2026-12-27.1', ruleId: 'step-allow-approved', outcome: 'ALLOW' });
+      expect(approved.result.policyDecision).toEqual({ policyId: 'aegis.step', policyRevision: '2026-12-27.2', ruleId: 'step-allow-approved', outcome: 'ALLOW' });
 
       // Through the engine, the audit event names the policy, its revision, the rule and the outcome.
       const fresh = risky();
@@ -343,7 +343,7 @@ describe('the policy decision on the step', () => {
       const held = await engine.createWorkflow(fresh);
       await engine.startWorkflow(held.workflowId, fresh);
       expect(queryAll<{ policy_decision: string }>("SELECT policy_decision FROM audit_events WHERE workflow_id = ? AND event_type = 'step_failed'", [held.workflowId]))
-        .toEqual([{ policy_decision: 'aegis.step@2026-12-27.1/step-approval-high-risk/AWAIT_APPROVAL' }]);
+        .toEqual([{ policy_decision: 'aegis.step@2026-12-27.2/step-approval-high-risk/AWAIT_APPROVAL' }]);
     });
   });
 });

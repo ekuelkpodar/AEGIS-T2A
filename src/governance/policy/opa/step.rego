@@ -8,7 +8,10 @@
 # decides each step, when it is about to act.
 #
 # Input (all of it read from stored state by the gate, none from the caller):
-#   step:     tool_adapter, action, side_effect, risk_level
+#   step:     tool_adapter, action, side_effect, risk_level, generic_write
+#             (true when the step writes through an adapter that can reach
+#             any allowed destination, such as a bare http or webhook call,
+#             rather than through a named operation with a fixed one)
 #   approved: true when an approval for this workflow and plan is on record,
 #             signed, unexpired, from someone other than the requester
 #
@@ -23,7 +26,7 @@ package aegis.step
 policy_id := "aegis.step"
 
 # Bump on every change to the rules below. Recorded with each decision.
-policy_revision := "2026-12-27.1"
+policy_revision := "2026-12-27.2"
 
 risk_levels := {"low", "medium", "high", "destructive"}
 
@@ -77,6 +80,15 @@ approval_rules contains {
 	"reason": "A high-risk step needs a recorded approval for this workflow and plan",
 } if {
 	risk_level == "high"
+	not approved
+}
+
+approval_rules contains {
+	"id": "step-approval-generic-write",
+	"priority": 80,
+	"reason": "A write through a generic adapter, which can reach any allowed destination, needs a recorded approval for this workflow and plan",
+} if {
+	step.generic_write == true
 	not approved
 }
 
@@ -138,7 +150,7 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.step",
-	"policy_revision": "2026-12-27.1",
+	"policy_revision": "2026-12-27.2",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
 }
@@ -164,6 +176,7 @@ catalog := [
 	{"id": "step-deny-malformed", "tier": "deny", "priority": 200},
 	{"id": "step-approval-destructive", "tier": "approval", "priority": 100},
 	{"id": "step-approval-high-risk", "tier": "approval", "priority": 90},
+	{"id": "step-approval-generic-write", "tier": "approval", "priority": 80},
 	{"id": "step-approval-medium-side-effect", "tier": "approval", "priority": 70},
 	{"id": "step-allow-read", "tier": "allow", "priority": 10},
 	{"id": "step-allow-low-risk-side-effect", "tier": "allow", "priority": 9},

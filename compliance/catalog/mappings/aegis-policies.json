@@ -1032,6 +1032,24 @@
     },
     {
       "policy_id": "aegis.step",
+      "rule_id": "step-approval-generic-write",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "A write through a generic adapter (a bare http or webhook call, which can reach any allowed destination) does not run until an approval for this workflow and plan is on record, which limits what an agent can do on its own through an open-ended tool. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Human oversight is required for writes whose destination is not fixed by a named operation. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
       "rule_id": "step-approval-medium-side-effect",
       "controls": [
         {

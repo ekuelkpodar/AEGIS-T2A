@@ -31,7 +31,7 @@ import type { ExecutionContext } from '../workflow/index.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
 import { usableWorkflowApproval } from '../workflow/approval-records.js';
 import { getExecutor } from './index.js';
-import { operationFor } from './manifests.js';
+import { isGenericWrite, operationFor } from './manifests.js';
 
 const logger = componentLogger('authorized-step');
 
@@ -138,6 +138,7 @@ export function authorizedStepExecutor(run?: StepRunner, pdp?: PolicyDecisionPoi
         step: {
           tool_adapter: planned.toolAdapter, action: planned.action, risk_level: planned.riskLevel,
           side_effect: planned.sideEffect || operationFor(planned.toolAdapter, planned.parameters ?? {})?.effect === 'write',
+          generic_write: isGenericWrite(planned.toolAdapter, planned.parameters ?? {}),
         },
         approved: stored.approved,
       });

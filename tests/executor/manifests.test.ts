@@ -16,7 +16,7 @@ import type { PlanManifest, PlanStep } from '../../src/core/types.js';
 import { authorizedStepExecutor } from '../../src/executor/authorized-step.js';
 import { HANDLER_CAPABILITIES } from '../../src/executor/capabilities.js';
 import { Executor } from '../../src/executor/index.js';
-import { HTTP_MANIFEST, WEBHOOK_MANIFEST, manifestFor, operationFor, parameterProblem } from '../../src/executor/manifests.js';
+import { HTTP_MANIFEST, WEBHOOK_MANIFEST, isGenericWrite, manifestFor, operationFor, parameterProblem } from '../../src/executor/manifests.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
 
 const dbPath = join(tmpdir(), `aegis-manifests-${randomUUID()}.db`);
@@ -123,5 +123,20 @@ describe('at the step gate', () => {
     expect(await asked('webhook:invoke', { url: 'https://example.com/hook' }, false)).toBe(true);
     expect(await asked('http:request', { url: 'https://example.com/items' }, false)).toBe(false); // a real read stays a read
     expect(await asked('http:request', { url: 'https://example.com/items' }, true)).toBe(true); // the plan may say more, never less
+  });
+
+  it('a write through a generic adapter is flagged to the policy; a read is not', async () => {
+    const flagged = async (toolAdapter: string, parameters: Record<string, unknown>) => {
+      const plan = store(stepOf(toolAdapter, parameters, { sideEffect: true }));
+      const pdp = stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.step' }));
+      await authorizedStepExecutor(async (s) => ({ stepId: s.stepId, status: 'completed', outputs: {}, durationMs: 1, costIncurred: 0 }), pdp)(
+        plan.steps[0]!, { ...context, planId: plan.planId, intentId: plan.intentId });
+      return pdp.calls[0]!.input.step.generic_write;
+    };
+    expect(await flagged('http:request', { url: 'https://example.com/items', method: 'POST', body: {} })).toBe(true);
+    expect(await flagged('webhook:invoke', { url: 'https://example.com/hook' })).toBe(true);
+    expect(await flagged('http:request', { url: 'https://example.com/items' })).toBe(false);
+    expect(await flagged('mainframe:batch', { job: 'x' })).toBe(false); // no manifest: not known to be generic; it has no handler either
+    expect(isGenericWrite('http', { url: 'https://example.com', method: 'delete' })).toBe(true);
   });
 });
