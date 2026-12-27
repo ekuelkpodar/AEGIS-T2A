@@ -38,8 +38,8 @@ import {
   runFile,
   safeProjectPath,
 } from './builder-safety.js';
-import { authenticate, principalOf, requireRole, type AuthSettings } from './auth.js';
-import { callerTenant, scopedTenant, visibleTo } from './tenancy.js';
+import { authenticate, principalOf, type AuthSettings } from './auth.js';
+import { callerTenant, installationOnly, requireRole, scopedTenant, visibleTo } from './tenancy.js';
 import { createReleaseRouter } from './release-routes.js';
 import { isGovernedPlan } from '../release/store.js';
 import { guardedFetch, isOffline } from '../core/offline.js';
@@ -135,13 +135,13 @@ export function createRouter(auth: AuthSettings): Router {
   // Governed release (Enterprise M1). Answers capability_unavailable unless enabled.
   router.use(createReleaseRouter());
 
-  router.get('/metrics', requireRole('admin'), async (_req: Request, res: Response) => {
+  router.get('/metrics', requireRole('admin'), installationOnly, async (_req: Request, res: Response) => {
     const metrics = getMetricsRegistry();
     res.setHeader('Content-Type', 'text/plain; version=0.0.4');
     res.send(metrics.renderPrometheus());
   });
 
-  router.get('/health/identity', requireRole('admin'), async (_req: Request, res: Response) => {
+  router.get('/health/identity', requireRole('admin'), installationOnly, async (_req: Request, res: Response) => {
     try {
       const health = await getIdentitySystemHealth();
       res.json(health);
@@ -645,7 +645,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Feature Flags
   // ==========================================================================
 
-  router.get('/feature-flags', requireRole('admin'), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/feature-flags', requireRole('admin'), installationOnly, async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const flags = getFeatureFlags();
       const entries = flags.listFlags();
@@ -655,7 +655,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/feature-flags', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/feature-flags', requireRole('admin'), installationOnly, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = FeatureFlagSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -789,7 +789,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Settings & Configuration
   // ==========================================================================
 
-  router.get('/settings', requireRole('admin'), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings', requireRole('admin'), installationOnly, async (_req: Request, res: Response, next: NextFunction) => {
     try {
       // Return current settings (from environment, safe to expose)
       const provider = getLLMProvider();
@@ -817,7 +817,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/settings/test-llm', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/settings/test-llm', requireRole('admin'), installationOnly, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { provider, apiKey, model, ollamaUrl, geminiUrl } = req.body;
 
@@ -854,7 +854,7 @@ export function createRouter(auth: AuthSettings): Router {
     next();
   };
 
-  router.get('/settings/ollama/models', requireRole('admin'), refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/ollama/models', requireRole('admin'), installationOnly, refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = configuredOllamaUrl();
 
@@ -868,7 +868,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Enhanced Ollama discovery endpoint with full model details
-  router.get('/settings/ollama/discover', requireRole('admin'), refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/ollama/discover', requireRole('admin'), installationOnly, refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = configuredOllamaUrl();
 
@@ -882,7 +882,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Get detailed info for a specific Ollama model
-  router.get('/settings/ollama/models/:modelName', requireRole('admin'), refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/ollama/models/:modelName', requireRole('admin'), installationOnly, refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = configuredOllamaUrl();
       const modelName = req.params['modelName']!;
@@ -902,7 +902,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Pull an Ollama model
-  router.post('/settings/ollama/pull', requireRole('admin'), refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/settings/ollama/pull', requireRole('admin'), installationOnly, refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { model } = req.body;
 
@@ -924,7 +924,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Delete an Ollama model
-  router.delete('/settings/ollama/models/:modelName', requireRole('admin'), refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
+  router.delete('/settings/ollama/models/:modelName', requireRole('admin'), installationOnly, refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = configuredOllamaUrl();
       const modelName = req.params['modelName']!;
@@ -943,7 +943,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/settings/models', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/models', requireRole('admin'), installationOnly, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const provider = (req.query['provider'] as string) || process.env['LLM_PROVIDER'] || 'anthropic';
 
@@ -997,7 +997,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Cloud Provider Testing & Validation
   // ==========================================================================
 
-  router.post('/cloud/test', requireRole('admin'), refuseWhenOffline, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/cloud/test', requireRole('admin'), installationOnly, refuseWhenOffline, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { provider, config } = req.body;
 
@@ -1035,7 +1035,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Get cloud provider status - checks all configured providers
-  router.get('/cloud/status', requireRole('admin'), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/cloud/status', requireRole('admin'), installationOnly, async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const awsStatus: { configured: boolean; connected?: boolean; error?: string } = { configured: false };
       const azureStatus: { configured: boolean; connected?: boolean; error?: string } = { configured: false };
@@ -1491,7 +1491,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Channel Testing
   // ==========================================================================
 
-  router.post('/channels/test', requireRole('admin'), refuseWhenOffline, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/channels/test', requireRole('admin'), installationOnly, refuseWhenOffline, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { channel, config } = req.body;
 
@@ -1533,7 +1533,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/channels/status', requireRole('admin'), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/channels/status', requireRole('admin'), installationOnly, async (_req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({
         channels: {
@@ -1580,7 +1580,7 @@ export function createRouter(auth: AuthSettings): Router {
     containerId?: string;
   }>();
 
-  router.post('/build', requireRole('admin'), requireBuilderEnabled, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/build', requireRole('admin'), installationOnly, requireBuilderEnabled, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = BuildRequestSchema.parse(req.body);
       const buildId = `build-${Date.now()}-${randomBytes(6).toString('hex')}`;
@@ -1620,7 +1620,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/build/:buildId', requireRole('admin'), requireBuilderEnabled, async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/build/:buildId', requireRole('admin'), installationOnly, requireBuilderEnabled, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const build = activeBuilds.get(req.params['buildId']!);
 
@@ -1635,7 +1635,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/builds', requireRole('admin'), requireBuilderEnabled, async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/builds', requireRole('admin'), installationOnly, requireBuilderEnabled, async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const builds = Array.from(activeBuilds.values())
         .sort((a, b) => b.startTime.getTime() - a.startTime.getTime());
@@ -1646,7 +1646,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/build/:buildId/stop', requireRole('admin'), requireBuilderEnabled, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/build/:buildId/stop', requireRole('admin'), installationOnly, requireBuilderEnabled, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const build = activeBuilds.get(req.params['buildId']!);
 

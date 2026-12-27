@@ -179,6 +179,9 @@ const ConfigSchema = z.object({
   // when set without offline mode.
   offline: envBool(false),
   allowedHosts: z.array(z.string()).default([]),
+  // Principals who run this installation (Enterprise M2). Once the tenant registry is in use, only they
+  // reach installation-wide settings; a tenant's administrator does not.
+  hostOperators: z.array(z.string()).default([]),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -275,6 +278,7 @@ function loadConfig(): Config {
     intentHeuristicFallback: process.env['INTENT_HEURISTIC_FALLBACK'],
     offline: process.env['AEGIS_OFFLINE'],
     allowedHosts: parseCsv(process.env['AEGIS_ALLOWED_HOSTS']),
+    hostOperators: parseCsv(process.env['AEGIS_HOST_OPERATORS']),
   };
 
   const result = ConfigSchema.safeParse(rawConfig);

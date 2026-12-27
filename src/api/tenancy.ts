@@ -6,14 +6,16 @@
  * a single-tenant installation and behaves as it did before; once the
  * registry holds anyone, a caller it does not know is refused.
  */
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import { getConfig } from '../core/config.js';
 import { queryOne } from '../core/database.js';
 import { tenantIsActive } from '../release/registry.js';
-import { getPrincipal } from '../release/store.js';
-import type { Principal } from './auth.js';
+import { getPrincipal, holdsRole } from '../release/store.js';
+import { principalOf, requireRole as tokenRole, type Principal, type Role } from './auth.js';
 
 export class TenancyError extends Error {
   readonly status = 403;
-  constructor(readonly code: 'unknown_principal' | 'forbidden' | 'tenant_mismatch', message: string) {
+  constructor(readonly code: 'unknown_principal' | 'forbidden' | 'tenant_mismatch' | 'role_missing' | 'installation_operator_required', message: string) {
     super(message);
     this.name = 'TenancyError';
   }
@@ -63,4 +65,56 @@ export function visibleTo(principal: Pick<Principal, 'sub'>, record: { intentId?
   const row = queryOne<{ user_id: string }>('SELECT user_id FROM intents WHERE intent_id = ?', [intentId]);
   const owner = row ? getPrincipal(row.user_id) : null;
   return !!owner && owner.tenantId === tenant;
+}
+
+/** Whether the tenant registry holds anyone. Until it does, this is a single-tenant installation. */
+export function registryInUse(): boolean {
+  return queryOne('SELECT 1 AS one FROM governed_principals LIMIT 1') !== undefined;
+}
+
+/** A principal named in AEGIS_HOST_OPERATORS: someone who runs this installation, outside any tenant. */
+export function isHostOperator(principal: Pick<Principal, 'sub'>): boolean {
+  return getConfig().hostOperators.includes(principal.sub);
+}
+
+/**
+ * The role guard for the older routes. The token must give one of `roles`,
+ * as before. Once the registry is in use, the caller must also be a host
+ * operator or an active registered user whom the registry gives one of those
+ * roles: a role removed in the registry stops the same token at once.
+ */
+export function requireRole(...roles: Role[]): RequestHandler & { requiredRoles: readonly Role[] } {
+  const byToken = tokenRole(...roles);
+  const guard = (req: Request, res: Response, next: NextFunction): void => {
+    byToken(req, res, (err?: unknown) => {
+      if (err) { next(err); return; }
+      try {
+        const principal = principalOf(res);
+        if (registryInUse() && !isHostOperator(principal)) {
+          callerTenant(principal); // unknown or suspended callers stop here
+          const me = getPrincipal(principal.sub);
+          const granted = roles.some((role) => (principal.roles.includes(role) || principal.roles.includes('admin')) && holdsRole(me, role));
+          if (!granted) throw new TenancyError('role_missing', 'Your tenant\'s registry does not give you a role this needs');
+        }
+        next();
+      } catch (error) {
+        next(error);
+      }
+    });
+  };
+  return Object.assign(guard, { requiredRoles: roles });
+}
+
+/**
+ * For routes that read or change the installation itself (settings, feature
+ * flags, cloud and channel connections, builds, metrics). Once the registry
+ * is in use these are for host operators only; a tenant administrator is
+ * refused. Use after requireRole('admin').
+ */
+export function installationOnly(_req: Request, res: Response, next: NextFunction): void {
+  if (registryInUse() && !isHostOperator(principalOf(res))) {
+    next(new TenancyError('installation_operator_required', 'This is an installation setting; only the installation\'s operators may use it'));
+    return;
+  }
+  next();
 }

@@ -28,7 +28,7 @@ import { Command } from 'commander';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { getKeystore } from '../../src/core/crypto.js';
 import { registerReleaseCommands } from '../../src/cli/release.js';
-import { bootstrapTenant, checkRegistryChain } from '../../src/release/index.js';
+import { bootstrapTenant, checkRegistryChain, setPrincipalRoles } from '../../src/release/index.js';
 
 const SECRET = 'release-route-test-secret-at-least-32-chars!';
 const saved: Record<string, string | undefined> = {};
@@ -69,6 +69,7 @@ async function start(enabled: boolean): Promise<void> {
   setEnv('RELEASE_SERVICE_URL', running.url);
   setEnv('RELEASE_SERVICE_TOKEN', running.token);
   setEnv('RELEASE_VERIFY_WINDOW_MS', '500');
+  setEnv('AEGIS_HOST_OPERATORS', 'root.operator');
   resetConfig();
   resetReleaseService();
   runMigrations();
@@ -294,6 +295,43 @@ describe('governed release API, enabled', () => {
     const workflow = (await call('bob', all, 'GET', `/workflows/${workflowId}`)).json.workflow;
     expect(workflow.status).not.toBe('cancelled');
     expect((await call('alice', ['operator'], 'POST', `/workflows/${workflowId}/cancel`, {})).status).toBe(200);
+  });
+
+  it('installation settings are for the installation\'s operators, not for a tenant\'s administrator', async () => {
+    const installation: [string, string, unknown?][] = [
+      ['GET', '/settings'], ['GET', '/feature-flags'], ['POST', '/feature-flags', { flag: 'x', enabled: true }], ['GET', '/metrics'],
+      ['GET', '/health/identity'], ['GET', '/cloud/status'], ['GET', '/channels/status'], ['GET', '/settings/models'], ['GET', '/builds'],
+    ];
+    for (const [method, path, body] of installation) {
+      const tenantAdmin = await call('alice', ['admin'], method, path, body);
+      expect([tenantAdmin.status, tenantAdmin.json.code], `alice ${method} ${path}`).toEqual([403, 'installation_operator_required']);
+    }
+    // The operator is named in configuration and belongs to no tenant.
+    for (const path of ['/settings', '/feature-flags']) {
+      expect((await call('root.operator', ['admin'], 'GET', path)).status, `root.operator GET ${path}`).toBe(200);
+    }
+    // Being named there gives no role the token lacks, and no tenant's data.
+    expect((await call('root.operator', ['operator'], 'GET', '/settings')).status).toBe(403);
+    expect((await call('root.operator', ['admin'], 'GET', '/compliance/ropa')).status).toBe(403);
+    expect((await call('root.operator', ['admin'], 'GET', '/operations')).status).toBe(403);
+  });
+
+  it('on the older routes a role must be given by the registry as well as the token', async () => {
+    expect((await call('alice', ['operator'], 'GET', '/registry/adapters')).status).toBe(200);
+    setPrincipalRoles('tenant-a', 'alice', ['approver'], 'no longer an operator', new Date().toISOString());
+    // The same token, a moment later.
+    const rules = await call('alice', ['operator'], 'GET', '/registry/adapters');
+    expect([rules.status, rules.json.code]).toEqual([403, 'role_missing']);
+    const intent = await call('alice', ['operator'], 'POST', '/intents', { text: 'list all S3 buckets' });
+    expect([intent.status, intent.json.code]).toEqual([403, 'role_missing']);
+    // A token claiming admin does not make up for it; a role she does hold still works.
+    expect((await call('alice', ['admin'], 'POST', '/intents', { text: 'list all S3 buckets' })).status).toBe(403);
+    expect((await call('alice', ['approver'], 'GET', '/registry/adapters')).status).toBe(200);
+    // Someone the registry does not know reaches nothing, shared reference data included.
+    for (const path of ['/policy/rules', '/compliance/controls', '/integrations/tools', '/registry/adapters']) {
+      const res = await call('carol-not-registered', ['admin'], 'GET', path);
+      expect([res.status, res.json.code], path).toEqual([403, 'unknown_principal']);
+    }
   });
 
   it('the legacy plan-execute route refuses a governed plan, approved or not', async () => {
