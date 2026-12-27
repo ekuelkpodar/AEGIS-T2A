@@ -34,6 +34,12 @@ policy marked as a compensation: the policy does not hold it for an
 approval, but a deny, or no answer, stops it, and the workflow records what
 was not undone.
 
+Not yet the same under Temporal: the Temporal workflow
+(`src/workflow/temporal/workflows.ts`) treats a step refused with
+`approval_required` as a failed step and starts compensation, where the
+native engine waits. Nothing has been run against Temporal, so this is
+read from the code, not observed.
+
 ## Where a usable approval comes from
 
 The gate accepts one kind of approval: a signed record for this workflow
