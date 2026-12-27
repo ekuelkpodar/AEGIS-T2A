@@ -8,7 +8,7 @@ import { AuditEvent, EventType, ActorType, RiskLevel } from '../core/types.js';
 import { generateEventId } from '../core/ids.js';
 import { componentLogger } from '../core/logger.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
-import { signObject, hashObject, chainHash } from '../core/crypto.js';
+import { signObject, hashObject, chainHash, verifyObjectSignature } from '../core/crypto.js';
 
 const logger = componentLogger('audit');
 
@@ -329,6 +329,13 @@ export class AuditLedger {
       tenant_id: string | null;
     }>(sql);
 
+    // The chain links signatures, so it shows a removed or reordered event but not an edited field.
+    // Each event's own signature covers its fields: an event whose stored row no longer verifies was changed after it was written.
+    const altered = (row: { signature: string }): boolean => {
+      const { signature, ...signed } = this.eventFromRow(row);
+      return !verifyObjectSignature(signed, signature);
+    };
+
     if (tenantId) {
       // The ledger is one chain for the whole installation, so a break anywhere matters to every tenant.
       // A tenant is told whether the chain holds, how many of its own events are in it, and which of its
@@ -336,6 +343,7 @@ export class AuditLedger {
       let expected = '0'.repeat(64);
       let tenantEvents = 0;
       let elsewhere = 0;
+      let alteredElsewhere = 0;
       for (const row of rows) {
         const own = row.tenant_id === tenantId;
         if (own) tenantEvents++;
@@ -343,9 +351,14 @@ export class AuditLedger {
           if (own) errors.push(`Chain broken at event ${row.event_id}`);
           else elsewhere++;
         }
+        if (altered(row)) {
+          if (own) errors.push(`Signature does not verify at event ${row.event_id}: its stored fields were changed after it was written`);
+          else alteredElsewhere++;
+        }
         expected = chainHash(row.previous_event_hash, row.signature);
       }
       if (elsewhere > 0) errors.push(`The chain is broken at ${elsewhere} event(s) outside your tenant`);
+      if (alteredElsewhere > 0) errors.push(`${alteredElsewhere} event(s) outside your tenant no longer verify`);
       return { valid: errors.length === 0, errors, eventsChecked: rows.length, tenantEvents };
     }
 
@@ -359,6 +372,10 @@ export class AuditLedger {
         errors.push(
           `Chain broken at event ${row.event_id}: expected previous hash ${expectedPreviousHash}, got ${row.previous_event_hash}`
         );
+      }
+
+      if (altered(row)) {
+        errors.push(`Signature does not verify at event ${row.event_id}: its stored fields were changed after it was written`);
       }
 
       expectedPreviousHash = chainHash(row.previous_event_hash, row.signature);
@@ -404,7 +421,12 @@ export class AuditLedger {
     }>('SELECT * FROM audit_events WHERE event_id = ?', [eventId]);
 
     if (!row) return null;
+    return this.eventFromRow(row);
+  }
 
+  /** The event as it was signed, rebuilt from its stored row. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private eventFromRow(row: any): AuditEvent {
     return {
       eventId: row.event_id,
       timestamp: row.timestamp,

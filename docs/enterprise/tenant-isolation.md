@@ -66,8 +66,9 @@ administrator can reach.
   registered, is visible to nobody once the registry is in use. Audit events
   from before migration 16 carry no tenant: they appear in a tenant's event
   list by the older matching but are not in its count from `/audit/verify`.
-- An audit event's signature is not re-checked by `/audit/verify`, which
-  checks only that the chain links (as before this work).
+- `/audit/verify` checks the chain links and each event's signature over
+  its stored fields. A tenant is told of its own altered events by id and
+  of others only by count.
 - The scoping is in the API layer. Code that calls the stores directly (the
   command line on the host, background jobs) is not limited by it.
 - Tested with SQLite, one process, two synthetic tenants. Not tested under

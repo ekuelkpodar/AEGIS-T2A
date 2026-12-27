@@ -340,7 +340,7 @@ Compliance features with an append-only, hash-chained audit log and policy enfor
 | **Queryable Audit Index** | Fast forensic search + evidence export | CC7.2 |
 | **Policy Engine** | OPA-decided Rego policies, fail closed (no fallback when OPA is unreachable) | CC6.1, CC8.1 |
 | **SOC 2 Reporter** | Compliance report generator for 5 TSC criteria (mappings — not a certification) | All TSC |
-| **Chain Verification** | Checks hash-chain links only; signatures and content are not re-verified yet (WS1 E1) | CC7.3 (partial) |
+| **Chain Verification** | Checks hash-chain links and each event's signature over its stored fields, so an event edited in place is reported. Inputs and outputs are kept as hashes, so their content is not re-checked | CC7.3 (partial) |
 | **S3 Archival** | Long-term storage with Object Lock | ⚠️ Deprecated control-plane event-store service (F11); it does not start and is not maintained |
 
 ---
@@ -353,7 +353,7 @@ AEGIS-T2A implements defense-in-depth security across every layer:
 
 | Feature | Protection | Implementation |
 |---------|------------|----------------|
-| **Hash-Chained Audit** | Tamper-evident logging (chain links only; see Chain Verification) | SHA-256 chain; each event Ed25519-signed, signatures not yet re-verified |
+| **Hash-Chained Audit** | Tamper-evident logging (see Chain Verification) | SHA-256 chain; each event Ed25519-signed, signatures re-verified by `GET /audit/verify` |
 | **Memory Isolation** | Cross-tenant data separation | HKDF-SHA256 cryptographic namespaces |
 | **Runtime Policy Enforcement** | Policy decision per intent at the gateway (`aegis.gateway`) and per workflow step just before it runs (`aegis.step`) | Fails closed when OPA is unavailable. Covers workflow steps; other outbound paths are listed in `docs/enterprise/execution-paths.md` |
 | **Compensation Validation** | Safe rollback verification | Semantic matching before execution |
