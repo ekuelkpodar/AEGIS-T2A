@@ -246,6 +246,30 @@ describe('approval', () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  it('in the engine: a step the policy holds for approval pauses the workflow; earlier steps are not undone, and it resumes once approved', async () => {
+    // Two steps, neither marked as needing approval, in a plan stored as needing none. The second is high risk.
+    const plan = store({ compensation: true });
+    const second: PlanStep = { ...plan.steps[0]!, stepId: generateStepId(), sequenceNumber: 1, action: 'second', riskLevel: 'high', compensationAction: undefined };
+    plan.steps.push(second);
+    plan.checksum = computePlanChecksum(plan);
+    execute('UPDATE plans SET steps = ?, checksum = ? WHERE plan_id = ?', [JSON.stringify(plan.steps), plan.checksum, plan.planId]);
+
+    const { engine, workflowId } = await workflowFor(plan);
+    const handler = vi.fn(async (s: PlanStep) => ok(s));
+    engine.setStepExecutor(authorizedStepExecutor(handler, stepPolicy()));
+    const paused = await engine.startWorkflow(workflowId, plan);
+    expect(paused).toMatchObject({ status: 'awaiting_approval', currentStepId: second.stepId, completedSteps: [plan.steps[0]!.stepId], failedSteps: [] });
+    expect(paused.error).toBeUndefined();
+    // The first step ran once and was not undone: only it reached the handler.
+    expect(handler.mock.calls.map(([s]) => s.stepId)).toEqual([plan.steps[0]!.stepId]);
+
+    await engine.approveWorkflow(workflowId, 'approver-1');
+    recordWorkflowApproval({ workflowId, planId: plan.planId, approverId: 'approver-1' });
+    const done = await engine.startWorkflow(workflowId, plan);
+    expect(done).toMatchObject({ status: 'completed', completedSteps: [plan.steps[0]!.stepId, second.stepId] });
+    expect(handler.mock.calls.map(([s]) => s.stepId)).toEqual([plan.steps[0]!.stepId, second.stepId]); // the first was not run again
+  });
+
   it('undoing a step that ran is not held back by a missing approval', async () => {
     const plan = store({ compensation: true });
     execute('UPDATE plans SET approval_required = 1 WHERE plan_id = ?', [plan.planId]);
@@ -379,7 +403,7 @@ describe('in the audit ledger', () => {
     risky.checksum = computePlanChecksum(risky);
     execute('UPDATE plans SET steps = ?, checksum = ? WHERE plan_id = ?', [JSON.stringify(risky.steps), risky.checksum, risky.planId]);
     const held = await engine.createWorkflow(risky);
-    expect((await engine.startWorkflow(held.workflowId, risky)).status).toBe('failed');
+    expect((await engine.startWorkflow(held.workflowId, risky)).status).toBe('awaiting_approval'); // it waits; see 'approval' above
 
     const rows = (workflowId: string) => queryAll<{ event_type: string; success: number; error_code: string | null; policy_decision: string | null }>(
       "SELECT event_type, success, error_code, policy_decision FROM audit_events WHERE workflow_id = ? AND event_type LIKE 'step_%' ORDER BY timestamp", [workflowId]);

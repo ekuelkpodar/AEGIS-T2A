@@ -23,7 +23,9 @@ After those stored checks the gate asks the policy decision point about the
 step (`aegis.step`: the adapter, action, side effect and risk level as
 stored, the operation's own effect, whether it is a write through a generic
 adapter, and whether an approval is on record). Anything but ALLOW stops the
-step, including no answer (`policy_unavailable`). The decision is written on
+step, including no answer (`policy_unavailable`). A step held for approval
+(`approval_required`) pauses its workflow at that step; nothing is undone,
+and it resumes once an approval is on record. The decision is written on
 the step's audit event and signed with it (`policy@revision/rule/outcome`), with the
 refusal code when the step was refused. (Native engine; the Temporal path
 was not run.) Undoing

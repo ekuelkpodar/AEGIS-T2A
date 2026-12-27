@@ -293,6 +293,17 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
           cost: result.costIncurred,
         });
       } else {
+        // Refused for want of an approval: nothing ran, so nothing failed and nothing is undone.
+        // The workflow waits at this step, as it does for a step marked as needing approval.
+        if (result.errorCode === 'approval_required') {
+          workflow.status = 'awaiting_approval';
+          workflow.currentStepId = step.stepId;
+          workflow.updatedAt = new Date().toISOString();
+          await this.persistWorkflow(workflow);
+          logStep(step.stepId, workflow.workflowId, 'awaiting_approval', { reason: result.error });
+          return;
+        }
+
         // Step failed
         workflow.failedSteps.push(step.stepId);
         workflow.status = 'failed';
