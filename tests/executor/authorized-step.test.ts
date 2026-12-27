@@ -391,8 +391,10 @@ describe('the policy decision on the step', () => {
       engine.setStepExecutor(authorizedStepExecutor(async (s) => ok(s), pdp));
       const held = await engine.createWorkflow(fresh);
       await engine.startWorkflow(held.workflowId, fresh);
-      expect(queryAll<{ policy_decision: string }>("SELECT policy_decision FROM audit_events WHERE workflow_id = ? AND event_type = 'step_failed'", [held.workflowId]))
-        .toEqual([{ policy_decision: 'aegis.step@2026-12-27.3/step-approval-high-risk/AWAIT_APPROVAL' }]);
+      expect(queryAll<{ policy_decision: string | null }>("SELECT event_type, error_code, success, policy_decision FROM audit_events WHERE workflow_id = ? ORDER BY rowid", [held.workflowId]).filter((e) => e.policy_decision))
+        .toEqual([{ event_type: 'approval_requested', error_code: 'approval_required', success: 0, policy_decision: 'aegis.step@2026-12-27.3/step-approval-high-risk/AWAIT_APPROVAL' }]);
+      // Held, not failed: no step_failed event is written for it.
+      expect(queryAll("SELECT 1 FROM audit_events WHERE workflow_id = ? AND event_type = 'step_failed'", [held.workflowId])).toEqual([]);
     });
   });
 });
@@ -413,7 +415,7 @@ describe('in the workflow engine', () => {
 });
 
 describe('in the audit ledger', () => {
-  it('each step\'s event carries the decision made on it, and a refused step its code; both are signed', async () => {
+  it('each step\'s event carries the decision made on it, and a held or refused step its code; both are signed', async () => {
     // Allowed and run.
     const fine = store();
     const engine = new WorkflowEngine();
@@ -431,12 +433,13 @@ describe('in the audit ledger', () => {
     expect((await engine.startWorkflow(held.workflowId, risky)).status).toBe('awaiting_approval'); // it waits; see 'approval' above
 
     const rows = (workflowId: string) => queryAll<{ event_type: string; success: number; error_code: string | null; policy_decision: string | null }>(
-      "SELECT event_type, success, error_code, policy_decision FROM audit_events WHERE workflow_id = ? AND event_type LIKE 'step_%' ORDER BY timestamp", [workflowId]);
+      "SELECT event_type, success, error_code, policy_decision FROM audit_events WHERE workflow_id = ? AND (event_type LIKE 'step_%' OR event_type = 'approval_requested') ORDER BY timestamp", [workflowId]);
     expect(rows(ran.workflowId)).toEqual([{ event_type: 'step_completed', success: 1, error_code: null, policy_decision: 'aegis.step/step-allow-stub/ALLOW' }]);
-    expect(rows(held.workflowId)).toEqual([{ event_type: 'step_failed', success: 0, error_code: 'approval_required', policy_decision: 'aegis.step/step-approval-stub/AWAIT_APPROVAL' }]);
+    // Held, not failed: the event is the request for an approval.
+    expect(rows(held.workflowId)).toEqual([{ event_type: 'approval_requested', success: 0, error_code: 'approval_required', policy_decision: 'aegis.step/step-approval-stub/AWAIT_APPROVAL' }]);
 
     // The decision is part of what was signed: the stored event verifies, and not with the decision changed.
-    const [event] = await getAuditLedger().query({ workflowId: held.workflowId, eventType: EventType.STEP_FAILED });
+    const [event] = await getAuditLedger().query({ workflowId: held.workflowId, eventType: EventType.APPROVAL_REQUESTED });
     expect(event!.policyDecision).toBe('aegis.step/step-approval-stub/AWAIT_APPROVAL');
     const { signature, ...signed } = event!;
     expect(verifyObjectSignature(signed, signature)).toBe(true);

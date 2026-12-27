@@ -750,7 +750,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     const completed = result.status === 'completed';
     try {
       await getAuditLedger().record({
-        eventType: completed ? EventType.STEP_COMPLETED : EventType.STEP_FAILED,
+        // A step held for an approval did not fail: nothing ran. It is recorded as the request for one.
+        eventType: completed ? EventType.STEP_COMPLETED : result.errorCode === 'approval_required' ? EventType.APPROVAL_REQUESTED : EventType.STEP_FAILED,
         workflowId: context.workflowId,
         planId: context.planId,
         intentId: context.intentId,
