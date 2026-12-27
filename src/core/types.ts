@@ -408,7 +408,7 @@ export interface StepDlpFinding {
 }
 
 /** Why a step could not be run at all, as opposed to having run and failed. */
-export type StepUnavailableCode = 'executor_unavailable';
+export type StepUnavailableCode = 'executor_unavailable' | 'simulation_only' | 'capability_unavailable';
 
 export interface StepExecutionResult {
   stepId: string;
