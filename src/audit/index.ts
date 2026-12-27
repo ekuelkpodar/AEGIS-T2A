@@ -20,6 +20,8 @@ export interface AuditEventInput {
   eventType: EventType;
   /** Normally left out: the ledger takes the tenant of the event's intent, or else of its actor. */
   tenantId?: string;
+  /** The policy decision the event records, as "policy/rule/outcome". Left out when there was none. */
+  policyDecision?: string | undefined;
   intentId?: string;
   planId?: string;
   planVersion?: number;
@@ -110,6 +112,8 @@ export class AuditLedger {
       timestamp,
       // Left out when unknown, so events of a single-tenant installation are signed as they always were.
       tenantId: input.tenantId ?? this.tenantOf(input.intentId, input.actorId),
+      // Left out when there was none, so events without one are signed as they always were.
+      policyDecision: input.policyDecision,
       eventType: input.eventType,
       intentId: input.intentId,
       planId: input.planId,
@@ -148,8 +152,8 @@ export class AuditLedger {
        (event_id, timestamp, event_type, intent_id, plan_id, plan_version, step_id,
         workflow_id, actor_id, actor_type, actor_spiffe_id, parent_spiffe_id, svid_serial_number,
         action, target_resource, inputs_hash, outputs_hash, success, error_code, error_message,
-        risk_level, cost_incurred, duration_ms, signature, previous_event_hash, tenant_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        risk_level, cost_incurred, duration_ms, signature, previous_event_hash, tenant_id, policy_decision)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         event.eventId,
         event.timestamp,
@@ -177,6 +181,7 @@ export class AuditLedger {
         event.signature,
         event.previousEventHash,
         event.tenantId ?? null,
+        event.policyDecision ?? null,
       ]
     );
 
@@ -300,6 +305,7 @@ export class AuditLedger {
       signature: row.signature,
       previousEventHash: row.previous_event_hash,
       tenantId: (row as { tenant_id?: string | null }).tenant_id ?? undefined,
+      policyDecision: (row as { policy_decision?: string | null }).policy_decision ?? undefined,
     }));
   }
 
@@ -426,6 +432,7 @@ export class AuditLedger {
       signature: row.signature,
       previousEventHash: row.previous_event_hash,
       tenantId: (row as { tenant_id?: string | null }).tenant_id ?? undefined,
+      policyDecision: (row as { policy_decision?: string | null }).policy_decision ?? undefined,
     };
   }
 

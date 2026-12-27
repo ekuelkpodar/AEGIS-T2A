@@ -751,7 +751,12 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         inputs: { parameters: result.inputs ?? {}, dlpFindings: result.dlpFindings ?? [] },
         outputs: result.outputs,
         success: completed,
+        errorCode: result.errorCode,
         errorMessage: result.error,
+        // The decision made on this step just before it ran or was refused.
+        policyDecision: result.policyDecision
+          ? `${result.policyDecision.policyId ?? 'none'}/${result.policyDecision.ruleId}/${result.policyDecision.outcome}`
+          : undefined,
         riskLevel: step.riskLevel,
         costIncurred: result.costIncurred,
         durationMs: result.durationMs,

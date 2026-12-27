@@ -877,6 +877,17 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE approvals ADD COLUMN plan_checksum TEXT;
     `,
   },
+  {
+    // Rollback: the column can stay (version 19 code ignores it) or be dropped with
+    // ALTER TABLE audit_events DROP COLUMN policy_decision; then delete schema_version row 20.
+    // Events written with it are signed over it and no longer verify under code that does not read it.
+    version: 20,
+    name: 'policy_decision_on_audit_events',
+    sql: `
+      -- The policy decision an event records, as "policy/rule/outcome". Signed with the event.
+      ALTER TABLE audit_events ADD COLUMN policy_decision TEXT;
+    `,
+  },
 ];
 
 /**

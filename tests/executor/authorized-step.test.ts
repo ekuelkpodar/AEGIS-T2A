@@ -10,11 +10,12 @@ import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from 'fs'
 import { tmpdir } from 'os';
 import { join, relative, sep } from 'path';
 import { resetConfig } from '../../src/core/config.js';
-import { computePlanChecksum } from '../../src/core/crypto.js';
-import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
+import { getAuditLedger } from '../../src/audit/index.js';
+import { computePlanChecksum, verifyObjectSignature } from '../../src/core/crypto.js';
+import { closeDatabase, execute, queryAll, runMigrations } from '../../src/core/database.js';
 import { OpaPdp, type PolicyDecisionPoint } from '../../src/core/pdp.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
-import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
+import { EventType, type PlanManifest, type PlanStep, type StepExecutionResult } from '../../src/core/types.js';
 import { authorizedStepExecutor, stepRefusal } from '../../src/executor/authorized-step.js';
 import { WORKFLOW_APPROVAL_TTL_MS, recordWorkflowApproval, usableWorkflowApproval } from '../../src/workflow/approval-records.js';
 import { WorkflowEngine } from '../../src/workflow/index.js';
@@ -351,6 +352,39 @@ describe('in the workflow engine', () => {
     expect(done.status).toBe('failed');
     expect(done.error).toContain('policy_denied');
     expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe('in the audit ledger', () => {
+  it('each step\'s event carries the decision made on it, and a refused step its code; both are signed', async () => {
+    // Allowed and run.
+    const fine = store();
+    const engine = new WorkflowEngine();
+    await engine.initialize();
+    engine.setStepExecutor(authorizedStepExecutor(async (s) => ok(s), stepPolicy()));
+    const ran = await engine.createWorkflow(fine);
+    expect((await engine.startWorkflow(ran.workflowId, fine)).status).toBe('completed');
+
+    // Refused by policy: high risk, no approval on record (the stored plan claims none is needed).
+    const risky = store();
+    risky.steps[0]!.riskLevel = 'high';
+    risky.checksum = computePlanChecksum(risky);
+    execute('UPDATE plans SET steps = ?, checksum = ? WHERE plan_id = ?', [JSON.stringify(risky.steps), risky.checksum, risky.planId]);
+    const held = await engine.createWorkflow(risky);
+    expect((await engine.startWorkflow(held.workflowId, risky)).status).toBe('failed');
+
+    const rows = (workflowId: string) => queryAll<{ event_type: string; success: number; error_code: string | null; policy_decision: string | null }>(
+      "SELECT event_type, success, error_code, policy_decision FROM audit_events WHERE workflow_id = ? AND event_type LIKE 'step_%' ORDER BY timestamp", [workflowId]);
+    expect(rows(ran.workflowId)).toEqual([{ event_type: 'step_completed', success: 1, error_code: null, policy_decision: 'aegis.step/step-allow-stub/ALLOW' }]);
+    expect(rows(held.workflowId)).toEqual([{ event_type: 'step_failed', success: 0, error_code: 'approval_required', policy_decision: 'aegis.step/step-approval-stub/AWAIT_APPROVAL' }]);
+
+    // The decision is part of what was signed: the stored event verifies, and not with the decision changed.
+    const [event] = await getAuditLedger().query({ workflowId: held.workflowId, eventType: EventType.STEP_FAILED });
+    expect(event!.policyDecision).toBe('aegis.step/step-approval-stub/AWAIT_APPROVAL');
+    const { signature, ...signed } = event!;
+    expect(verifyObjectSignature(signed, signature)).toBe(true);
+    expect(verifyObjectSignature({ ...signed, policyDecision: 'aegis.step/step-allow-stub/ALLOW' }, signature)).toBe(false);
+    expect((await getAuditLedger().verifyChain()).valid).toBe(true);
   });
 });
 
