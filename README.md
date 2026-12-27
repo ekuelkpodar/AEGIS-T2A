@@ -949,6 +949,20 @@ to start with HS256. EdDSA tokens are not supported yet: the JWT library in use
 `npm run cli -- token issue --sub you --role operator` and paste it into
 Settings → Advanced → API Access Token in the dashboard.
 
+**Sign-in through an OpenID Connect provider.** Set `OIDC_ISSUER_URL` and
+`JWT_AUDIENCE` and AEGIS verifies RS256 or ES256 tokens against the keys the
+provider publishes, chosen by the token's key id, so the provider can rotate
+keys without a restart. It checks issuer, audience and expiry, reads only the
+provider's public discovery document and key set (through the host
+allowlist), and never holds a signing key. `OIDC_ROLES_CLAIM` and
+`OIDC_SUBJECT_CLAIM` say where your provider puts roles and the principal id.
+For an air-gapped installation, `OIDC_JWKS_FILE` names a copy of the key set
+and nothing is fetched. To try it without a provider:
+`npm run cli -- token local-issuer --sub you --role operator` runs a local
+test issuer and prints a token and the two settings to start AEGIS with.
+This has been tested against that local issuer only, not against a real
+provider.
+
 ### Core Endpoints
 
 | Method | Endpoint | Description |
