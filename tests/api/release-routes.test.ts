@@ -13,7 +13,12 @@ import { join } from 'node:path';
 import { createServer } from '../../src/api/server.js';
 import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from '../../src/api/auth.js';
 import { resetConfig } from '../../src/core/config.js';
-import { closeDatabase, runMigrations } from '../../src/core/database.js';
+import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
+import { generateIntentId, generatePlanId } from '../../src/core/ids.js';
+import type { PlanManifest } from '../../src/core/types.js';
+import { getWorkflowEngine } from '../../src/workflow/index.js';
+import { getAuditLedger } from '../../src/audit/index.js';
+import { ActorType, EventType } from '../../src/core/types.js';
 import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
 import { resetReleaseService } from '../../src/release/runtime.js';
 import { ARTIFACTS, startFixture, type RunningFixture } from '../helpers/release-fixture.js';
@@ -196,12 +201,107 @@ describe('governed release API, enabled', () => {
     expect((await call('mallory', roles, 'GET', '/approvals/inbox')).json).toEqual({ reviewable: [], ownRequests: [] });
   });
 
+  it('records of processing are kept per tenant, and the tenant is the caller\'s, not a field', async () => {
+    const ropa = (extra: Record<string, unknown> = {}) => ({
+      systemName: 'Billing', purpose: 'Invoicing', dataCategories: ['contact'], dataSubjects: ['customers'], recipients: ['finance'], ...extra,
+    });
+    const mine = await call('alice', ['admin'], 'POST', '/compliance/ropa', ropa());
+    expect([mine.status, mine.json.record.tenantId]).toEqual([201, 'tenant-a']);
+    const named = await call('alice', ['admin'], 'POST', '/compliance/ropa', ropa({ tenantId: 'tenant-a' }));
+    expect(named.status).toBe(201);
+    const forged = await call('alice', ['admin'], 'POST', '/compliance/ropa', ropa({ tenantId: 'tenant-b' }));
+    expect([forged.status, forged.json.code]).toEqual([403, 'tenant_mismatch']);
+    const theirs = await call('mallory', ['admin'], 'POST', '/compliance/ropa', ropa({ systemName: 'Mallory CRM' }));
+    expect(theirs.json.record.tenantId).toBe('tenant-b');
+
+    const ids = (r: { json: { records: { ropaId: string }[] } }) => r.json.records.map((x) => x.ropaId).sort();
+    expect(ids(await call('bob', ['assessor'], 'GET', '/compliance/ropa'))).toEqual([mine.json.record.ropaId, named.json.record.ropaId].sort());
+    expect(ids(await call('mallory', ['assessor'], 'GET', '/compliance/ropa'))).toEqual([theirs.json.record.ropaId]);
+    expect((await call('mallory', ['assessor'], 'GET', '/compliance/ropa?tenantId=tenant-a')).status).toBe(403);
+
+    const other = await call('mallory', ['assessor'], 'GET', `/compliance/ropa/${mine.json.record.ropaId}`);
+    const missing = await call('mallory', ['assessor'], 'GET', '/compliance/ropa/no-such-record');
+    expect([other.status, other.json.error]).toEqual([missing.status, missing.json.error]);
+    expect(other.status).toBe(404);
+    expect((await call('bob', ['assessor'], 'GET', `/compliance/ropa/${mine.json.record.ropaId}`)).status).toBe(200);
+
+    // Once the registry is in use, a caller it does not know gets nothing.
+    for (const [method, path, body] of [['GET', '/compliance/ropa', undefined], ['GET', `/compliance/ropa/${mine.json.record.ropaId}`, undefined], ['POST', '/compliance/ropa', ropa({ tenantId: 'tenant-a' })]] as const) {
+      const res = await call('carol-not-registered', ['admin'], method, path, body);
+      expect([res.status, res.json.code], `${method} ${path}`).toEqual([403, 'unknown_principal']);
+    }
+  });
+
+  it('intents, plans, simulations and workflows are visible only to the tenant of the user who made the intent', async () => {
+    const now = new Date().toISOString();
+    const intentId = generateIntentId();
+    const plan: PlanManifest = {
+      planId: generatePlanId(), intentId, version: 1, createdAt: now, updatedAt: now, steps: [], totalEstimatedCost: 0,
+      totalEstimatedDuration: 0, riskLevel: 'high', approvalRequired: true, checksum: 'test-checksum',
+    };
+    execute(
+      `INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, confidence, created_at, updated_at)
+       VALUES (?, 'alice', 'test', ?, 'high', 'internal', '{}', 0.9, ?, ?)`,
+      [intentId, JSON.stringify({ intentId, userId: 'alice' }), now, now],
+    );
+    execute(
+      `INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at)
+       VALUES (?, ?, 1, '[]', 0, 0, 'high', 1, 'test-checksum', ?, ?)`,
+      [plan.planId, intentId, now, now],
+    );
+    const simulationId = `sim_${randomUUID()}`;
+    execute(
+      `INSERT INTO simulations (simulation_id, plan_id, status, blast_radius, risk_score, estimated_cost, anomalies, step_results, human_review_required, recommendations, created_at)
+       VALUES (?, ?, 'completed', '{}', 0.1, 0, '[]', '[]', 0, '[]', ?)`,
+      [simulationId, plan.planId, now],
+    );
+    const workflowId = (await getWorkflowEngine().createWorkflow(plan)).workflowId;
+    const all: Role[] = ['operator', 'approver', 'assessor'];
+    const routes: [string, string, unknown?][] = [
+      ['GET', `/intents/${intentId}`], ['POST', `/intents/${intentId}/plan`, {}],
+      ['GET', `/plans/${plan.planId}`], ['POST', `/plans/${plan.planId}/simulate`, {}], ['POST', `/plans/${plan.planId}/execute`, {}],
+      ['GET', `/simulations/${simulationId}`],
+      ['GET', `/workflows/${workflowId}`], ['POST', `/workflows/${workflowId}/approve`, { decision: 'approved' }], ['POST', `/workflows/${workflowId}/cancel`, {}],
+    ];
+    // Another tenant: 404 on every one. A caller the registry does not know: 403 on every one. Nothing changes.
+    for (const [method, path, body] of routes) {
+      expect((await call('mallory', all, method, path, body)).status, `mallory ${method} ${path}`).toBe(404);
+      const unknown = await call('carol-not-registered', ['admin'], method, path, body);
+      expect([unknown.status, unknown.json.code], `unregistered ${method} ${path}`).toEqual([403, 'unknown_principal']);
+    }
+    expect((await call('carol-not-registered', ['operator'], 'POST', '/intents', { text: 'list all S3 buckets' })).status).toBe(403);
+    // The owner's tenant still sees them, and the workflow was not touched by the refused calls.
+    for (const path of [`/intents/${intentId}`, `/plans/${plan.planId}`, `/simulations/${simulationId}`, `/workflows/${workflowId}`]) {
+      expect((await call('bob', all, 'GET', path)).status, `bob GET ${path}`).toBe(200);
+    }
+    // Audit events: each tenant's assessor sees its own tenant's, by actor or by the intent they belong to.
+    const events = async (sub: string, query = '') => (await call(sub, ['assessor'], 'GET', `/audit/events?limit=1000${query}`)).json.events as { actorId: string; intentId?: string }[];
+    const ledger = getAuditLedger();
+    await ledger.record({ eventType: EventType.INTENT_CREATED, intentId, actorId: 'alice', actorType: ActorType.USER, action: 'create_intent', inputs: {}, success: true });
+    await ledger.record({ eventType: EventType.PLAN_GENERATED, intentId, actorId: 'system', actorType: ActorType.SYSTEM, action: 'generate_plan', inputs: {}, success: true });
+    await ledger.record({ eventType: EventType.INTENT_CREATED, actorId: 'mallory', actorType: ActorType.USER, action: 'create_intent', inputs: {}, success: true });
+    await ledger.record({ eventType: EventType.PLAN_GENERATED, actorId: 'system', actorType: ActorType.SYSTEM, action: 'housekeeping', inputs: {}, success: true });
+    const mine = await events('bob');
+    const theirs = await events('mallory');
+    expect(mine).toHaveLength(2); // alice's event and the system event on her intent
+    expect(theirs).toHaveLength(1); // the system event tied to nobody is in neither list
+    expect(mine.every((e) => ['alice', 'bob'].includes(e.actorId) || e.intentId === intentId)).toBe(true);
+    expect(theirs.every((e) => e.actorId === 'mallory')).toBe(true); // nothing of tenant-a
+    expect(theirs.some((e) => e.intentId === intentId)).toBe(false);
+    expect(await events('mallory', `&intentId=${intentId}`)).toEqual([]);
+    expect((await call('carol-not-registered', ['assessor'], 'GET', '/audit/events')).status).toBe(403);
+
+    const workflow = (await call('bob', all, 'GET', `/workflows/${workflowId}`)).json.workflow;
+    expect(workflow.status).not.toBe('cancelled');
+    expect((await call('alice', ['operator'], 'POST', `/workflows/${workflowId}/cancel`, {})).status).toBe(200);
+  });
+
   it('the legacy plan-execute route refuses a governed plan, approved or not', async () => {
     const op = (await call('alice', ['operator'], 'POST', '/operations/releases', release())).json.operation;
     const before = await call('alice', ['operator'], 'POST', `/plans/${op.planId}/execute`, {});
     expect([before.status, before.json.code]).toEqual([409, 'governed_plan']);
     await call('bob', ['approver'], 'POST', `/operations/${op.operationId}/decision`, { decision: 'approved', planDigest: op.planDigest });
-    const after = await call('admin-user', ['admin'], 'POST', `/plans/${op.planId}/execute`, {});
+    const after = await call('bob', ['admin'], 'POST', `/plans/${op.planId}/execute`, {});
     expect([after.status, after.json.code]).toEqual([409, 'governed_plan']);
     expect(running.fixture.stats().writeRequests).toBe(0);
   });

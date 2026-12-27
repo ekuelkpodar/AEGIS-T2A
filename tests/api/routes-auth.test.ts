@@ -343,3 +343,22 @@ describe('POST /intents when the model fails (F16)', () => {
     }
   });
 });
+
+describe('records of processing in a single-tenant installation (no registry)', () => {
+  it('works as before: the request names the tenant, and lists can be filtered by it', async () => {
+    const admin = token('ada', ['admin']);
+    const body = (tenantId?: string) => ({
+      ...(tenantId ? { tenantId } : {}), systemName: 'Billing', purpose: 'Invoicing', dataCategories: ['contact'], dataSubjects: ['customers'], recipients: ['finance'],
+    });
+    expect((await call('POST', '/compliance/ropa', { bearer: admin, body: body() })).status).toBe(400);
+    const one = await call('POST', '/compliance/ropa', { bearer: admin, body: body('acme') });
+    const two = await call('POST', '/compliance/ropa', { bearer: admin, body: body('globex') });
+    expect([one.status, one.json.record.tenantId, two.json.record.tenantId]).toEqual([201, 'acme', 'globex']);
+    const assessor = token('ivy', ['assessor']);
+    const all = await call('GET', '/compliance/ropa', { bearer: assessor });
+    expect(all.json.records.map((r: { tenantId: string }) => r.tenantId).sort()).toEqual(['acme', 'globex']);
+    const filtered = await call('GET', '/compliance/ropa?tenantId=acme', { bearer: assessor });
+    expect(filtered.json.records.map((r: { ropaId: string }) => r.ropaId)).toEqual([one.json.record.ropaId]);
+    expect((await call('GET', `/compliance/ropa/${two.json.record.ropaId}`, { bearer: assessor })).status).toBe(200);
+  });
+});

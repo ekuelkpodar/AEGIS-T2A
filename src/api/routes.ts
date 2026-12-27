@@ -39,6 +39,7 @@ import {
   safeProjectPath,
 } from './builder-safety.js';
 import { authenticate, principalOf, requireRole, type AuthSettings } from './auth.js';
+import { callerTenant, scopedTenant, visibleTo } from './tenancy.js';
 import { createReleaseRouter } from './release-routes.js';
 import { isGovernedPlan } from '../release/store.js';
 import { guardedFetch, isOffline } from '../core/offline.js';
@@ -90,7 +91,8 @@ const IntegrationSearchSchema = z.object({
 });
 
 const RopaRequestSchema = z.object({
-  tenantId: z.string().min(1),
+  // Optional for a registered caller: the record goes to the caller's own tenant, and naming another is refused.
+  tenantId: z.string().min(1).optional(),
   systemName: z.string().min(1),
   purpose: z.string().min(1),
   dataCategories: z.array(z.string()).min(1),
@@ -160,6 +162,7 @@ export function createRouter(auth: AuthSettings): Router {
     try {
       const body = IntentRequestSchema.parse(req.body);
       const userId = principalOf(res).sub;
+      callerTenant(principalOf(res)); // once the registry is in use, only its users may create intents
 
       const gateway = getGateway();
       const result = await gateway.processRequest({
@@ -211,7 +214,7 @@ export function createRouter(auth: AuthSettings): Router {
       const gateway = getGateway();
       const intent = await gateway.getIntent(req.params['intentId']!);
 
-      if (!intent) {
+      if (!intent || !visibleTo(principalOf(res), { intentId: intent.intentId })) {
         res.status(404).json({ error: 'Intent not found' });
         return;
       }
@@ -231,7 +234,7 @@ export function createRouter(auth: AuthSettings): Router {
       const gateway = getGateway();
       const intent = await gateway.getIntent(req.params['intentId']!);
 
-      if (!intent) {
+      if (!intent || !visibleTo(principalOf(res), { intentId: intent.intentId })) {
         res.status(404).json({ error: 'Intent not found' });
         return;
       }
@@ -272,7 +275,7 @@ export function createRouter(auth: AuthSettings): Router {
       const planner = getPlanner();
       const plan = await planner.getPlan(req.params['planId']!);
 
-      if (!plan) {
+      if (!plan || !visibleTo(principalOf(res), { intentId: plan.intentId, planId: plan.planId })) {
         res.status(404).json({ error: 'Plan not found' });
         return;
       }
@@ -292,7 +295,7 @@ export function createRouter(auth: AuthSettings): Router {
       const planner = getPlanner();
       const plan = await planner.getPlan(req.params['planId']!);
 
-      if (!plan) {
+      if (!plan || !visibleTo(principalOf(res), { intentId: plan.intentId, planId: plan.planId })) {
         res.status(404).json({ error: 'Plan not found' });
         return;
       }
@@ -324,7 +327,7 @@ export function createRouter(auth: AuthSettings): Router {
       const simulator = getSimulator();
       const simulation = await simulator.getSimulation(req.params['simulationId']!);
 
-      if (!simulation) {
+      if (!simulation || !visibleTo(principalOf(res), { planId: simulation.planId })) {
         res.status(404).json({ error: 'Simulation not found' });
         return;
       }
@@ -344,7 +347,7 @@ export function createRouter(auth: AuthSettings): Router {
       const planner = getPlanner();
       const plan = await planner.getPlan(req.params['planId']!);
 
-      if (!plan) {
+      if (!plan || !visibleTo(principalOf(res), { intentId: plan.intentId, planId: plan.planId })) {
         res.status(404).json({ error: 'Plan not found' });
         return;
       }
@@ -394,7 +397,7 @@ export function createRouter(auth: AuthSettings): Router {
       const workflowEngine = getWorkflowEngine();
       const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);
 
-      if (!workflow) {
+      if (!workflow || !visibleTo(principalOf(res), { intentId: workflow.intentId, planId: workflow.planId })) {
         res.status(404).json({ error: 'Workflow not found' });
         return;
       }
@@ -417,7 +420,7 @@ export function createRouter(auth: AuthSettings): Router {
       const workflowEngine = getWorkflowEngine();
       const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);
 
-      if (!workflow) {
+      if (!workflow || !visibleTo(principalOf(res), { intentId: workflow.intentId, planId: workflow.planId })) {
         res.status(404).json({ error: 'Workflow not found' });
         return;
       }
@@ -493,6 +496,12 @@ export function createRouter(auth: AuthSettings): Router {
   router.post('/workflows/:workflowId/cancel', requireRole('operator'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const workflowEngine = getWorkflowEngine();
+      const existing = await workflowEngine.getWorkflow(req.params['workflowId']!);
+      if (existing && !visibleTo(principalOf(res), { intentId: existing.intentId, planId: existing.planId })) {
+        // Another tenant's workflow gets the answer a missing one gets.
+        res.status(404).json({ error: 'Workflow not found' });
+        return;
+      }
       await workflowEngine.cancelWorkflow(req.params['workflowId']!);
 
       const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);
@@ -514,6 +523,8 @@ export function createRouter(auth: AuthSettings): Router {
         endTime: req.query['endTime'] as string,
         intentId: req.query['intentId'] as string,
         workflowId: req.query['workflowId'] as string,
+        // Once the registry is in use, an assessor sees their own tenant's events only.
+        tenantId: callerTenant(principalOf(res)) ?? undefined,
         limit: req.query['limit'] ? parseInt(req.query['limit'] as string) : 100,
         offset: req.query['offset'] ? parseInt(req.query['offset'] as string) : 0,
       });
@@ -694,7 +705,12 @@ export function createRouter(auth: AuthSettings): Router {
         res.status(400).json({ error: 'Invalid payload', details: parsed.error.issues });
         return;
       }
-      const record = createRopaRecord(parsed.data as RopaInput);
+      const tenantId = scopedTenant(principalOf(res), parsed.data.tenantId);
+      if (!tenantId) {
+        res.status(400).json({ error: 'Invalid payload', details: [{ path: ['tenantId'], message: 'Required' }] });
+        return;
+      }
+      const record = createRopaRecord({ ...parsed.data, tenantId } as RopaInput);
       res.status(201).json({ record });
     } catch (error) {
       next(error);
@@ -703,8 +719,8 @@ export function createRouter(auth: AuthSettings): Router {
 
   router.get('/compliance/ropa', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const tenantId = req.query['tenantId'] as string | undefined;
-      const records = listRopaRecords(tenantId);
+      const named = typeof req.query['tenantId'] === 'string' ? req.query['tenantId'] : undefined;
+      const records = listRopaRecords(scopedTenant(principalOf(res), named));
       res.json({ records, count: records.length });
     } catch (error) {
       next(error);
@@ -713,7 +729,10 @@ export function createRouter(auth: AuthSettings): Router {
 
   router.get('/compliance/ropa/:ropaId', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const record = getRopaRecord(req.params['ropaId']!);
+      const tenantId = callerTenant(principalOf(res));
+      const found = getRopaRecord(req.params['ropaId']!);
+      // Another tenant's record gets the same answer as one that does not exist.
+      const record = found && (tenantId === null || found.tenantId === tenantId) ? found : null;
       if (!record) {
         res.status(404).json({ error: 'RoPA record not found' });
         return;

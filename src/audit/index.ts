@@ -47,6 +47,11 @@ export interface AuditQuery {
   workflowId?: string;
   actorId?: string;
   eventType?: EventType;
+  /**
+   * Only events of this tenant: those whose actor is one of the tenant's registered principals, or that
+   * belong to an intent one of its users made. Events tied to neither (system events) match no tenant.
+   */
+  tenantId?: string | undefined;
   limit?: number;
   offset?: number;
 }
@@ -202,6 +207,12 @@ export class AuditLedger {
     if (query.eventType) {
       conditions.push('event_type = ?');
       params.push(query.eventType);
+    }
+
+    if (query.tenantId) {
+      conditions.push(`(actor_id IN (SELECT principal_id FROM governed_principals WHERE tenant_id = ?)
+        OR intent_id IN (SELECT i.intent_id FROM intents i JOIN governed_principals p ON p.principal_id = i.user_id WHERE p.tenant_id = ?))`);
+      params.push(query.tenantId, query.tenantId);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
