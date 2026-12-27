@@ -14,6 +14,7 @@ import { closeDatabase, execute, runMigrations } from '../../src/core/database.j
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
 import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
 import { authorizedStepExecutor, stepRefusal } from '../../src/executor/authorized-step.js';
+import { WORKFLOW_APPROVAL_TTL_MS, recordWorkflowApproval, usableWorkflowApproval } from '../../src/workflow/approval-records.js';
 import { WorkflowEngine } from '../../src/workflow/index.js';
 
 const dbPath = join(tmpdir(), `aegis-authorized-step-${randomUUID()}.db`);
@@ -61,9 +62,7 @@ describe('a step that is what was stored and decided', () => {
     expect(stepRefusal(plan.steps[0]!, contextOf(plan))).toBeNull();
   });
 
-  it('runs for a pending intent (the workflow engine holds its approval) and for a tenant with no registry row', async () => {
-    const pending = store({ policyStatus: 'pending' });
-    expect((await attempt(pending, pending.steps[0]!)).called).toBe(1);
+  it('runs for a tenant with no registry row', async () => {
     const older = store({ tenantId: 'tenant-from-before-the-registry' });
     expect((await attempt(older, older.steps[0]!)).called).toBe(1);
   });
@@ -133,6 +132,114 @@ describe('a step that is not', () => {
     refused(await attempt(plan, comp({ parameters: { url: 'http://127.0.0.1:9/notes/2' } })), 'plan_mismatch');
     const none = store();
     refused(await attempt(none, { ...none.steps[0]!, stepId: `${none.steps[0]!.stepId}-compensation` }), 'plan_mismatch');
+  });
+});
+
+describe('approval', () => {
+  const refusedForApproval = (r: { result: StepExecutionResult; called: number }) => {
+    expect(r.called).toBe(0);
+    expect(r.result).toMatchObject({ status: 'failed', errorCode: 'approval_required', costIncurred: 0 });
+  };
+  /** A stored workflow for the plan, as the engine writes it. */
+  async function workflowFor(plan: PlanManifest) {
+    const engine = new WorkflowEngine();
+    await engine.initialize();
+    const workflow = await engine.createWorkflow(plan);
+    return { engine, workflowId: workflow.workflowId, context: { ...contextOf(plan), workflowId: workflow.workflowId } };
+  }
+  const needing = (how: 'plan' | 'step' | 'policy'): PlanManifest => {
+    const plan = store({ policyStatus: how === 'policy' ? 'pending' : 'approved' });
+    if (how === 'plan') execute('UPDATE plans SET approval_required = 1 WHERE plan_id = ?', [plan.planId]);
+    if (how === 'step') {
+      plan.steps[0]!.approvalRequired = true;
+      plan.checksum = computePlanChecksum(plan);
+      execute('UPDATE plans SET steps = ?, checksum = ? WHERE plan_id = ?', [JSON.stringify(plan.steps), plan.checksum, plan.planId]);
+    }
+    return plan;
+  };
+
+  it('a step runs without one only when the plan, the step and the policy decision all say none is needed', async () => {
+    for (const how of ['plan', 'step', 'policy'] as const) {
+      const plan = needing(how);
+      const { context } = await workflowFor(plan);
+      refusedForApproval(await attempt(plan, plan.steps[0]!, context));
+    }
+  });
+
+  it('an approval on record for this workflow and plan lets the step run', async () => {
+    for (const how of ['plan', 'step', 'policy'] as const) {
+      const plan = needing(how);
+      const { workflowId, context } = await workflowFor(plan);
+      const approval = recordWorkflowApproval({ workflowId, planId: plan.planId, approverId: 'approver-1', rationale: 'looked at it' });
+      expect(approval).toMatchObject({ workflowId, planChecksum: plan.checksum, approverId: 'approver-1' });
+      expect(Date.parse(approval!.expiresAt) - Date.parse(approval!.createdAt)).toBe(WORKFLOW_APPROVAL_TTL_MS);
+      expect((await attempt(plan, plan.steps[0]!, context)).called, how).toBe(1);
+    }
+  });
+
+  it('does not count: the requester\'s own, another workflow\'s, an expired one, one for a plan that changed, an edited row', async () => {
+    const own = needing('plan');
+    const a = await workflowFor(own);
+    recordWorkflowApproval({ workflowId: a.workflowId, planId: own.planId, approverId: 'user-1' }); // user-1 made the intent
+    refusedForApproval(await attempt(own, own.steps[0]!, a.context));
+
+    const other = needing('plan');
+    const b1 = await workflowFor(other);
+    const b2 = await workflowFor(other);
+    recordWorkflowApproval({ workflowId: b1.workflowId, planId: other.planId, approverId: 'approver-1' });
+    refusedForApproval(await attempt(other, other.steps[0]!, b2.context));
+
+    const old = needing('plan');
+    const c = await workflowFor(old);
+    recordWorkflowApproval({ workflowId: c.workflowId, planId: old.planId, approverId: 'approver-1' }, new Date(Date.now() - WORKFLOW_APPROVAL_TTL_MS));
+    expect(usableWorkflowApproval(c.workflowId)).toBeNull();
+    refusedForApproval(await attempt(old, old.steps[0]!, c.context));
+    expect(usableWorkflowApproval(c.workflowId, new Date(Date.now() - 1000))).not.toBeNull(); // it was usable a second before it ran out
+
+    // The plan is rewritten after approval (a valid checksum for the new steps): the approval was for the old one.
+    const changed = needing('plan');
+    const d = await workflowFor(changed);
+    recordWorkflowApproval({ workflowId: d.workflowId, planId: changed.planId, approverId: 'approver-1' });
+    const rewritten: PlanManifest = { ...changed, steps: [{ ...changed.steps[0]!, parameters: { url: 'http://127.0.0.1:9/admin' } }] };
+    rewritten.checksum = computePlanChecksum(rewritten);
+    execute('UPDATE plans SET steps = ?, checksum = ? WHERE plan_id = ?', [JSON.stringify(rewritten.steps), rewritten.checksum, changed.planId]);
+    refusedForApproval(await attempt(rewritten, rewritten.steps[0]!, d.context));
+
+    // Someone edits the approval row to name another approver or a later expiry: the signature no longer matches.
+    const edited = needing('plan');
+    const e = await workflowFor(edited);
+    recordWorkflowApproval({ workflowId: e.workflowId, planId: edited.planId, approverId: 'user-1' });
+    execute("UPDATE approvals SET approver_id = 'approver-1' WHERE workflow_id = ?", [e.workflowId]);
+    refusedForApproval(await attempt(edited, edited.steps[0]!, e.context));
+    const stretched = needing('plan');
+    const f = await workflowFor(stretched);
+    recordWorkflowApproval({ workflowId: f.workflowId, planId: stretched.planId, approverId: 'approver-1' }, new Date(Date.now() - WORKFLOW_APPROVAL_TTL_MS));
+    execute("UPDATE approvals SET expires_at = '2099-01-01T00:00:00.000Z' WHERE workflow_id = ?", [f.workflowId]);
+    refusedForApproval(await attempt(stretched, stretched.steps[0]!, f.context));
+  });
+
+  it('in the engine: a step that needs approval waits, runs once approved, and skipApproval no longer skips it', async () => {
+    const plan = needing('step');
+    const { engine, workflowId } = await workflowFor(plan);
+    const handler = vi.fn(async (s: PlanStep) => ok(s));
+    engine.setStepExecutor(authorizedStepExecutor(handler));
+    expect((await engine.startWorkflow(workflowId, plan, { skipApproval: true })).status).toBe('awaiting_approval');
+    expect(handler).not.toHaveBeenCalled();
+
+    await engine.approveWorkflow(workflowId, 'approver-1');
+    recordWorkflowApproval({ workflowId, planId: plan.planId, approverId: 'approver-1' });
+    const done = await engine.startWorkflow(workflowId, plan);
+    expect(done.status).toBe('completed'); // it used to pause again at the same step
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('undoing a step that ran is not held back by a missing approval', async () => {
+    const plan = store({ compensation: true });
+    execute('UPDATE plans SET approval_required = 1 WHERE plan_id = ?', [plan.planId]);
+    const { context } = await workflowFor(plan);
+    const undo = plan.steps[0]!.compensationAction!;
+    const comp: PlanStep = { ...plan.steps[0]!, stepId: `${plan.steps[0]!.stepId}-compensation`, action: undo.action, toolAdapter: undo.toolAdapter, parameters: { ...undo.parameters } };
+    expect((await attempt(plan, comp, context)).called).toBe(1);
   });
 });
 

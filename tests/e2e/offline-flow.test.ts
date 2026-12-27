@@ -7,9 +7,10 @@
  * reported; the test requires none. Needs an `opa` binary (AEGIS_OPA_BIN or
  * PATH), like the PDP integration test.
  *
- * The intent is a low-risk read, so no approval is needed: on the local
- * workflow engine an approved workflow re-pauses at its first approval step
- * and never runs (recorded in PLAN.md, outside F12). The container run with
+ * The intent is a low-risk read, so no approval is needed. (When this was
+ * written an approved workflow paused again at its first approval step and
+ * never ran; since Enterprise M3 a recorded approval covers its steps, tested
+ * in tests/executor/authorized-step.test.ts.) The container run with
  * --network none, and evidence export, come with WS5 G3 (images) and
  * WS1 (evidence engine).
  */

@@ -11,13 +11,14 @@
  *  - a compensation step undoes a step of that plan, with the action and
  *    adapter the plan gave for it;
  *  - the policy decision on the plan's intent was not a denial;
- *  - the tenant the plan belongs to, if any, is active.
+ *  - the tenant the plan belongs to, if any, is active;
+ *  - where the plan, the step or the policy decision calls for approval, one
+ *    is on record for this workflow and this plan (see approval-records.ts).
  *
  * A refusal is a failed step with a stable code. Nothing is run.
  *
- * Not checked here yet: a policy decision per step, and the approval a
- * pending intent needs (the workflow engine holds that). The governed
- * release path has its own, stricter checks and does not use this.
+ * Not checked here yet: a policy decision per step. The governed release
+ * path has its own, stricter checks and does not use this.
  */
 import { canonicalJson, computePlanChecksum } from '../core/crypto.js';
 import { queryOne } from '../core/database.js';
@@ -25,6 +26,7 @@ import { componentLogger } from '../core/logger.js';
 import type { PlanStep, StepErrorCode, StepExecutionResult } from '../core/types.js';
 import type { ExecutionContext } from '../workflow/index.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
+import { usableWorkflowApproval } from '../workflow/approval-records.js';
 import { getExecutor } from './index.js';
 
 const logger = componentLogger('authorized-step');
@@ -35,8 +37,8 @@ const COMPENSATION_SUFFIX = '-compensation';
 
 /** Why this step may not run, or null when it may. Reads stored state only. */
 export function stepRefusal(step: PlanStep, context: ExecutionContext): { code: StepErrorCode; detail: string } | null {
-  const plan = queryOne<{ plan_id: string; intent_id: string; version: number; steps: string; checksum: string; tenant_id: string | null }>(
-    'SELECT plan_id, intent_id, version, steps, checksum, tenant_id FROM plans WHERE plan_id = ?', [context.planId]);
+  const plan = queryOne<{ plan_id: string; intent_id: string; version: number; steps: string; checksum: string; tenant_id: string | null; approval_required: number }>(
+    'SELECT plan_id, intent_id, version, steps, checksum, tenant_id, approval_required FROM plans WHERE plan_id = ?', [context.planId]);
   if (!plan) return { code: 'plan_mismatch', detail: 'no stored plan for this workflow' };
 
   let stored: PlanStep[];
@@ -46,6 +48,7 @@ export function stepRefusal(step: PlanStep, context: ExecutionContext): { code: 
   }
   if (plan.intent_id !== context.intentId) return { code: 'plan_mismatch', detail: 'the workflow names a different intent than the plan' };
 
+  let stepNeedsApproval = false;
   if (step.stepId.endsWith(COMPENSATION_SUFFIX)) {
     const original = stored.find((s) => s.stepId === step.stepId.slice(0, -COMPENSATION_SUFFIX.length));
     const undo = original?.compensationAction;
@@ -62,6 +65,7 @@ export function stepRefusal(step: PlanStep, context: ExecutionContext): { code: 
     const same = (a: PlanStep, b: PlanStep) =>
       a.action === b.action && a.toolAdapter === b.toolAdapter && canonicalJson(a.parameters ?? {}) === canonicalJson(b.parameters ?? {});
     if (!same(planned, step)) return { code: 'plan_mismatch', detail: 'this step differs from the stored plan (action, adapter or parameters)' };
+    stepNeedsApproval = planned.approvalRequired === true;
   }
 
   const intent = queryOne<{ policy_status: string; tenant_id: string | null }>(
@@ -74,6 +78,16 @@ export function stepRefusal(step: PlanStep, context: ExecutionContext): { code: 
     // A tenant with no row predates the registry and is treated as active, as the registry does.
     const tenant = queryOne<{ status: string }>('SELECT status FROM tenants WHERE tenant_id = ?', [tenantId]);
     if (tenant && tenant.status !== 'active') return { code: 'tenant_not_active', detail: 'the tenant this plan belongs to is not active' };
+  }
+
+  // Approval: needed when the plan, this step or the policy decision on the intent says so. It must be
+  // on record for this workflow and this plan, unexpired, from someone other than the requester.
+  // Undoing a step that already ran is not held back by it.
+  const isCompensation = step.stepId.endsWith(COMPENSATION_SUFFIX);
+  if (!isCompensation && (plan.approval_required === 1 || stepNeedsApproval || intent.policy_status === 'pending')) {
+    if (!usableWorkflowApproval(context.workflowId)) {
+      return { code: 'approval_required', detail: 'this step needs an approval that is on record for this workflow and plan, unexpired, from someone other than the requester' };
+    }
   }
   return null;
 }

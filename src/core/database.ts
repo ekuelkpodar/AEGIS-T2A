@@ -867,6 +867,16 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       CREATE INDEX IF NOT EXISTS idx_workflows_tenant ON workflows(tenant_id);
     `,
   },
+  {
+    // Rollback: the column can stay (version 18 code ignores it) or be dropped with
+    // ALTER TABLE approvals DROP COLUMN plan_checksum; then delete schema_version row 19.
+    version: 19,
+    name: 'plan_checksum_on_approvals',
+    sql: `
+      -- What a workflow approval was given for: the checksum of the plan as it stood.
+      ALTER TABLE approvals ADD COLUMN plan_checksum TEXT;
+    `,
+  },
 ];
 
 /**

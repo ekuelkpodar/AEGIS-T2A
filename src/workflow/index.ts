@@ -16,6 +16,7 @@ import {
 import { getAuditLedger } from '../audit/index.js';
 import { generateWorkflowId, generateId } from '../core/ids.js';
 import { componentLogger, logWorkflow, logStep } from '../core/logger.js';
+import { usableWorkflowApproval } from './approval-records.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
 import { getConfig } from '../core/config.js';
 import { TemporalWorkflowEngine } from './temporal/engine.js';
@@ -233,7 +234,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       }
 
       // Check if step needs approval
-      if (step.approvalRequired && !options.skipApproval) {
+      // A step that needs approval waits, unless an approval for this workflow and plan is on record.
+      if (step.approvalRequired && !usableWorkflowApproval(workflow.workflowId)) {
         workflow.status = 'awaiting_approval';
         workflow.currentStepId = step.stepId;
         workflow.updatedAt = new Date().toISOString();

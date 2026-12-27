@@ -304,6 +304,21 @@ describe('approval separation of duties', () => {
       [workflowId]
     );
     expect(rows).toContainEqual({ actor_id: 'bob', action: 'approve_workflow' });
+    // The approval is on record: who, for which plan, until when (Enterprise M3).
+    const approvals = queryAll<{ approver_id: string; decision: string; plan_checksum: string; created_at: string; expires_at: string; signature: string }>(
+      'SELECT approver_id, decision, plan_checksum, created_at, expires_at, signature FROM approvals WHERE workflow_id = ?', [workflowId]);
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toMatchObject({ approver_id: 'bob', decision: 'approved', plan_checksum: 'test-checksum' });
+    expect(Date.parse(approvals[0]!.expires_at) - Date.parse(approvals[0]!.created_at)).toBe(24 * 60 * 60 * 1000);
+    expect(approvals[0]!.signature).toMatch(/^v\d+:/);
+  });
+
+  it('records nothing when an approval is refused or the request is rejected', async () => {
+    const own = await seedWorkflow('alice');
+    await call('POST', `/workflows/${own}/approve`, { bearer: token('alice', ['approver']), body: { decision: 'approved' } });
+    const rejected = await seedWorkflow('alice');
+    await call('POST', `/workflows/${rejected}/approve`, { bearer: token('bob', ['approver']), body: { decision: 'rejected', rationale: 'no' } });
+    expect(queryAll('SELECT approval_id FROM approvals WHERE workflow_id IN (?, ?)', [own, rejected])).toEqual([]);
   });
 
   it('lets requesters reject their own request', async () => {

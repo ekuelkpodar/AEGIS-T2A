@@ -14,6 +14,7 @@ import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
 import { getExecutor } from '../executor/index.js';
 import { authorizedStepExecutor } from '../executor/authorized-step.js';
+import { recordWorkflowApproval } from '../workflow/approval-records.js';
 import { getIntegrationCatalog } from '../integrations/index.js';
 import { getCatalog } from '../compliance/catalog.js';
 import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/catalog-api.js';
@@ -382,7 +383,7 @@ export function createRouter(auth: AuthSettings): Router {
       if (!workflow.approvalRequired) {
         const executor = getExecutor();
         workflowEngine.setStepExecutor(authorizedStepExecutor((step, ctx) => executor.executeStep(step, ctx)));
-        await workflowEngine.startWorkflow(workflow.workflowId, plan, { skipApproval: true });
+        await workflowEngine.startWorkflow(workflow.workflowId, plan);
       }
 
       const updated = await workflowEngine.getWorkflow(workflow.workflowId);
@@ -453,6 +454,8 @@ export function createRouter(auth: AuthSettings): Router {
 
       if (body.decision === 'approved') {
         await workflowEngine.approveWorkflow(workflow.workflowId, approverId);
+        // On record, bound to the plan as it stands and to an expiry; steps check it before they run.
+        recordWorkflowApproval({ workflowId: workflow.workflowId, planId: workflow.planId, approverId, rationale: body.rationale });
 
         await auditLedger.record({
           eventType: EventType.APPROVAL_GRANTED,

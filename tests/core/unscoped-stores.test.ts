@@ -94,6 +94,7 @@ describe('tables reached only by id', () => {
         if (reads > 0) readers.push(`${rel}: ${table} x${reads}`);
       }
     }
-    expect(readers.sort()).toEqual(['secrets/index.ts: ephemeral_credentials x6', 'simulation/index.ts: simulations x1']);
+    // approval-records.ts reads the approvals of one workflow, by its id.
+    expect(readers.sort()).toEqual(['secrets/index.ts: ephemeral_credentials x6', 'simulation/index.ts: simulations x1', 'workflow/approval-records.ts: approvals x1']);
   });
 });
