@@ -310,6 +310,9 @@ describe('approval separation of duties', () => {
     expect(approvals).toHaveLength(1);
     expect(approvals[0]).toMatchObject({ approver_id: 'bob', decision: 'approved', plan_checksum: 'test-checksum' });
     expect(Date.parse(approvals[0]!.expires_at) - Date.parse(approvals[0]!.created_at)).toBe(24 * 60 * 60 * 1000);
+    // The answer says what was recorded: which plan the approval covers and when it stops counting.
+    const body = res.json as { approval?: { approvalId: string; approverId: string; planChecksum: string; expiresAt: string } };
+    expect(body.approval).toEqual({ approvalId: expect.stringMatching(/^apr_/), approverId: 'bob', planChecksum: 'test-checksum', expiresAt: approvals[0]!.expires_at });
     expect(approvals[0]!.signature).toMatch(/^v\d+:/);
   });
 
@@ -317,7 +320,8 @@ describe('approval separation of duties', () => {
     const own = await seedWorkflow('alice');
     await call('POST', `/workflows/${own}/approve`, { bearer: token('alice', ['approver']), body: { decision: 'approved' } });
     const rejected = await seedWorkflow('alice');
-    await call('POST', `/workflows/${rejected}/approve`, { bearer: token('bob', ['approver']), body: { decision: 'rejected', rationale: 'no' } });
+    const no = await call('POST', `/workflows/${rejected}/approve`, { bearer: token('bob', ['approver']), body: { decision: 'rejected', rationale: 'no' } });
+    expect('approval' in no.json).toBe(false);
     expect(queryAll('SELECT approval_id FROM approvals WHERE workflow_id IN (?, ?)', [own, rejected])).toEqual([]);
   });
 

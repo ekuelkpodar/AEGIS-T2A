@@ -452,10 +452,11 @@ export function createRouter(auth: AuthSettings): Router {
         }
       }
 
+      let recorded: ReturnType<typeof recordWorkflowApproval> = null;
       if (body.decision === 'approved') {
         await workflowEngine.approveWorkflow(workflow.workflowId, approverId);
         // On record, bound to the plan as it stands and to an expiry; steps check it before they run.
-        recordWorkflowApproval({ workflowId: workflow.workflowId, planId: workflow.planId, approverId, rationale: body.rationale });
+        recorded = recordWorkflowApproval({ workflowId: workflow.workflowId, planId: workflow.planId, approverId, rationale: body.rationale });
 
         await auditLedger.record({
           eventType: EventType.APPROVAL_GRANTED,
@@ -463,7 +464,11 @@ export function createRouter(auth: AuthSettings): Router {
           actorId: approverId,
           actorType: ActorType.USER,
           action: 'approve_workflow',
-          inputs: { decision: body.decision, rationale: body.rationale },
+          // What was approved and until when is part of what the event's hash covers.
+          inputs: {
+            decision: body.decision, rationale: body.rationale,
+            ...(recorded ? { approvalId: recorded.approvalId, planChecksum: recorded.planChecksum, expiresAt: recorded.expiresAt } : {}),
+          },
           success: true,
         });
 
@@ -491,7 +496,11 @@ export function createRouter(auth: AuthSettings): Router {
       }
 
       const updated = await workflowEngine.getWorkflow(workflow.workflowId);
-      res.json({ workflow: updated });
+      // The approval as recorded: which plan it covers and when it stops counting.
+      res.json({
+        workflow: updated,
+        ...(recorded ? { approval: { approvalId: recorded.approvalId, approverId: recorded.approverId, planChecksum: recorded.planChecksum, expiresAt: recorded.expiresAt } } : {}),
+      });
     } catch (error) {
       next(error);
     }
