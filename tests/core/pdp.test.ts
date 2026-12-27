@@ -66,6 +66,19 @@ describe('valid decisions', () => {
     expect(decision.result?.['approval_config']).toEqual({ min_approvals: 1 });
   });
 
+  it('reads REQUIRE_APPROVAL as AWAIT_APPROVAL, and passes on a policy revision when the policy names one', async () => {
+    opa.setHandler((_req, res) => respondResult(res, { ...valid, decision: 'REQUIRE_APPROVAL', policy_revision: '2026-12-27.1' }));
+    const decision = await pdp.decide('aegis.step.decision', {});
+    expect(decision.outcome).toBe('AWAIT_APPROVAL');
+    expect(decision.policyRevision).toBe('2026-12-27.1');
+    expect(decision.failure).toBeUndefined();
+
+    opa.setHandler((_req, res) => respondResult(res, { ...valid, policy_revision: 7 }));
+    expect((await pdp.decide('aegis.step.decision', {})).policyRevision).toBeUndefined(); // not a string: left out, not guessed
+    opa.setHandler((_req, res) => respondResult(res, valid));
+    expect('policyRevision' in (await pdp.decide('aegis.step.decision', {}))).toBe(false);
+  });
+
   it('returns DENY decisions from policy as decided, not as failures', async () => {
     opa.setHandler((_req, res) => respondResult(res, { ...valid, decision: 'DENY', rule_id: 'default-deny' }));
     const decision = await pdp.decide('aegis.gateway.decision', {});
@@ -123,6 +136,7 @@ describe('fail closed', () => {
     ['null', null],
     ['an unknown decision', { ...valid, decision: 'MAYBE' }],
     ['a lower-case decision', { ...valid, decision: 'allow' }],
+    ['a lower-case approval spelling', { ...valid, decision: 'require_approval' }],
     ['no policy_id', { decision: 'ALLOW', reason: 'r', rule_id: 'x' }],
     ['no rule_id', { decision: 'ALLOW', reason: 'r', policy_id: 'p' }],
     ['an empty rule_id', { ...valid, rule_id: '' }],

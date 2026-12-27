@@ -82,7 +82,8 @@ export class PdpError extends Error {
 
 const DecisionResultSchema = z
   .object({
-    decision: z.enum(['ALLOW', 'AWAIT_APPROVAL', 'DENY']),
+    // REQUIRE_APPROVAL is accepted as another spelling of AWAIT_APPROVAL and reported as AWAIT_APPROVAL.
+    decision: z.enum(['ALLOW', 'AWAIT_APPROVAL', 'REQUIRE_APPROVAL', 'DENY']),
     reason: z.string(),
     policy_id: z.string().min(1),
     rule_id: z.string().min(1),
@@ -168,7 +169,7 @@ export class OpaPdp implements PolicyDecisionPoint {
 
     const result = parsed.data;
     return {
-      outcome: result.decision,
+      outcome: result.decision === 'REQUIRE_APPROVAL' ? 'AWAIT_APPROVAL' : result.decision,
       reason: result.reason,
       policyId: result.policy_id,
       ...(typeof (result as Record<string, unknown>)['policy_revision'] === 'string'
