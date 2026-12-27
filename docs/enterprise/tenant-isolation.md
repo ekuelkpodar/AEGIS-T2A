@@ -43,8 +43,8 @@ route (`src/api/tenancy.ts`).
 
 ## Reached only by id, through a scoped record
 
-`simulations`, `step_executions`, `ephemeral_credentials`, and the unused
-`approvals` and `idempotency_keys` tables have no tenant column. Each row
+`simulations`, `step_executions`, `ephemeral_credentials`, `approvals`
+(workflow approvals, read by workflow id) and the unused `idempotency_keys` table have no tenant column. Each row
 hangs off one plan or workflow, which carries its tenant and is checked at
 the API. They are safe only while nothing lists them: every query on them is
 by the id of one row or one workflow, apart from an expiry clean-up and four
