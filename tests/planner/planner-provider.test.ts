@@ -106,6 +106,22 @@ describe('which adapters act', () => {
   });
 });
 
+describe('parameters an operation does not take', () => {
+  it('are named in the plan\'s warnings', async () => {
+    setActiveProvider({
+      name: 'stub',
+      complete: async () => ({ model: 'stub', content: JSON.stringify([{
+        action: 'fetch_report', description: 'Fetch a report', toolAdapter: 'http:request', parameters: { url: 'https://example.com/report', query: { year: 2026 } },
+        hasSideEffects: false, estimatedCost: 0, estimatedDurationSeconds: 5, riskLevel: 'low', dependencies: [],
+      }]) }),
+      testConnection: async () => true,
+    });
+    const result = await new PlannerAgent().generatePlan(makeIntent());
+    expect(result.error).toBeUndefined();
+    expect(result.warnings).toContain('Step 1 (fetch_report): the step will fail with invalid_parameters (http.read: unrecognized parameter(s): query)');
+  });
+});
+
 describe('planner provider', () => {
   it('generates steps through the active provider with the routed model', async () => {
     process.env['LLM_MODEL'] = 'plan-model';

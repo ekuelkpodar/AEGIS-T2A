@@ -12,6 +12,7 @@ import {
 } from '../core/types.js';
 import { componentLogger, logStep } from '../core/logger.js';
 import type { ExecutionContext } from '../workflow/index.js';
+import { parameterProblem } from './manifests.js';
 import { enforceSandboxGuardrails } from './sandbox-guard.js';
 import { egressFetch } from './egress.js';
 import { applyInputDlp } from './input-dlp.js';
@@ -56,7 +57,7 @@ export interface ExecutorOptions {
 
 /** A step that could not be run at all: no handler, or only a stand-in that does nothing. */
 export class StepUnavailableError extends Error {
-  constructor(readonly code: StepUnavailableCode, message: string) {
+  constructor(readonly code: StepUnavailableCode | 'invalid_parameters', message: string) {
     super(`${code}: ${message}`);
     this.name = 'StepUnavailableError';
   }
@@ -130,6 +131,15 @@ export class Executor {
   private toolHandlers = new Map<string, ToolHandler>();
   /** Built-in handlers that do nothing and return a canned result. */
   private standIns = new Set<string>();
+  /** Adapters whose built-in handler the installation replaced with its own. */
+  private replaced = new Set<string>();
+  private builtInsRegistered = false;
+
+  /** Whether the handler this adapter resolves to is still the built-in one (so its manifest applies). */
+  private isBuiltIn(adapterType: string): boolean {
+    const key = this.toolHandlers.has(adapterType) ? adapterType : (adapterType.split(':')[0] ?? adapterType);
+    return !this.replaced.has(key);
+  }
   private options: ExecutorOptions;
 
   constructor(options: ExecutorOptions = {}) {
@@ -159,6 +169,7 @@ export class Executor {
    */
   registerHandler(adapterType: string, handler: ToolHandler): void {
     this.toolHandlers.set(adapterType, handler);
+    if (this.builtInsRegistered) this.replaced.add(adapterType); // its parameters are the installation's business
     this.standIns.delete(adapterType); // a handler registered by the installation replaces the stand-in
     logger.info({ adapterType }, 'Tool handler registered');
   }
@@ -208,6 +219,13 @@ export class Executor {
         getMetricsRegistry().inc('aegis_tool_simulation_only_refused_total', 1);
         throw new StepUnavailableError('simulation_only',
           `the ${standIn} adapter is a stand-in that performs no action; nothing was run. It can be used in a simulation or a dry run only`);
+      }
+
+      // The parameters must be what the operation takes: checked here, on what is actually about to be
+      // used, and before anything is sent. A parameter the handler would ignore is refused, not dropped.
+      const problem = this.isBuiltIn(adapterToUse) ? parameterProblem(adapterToUse, step.parameters) : null;
+      if (problem) {
+        throw new StepUnavailableError('invalid_parameters', `${problem}; nothing was run`);
       }
 
       // Apply DLP to inputs (F15)
@@ -427,6 +445,7 @@ export class Executor {
       return result;
     });
     for (const name of ['shell', 'file', 'database', 'aws', 'github', 'notification']) this.standIns.add(name);
+    this.builtInsRegistered = true;
   }
 
   /**

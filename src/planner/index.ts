@@ -21,6 +21,7 @@ import {
 import { componentLogger, logPlan } from '../core/logger.js';
 import { computePlanChecksum, signObject } from '../core/crypto.js';
 import { handlerCapability } from '../executor/capabilities.js';
+import { parameterProblem } from '../executor/manifests.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { selectModelForTask } from '../providers/llm/router.js';
@@ -93,8 +94,8 @@ Each step must specify:
 11. compensationAction: For side-effect steps, how to undo (optional but recommended)
 
 Available tool adapters (these perform real actions):
-- http:request - Make HTTP API calls
-- webhook:invoke - Invoke external webhooks
+- http:request - Make HTTP API calls. Parameters: url (http or https), method (GET, HEAD, POST, PUT, PATCH, DELETE; default GET), headers, body (not with GET or HEAD). Put query strings in the url. No other parameters.
+- webhook:invoke - Invoke external webhooks. Parameters: url, method (POST, PUT, PATCH, DELETE; default POST), headers, body. No other parameters.
 - zapier:mcp - Execute Zapier MCP actions (only when a Zapier MCP endpoint is configured)
 
 Not available unless the installation has registered its own handler. A step
@@ -191,6 +192,8 @@ export class PlannerAgent {
         // Say at planning time, before anything is authorized, when a step cannot act.
         const unavailable = adapterWarning(llmStep.toolAdapter);
         if (unavailable) warnings.push(`Step ${index + 1} (${llmStep.action}): ${unavailable}`);
+        const badParameters = parameterProblem(llmStep.toolAdapter, llmStep.parameters ?? {});
+        if (badParameters) warnings.push(`Step ${index + 1} (${llmStep.action}): the step will fail with invalid_parameters (${badParameters})`);
 
         // Validate compensation for side-effect steps
         if (llmStep.hasSideEffects && !llmStep.compensationAction) {

@@ -412,7 +412,7 @@ export interface StepDlpFinding {
 /** Why a step could not be run at all, as opposed to having run and failed. */
 export type StepUnavailableCode = 'executor_unavailable' | 'simulation_only' | 'capability_unavailable';
 /** Why a step was refused before anything ran: unavailable, or not what was stored and decided. */
-export type StepErrorCode = StepUnavailableCode | 'plan_mismatch' | 'policy_denied' | 'policy_unavailable' | 'tenant_not_active' | 'approval_required';
+export type StepErrorCode = StepUnavailableCode | 'invalid_parameters' | 'plan_mismatch' | 'policy_denied' | 'policy_unavailable' | 'tenant_not_active' | 'approval_required';
 
 export interface StepExecutionResult {
   stepId: string;

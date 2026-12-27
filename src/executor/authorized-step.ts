@@ -31,6 +31,7 @@ import type { ExecutionContext } from '../workflow/index.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
 import { usableWorkflowApproval } from '../workflow/approval-records.js';
 import { getExecutor } from './index.js';
+import { operationFor } from './manifests.js';
 
 const logger = componentLogger('authorized-step');
 
@@ -133,7 +134,11 @@ export function authorizedStepExecutor(run?: StepRunner, pdp?: PolicyDecisionPoi
     if (stored.planned) {
       const planned = stored.planned;
       const decision = await (pdp ?? getPolicyDecisionPoint()).decide(STEP_POLICY_PATH, {
-        step: { tool_adapter: planned.toolAdapter, action: planned.action, side_effect: planned.sideEffect, risk_level: planned.riskLevel },
+        // The effect is the operation's own where a manifest gives one: a writing call is a write, whatever the plan labels it.
+        step: {
+          tool_adapter: planned.toolAdapter, action: planned.action, risk_level: planned.riskLevel,
+          side_effect: planned.sideEffect || operationFor(planned.toolAdapter, planned.parameters ?? {})?.effect === 'write',
+        },
         approved: stored.approved,
       });
       getMetricsRegistry().inc('aegis_step_policy_decisions_total', 1);
