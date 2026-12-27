@@ -14,7 +14,7 @@
  *   settings above are not used.
  *
  * Token claims: `sub` (the principal id) and `roles`, a list drawn from
- * operator, approver, assessor and admin. Unknown roles are ignored. `admin`
+ * operator, approver, assessor, policy_author and admin. Unknown roles are ignored. `admin`
  * passes every role check.
  */
 
@@ -30,7 +30,7 @@ import { OidcConfigError, OidcVerifier } from './oidc.js';
 
 const logger = componentLogger('auth');
 
-export const ROLES = ['operator', 'approver', 'assessor', 'admin'] as const;
+export const ROLES = ['operator', 'approver', 'assessor', 'policy_author', 'admin'] as const;
 export type Role = (typeof ROLES)[number];
 
 export type JwtAlgorithm = 'HS256' | 'RS256' | 'ES256';

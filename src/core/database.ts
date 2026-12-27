@@ -822,6 +822,38 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       CREATE INDEX IF NOT EXISTS idx_audit_events_tenant ON audit_events(tenant_id, timestamp);
     `,
   },
+  {
+    // Rollback: drop tables policy_changes and tenant_policy and delete schema_version row 17.
+    // Version 16 code does not read them; every tenant is then back on the installation's defaults.
+    version: 17,
+    name: 'tenant_policy',
+    sql: `
+      -- A tenant's own limits on releases. They can only tighten what the installation's policy allows.
+      CREATE TABLE IF NOT EXISTS tenant_policy (
+        tenant_id TEXT PRIMARY KEY,
+        version INTEGER NOT NULL,
+        release_freeze INTEGER NOT NULL DEFAULT 0,
+        max_cost_ceiling_minor INTEGER,
+        updated_at TEXT NOT NULL,
+        updated_by TEXT NOT NULL
+      );
+      -- A change to those limits, proposed by a policy author and approved by someone else.
+      CREATE TABLE IF NOT EXISTS policy_changes (
+        change_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        base_version INTEGER NOT NULL,
+        changes TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        proposed_by TEXT NOT NULL,
+        proposed_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'expired', 'superseded')),
+        decided_by TEXT,
+        decided_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_policy_changes_tenant ON policy_changes(tenant_id, status);
+    `,
+  },
 ];
 
 /**

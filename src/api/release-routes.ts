@@ -11,6 +11,7 @@ import { exportReleaseEvidence } from '../release/evidence.js';
 import { getReleaseService } from '../release/runtime.js';
 import { TenantRegistry } from '../release/registry.js';
 import { DelegationService } from '../release/delegation.js';
+import { TenantPolicyService } from '../release/tenant-policy.js';
 import { getPrincipal } from '../release/store.js';
 import { OPERATION_STATES, ReleaseError, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
@@ -125,6 +126,30 @@ export function createReleaseRouter(): Router {
   router.post('/delegations/:grantId/revoke', anyRole, handle((req, res) => {
     getReleaseService();
     res.json({ grant: delegation.revoke(principalOf(res), req.params['grantId']!, req.body) });
+  }));
+
+  // ---- The tenant's own release policy (Enterprise M2): proposed by a policy author, approved by someone else. ----
+  const tenantPolicy = new TenantPolicyService();
+  const member = requireRole('operator', 'approver', 'assessor', 'policy_author');
+  router.get('/tenant/policy', member, handle((_req, res) => {
+    getReleaseService();
+    res.json({ policy: tenantPolicy.current(principalOf(res)) });
+  }));
+  router.get('/tenant/policy/changes', member, handle((_req, res) => {
+    getReleaseService();
+    res.json({ changes: tenantPolicy.list(principalOf(res)) });
+  }));
+  router.post('/tenant/policy/changes', requireRole('policy_author'), handle((req, res) => {
+    getReleaseService();
+    res.status(201).json({ change: tenantPolicy.propose(principalOf(res), req.body) });
+  }));
+  router.post('/tenant/policy/changes/:changeId/approve', requireRole('admin'), handle((req, res) => {
+    getReleaseService();
+    res.json(tenantPolicy.approve(principalOf(res), req.params['changeId']!));
+  }));
+  router.post('/tenant/policy/changes/:changeId/reject', member, handle((req, res) => {
+    getReleaseService();
+    res.json({ change: tenantPolicy.reject(principalOf(res), req.params['changeId']!, req.body) });
   }));
 
   // ---- Tenant registry (Enterprise M2). The admin role, and only within the caller's own tenant. ----

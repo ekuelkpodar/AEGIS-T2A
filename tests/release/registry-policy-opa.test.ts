@@ -13,7 +13,9 @@ import { join } from 'node:path';
 import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, execute as sql, runMigrations } from '../../src/core/database.js';
 import { OpaPdp, PdpError } from '../../src/core/pdp.js';
-import { RELEASE_POLICY_PATH, RegistryBoundPolicy, registrySnapshot, setPrincipalStatus } from '../../src/release/index.js';
+import {
+  RELEASE_POLICY_PATH, RegistryBoundPolicy, TenantPolicyService, TenantRegistry, registrySnapshot, setPrincipalStatus,
+} from '../../src/release/index.js';
 import { closedPort } from '../helpers/fake-opa.js';
 import { ARTIFACTS } from '../helpers/release-fixture.js';
 import { seedRegistry } from '../helpers/release-harness.js';
@@ -124,6 +126,30 @@ describe.skipIf(!haveOpa)('release policy on the published registry, with a real
     // Another process published an older registry: detected by digest, replaced.
     await pdp.writeData(['aegis_registry', 'tenants', 'tenant-a'], { ...registrySnapshot('tenant-a'), digest: 'sha256:stale', principals: {} });
     expect((await decide()).outcome).toBe('AWAIT_APPROVAL');
+  });
+
+  it('a tenant\'s own policy, once approved, is enforced at the next decision and only for that tenant', async () => {
+    const tenantPolicy = new TenantPolicyService(() => new Date(NOW));
+    const registry = new TenantRegistry(() => new Date(NOW));
+    registry.registerUser({ sub: 'bob', roles: ['admin'] }, { principalId: 'pat', displayName: 'Pat', roles: ['policy_author'] });
+    const approve = (change: Record<string, unknown>) =>
+      tenantPolicy.approve({ sub: 'bob', roles: ['admin'] }, tenantPolicy.propose({ sub: 'pat', roles: ['policy_author'] }, { ...change, reason: 'test change' }).changeId);
+    expect((await decide()).outcome).toBe('AWAIT_APPROVAL');
+
+    tenantPolicy.propose({ sub: 'pat', roles: ['policy_author'] }, { releaseFreeze: true, reason: 'not yet approved' });
+    expect((await decide()).outcome).toBe('AWAIT_APPROVAL'); // a proposal changes nothing
+
+    approve({ releaseFreeze: true });
+    expect(await decide()).toMatchObject({ outcome: 'DENY', ruleId: 'release-deny-tenant-freeze' });
+    expect(await decide('tenant-a', { policy: { release_freeze: false }, tenant_policy: { release_freeze: false } })).toMatchObject({ ruleId: 'release-deny-tenant-freeze' });
+    expect((await decide('tenant-a', { action: 'read_release' })).outcome).toBe('ALLOW');
+    expect((await decide('tenant-a', { action: 'restore_release' })).outcome).toBe('ALLOW'); // recovery is not frozen
+    expect((await decide('tenant-b', { requester_id: 'mallory', agent_id: 'release-agent-b' })).outcome).toBe('AWAIT_APPROVAL');
+
+    approve({ releaseFreeze: false, maxCostCeilingMinor: 100 });
+    const plan = (ceiling: number) => ({ plan: { estimated_cost_minor: 0, cost_ceiling_minor: ceiling, recovery_authorized: true } });
+    expect((await decide('tenant-a', plan(100))).outcome).toBe('AWAIT_APPROVAL');
+    expect(await decide('tenant-a', plan(101))).toMatchObject({ outcome: 'DENY', ruleId: 'release-deny-over-tenant-cost-limit' });
   });
 
   it('refuses a data path it cannot address safely', async () => {

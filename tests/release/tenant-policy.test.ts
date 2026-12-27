@@ -1,0 +1,132 @@
+/**
+ * Enterprise M2: a tenant's own release policy, and the separate duty of
+ * changing it. Only a policy author proposes; someone else approves.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { getKeystore } from '../../src/core/crypto.js';
+import {
+  POLICY_CHANGE_TTL_MS, ReleaseError, TenantPolicyService, TenantRegistry, exportReleaseEvidence, getTenantPolicy, listRegistryEvents,
+  registrySnapshot, verifyReleaseEvidence,
+} from '../../src/release/index.js';
+import { startHarness, type Harness } from '../helpers/release-harness.js';
+
+let h: Harness;
+let policy: TenantPolicyService;
+const ADMIN = { sub: 'bob', roles: ['admin'] };
+const PAT = { sub: 'pat', roles: ['policy_author'] };
+const FREEZE = { releaseFreeze: true, reason: 'year-end change freeze' };
+
+beforeEach(async () => {
+  h = await startHarness();
+  policy = new TenantPolicyService(() => h.clock.now);
+  const registry = new TenantRegistry(() => h.clock.now);
+  registry.registerUser(ADMIN, { principalId: 'pat', displayName: 'Pat', roles: ['policy_author'] });
+  registry.registerUser(ADMIN, { principalId: 'ada', displayName: 'Ada', roles: ['policy_author', 'admin'] });
+  registry.registerUser(ADMIN, { principalId: 'omar', displayName: 'Omar', roles: ['operator', 'approver', 'assessor'] });
+});
+afterEach(async () => { await h.close(); });
+
+const code = async (fn: () => unknown): Promise<string> => {
+  try { await fn(); } catch (e) { return e instanceof ReleaseError ? e.code : `not a ReleaseError: ${String(e)}`; }
+  return 'no error';
+};
+
+describe('who may change the policy', () => {
+  it('only a policy author can propose, and the registry must agree with the token', async () => {
+    for (const role of ['operator', 'approver', 'assessor']) {
+      expect(await code(() => policy.propose({ sub: 'omar', roles: [role] }, FREEZE)), role).toBe('forbidden');
+    }
+    expect(await code(() => policy.propose({ sub: 'omar', roles: ['policy_author'] }, FREEZE))).toBe('forbidden'); // the token claims it, the registry does not give it
+    expect(await code(() => policy.propose({ sub: 'pat', roles: ['operator'] }, FREEZE))).toBe('forbidden'); // the registry gives it, the token does not
+    expect(await code(() => policy.propose({ sub: 'mallory-not-registered', roles: ['policy_author'] }, FREEZE))).toBe('unknown_principal');
+    expect(getTenantPolicy('tenant-a').version).toBe(0);
+
+    const change = policy.propose(PAT, FREEZE);
+    expect(change).toMatchObject({ status: 'pending', baseVersion: 0, proposedBy: 'pat', changes: { releaseFreeze: true } });
+    // Proposing changes nothing yet.
+    expect(policy.current(PAT)).toMatchObject({ version: 0, releaseFreeze: false });
+    expect(registrySnapshot('tenant-a').policy).toEqual({ version: 0, release_freeze: false, max_cost_ceiling_minor: null });
+  });
+
+  it('the author cannot approve their own change, even as an administrator; another administrator can', async () => {
+    const mine = policy.propose({ sub: 'ada', roles: ['policy_author', 'admin'] }, FREEZE);
+    expect(await code(() => policy.approve({ sub: 'ada', roles: ['admin'] }, mine.changeId))).toBe('forbidden');
+    expect(await code(() => policy.approve(PAT, mine.changeId))).toBe('forbidden'); // an author is not an approver
+    expect(await code(() => policy.approve({ sub: 'omar', roles: ['admin'] }, mine.changeId))).toBe('forbidden'); // a token alone is not enough
+    expect(getTenantPolicy('tenant-a').releaseFreeze).toBe(false);
+
+    const before = registrySnapshot('tenant-a').digest;
+    const { policy: now, change } = policy.approve(ADMIN, mine.changeId);
+    expect(now).toMatchObject({ version: 1, releaseFreeze: true, maxCostCeilingMinor: null, updatedBy: 'bob' });
+    expect(change).toMatchObject({ status: 'approved', decidedBy: 'bob' });
+    // In force at once: the policy engine is given the new limits with the next decision.
+    const snapshot = registrySnapshot('tenant-a');
+    expect(snapshot.policy).toEqual({ version: 1, release_freeze: true, max_cost_ceiling_minor: null });
+    expect(snapshot.digest).not.toBe(before);
+    await h.request();
+    expect(h.pdp.writes.at(-1)!.value).toMatchObject({ policy: { release_freeze: true } });
+    expect(await code(() => policy.approve(ADMIN, mine.changeId))).toBe('conflict');
+  });
+
+  it('records who proposed and who approved, in the signed registry records and in release evidence', async () => {
+    const change = policy.propose(PAT, { maxCostCeilingMinor: 200, reason: 'cap spend per release' });
+    policy.approve(ADMIN, change.changeId);
+    const events = listRegistryEvents('tenant-a').filter((e) => e.type.startsWith('policy_'));
+    expect(events.map((e) => [e.type, e.actor.id, e.subject])).toEqual([
+      ['policy_change_proposed', 'pat', change.changeId], ['policy_changed', 'bob', change.changeId],
+    ]);
+    expect(events[1]!.payload).toMatchObject({ version: 1, proposedBy: 'pat', approvedBy: 'bob', changes: { maxCostCeilingMinor: 200 }, before: { maxCostCeilingMinor: null } });
+    const { operation } = await h.request();
+    const evidence = exportReleaseEvidence('tenant-a', operation.operationId, h.clock.now.toISOString())!;
+    expect(evidence.registry!.records.some((r) => r.type === 'policy_changed')).toBe(true);
+    expect(verifyReleaseEvidence(evidence, getKeystore().verificationKeys())).toMatchObject({ ok: true });
+  });
+});
+
+describe('changes are made against one version of the policy', () => {
+  it('approving one change supersedes the others made against the old version', async () => {
+    const freeze = policy.propose(PAT, FREEZE);
+    const cap = policy.propose({ sub: 'ada', roles: ['policy_author'] }, { maxCostCeilingMinor: 100, reason: 'cap spend' });
+    policy.approve(ADMIN, cap.changeId);
+    expect(await code(() => policy.approve(ADMIN, freeze.changeId))).toBe('conflict');
+    expect(policy.list(ADMIN).map((c) => c.status)).toEqual(['superseded', 'approved']);
+    expect(getTenantPolicy('tenant-a')).toMatchObject({ version: 1, releaseFreeze: false, maxCostCeilingMinor: 100 });
+    // Proposed again against the new version, it keeps the cap and adds the freeze.
+    policy.approve(ADMIN, policy.propose(PAT, FREEZE).changeId);
+    expect(getTenantPolicy('tenant-a')).toMatchObject({ version: 2, releaseFreeze: true, maxCostCeilingMinor: 100 });
+    // And the cap can be removed again.
+    policy.approve(ADMIN, policy.propose(PAT, { maxCostCeilingMinor: null, reason: 'cap no longer needed' }).changeId);
+    expect(getTenantPolicy('tenant-a')).toMatchObject({ version: 3, releaseFreeze: true, maxCostCeilingMinor: null });
+  });
+
+  it('a change expires after 7 days, and can be rejected by an administrator or withdrawn by its author', async () => {
+    const stale = policy.propose(PAT, FREEZE);
+    h.clock.now = new Date(h.clock.now.getTime() + POLICY_CHANGE_TTL_MS);
+    expect(await code(() => policy.approve(ADMIN, stale.changeId))).toBe('conflict');
+    expect(policy.list(PAT)[0]!.status).toBe('expired');
+
+    const withdrawn = policy.propose(PAT, FREEZE);
+    expect(await code(() => policy.reject({ sub: 'omar', roles: ['operator'] }, withdrawn.changeId, { reason: 'not mine' }))).toBe('forbidden');
+    expect(policy.reject(PAT, withdrawn.changeId, { reason: 'changed my mind' }).status).toBe('rejected');
+    const rejected = policy.propose(PAT, FREEZE);
+    expect(policy.reject(ADMIN, rejected.changeId, { reason: 'not this week' })).toMatchObject({ status: 'rejected', decidedBy: 'bob' });
+    expect(await code(() => policy.approve(ADMIN, rejected.changeId))).toBe('conflict');
+    expect(getTenantPolicy('tenant-a').version).toBe(0);
+  });
+
+  it('refuses what it should', async () => {
+    expect(() => policy.propose(PAT, { reason: 'nothing named' })).toThrow();
+    expect(() => policy.propose(PAT, { ...FREEZE, tenantId: 'tenant-b' })).toThrow(/Unrecognized key/);
+    expect(() => policy.propose(PAT, { ...FREEZE, writableEnvironments: ['production'] })).toThrow(/Unrecognized key/); // there is no setting that loosens
+    expect(() => policy.propose(PAT, { maxCostCeilingMinor: -1, reason: 'negative' })).toThrow();
+    expect(await code(() => policy.propose(PAT, { releaseFreeze: false, reason: 'already so' }))).toBe('invalid_request');
+    const change = policy.propose(PAT, FREEZE);
+    // Another tenant's administrator gets the answer a missing change gets, and its own policy is untouched.
+    expect(await code(() => policy.approve({ sub: 'mallory', roles: ['admin'] }, change.changeId))).toBe('not_found');
+    expect(await code(() => policy.approve(ADMIN, 'pchg_missing'))).toBe('not_found');
+    expect(policy.list({ sub: 'mallory', roles: ['admin'] })).toEqual([]);
+    policy.approve(ADMIN, change.changeId);
+    expect(getTenantPolicy('tenant-b')).toMatchObject({ version: 0, releaseFreeze: false });
+    expect(registrySnapshot('tenant-b').policy.release_freeze).toBe(false);
+  });
+});

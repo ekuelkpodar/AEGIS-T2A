@@ -131,7 +131,7 @@ export function getPrincipal(principalId: string): GovernedPrincipal | null {
   };
 }
 
-export const REGISTRY_ROLES = ['operator', 'approver', 'assessor', 'admin'] as const;
+export const REGISTRY_ROLES = ['operator', 'approver', 'assessor', 'policy_author', 'admin'] as const;
 export type RegistryRole = (typeof REGISTRY_ROLES)[number];
 
 /**

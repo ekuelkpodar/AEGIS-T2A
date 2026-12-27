@@ -40,7 +40,7 @@ policy_id := "aegis.release"
 
 # Bump on every change to the rules below. A plan is pinned to the revision it
 # was reviewed under; a different revision at dispatch needs a new review.
-policy_revision := "2026-12-27.2"
+policy_revision := "2026-12-27.3"
 
 actions := {"read_release", "deploy_release", "restore_release"}
 
@@ -118,6 +118,29 @@ deny_rules contains {
 	"reason": "The tenant is suspended",
 } if {
 	object.get(registry, "tenant_status", null) != "active"
+}
+
+# The tenant's own limits. They can only add denials.
+tenant_policy := object.get(registry, "policy", {})
+
+deny_rules contains {
+	"id": "release-deny-tenant-freeze",
+	"priority": 191,
+	"reason": "The tenant has frozen releases; recovery of a failed release is still allowed",
+} if {
+	input.action == "deploy_release"
+	object.get(tenant_policy, "release_freeze", false) == true
+}
+
+deny_rules contains {
+	"id": "release-deny-over-tenant-cost-limit",
+	"priority": 141,
+	"reason": "The release's cost ceiling is above the limit the tenant has set",
+} if {
+	input.action in write_actions
+	limit := object.get(tenant_policy, "max_cost_ceiling_minor", null)
+	is_number(limit)
+	plan.cost_ceiling_minor > limit
 }
 
 deny_rules contains {
@@ -307,7 +330,7 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.release",
-	"policy_revision": "2026-12-27.2",
+	"policy_revision": "2026-12-27.3",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
 }
@@ -331,6 +354,7 @@ catalog := [
 	{"id": "release-deny-malformed-input", "tier": "deny", "priority": 200},
 	{"id": "release-deny-registry-not-current", "tier": "deny", "priority": 195},
 	{"id": "release-deny-tenant-suspended", "tier": "deny", "priority": 192},
+	{"id": "release-deny-tenant-freeze", "tier": "deny", "priority": 191},
 	{"id": "release-deny-inactive-principal", "tier": "deny", "priority": 190},
 	{"id": "release-deny-agent-not-approved", "tier": "deny", "priority": 188},
 	{"id": "release-deny-cross-tenant", "tier": "deny", "priority": 180},
@@ -339,6 +363,7 @@ catalog := [
 	{"id": "release-deny-agent-out-of-scope", "tier": "deny", "priority": 170},
 	{"id": "release-deny-environment-not-enabled", "tier": "deny", "priority": 160},
 	{"id": "release-deny-artifact-not-allowlisted", "tier": "deny", "priority": 150},
+	{"id": "release-deny-over-tenant-cost-limit", "tier": "deny", "priority": 141},
 	{"id": "release-deny-over-cost-ceiling", "tier": "deny", "priority": 140},
 	{"id": "release-deny-unauthorized-recovery", "tier": "deny", "priority": 130},
 	{"id": "release-require-independent-approval", "tier": "approval", "priority": 100},

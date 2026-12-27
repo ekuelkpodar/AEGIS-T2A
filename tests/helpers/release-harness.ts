@@ -14,7 +14,7 @@ import type { FixtureMode } from '../../src/fixtures/release-service/server.js';
 import { ARTIFACTS, startFixture, type RunningFixture } from './release-fixture.js';
 import { stubPdp, type StubDecision } from './stub-pdp.js';
 
-export const POLICY_REVISION = '2026-12-27.2';
+export const POLICY_REVISION = '2026-12-27.3';
 
 export const ALICE: Caller = { sub: 'alice', roles: ['operator'] }; // requester, tenant-a
 export const BOB: Caller = { sub: 'bob', roles: ['approver'] }; // reviewer, tenant-a

@@ -768,6 +768,18 @@
     },
     {
       "policy_id": "aegis.release",
+      "rule_id": "release-deny-tenant-freeze",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.4.5",
+          "coverage": "partial",
+          "rationale": "Denies every new deployment while the tenant has a release freeze in force; recovery of a failed release is still allowed. The freeze is read from the published registry and is set or lifted only by a policy author's proposal that a different administrator approved. It restricts changes during a freeze; it does not decide when a freeze is needed. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
       "rule_id": "release-deny-inactive-principal",
       "controls": [
         {
@@ -865,6 +877,18 @@
           "control": "3.4.5",
           "coverage": "partial",
           "rationale": "Only artifacts on the target's allowlist of approved immutable artifacts may be deployed or restored. The allowlist is maintained in the AEGIS target registry. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-over-tenant-cost-limit",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.4.5",
+          "coverage": "partial",
+          "rationale": "Denies a release whose cost ceiling is above the limit the tenant has set for itself. The limit is read from the published registry and is changed only by a policy author's proposal that a different administrator approved. It restricts what a release may be allowed to cost; it does not measure what the release actually costs. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
         }
       ]
     },

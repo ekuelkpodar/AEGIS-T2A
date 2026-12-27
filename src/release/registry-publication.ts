@@ -17,6 +17,7 @@ import { queryAll } from '../core/database.js';
 import type { PdpDecision, PolicyDecisionPoint } from '../core/pdp.js';
 import { publishedStanding } from './agent-records.js';
 import { publishedGrants } from './delegation.js';
+import { publishedTenantPolicy } from './tenant-policy.js';
 import { getPrincipal } from './store.js';
 import { getTenant } from './registry.js';
 
@@ -26,6 +27,8 @@ export const REGISTRY_NOT_CURRENT_RULE = 'release-deny-registry-not-current';
 export interface RegistrySnapshot {
   digest: string;
   tenant_status: 'active' | 'suspended';
+  /** The tenant's own limits on releases; they only tighten the installation's policy. */
+  policy: { version: number; release_freeze: boolean; max_cost_ceiling_minor: number | null };
   principals: Record<string, { kind: 'user' | 'agent'; status: 'active' | 'suspended'; scopes: string[]; delegators: string[]; roles: string[];
     /** Agents only: where the agent is in its lifecycle, and whether AEGIS governs it or only lists it. */
     lifecycle?: string; governance?: string;
@@ -65,7 +68,7 @@ export function registrySnapshot(tenantId: string, at: Date = new Date()): Regis
       adapter: `${row['adapter_id'] as string}@${row['adapter_version'] as string}`,
     };
   }
-  const body = { tenant_status: getTenant(tenantId)?.status ?? 'active', principals, targets };
+  const body = { tenant_status: getTenant(tenantId)?.status ?? 'active', policy: publishedTenantPolicy(tenantId), principals, targets };
   return { digest: `sha256:${sha256(canonicalJson(body))}`, ...body };
 }
 

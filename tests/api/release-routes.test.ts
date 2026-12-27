@@ -469,6 +469,29 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect((await ask('m2-delegation-route-2')).json.operation).toMatchObject({ state: 'denied', reasonCode: 'delegation_missing' });
   });
 
+  it('a policy author proposes a release freeze over the API and a different administrator approves it', async () => {
+    const ada = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    await ada('POST', '/tenant/users', { principalId: 'pat.policy', displayName: 'Pat', roles: ['policy_author'] });
+    await ada('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] });
+    const pat = (method: string, path: string, body?: unknown) => call('pat.policy', ['policy_author'], method, path, body);
+
+    const refused = await call('rita.requester', ['operator'], 'POST', '/tenant/policy/changes', { releaseFreeze: true, reason: 'not my duty' });
+    expect(refused.status).toBe(403);
+    expect((await pat('POST', '/tenant/policy/changes', { releaseFreeze: true, reason: 'x', approvedBy: 'ada.admin' })).status).toBe(400);
+    const proposed = await pat('POST', '/tenant/policy/changes', { releaseFreeze: true, reason: 'year-end freeze' });
+    expect([proposed.status, proposed.json.change.status, proposed.json.change.proposedBy]).toEqual([201, 'pending', 'pat.policy']);
+    const id = proposed.json.change.changeId;
+    expect((await pat('POST', `/tenant/policy/changes/${id}/approve`, {})).status).toBe(403);
+    expect((await call('alice', ['admin'], 'POST', `/tenant/policy/changes/${id}/approve`, {})).status).toBe(404); // another tenant
+    expect((await pat('GET', '/tenant/policy')).json.policy).toMatchObject({ version: 0, releaseFreeze: false });
+
+    const approved = await ada('POST', `/tenant/policy/changes/${id}/approve`, {});
+    expect([approved.status, approved.json.policy.version, approved.json.policy.releaseFreeze]).toEqual([200, 1, true]);
+    expect((await call('rita.requester', ['operator'], 'GET', '/tenant/policy')).json.policy.releaseFreeze).toBe(true);
+    expect((await pat('GET', '/tenant/policy/changes')).json.changes.map((c: { status: string }) => c.status)).toEqual(['approved']);
+    expect((await call('alice', ['admin'], 'GET', '/tenant/policy')).json.policy).toMatchObject({ version: 0, releaseFreeze: false });
+  });
+
   it('removing the admin role and retiring a user wait for a second administrator', async () => {
     const ada = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
     const cy = (method: string, path: string, body?: unknown) => call('cy.admin', ['admin'], method, path, body);

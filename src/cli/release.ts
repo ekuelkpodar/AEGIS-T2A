@@ -166,6 +166,35 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
     });
 
   // ---- Tenant registry (Enterprise M2) ----
+  const policy = program.command('policy').description('Your tenant\'s own limits on releases (they only tighten the installation\'s policy)');
+  policy.command('show').description('The policy in force and its pending changes').action(async () => {
+    const { policy: p } = await api('GET', '/tenant/policy') as { policy: { version: number; releaseFreeze: boolean; maxCostCeilingMinor: number | null } };
+    print(`Version ${p.version}: releases ${p.releaseFreeze ? 'FROZEN (recovery still works)' : 'not frozen'}; highest cost ceiling ${p.maxCostCeilingMinor ?? 'not limited by the tenant'}.`);
+    const { changes } = await api('GET', '/tenant/policy/changes') as { changes: { changeId: string; status: string; proposedBy: string; changes: Record<string, unknown>; reason: string }[] };
+    for (const c of changes.filter((x) => x.status === 'pending')) print(`  pending ${c.changeId} by ${c.proposedBy}: ${JSON.stringify(c.changes)} (${c.reason})`);
+  });
+  policy.command('propose').description('Propose a change (policy author); someone else must approve it')
+    .requiredOption('--reason <text>').option('--freeze', 'stop new releases').option('--unfreeze', 'allow releases again')
+    .option('--max-cost-ceiling <minor units>', 'highest cost ceiling a release may carry').option('--no-max-cost-ceiling', 'remove the tenant\'s cost limit')
+    .action(async (o: { reason: string; freeze?: boolean; unfreeze?: boolean; maxCostCeiling?: string | false }) => {
+      const body: Record<string, unknown> = { reason: o.reason };
+      if (o.freeze) body['releaseFreeze'] = true;
+      if (o.unfreeze) body['releaseFreeze'] = false;
+      if (o.maxCostCeiling === false) body['maxCostCeilingMinor'] = null;
+      else if (typeof o.maxCostCeiling === 'string') body['maxCostCeilingMinor'] = Number(o.maxCostCeiling);
+      const { change } = await api('POST', '/tenant/policy/changes', body) as { change: { changeId: string; expiresAt: string } };
+      print(`Proposed ${change.changeId}. An administrator other than you must approve it before ${change.expiresAt}.`);
+    });
+  policy.command('approve <changeId>').description('Approve a proposed change (admin, not its author)').action(async (id: string) => {
+    const { policy: p } = await api('POST', `/tenant/policy/changes/${encodeURIComponent(id)}/approve`, {}) as { policy: { version: number } };
+    print(`Approved. The policy is now at version ${p.version} and in force.`);
+  });
+  policy.command('reject <changeId>').description('Turn a proposed change down (admin), or withdraw your own').requiredOption('--reason <text>')
+    .action(async (id: string, o: { reason: string }) => {
+      await api('POST', `/tenant/policy/changes/${encodeURIComponent(id)}/reject`, { reason: o.reason });
+      print(`Change ${id} is rejected.`);
+    });
+
   const delegation = program.command('delegation').description('Pass on, for a while, part of what you may do through an agent');
   delegation.command('grant').description('Grant another user some of your scopes on an agent (operator)')
     .requiredOption('--agent <id>').requiredOption('--to <userId>').requiredOption('--scopes <a,b>', 'e.g. release:deploy:billing-api:staging')

@@ -392,6 +392,35 @@ test_read_does_not_need_an_allowlisted_artifact if {
 	d(patch(base("read_release"), "/artifact/digest", "sha256:other")).decision == "ALLOW"
 }
 
+test_tenant_freeze_denies_deploy_but_not_recovery_or_reading if {
+	registry := reg("/policy", {"version": 3, "release_freeze": true, "max_cost_ceiling_minor": null})
+	r := dr(base("deploy_release"), registry)
+	r.decision == "DENY"
+	r.rule_id == "release-deny-tenant-freeze"
+	dr(base("read_release"), registry).decision == "ALLOW"
+	not "release-deny-tenant-freeze" in dr(base("restore_release"), registry).rule_ids
+}
+
+test_no_tenant_policy_means_no_tenant_limits if {
+	d(base("deploy_release")).decision == "AWAIT_APPROVAL"
+	dr(base("deploy_release"), reg("/policy", {"version": 0, "release_freeze": false, "max_cost_ceiling_minor": null})).decision == "AWAIT_APPROVAL"
+}
+
+test_tenant_cost_limit if {
+	over := dr(base("deploy_release"), reg("/policy", {"version": 1, "release_freeze": false, "max_cost_ceiling_minor": 499}))
+	over.decision == "DENY"
+	over.rule_id == "release-deny-over-tenant-cost-limit"
+	dr(base("deploy_release"), reg("/policy", {"version": 1, "release_freeze": false, "max_cost_ceiling_minor": 500})).decision == "AWAIT_APPROVAL"
+	"release-deny-over-tenant-cost-limit" in dr(base("restore_release"), reg("/policy", {"version": 1, "release_freeze": false, "max_cost_ceiling_minor": 0})).rule_ids
+	dr(base("read_release"), reg("/policy", {"version": 1, "release_freeze": false, "max_cost_ceiling_minor": 0})).decision == "ALLOW"
+}
+
+test_forged_policy_in_input_does_not_lift_a_freeze if {
+	registry := reg("/policy", {"version": 3, "release_freeze": true, "max_cost_ceiling_minor": null})
+	inp := object.union(base("deploy_release"), {"policy": {"release_freeze": false}, "tenant_policy": {"release_freeze": false}})
+	dr(inp, registry).rule_id == "release-deny-tenant-freeze"
+}
+
 test_over_cost_ceiling_denied if {
 	r := d(patch(base("deploy_release"), "/plan/estimated_cost_minor", 501))
 	r.decision == "DENY"
@@ -483,6 +512,7 @@ cases contains [base("deploy_release"), registry] if {
 		reg("/principals/release-agent/scopes", []),
 		reg("/principals/alice/roles", []),
 		reg("/principals/release-agent/lifecycle", "registered"),
+		reg("/policy", {"version": 1, "release_freeze": true, "max_cost_ceiling_minor": 100}),
 	]
 }
 
@@ -513,5 +543,5 @@ test_catalog_matches_rules if {
 }
 
 test_default_revision_matches if {
-	release.policy_revision == "2026-12-27.2"
+	release.policy_revision == "2026-12-27.3"
 }
