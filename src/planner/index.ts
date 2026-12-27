@@ -430,8 +430,8 @@ ${JSON.stringify(intent.metadata ?? {}, null, 2)}
     execute(
       `INSERT INTO plans
        (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration,
-        risk_level, approval_required, checksum, signature, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        risk_level, approval_required, checksum, signature, created_at, updated_at, tenant_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT tenant_id FROM intents WHERE intent_id = ?))`,
       [
         plan.planId,
         plan.intentId,
@@ -445,6 +445,7 @@ ${JSON.stringify(intent.metadata ?? {}, null, 2)}
         plan.signature ?? null,
         plan.createdAt,
         plan.updatedAt,
+        plan.intentId,
       ]
     );
   }

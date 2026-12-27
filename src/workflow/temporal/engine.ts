@@ -181,8 +181,8 @@ export class TemporalWorkflowEngine {
       `INSERT OR REPLACE INTO workflows
        (workflow_id, intent_id, plan_id, plan_version, status, current_step_id,
         completed_steps, failed_steps, compensation_stack, checkpoint_data,
-        error, started_at, updated_at, completed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        error, started_at, updated_at, completed_at, tenant_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT tenant_id FROM intents WHERE intent_id = ?))`,
       [
         workflow.workflowId,
         workflow.intentId,
@@ -198,6 +198,7 @@ export class TemporalWorkflowEngine {
         workflow.startedAt ?? null,
         workflow.updatedAt,
         workflow.completedAt ?? null,
+        workflow.intentId,
       ]
     );
   }

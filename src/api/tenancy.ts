@@ -58,7 +58,9 @@ export function visibleTo(principal: Pick<Principal, 'sub'>, record: { intentId?
   if (record.planId) {
     const governed = queryOne<{ tenant_id: string }>('SELECT tenant_id FROM governed_operations WHERE plan_id = ?', [record.planId]);
     if (governed) return governed.tenant_id === tenant;
-    intentId ??= queryOne<{ intent_id: string }>('SELECT intent_id FROM plans WHERE plan_id = ?', [record.planId])?.intent_id;
+    const plan = queryOne<{ intent_id: string; tenant_id: string | null }>('SELECT intent_id, tenant_id FROM plans WHERE plan_id = ?', [record.planId]);
+    if (plan?.tenant_id) return plan.tenant_id === tenant; // written on the plan when it was stored
+    intentId ??= plan?.intent_id;
   }
   if (!intentId) return false;
   const row = queryOne<{ user_id: string; tenant_id: string | null }>('SELECT user_id, tenant_id FROM intents WHERE intent_id = ?', [intentId]);

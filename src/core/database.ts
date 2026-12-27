@@ -854,6 +854,19 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       CREATE INDEX IF NOT EXISTS idx_policy_changes_tenant ON policy_changes(tenant_id, status);
     `,
   },
+  {
+    // Rollback: the two columns can stay (version 17 code ignores them) or be dropped with
+    // ALTER TABLE ... DROP COLUMN after dropping the two indexes; then delete schema_version row 18.
+    version: 18,
+    name: 'tenant_on_plans_and_workflows',
+    sql: `
+      -- The tenant of the intent a plan or workflow belongs to, written when it is stored.
+      ALTER TABLE plans ADD COLUMN tenant_id TEXT;
+      ALTER TABLE workflows ADD COLUMN tenant_id TEXT;
+      CREATE INDEX IF NOT EXISTS idx_plans_tenant ON plans(tenant_id);
+      CREATE INDEX IF NOT EXISTS idx_workflows_tenant ON workflows(tenant_id);
+    `,
+  },
 ];
 
 /**

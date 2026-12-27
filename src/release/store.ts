@@ -368,10 +368,10 @@ export function insertOperation(op: NewOperation, events: NewEvent[]): { intentI
     execute(
       `INSERT INTO plans
          (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration,
-          risk_level, approval_required, checksum, signature, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          risk_level, approval_required, checksum, signature, created_at, updated_at, tenant_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT tenant_id FROM intents WHERE intent_id = ?))`,
       [planId, intentId, manifest.version, JSON.stringify(steps), 0, manifest.totalEstimatedDuration,
-        'high', 1, manifest.checksum, manifest.signature ?? null, op.at, op.at],
+        'high', 1, manifest.checksum, manifest.signature ?? null, op.at, op.at, intentId],
     );
     execute(
       `INSERT INTO governed_operations

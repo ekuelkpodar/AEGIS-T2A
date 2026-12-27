@@ -21,6 +21,13 @@ import { canonicalJson, sha256, signObject } from '../core/crypto.js';
 import { componentLogger } from '../core/logger.js';
 import type { PdpDecision, PolicyDecisionPoint } from '../core/pdp.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
+
+/** Count a release event in the installation's total and in the tenant's own series. */
+function countRelease(total: string, event: string, tenantId: string): void {
+  const metrics = getMetricsRegistry();
+  metrics.inc(total, 1);
+  metrics.incLabelled('aegis_release_events_by_tenant_total', { tenant: tenantId, event }, 1);
+}
 import { ReleaseAdapterError, type ReleaseAdapter, type ReleaseState } from './adapter.js';
 import { describePlan, planDigest } from './plan.js';
 import { redactText } from './redact.js';
@@ -247,7 +254,7 @@ export class GovernedReleaseService {
     if (agentCredential !== undefined || agent.credentialRequired) {
       agentCredentialId = verifyAgentCredential(agentCredential, tenantId, agent.principalId, this.now());
       if (!agentCredentialId) {
-        getMetricsRegistry().inc('aegis_release_agent_credential_refused_total', 1);
+        countRelease('aegis_release_agent_credential_refused_total', 'agent_credential_refused', tenantId);
         throw new ReleaseError('agent_credential_invalid', 403, agentCredential === undefined
           ? 'This agent requires its own credential with every request'
           : 'The agent credential is not valid for this agent');
@@ -396,7 +403,7 @@ export class GovernedReleaseService {
       if (raced) throw new ReleaseError('idempotency_conflict', 409, 'This idempotency key was already used for a different request');
       throw error;
     }
-    getMetricsRegistry().inc('aegis_release_operations_requested_total', 1);
+    countRelease('aegis_release_operations_requested_total', 'requested', tenantId);
     return { operation: this.view(this.operationFor(tenantId, operationId)), created: true };
   }
 
@@ -591,7 +598,7 @@ export class GovernedReleaseService {
     const stop = (code: ReasonCode, detail: string): boolean => {
       store.transitionOperation(op.tenantId, op.operationId, ['approved'], { state: 'denied', reasonCode: code, reasonDetail: detail },
         [{ type: 'dispatch_blocked', actor: SYSTEM, payload: { reasonCode: code, detail, providerWrites: 0 } }], atIso);
-      getMetricsRegistry().inc('aegis_release_dispatch_blocked_total', 1);
+      countRelease('aegis_release_dispatch_blocked_total', 'dispatch_blocked', op.tenantId);
       return true;
     };
     const { plan } = op;
@@ -701,7 +708,7 @@ export class GovernedReleaseService {
       store.transitionOperation(op.tenantId, op.operationId, ['running'],
         { state: 'uncertain', reasonCode: 'outcome_unknown', reasonDetail: detail },
         [{ type: 'outcome_unknown', actor: SYSTEM, payload: { providerKey, detail } }], atIso);
-      getMetricsRegistry().inc('aegis_release_unknown_outcomes_total', 1);
+      countRelease('aegis_release_unknown_outcomes_total', 'unknown_outcome', op.tenantId);
       // Ask the provider what happened before anything else. Never a blind retry.
       return this.reconcileInternal(this.reload(op));
     }
@@ -712,7 +719,7 @@ export class GovernedReleaseService {
     const moved = store.transitionOperation(op.tenantId, op.operationId, ['running'],
       { state: 'failed', reasonCode: code, reasonDetail: detail, countOutcome: true },
       [{ type: 'provider_refused', actor: SYSTEM, payload: { providerKey, kind, detail, providerWrites: 0 } }], atIso);
-    if (moved?.counted) getMetricsRegistry().inc('aegis_release_outcomes_failed_total', 1);
+    if (moved?.counted) countRelease('aegis_release_outcomes_failed_total', 'failed', op.tenantId);
     return this.view(this.reload(op));
   }
 
@@ -727,7 +734,7 @@ export class GovernedReleaseService {
       const moved = store.transitionOperation(op.tenantId, op.operationId, ['verifying'],
         { state: 'verified', verification, countOutcome: true },
         [{ type: 'verification_passed', actor: SYSTEM, payload: { verification } }], atIso);
-      if (moved?.counted) getMetricsRegistry().inc('aegis_release_outcomes_verified_total', 1);
+      if (moved?.counted) countRelease('aegis_release_outcomes_verified_total', 'verified', op.tenantId);
       return this.view(this.reload(op));
     }
     if (verification.result === 'unavailable') {
@@ -786,7 +793,7 @@ export class GovernedReleaseService {
     const moved = store.transitionOperation(op.tenantId, op.operationId, from,
       { state: 'manual_review', reasonCode: code, reasonDetail: detail, ...extra, countOutcome: true },
       [{ type: 'escalated_to_manual_review', actor: SYSTEM, payload: { reasonCode: code, detail } }], this.now().toISOString());
-    if (moved?.counted) getMetricsRegistry().inc('aegis_release_outcomes_manual_review_total', 1);
+    if (moved?.counted) countRelease('aegis_release_outcomes_manual_review_total', 'manual_review', op.tenantId);
     return this.view(this.reload(op));
   }
 
@@ -805,7 +812,7 @@ export class GovernedReleaseService {
       const moved = store.transitionOperation(op.tenantId, op.operationId, ['verifying'],
         { state: 'failed', reasonCode: 'unhealthy_recovery_not_authorized', reasonDetail: detail, verification, recovery: none('not_authorized', detail), countOutcome: true },
         [{ type: 'release_failed', actor: SYSTEM, payload: { detail, runningVersion: verification.observedVersion } }], atIso);
-      if (moved?.counted) getMetricsRegistry().inc('aegis_release_outcomes_failed_total', 1);
+      if (moved?.counted) countRelease('aegis_release_outcomes_failed_total', 'failed', op.tenantId);
       return this.view(this.reload(op));
     }
 
@@ -894,7 +901,7 @@ export class GovernedReleaseService {
     const moved = store.transitionOperation(op.tenantId, op.operationId, ['recovering'],
       { state: 'recovered', reasonCode: null, reasonDetail: recovery.detail, recovery, countOutcome: true },
       [{ type: 'recovery_verified', actor: SYSTEM, payload: { recovery } }], this.now().toISOString());
-    if (moved?.counted) getMetricsRegistry().inc('aegis_release_outcomes_recovered_total', 1);
+    if (moved?.counted) countRelease('aegis_release_outcomes_recovered_total', 'recovered', op.tenantId);
     return this.view(this.reload(op));
   }
 
