@@ -1,0 +1,166 @@
+# ==============================================================================
+# AEGIS-T2A workflow step policy (Enterprise M3)
+#
+# Decides whether one step of a stored plan may run now. It is asked by the
+# step gate (src/executor/authorized-step.ts) each time, just before the step
+# would reach a tool handler, after the gate has checked the step against the
+# stored plan. aegis.gateway decides the intent once, before planning; this
+# decides each step, when it is about to act.
+#
+# Input (all of it read from stored state by the gate, none from the caller):
+#   step:     tool_adapter, action, side_effect, risk_level
+#   approved: true when an approval for this workflow and plan is on record,
+#             signed, unexpired, from someone other than the requester
+#
+# Output (`decision`): decision ALLOW | AWAIT_APPROVAL | DENY, allow, reason,
+# policy_id, rule_id (highest-priority rule of the deciding tier) and rule_ids
+# (every rule of that tier, sorted). Tier precedence: deny > approval > allow >
+# default deny. A recorded approval never outranks a deny.
+# ==============================================================================
+
+package aegis.step
+
+policy_id := "aegis.step"
+
+risk_levels := {"low", "medium", "high", "destructive"}
+
+step := object.get(input, "step", {})
+
+risk_level := object.get(step, "risk_level", null)
+
+side_effect := object.get(step, "side_effect", null)
+
+tool_adapter := object.get(step, "tool_adapter", null)
+
+default approved := false
+
+approved if input.approved == true
+
+well_formed if {
+	risk_level in risk_levels
+	is_boolean(side_effect)
+	is_string(tool_adapter)
+	tool_adapter != ""
+}
+
+# ------------------------------------------------------------------------------
+# Deny
+# ------------------------------------------------------------------------------
+
+deny_rules contains {
+	"id": "step-deny-malformed",
+	"priority": 200,
+	"reason": "Step is missing a valid risk_level, side_effect or tool_adapter",
+} if {
+	not well_formed
+}
+
+# ------------------------------------------------------------------------------
+# Require approval
+# ------------------------------------------------------------------------------
+
+approval_rules contains {
+	"id": "step-approval-destructive",
+	"priority": 100,
+	"reason": "A destructive step needs a recorded approval for this workflow and plan",
+} if {
+	risk_level == "destructive"
+	not approved
+}
+
+approval_rules contains {
+	"id": "step-approval-high-risk",
+	"priority": 90,
+	"reason": "A high-risk step needs a recorded approval for this workflow and plan",
+} if {
+	risk_level == "high"
+	not approved
+}
+
+approval_rules contains {
+	"id": "step-approval-medium-side-effect",
+	"priority": 70,
+	"reason": "A medium-risk step that changes something needs a recorded approval for this workflow and plan",
+} if {
+	risk_level == "medium"
+	side_effect == true
+	not approved
+}
+
+# ------------------------------------------------------------------------------
+# Allow
+# ------------------------------------------------------------------------------
+
+allow_rules contains {
+	"id": "step-allow-read",
+	"priority": 10,
+	"reason": "A low- or medium-risk step that changes nothing may run",
+} if {
+	risk_level in {"low", "medium"}
+	side_effect == false
+}
+
+allow_rules contains {
+	"id": "step-allow-low-risk-side-effect",
+	"priority": 9,
+	"reason": "A low-risk step that changes something may run",
+} if {
+	risk_level == "low"
+	side_effect == true
+}
+
+allow_rules contains {
+	"id": "step-allow-approved",
+	"priority": 8,
+	"reason": "The step is covered by a recorded approval for this workflow and plan",
+} if {
+	well_formed
+	approved
+}
+
+# ------------------------------------------------------------------------------
+# Decision
+# ------------------------------------------------------------------------------
+
+tier := {"decision": "DENY", "rules": deny_rules} if {
+	count(deny_rules) > 0
+} else := {"decision": "AWAIT_APPROVAL", "rules": approval_rules} if {
+	count(approval_rules) > 0
+} else := {"decision": "ALLOW", "rules": allow_rules} if {
+	count(allow_rules) > 0
+}
+
+default decision := {
+	"decision": "DENY",
+	"allow": false,
+	"reason": "No matching policy rule found",
+	"policy_id": "aegis.step",
+	"rule_id": "default-deny",
+	"rule_ids": ["default-deny"],
+}
+
+# Priorities are unique, so exactly one rule is the top of its tier.
+decision := {
+	"decision": tier.decision,
+	"allow": tier.decision == "ALLOW",
+	"reason": top.reason,
+	"policy_id": policy_id,
+	"rule_id": top.id,
+	"rule_ids": sort([r.id | some r in tier.rules]),
+} if {
+	some top in tier.rules
+	top.priority == max({r.priority | some r in tier.rules})
+}
+
+# The rule catalog. test_catalog_matches_rules checks that every rule the
+# policy can fire is listed here with the same tier and priority, and that
+# priorities are unique.
+catalog := [
+	{"id": "step-deny-malformed", "tier": "deny", "priority": 200},
+	{"id": "step-approval-destructive", "tier": "approval", "priority": 100},
+	{"id": "step-approval-high-risk", "tier": "approval", "priority": 90},
+	{"id": "step-approval-medium-side-effect", "tier": "approval", "priority": 70},
+	{"id": "step-allow-read", "tier": "allow", "priority": 10},
+	{"id": "step-allow-low-risk-side-effect", "tier": "allow", "priority": 9},
+	{"id": "step-allow-approved", "tier": "allow", "priority": 8},
+]

@@ -1,0 +1,139 @@
+# Tests for the workflow step policy (step.rego).
+package aegis.step_test
+
+import data.aegis.step
+
+s(risk, side_effect, approved) := {
+	"step": {"tool_adapter": "http", "action": "do", "side_effect": side_effect, "risk_level": risk},
+	"approved": approved,
+}
+
+d(inp) := result if {
+	result := step.decision with input as inp
+}
+
+# ------------------------------------------------------------------------------
+# Allowed without approval
+# ------------------------------------------------------------------------------
+
+test_low_and_medium_reads_allowed if {
+	every risk in ["low", "medium"] {
+		r := d(s(risk, false, false))
+		r.decision == "ALLOW"
+		r.allow == true
+		r.rule_id == "step-allow-read"
+		r.policy_id == "aegis.step"
+	}
+}
+
+test_low_risk_side_effect_allowed if {
+	r := d(s("low", true, false))
+	r.decision == "ALLOW"
+	r.rule_id == "step-allow-low-risk-side-effect"
+}
+
+# ------------------------------------------------------------------------------
+# Approval
+# ------------------------------------------------------------------------------
+
+test_medium_side_effect_waits_for_approval if {
+	r := d(s("medium", true, false))
+	r.decision == "AWAIT_APPROVAL"
+	r.allow == false
+	r.rule_id == "step-approval-medium-side-effect"
+}
+
+test_high_risk_waits_for_approval_even_as_a_read if {
+	every side_effect in [true, false] {
+		r := d(s("high", side_effect, false))
+		r.decision == "AWAIT_APPROVAL"
+		r.rule_id == "step-approval-high-risk"
+	}
+}
+
+test_destructive_waits_for_approval if {
+	r := d(s("destructive", true, false))
+	r.decision == "AWAIT_APPROVAL"
+	r.rule_id == "step-approval-destructive"
+}
+
+test_recorded_approval_allows if {
+	every risk in ["medium", "high", "destructive"] {
+		r := d(s(risk, true, true))
+		r.decision == "ALLOW"
+		r.rule_id == "step-allow-approved"
+	}
+}
+
+test_only_a_true_approval_counts if {
+	every claim in ["true", 1, "yes", null, {"approved": true}] {
+		r := d(s("high", true, claim))
+		r.decision == "AWAIT_APPROVAL"
+	}
+	r := d({"step": {"tool_adapter": "http", "side_effect": true, "risk_level": "high"}})
+	r.decision == "AWAIT_APPROVAL"
+}
+
+# ------------------------------------------------------------------------------
+# Deny
+# ------------------------------------------------------------------------------
+
+test_malformed_step_denied_even_when_approved if {
+	bad := [
+		{"step": {"tool_adapter": "http", "side_effect": true, "risk_level": "bogus"}, "approved": true},
+		{"step": {"tool_adapter": "http", "side_effect": "yes", "risk_level": "low"}, "approved": true},
+		{"step": {"tool_adapter": "", "side_effect": false, "risk_level": "low"}, "approved": true},
+		{"step": {"side_effect": false, "risk_level": "low"}, "approved": true},
+		{"approved": true},
+		{},
+	]
+	every inp in bad {
+		r := d(inp)
+		r.decision == "DENY"
+		r.allow == false
+		r.rule_id == "step-deny-malformed"
+		r.rule_ids == ["step-deny-malformed"]
+	}
+}
+
+test_default_is_deny if {
+	r := step.decision with step.tier as {"decision": "ALLOW", "rules": set()}
+	r.decision == "DENY"
+	r.rule_id == "default-deny"
+}
+
+# ------------------------------------------------------------------------------
+# Catalog: every rule that fires is listed with its tier and priority, and
+# priorities are unique (so a tier always has a single top rule).
+# ------------------------------------------------------------------------------
+
+grid contains inp if {
+	some risk in ["low", "medium", "high", "destructive", "bogus"]
+	some side_effect in [true, false]
+	some approved in [true, false]
+	inp := s(risk, side_effect, approved)
+}
+
+fired contains {"id": r.id, "tier": "deny", "priority": r.priority} if {
+	some inp in grid
+	rules := step.deny_rules with input as inp
+	some r in rules
+}
+
+fired contains {"id": r.id, "tier": "approval", "priority": r.priority} if {
+	some inp in grid
+	rules := step.approval_rules with input as inp
+	some r in rules
+}
+
+fired contains {"id": r.id, "tier": "allow", "priority": r.priority} if {
+	some inp in grid
+	rules := step.allow_rules with input as inp
+	some r in rules
+}
+
+test_catalog_matches_rules if {
+	catalog_set := {e | some e in step.catalog}
+	fired == catalog_set
+	count({e.priority | some e in step.catalog}) == count(step.catalog)
+}

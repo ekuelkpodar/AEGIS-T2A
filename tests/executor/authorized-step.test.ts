@@ -5,17 +5,21 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'crypto';
+import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, relative, sep } from 'path';
 import { resetConfig } from '../../src/core/config.js';
 import { computePlanChecksum } from '../../src/core/crypto.js';
 import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
+import { OpaPdp, type PolicyDecisionPoint } from '../../src/core/pdp.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
 import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
 import { authorizedStepExecutor, stepRefusal } from '../../src/executor/authorized-step.js';
 import { WORKFLOW_APPROVAL_TTL_MS, recordWorkflowApproval, usableWorkflowApproval } from '../../src/workflow/approval-records.js';
 import { WorkflowEngine } from '../../src/workflow/index.js';
+import { closedPort } from '../helpers/fake-opa.js';
+import { stubPdp } from '../helpers/stub-pdp.js';
 
 const dbPath = join(tmpdir(), `aegis-authorized-step-${randomUUID()}.db`);
 beforeAll(() => { process.env['DATABASE_PATH'] = dbPath; resetConfig(); runMigrations(); });
@@ -48,9 +52,17 @@ function store(options: Options = {}): PlanManifest {
 const contextOf = (plan: PlanManifest) => ({ workflowId: 'wfl_test', planId: plan.planId, intentId: plan.intentId, variables: new Map(), stepOutputs: new Map() });
 const ok = (step: PlanStep): StepExecutionResult => ({ stepId: step.stepId, status: 'completed', outputs: { ran: true }, durationMs: 1, costIncurred: 1 });
 
-async function attempt(plan: PlanManifest, step: PlanStep, context = contextOf(plan)) {
+/** A stand-in for the step policy with its shape: approval for risky steps, otherwise allow. The rules themselves are tested in Rego and, below, with a real OPA. */
+const stepPolicy = () => stubPdp((_path, input) => {
+  const risky = input.step.risk_level === 'high' || input.step.risk_level === 'destructive' || (input.step.risk_level === 'medium' && input.step.side_effect);
+  return risky && input.approved !== true
+    ? { outcome: 'AWAIT_APPROVAL', policyId: 'aegis.step', ruleId: 'step-approval-stub', reason: 'needs a recorded approval' }
+    : { outcome: 'ALLOW', policyId: 'aegis.step', ruleId: 'step-allow-stub' };
+});
+
+async function attempt(plan: PlanManifest, step: PlanStep, context = contextOf(plan), pdp: PolicyDecisionPoint = stepPolicy()) {
   const handler = vi.fn(async (s: PlanStep) => ok(s));
-  const result = await authorizedStepExecutor(handler)(step, context);
+  const result = await authorizedStepExecutor(handler, pdp)(step, context);
   return { result, called: handler.mock.calls.length };
 }
 
@@ -222,7 +234,7 @@ describe('approval', () => {
     const plan = needing('step');
     const { engine, workflowId } = await workflowFor(plan);
     const handler = vi.fn(async (s: PlanStep) => ok(s));
-    engine.setStepExecutor(authorizedStepExecutor(handler));
+    engine.setStepExecutor(authorizedStepExecutor(handler, stepPolicy()));
     expect((await engine.startWorkflow(workflowId, plan, { skipApproval: true })).status).toBe('awaiting_approval');
     expect(handler).not.toHaveBeenCalled();
 
@@ -243,13 +255,97 @@ describe('approval', () => {
   });
 });
 
+describe('the policy decision on the step', () => {
+  const risky = (): PlanManifest => {
+    const plan = store();
+    plan.steps[0]!.riskLevel = 'high';
+    plan.checksum = computePlanChecksum(plan);
+    execute('UPDATE plans SET steps = ?, checksum = ? WHERE plan_id = ?', [JSON.stringify(plan.steps), plan.checksum, plan.planId]);
+    return plan;
+  };
+
+  it('is asked about the step as stored, with the approval as recorded, and its answer is kept on the result', async () => {
+    const plan = risky();
+    const pdp = stepPolicy();
+    // The caller presents the step as low risk and read-only. The stored plan says otherwise.
+    const r = await attempt(plan, { ...plan.steps[0]!, riskLevel: 'low', sideEffect: false }, contextOf(plan), pdp);
+    expect(pdp.calls).toEqual([{ path: 'aegis.step.decision', input: { step: { tool_adapter: 'http', action: 'post_note', side_effect: true, risk_level: 'high' }, approved: false } }]);
+    expect(r.called).toBe(0);
+    expect(r.result).toMatchObject({ status: 'failed', errorCode: 'approval_required', policyDecision: { policyId: 'aegis.step', ruleId: 'step-approval-stub', outcome: 'AWAIT_APPROVAL' } });
+
+    const fine = store();
+    const allowed = await attempt(fine, fine.steps[0]!);
+    expect(allowed.result).toMatchObject({ status: 'completed', policyDecision: { policyId: 'aegis.step', ruleId: 'step-allow-stub', outcome: 'ALLOW' } });
+  });
+
+  it('a denial, or no usable answer, stops the step', async () => {
+    const plan = store();
+    const denied = await attempt(plan, plan.steps[0]!, contextOf(plan), stubPdp(() => ({ outcome: 'DENY', policyId: 'aegis.step', ruleId: 'step-deny-malformed', reason: 'malformed' })));
+    expect([denied.called, denied.result.errorCode, denied.result.error]).toEqual([0, 'policy_denied', 'policy_denied: policy rule step-deny-malformed: malformed; nothing was run']);
+
+    const down = new OpaPdp({ url: `http://127.0.0.1:${await closedPort()}`, timeoutMs: 300 });
+    const unavailable = await attempt(plan, plan.steps[0]!, contextOf(plan), down);
+    expect(unavailable.called).toBe(0);
+    expect(unavailable.result).toMatchObject({ status: 'failed', errorCode: 'policy_unavailable', costIncurred: 0 });
+  });
+
+  it('is not asked when the stored state already refuses, nor for undoing a step', async () => {
+    const pdp = stepPolicy();
+    const denied = store({ policyStatus: 'denied' });
+    await attempt(denied, denied.steps[0]!, contextOf(denied), pdp);
+    const plan = store({ compensation: true });
+    const undo = plan.steps[0]!.compensationAction!;
+    const comp: PlanStep = { ...plan.steps[0]!, stepId: `${plan.steps[0]!.stepId}-compensation`, action: undo.action, toolAdapter: undo.toolAdapter, parameters: { ...undo.parameters } };
+    expect((await attempt(plan, comp, contextOf(plan), pdp)).called).toBe(1);
+    expect(pdp.calls).toEqual([]);
+  });
+
+  const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
+  const haveOpa = spawnSync(opaBin, ['version'], { encoding: 'utf8' }).status === 0;
+  describe.skipIf(!haveOpa)('with a real OPA and the shipped policy', () => {
+    let server: ChildProcess;
+    let pdp: OpaPdp;
+    beforeAll(async () => {
+      const port = await closedPort();
+      server = spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${port}`, 'src/governance/policy/opa'], { stdio: 'ignore' });
+      pdp = new OpaPdp({ url: `http://127.0.0.1:${port}`, timeoutMs: 2000 });
+      const deadline = Date.now() + 10_000;
+      while (!(await pdp.checkHealth()).ok) {
+        if (Date.now() > deadline) throw new Error('OPA did not become healthy');
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }, 15_000);
+    afterAll(() => { server?.kill(); });
+
+    it('a low-risk step runs; a high-risk one waits for a recorded approval, then runs', async () => {
+      const low = store();
+      const ran = await attempt(low, low.steps[0]!, contextOf(low), pdp);
+      expect(ran.result).toMatchObject({ status: 'completed', policyDecision: { policyId: 'aegis.step', ruleId: 'step-allow-low-risk-side-effect', outcome: 'ALLOW' } });
+
+      const plan = risky();
+      const engine = new WorkflowEngine();
+      await engine.initialize();
+      const workflow = await engine.createWorkflow(plan);
+      const context = { ...contextOf(plan), workflowId: workflow.workflowId };
+      const waiting = await attempt(plan, plan.steps[0]!, context, pdp);
+      expect(waiting.called).toBe(0);
+      expect(waiting.result).toMatchObject({ errorCode: 'approval_required', policyDecision: { ruleId: 'step-approval-high-risk', outcome: 'AWAIT_APPROVAL' } });
+
+      recordWorkflowApproval({ workflowId: workflow.workflowId, planId: plan.planId, approverId: 'approver-1' });
+      const approved = await attempt(plan, plan.steps[0]!, context, pdp);
+      expect(approved.called).toBe(1);
+      expect(approved.result.policyDecision).toEqual({ policyId: 'aegis.step', ruleId: 'step-allow-approved', outcome: 'ALLOW' });
+    });
+  });
+});
+
 describe('in the workflow engine', () => {
   it('a denied intent\'s workflow fails at its first step and the handler is never called', async () => {
     const plan = store({ policyStatus: 'denied' });
     const engine = new WorkflowEngine();
     await engine.initialize();
     const handler = vi.fn(async (s: PlanStep) => ok(s));
-    engine.setStepExecutor(authorizedStepExecutor(handler));
+    engine.setStepExecutor(authorizedStepExecutor(handler, stepPolicy()));
     const workflow = await engine.createWorkflow(plan);
     const done = await engine.startWorkflow(workflow.workflowId, plan, { skipApproval: true });
     expect(done.status).toBe('failed');
