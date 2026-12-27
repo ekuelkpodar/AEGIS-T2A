@@ -137,7 +137,10 @@ export function authorizedStepExecutor(run?: StepRunner, pdp?: PolicyDecisionPoi
         approved: stored.approved,
       });
       getMetricsRegistry().inc('aegis_step_policy_decisions_total', 1);
-      policyDecision = { policyId: decision.policyId, ruleId: decision.ruleId, outcome: decision.outcome };
+      policyDecision = {
+        policyId: decision.policyId, ...(decision.policyRevision ? { policyRevision: decision.policyRevision } : {}),
+        ruleId: decision.ruleId, outcome: decision.outcome,
+      };
       if (decision.failure) {
         return refused({ code: 'policy_unavailable', detail: `no usable policy decision for this step (${decision.failure.kind})` }, policyDecision);
       }

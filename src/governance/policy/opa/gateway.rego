@@ -22,6 +22,9 @@ package aegis.gateway
 
 policy_id := "aegis.gateway"
 
+# Bump on every change to the rules below. Recorded with each decision.
+policy_revision := "2026-12-27.1"
+
 risk_levels := {"low", "medium", "high", "destructive"}
 
 intent := object.get(input, "intent", {})
@@ -160,6 +163,7 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.gateway",
+	"policy_revision": "2026-12-27.1",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
 }
@@ -170,6 +174,7 @@ decision := {
 	"allow": tier.decision == "ALLOW",
 	"reason": top.reason,
 	"policy_id": policy_id,
+	"policy_revision": policy_revision,
 	"rule_id": top.id,
 	"rule_ids": sort([r.id | some r in tier.rules]),
 } if {

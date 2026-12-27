@@ -335,7 +335,15 @@ describe('the policy decision on the step', () => {
       recordWorkflowApproval({ workflowId: workflow.workflowId, planId: plan.planId, approverId: 'approver-1' });
       const approved = await attempt(plan, plan.steps[0]!, context, pdp);
       expect(approved.called).toBe(1);
-      expect(approved.result.policyDecision).toEqual({ policyId: 'aegis.step', ruleId: 'step-allow-approved', outcome: 'ALLOW' });
+      expect(approved.result.policyDecision).toEqual({ policyId: 'aegis.step', policyRevision: '2026-12-27.1', ruleId: 'step-allow-approved', outcome: 'ALLOW' });
+
+      // Through the engine, the audit event names the policy, its revision, the rule and the outcome.
+      const fresh = risky();
+      engine.setStepExecutor(authorizedStepExecutor(async (s) => ok(s), pdp));
+      const held = await engine.createWorkflow(fresh);
+      await engine.startWorkflow(held.workflowId, fresh);
+      expect(queryAll<{ policy_decision: string }>("SELECT policy_decision FROM audit_events WHERE workflow_id = ? AND event_type = 'step_failed'", [held.workflowId]))
+        .toEqual([{ policy_decision: 'aegis.step@2026-12-27.1/step-approval-high-risk/AWAIT_APPROVAL' }]);
     });
   });
 });

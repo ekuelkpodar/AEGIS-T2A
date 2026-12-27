@@ -41,6 +41,8 @@ export interface PdpDecision {
   reason: string;
   /** Policy package that decided; null when the PDP failed. */
   policyId: string | null;
+  /** The revision of that policy, when it names one. */
+  policyRevision?: string;
   ruleId: string;
   ruleIds: string[];
   /** Present when OPA could not give a valid decision. */
@@ -169,6 +171,9 @@ export class OpaPdp implements PolicyDecisionPoint {
       outcome: result.decision,
       reason: result.reason,
       policyId: result.policy_id,
+      ...(typeof (result as Record<string, unknown>)['policy_revision'] === 'string'
+        ? { policyRevision: (result as Record<string, unknown>)['policy_revision'] as string }
+        : {}),
       ruleId: result.rule_id,
       ruleIds: result.rule_ids ?? [result.rule_id],
       result,

@@ -20,7 +20,7 @@ export interface AuditEventInput {
   eventType: EventType;
   /** Normally left out: the ledger takes the tenant of the event's intent, or else of its actor. */
   tenantId?: string;
-  /** The policy decision the event records, as "policy/rule/outcome". Left out when there was none. */
+  /** The policy decision the event records, as "policy[@revision]/rule/outcome". Left out when there was none. */
   policyDecision?: string | undefined;
   intentId?: string;
   planId?: string;

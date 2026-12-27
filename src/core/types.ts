@@ -285,7 +285,7 @@ export const AuditEventSchema = z.object({
   eventType: z.string(),
   /** The tenant the event belongs to, when known. Signed with the event. */
   tenantId: z.string().optional(),
-  /** The policy decision this event records, as "policy/rule/outcome". Signed with the event. */
+  /** The policy decision this event records, as "policy[@revision]/rule/outcome". Signed with the event. */
   policyDecision: z.string().optional(),
   intentId: prefixedId('int').optional(),
   planId: prefixedId('pln').optional(),
@@ -422,7 +422,7 @@ export interface StepExecutionResult {
   /** Set when nothing was run. A step is never reported as completed in that case. */
   errorCode?: StepErrorCode;
   /** The policy decision made on this step just before it ran or was refused (aegis.step). */
-  policyDecision?: { policyId: string | null; ruleId: string; outcome: 'ALLOW' | 'DENY' | 'AWAIT_APPROVAL' };
+  policyDecision?: { policyId: string | null; policyRevision?: string; ruleId: string; outcome: 'ALLOW' | 'DENY' | 'AWAIT_APPROVAL' };
   durationMs: number;
   costIncurred: number;
   /** The step's parameters as recorded: redacted unless DLP is off or in shadow mode (F15). */

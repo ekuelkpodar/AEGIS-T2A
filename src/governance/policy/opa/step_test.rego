@@ -23,6 +23,7 @@ test_low_and_medium_reads_allowed if {
 		r.allow == true
 		r.rule_id == "step-allow-read"
 		r.policy_id == "aegis.step"
+		r.policy_revision == step.policy_revision
 	}
 }
 
@@ -100,6 +101,9 @@ test_default_is_deny if {
 	r := step.decision with step.tier as {"decision": "ALLOW", "rules": set()}
 	r.decision == "DENY"
 	r.rule_id == "default-deny"
+
+	# The default names the same revision as the rules.
+	r.policy_revision == step.policy_revision
 }
 
 # ------------------------------------------------------------------------------

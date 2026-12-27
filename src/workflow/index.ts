@@ -755,7 +755,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         errorMessage: result.error,
         // The decision made on this step just before it ran or was refused.
         policyDecision: result.policyDecision
-          ? `${result.policyDecision.policyId ?? 'none'}/${result.policyDecision.ruleId}/${result.policyDecision.outcome}`
+          ? `${result.policyDecision.policyId ?? 'none'}${result.policyDecision.policyRevision ? `@${result.policyDecision.policyRevision}` : ''}/${result.policyDecision.ruleId}/${result.policyDecision.outcome}`
           : undefined,
         riskLevel: step.riskLevel,
         costIncurred: result.costIncurred,
