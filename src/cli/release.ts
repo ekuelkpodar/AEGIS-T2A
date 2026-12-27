@@ -268,6 +268,7 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
       const keys = o.keys ? (JSON.parse(readFileSync(o.keys, 'utf8')) as { keys: VerificationKey[] }).keys : [];
       const result = verifyReleaseEvidence(pkg, keys);
       print(`Records:      ${result.records}`);
+      print(`Registry:     ${result.registryRecords === null ? 'none in this package' : `${result.registryRecords} record(s), checked with the timeline`}`);
       print(`Integrity:    ${result.integrity.ok ? 'ok' : 'FAILED'}`);
       for (const p of result.integrity.problems) print(`  - ${p}`);
       print(`Signatures:   ${result.signatures.status} (${result.signatures.verified} verified, ${result.signatures.failed} failed, ${result.signatures.unknownKey} from keys that are not trusted)`);
