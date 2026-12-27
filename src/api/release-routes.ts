@@ -137,7 +137,26 @@ export function createReleaseRouter(): Router {
   }
   router.put('/tenant/principals/:principalId/roles', admin, handle((req, res) => {
     enabled();
-    res.json({ principal: registry.setRoles(principalOf(res), req.params['principalId']!, req.body) });
+    const { principal, proposal } = registry.setRoles(principalOf(res), req.params['principalId']!, req.body);
+    // 202: recorded, but nothing changes until a second administrator confirms.
+    res.status(proposal ? 202 : 200).json({ principal, proposal });
+  }));
+  router.post('/tenant/principals/:principalId/retire', admin, handle((req, res) => {
+    enabled();
+    const { principal, proposal } = registry.retire(principalOf(res), req.params['principalId']!, req.body);
+    res.status(proposal ? 202 : 200).json({ principal, proposal });
+  }));
+  router.get('/tenant/proposals', admin, handle((_req, res) => {
+    enabled();
+    res.json({ proposals: registry.listProposals(principalOf(res)) });
+  }));
+  router.post('/tenant/proposals/:proposalId/confirm', admin, handle((req, res) => {
+    enabled();
+    res.json(registry.confirmProposal(principalOf(res), req.params['proposalId']!));
+  }));
+  router.post('/tenant/proposals/:proposalId/reject', admin, handle((req, res) => {
+    enabled();
+    res.json({ proposal: registry.rejectProposal(principalOf(res), req.params['proposalId']!, req.body) });
   }));
   router.get('/tenant/targets', admin, handle((_req, res) => {
     enabled();

@@ -698,6 +698,36 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE governed_principals ADD COLUMN roles TEXT NOT NULL DEFAULT '[]';
     `,
   },
+  {
+    // Rollback: drop table registry_proposals and delete schema_version row 12.
+    // The retired_at column can stay (nullable, unused by version 11 code); on
+    // SQLite 3.35+ it can be removed with ALTER TABLE ... DROP COLUMN. A
+    // retired principal is also stored as suspended, so older code still
+    // refuses it.
+    version: 12,
+    name: 'registry_retirement_and_proposals',
+    sql: `
+      -- Set once, never cleared: a retired principal cannot be reactivated and its id is never reused.
+      ALTER TABLE governed_principals ADD COLUMN retired_at TEXT;
+
+      -- Changes that need a second administrator before they take effect.
+      CREATE TABLE IF NOT EXISTS registry_proposals (
+        proposal_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        type TEXT NOT NULL CHECK (type IN ('remove_admin_role', 'retire_user')),
+        subject TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        proposed_by TEXT NOT NULL,
+        proposed_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'confirmed', 'rejected', 'expired')),
+        decided_by TEXT,
+        decided_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_registry_proposals_tenant ON registry_proposals(tenant_id, status);
+    `,
+  },
 ];
 
 /**

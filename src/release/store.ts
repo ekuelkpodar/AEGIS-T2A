@@ -31,6 +31,8 @@ export interface GovernedPrincipal {
   ownerId?: string | null;
   /** Users: the roles the tenant grants. A role in a token counts only if it is also here. Always set when read. */
   roles?: string[];
+  /** When the principal was retired. A retired principal is also suspended, for good. */
+  retiredAt?: string | null;
   synthetic: boolean;
 }
 
@@ -102,7 +104,8 @@ export function upsertPrincipal(p: GovernedPrincipal, at: string): void {
      ON CONFLICT(principal_id) DO UPDATE SET
        status = excluded.status, display_name = excluded.display_name, scopes = excluded.scopes,
        delegators = excluded.delegators, roles = excluded.roles, updated_at = excluded.updated_at
-     WHERE governed_principals.tenant_id = excluded.tenant_id AND governed_principals.kind = excluded.kind`,
+     WHERE governed_principals.tenant_id = excluded.tenant_id AND governed_principals.kind = excluded.kind
+       AND governed_principals.retired_at IS NULL`,
     [p.principalId, p.tenantId, p.kind, p.status, p.displayName, JSON.stringify(p.scopes), JSON.stringify(p.delegators), JSON.stringify(p.kind === 'user' ? [...new Set(p.roles ?? [])].sort() : []), p.synthetic ? 1 : 0, at, at],
   );
 }
@@ -120,6 +123,7 @@ export function getPrincipal(principalId: string): GovernedPrincipal | null {
     delegators: JSON.parse(row['delegators'] as string) as string[],
     ownerId: (row['owner_id'] as string | null | undefined) ?? null,
     roles: JSON.parse((row['roles'] as string | undefined) ?? '[]') as string[],
+    retiredAt: (row['retired_at'] as string | null | undefined) ?? null,
     synthetic: row['synthetic'] === 1,
   };
 }
@@ -140,7 +144,7 @@ export function holdsRole(principal: Pick<GovernedPrincipal, 'kind' | 'roles'> |
 /** Suspend or reactivate a principal within its own tenant. Returns false when there is no such principal there. */
 export function setPrincipalStatus(tenantId: string, principalId: string, status: 'active' | 'suspended', at: string): boolean {
   return execute(
-    'UPDATE governed_principals SET status = ?, updated_at = ? WHERE principal_id = ? AND tenant_id = ?',
+    'UPDATE governed_principals SET status = ?, updated_at = ? WHERE principal_id = ? AND tenant_id = ? AND retired_at IS NULL',
     [status, at, principalId, tenantId],
   ).changes === 1;
 }

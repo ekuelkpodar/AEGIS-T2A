@@ -12,6 +12,7 @@
  * Creating a tenant and its first administrator is a host operation
  * (`aegis tenant bootstrap`), not an API call.
  */
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { execute, queryAll, queryOne, transaction } from '../core/database.js';
 import { canonicalJson, sha256, sign } from '../core/crypto.js';
@@ -71,6 +72,35 @@ export interface RegistryEvent {
   signature: string;
 }
 
+/** A change that takes effect only when a second administrator confirms it. */
+export interface RegistryProposal {
+  proposalId: string;
+  tenantId: string;
+  type: 'remove_admin_role' | 'retire_user';
+  subject: string;
+  payload: Record<string, unknown>;
+  reason: string;
+  proposedBy: string;
+  proposedAt: string;
+  expiresAt: string;
+  status: 'pending' | 'confirmed' | 'rejected' | 'expired';
+  decidedBy: string | null;
+  decidedAt: string | null;
+}
+
+/** How long a proposal waits for a second administrator. */
+export const PROPOSAL_TTL_MS = 24 * 60 * 60 * 1000;
+
+function toProposal(row: Record<string, unknown>): RegistryProposal {
+  return {
+    proposalId: row['proposal_id'] as string, tenantId: row['tenant_id'] as string, type: row['type'] as RegistryProposal['type'],
+    subject: row['subject'] as string, payload: JSON.parse(row['payload'] as string) as Record<string, unknown>,
+    reason: row['reason'] as string, proposedBy: row['proposed_by'] as string, proposedAt: row['proposed_at'] as string,
+    expiresAt: row['expires_at'] as string, status: row['status'] as RegistryProposal['status'],
+    decidedBy: (row['decided_by'] as string | null) ?? null, decidedAt: (row['decided_at'] as string | null) ?? null,
+  };
+}
+
 export interface RegistryCaller {
   sub: string;
   roles: readonly string[];
@@ -115,7 +145,7 @@ function toPrincipal(row: Record<string, unknown>): GovernedPrincipal {
     kind: row['kind'] as 'user' | 'agent', status: row['status'] as 'active' | 'suspended',
     displayName: (row['display_name'] as string | null) ?? null,
     scopes: JSON.parse(row['scopes'] as string) as string[], delegators: JSON.parse(row['delegators'] as string) as string[],
-    ownerId: (row['owner_id'] as string | null) ?? null, roles: JSON.parse((row['roles'] as string | undefined) ?? '[]') as string[],
+    ownerId: (row['owner_id'] as string | null) ?? null, retiredAt: (row['retired_at'] as string | null | undefined) ?? null, roles: JSON.parse((row['roles'] as string | undefined) ?? '[]') as string[],
     synthetic: row['synthetic'] === 1,
   };
 }
@@ -167,14 +197,27 @@ export function setPrincipalRoles(tenantId: string, principalId: string, roles: 
   });
 }
 
+/** Must run inside a transaction. Retirement is final: the principal stays suspended and its id is never reused. */
+function retire(target: GovernedPrincipal, reason: string, actor: RegistryEvent['actor'], at: string, extra: Record<string, unknown> = {}): GovernedPrincipal {
+  if (target.retiredAt) return target;
+  execute("UPDATE governed_principals SET status = 'suspended', retired_at = ?, updated_at = ? WHERE principal_id = ? AND tenant_id = ?",
+    [at, at, target.principalId, target.tenantId]);
+  record(target.tenantId, 'principal_retired', actor, target.principalId, { kind: target.kind, reason, ...extra }, at);
+  return getPrincipal(target.principalId)!;
+}
+
 /** Must run inside a transaction. */
-function writeRoles(target: GovernedPrincipal, roles: readonly string[], reason: string, actor: RegistryEvent['actor'], at: string): GovernedPrincipal {
+function writeRoles(
+  target: GovernedPrincipal, roles: readonly string[], reason: string, actor: RegistryEvent['actor'], at: string,
+  extra: Record<string, unknown> = {},
+): GovernedPrincipal {
+  if (target.retiredAt) throw new ReleaseError('conflict', 409, 'This principal is retired');
   const next = [...new Set(roles)].sort();
   const before = [...(target.roles ?? [])].sort();
   if (canonicalJson(next) === canonicalJson(before)) return target;
   execute('UPDATE governed_principals SET roles = ?, updated_at = ? WHERE principal_id = ? AND tenant_id = ?',
     [JSON.stringify(next), at, target.principalId, target.tenantId]);
-  record(target.tenantId, 'roles_changed', actor, target.principalId, { roles: next, before, reason }, at);
+  record(target.tenantId, 'roles_changed', actor, target.principalId, { roles: next, before, reason, ...extra }, at);
   return getPrincipal(target.principalId)!;
 }
 
@@ -244,6 +287,7 @@ export class TenantRegistry {
       if (existing && (existing.tenantId !== me.tenantId || existing.kind !== 'agent')) {
         throw new ReleaseError('conflict', 409, 'This principal id is not available');
       }
+      if (existing?.retiredAt) throw new ReleaseError('conflict', 409, 'This agent is retired');
       this.activeUsers(me.tenantId, [agent.ownerId], 'Owner');
       this.activeUsers(me.tenantId, agent.delegators, 'Delegator');
       const scopes = [...new Set(agent.scopes)].sort();
@@ -270,6 +314,7 @@ export class TenantRegistry {
       if (target.principalId === me.principalId) {
         throw new ReleaseError('forbidden', 403, 'You cannot suspend or reactivate yourself; another administrator must');
       }
+      if (target.retiredAt) throw new ReleaseError('conflict', 409, 'This principal is retired; retirement cannot be undone');
       if (target.status === status) return target;
       execute('UPDATE governed_principals SET status = ?, updated_at = ? WHERE principal_id = ? AND tenant_id = ?', [status, at, principalId, me.tenantId]);
       record(me.tenantId, status === 'suspended' ? 'principal_suspended' : 'principal_reactivated',
@@ -278,18 +323,135 @@ export class TenantRegistry {
     });
   }
 
-  /** Replace the roles a user holds in the caller's tenant. */
-  setRoles(caller: RegistryCaller, principalId: string, input: unknown): GovernedPrincipal {
+  /**
+   * Replace the roles a user holds in the caller's tenant. Taking the admin
+   * role away needs a second administrator: the change is recorded as a
+   * proposal and nothing changes until someone else confirms it.
+   */
+  setRoles(caller: RegistryCaller, principalId: string, input: unknown): { principal: GovernedPrincipal; proposal: RegistryProposal | null } {
     const me = this.admin(caller);
     const { roles, reason } = RolesSchema.parse(input);
     const at = this.now().toISOString();
     return transaction(() => {
       const target = this.inTenant(me.tenantId, principalId);
       if (target.kind !== 'user') throw new ReleaseError('invalid_request', 400, 'Only users hold roles; an agent has scopes');
+      if (target.retiredAt) throw new ReleaseError('conflict', 409, 'This principal is retired');
       if (target.principalId === me.principalId) {
         throw new ReleaseError('forbidden', 403, 'You cannot change your own roles; another administrator must');
       }
-      return writeRoles(target, roles, reason, { id: me.principalId, type: 'user' }, at);
+      const next = [...new Set(roles)].sort();
+      if ((target.roles ?? []).includes('admin') && !next.includes('admin')) {
+        const before = [...(target.roles ?? [])].sort();
+        return { principal: target, proposal: this.propose(me, 'remove_admin_role', target.principalId, { roles: next, before }, reason, at) };
+      }
+      return { principal: writeRoles(target, next, reason, { id: me.principalId, type: 'user' }, at), proposal: null };
+    });
+  }
+
+  /**
+   * Retire a principal for good. An agent is retired at once. Retiring a user
+   * needs a second administrator, as removing the admin role does.
+   */
+  retire(caller: RegistryCaller, principalId: string, input: unknown): { principal: GovernedPrincipal; proposal: RegistryProposal | null } {
+    const me = this.admin(caller);
+    const { reason } = ReasonSchema.parse(input);
+    const at = this.now().toISOString();
+    return transaction(() => {
+      const target = this.inTenant(me.tenantId, principalId);
+      if (target.principalId === me.principalId) throw new ReleaseError('forbidden', 403, 'You cannot retire yourself; another administrator must');
+      if (target.retiredAt) return { principal: target, proposal: null };
+      if (target.kind === 'user') {
+        return { principal: target, proposal: this.propose(me, 'retire_user', target.principalId, {}, reason, at) };
+      }
+      return { principal: retire(target, reason, { id: me.principalId, type: 'user' }, at), proposal: null };
+    });
+  }
+
+  /** Must run inside a transaction. */
+  private propose(me: GovernedPrincipal, type: RegistryProposal['type'], subject: string, payload: Record<string, unknown>, reason: string, at: string): RegistryProposal {
+    this.expireProposals(me.tenantId, at);
+    if (queryOne("SELECT 1 AS x FROM registry_proposals WHERE tenant_id = ? AND type = ? AND subject = ? AND status = 'pending'", [me.tenantId, type, subject])) {
+      throw new ReleaseError('conflict', 409, 'The same change is already waiting for a second administrator');
+    }
+    const proposalId = `prop_${randomUUID()}`;
+    const expiresAt = new Date(Date.parse(at) + PROPOSAL_TTL_MS).toISOString();
+    execute(
+      `INSERT INTO registry_proposals (proposal_id, tenant_id, type, subject, payload, reason, proposed_by, proposed_at, expires_at, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+      [proposalId, me.tenantId, type, subject, canonicalJson(payload), reason, me.principalId, at, expiresAt],
+    );
+    record(me.tenantId, 'change_proposed', { id: me.principalId, type: 'user' }, subject, { proposalId, change: type, ...payload, reason, expiresAt }, at);
+    return this.proposal(me.tenantId, proposalId);
+  }
+
+  /** Must run inside a transaction. A proposal nobody confirmed in time can no longer be confirmed. */
+  private expireProposals(tenantId: string, at: string): void {
+    for (const row of queryAll<Record<string, unknown>>(
+      "SELECT * FROM registry_proposals WHERE tenant_id = ? AND status = 'pending' AND expires_at <= ? ORDER BY proposed_at, proposal_id", [tenantId, at],
+    )) {
+      const p = toProposal(row);
+      execute("UPDATE registry_proposals SET status = 'expired', decided_at = ? WHERE proposal_id = ? AND status = 'pending'", [at, p.proposalId]);
+      record(tenantId, 'change_expired', { id: 'aegis-registry', type: 'host' }, p.subject, { proposalId: p.proposalId, change: p.type }, at);
+    }
+  }
+
+  /** The same answer for a proposal that does not exist and one of another tenant. */
+  private proposal(tenantId: string, proposalId: string): RegistryProposal {
+    const row = queryOne<Record<string, unknown>>('SELECT * FROM registry_proposals WHERE proposal_id = ? AND tenant_id = ?', [proposalId, tenantId]);
+    if (!row) throw new ReleaseError('not_found', 404, 'No such proposal in your tenant');
+    return toProposal(row);
+  }
+
+  listProposals(caller: RegistryCaller): RegistryProposal[] {
+    const me = this.admin(caller);
+    const at = this.now().toISOString();
+    return transaction(() => {
+      this.expireProposals(me.tenantId, at);
+      return queryAll<Record<string, unknown>>('SELECT * FROM registry_proposals WHERE tenant_id = ? ORDER BY proposed_at, proposal_id', [me.tenantId]).map(toProposal);
+    });
+  }
+
+  /** The second administrator's yes. Not the proposer, and not the person the change is about. */
+  confirmProposal(caller: RegistryCaller, proposalId: string): { principal: GovernedPrincipal; proposal: RegistryProposal } {
+    const me = this.admin(caller);
+    const at = this.now().toISOString();
+    // Expiry is committed on its own, so it stands even when the confirmation below is refused.
+    transaction(() => this.expireProposals(me.tenantId, at));
+    return transaction(() => {
+      const p = this.proposal(me.tenantId, proposalId);
+      if (p.status !== 'pending') throw new ReleaseError('conflict', 409, `This proposal is ${p.status}; it cannot be confirmed`);
+      if (p.proposedBy === me.principalId) throw new ReleaseError('forbidden', 403, 'A different administrator must confirm what you proposed');
+      if (p.subject === me.principalId) throw new ReleaseError('forbidden', 403, 'You cannot confirm a change to yourself');
+      const target = this.inTenant(me.tenantId, p.subject);
+      const who = { proposalId: p.proposalId, proposedBy: p.proposedBy, confirmedBy: me.principalId };
+      let principal: GovernedPrincipal;
+      if (p.type === 'remove_admin_role') {
+        // Confirm exactly what was proposed: if the roles moved since, a new proposal is needed.
+        if (canonicalJson([...(target.roles ?? [])].sort()) !== canonicalJson(p.payload['before'])) {
+          throw new ReleaseError('conflict', 409, 'The user\'s roles changed after this was proposed; propose it again');
+        }
+        principal = writeRoles(target, p.payload['roles'] as string[], p.reason, { id: me.principalId, type: 'user' }, at, who);
+      } else {
+        principal = retire(target, p.reason, { id: me.principalId, type: 'user' }, at, who);
+      }
+      execute("UPDATE registry_proposals SET status = 'confirmed', decided_by = ?, decided_at = ? WHERE proposal_id = ?", [me.principalId, at, p.proposalId]);
+      return { principal, proposal: this.proposal(me.tenantId, p.proposalId) };
+    });
+  }
+
+  /** Any administrator except the person it is about may stop a pending proposal; the proposer may withdraw it. */
+  rejectProposal(caller: RegistryCaller, proposalId: string, input: unknown): RegistryProposal {
+    const me = this.admin(caller);
+    const { reason } = ReasonSchema.parse(input);
+    const at = this.now().toISOString();
+    transaction(() => this.expireProposals(me.tenantId, at));
+    return transaction(() => {
+      const p = this.proposal(me.tenantId, proposalId);
+      if (p.status !== 'pending') throw new ReleaseError('conflict', 409, `This proposal is ${p.status}`);
+      if (p.subject === me.principalId) throw new ReleaseError('forbidden', 403, 'You cannot reject a change to yourself');
+      execute("UPDATE registry_proposals SET status = 'rejected', decided_by = ?, decided_at = ? WHERE proposal_id = ?", [me.principalId, at, p.proposalId]);
+      record(me.tenantId, 'change_rejected', { id: me.principalId, type: 'user' }, p.subject, { proposalId: p.proposalId, change: p.type, reason }, at);
+      return this.proposal(me.tenantId, p.proposalId);
     });
   }
 

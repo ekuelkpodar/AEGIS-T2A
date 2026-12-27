@@ -15,6 +15,9 @@ let registry: TenantRegistry;
 beforeEach(async () => {
   h = await startHarness();
   registry = new TenantRegistry(() => h.clock.now);
+  // Alice starts without admin, so one administrator (bob) can change her roles; taking admin away needs two
+  // (tests/release/registry-two-person.test.ts).
+  setPrincipalRoles('tenant-a', 'alice', ['operator', 'approver', 'assessor'], 'test setup', '2026-12-22T10:00:00.000Z');
 });
 afterEach(async () => { await h.close(); });
 
@@ -87,8 +90,7 @@ describe('removing a role stops work already under way', () => {
 
   it('approver role removed before the decision: the approval is refused', async () => {
     const { operation } = await h.request();
-    registry.setRoles(ADMIN, 'alice', { roles: ['operator', 'admin'], reason: 'second administrator' });
-    registry.setRoles({ sub: 'alice', roles: ['admin'] }, 'bob', { roles: ['operator'], reason: 'no longer reviews' });
+    host('bob', ['operator']);
     expect(await code(() => h.service.decide(BOB, operation.operationId, { decision: 'approved', planDigest: operation.planDigest }))).toBe('forbidden');
     expect(h.service.get(ALICE, operation.operationId).state).toBe('pending_review');
   });
@@ -115,7 +117,7 @@ describe('changing roles', () => {
     const events = listRegistryEvents('tenant-a');
     expect(events.at(-1)).toMatchObject({
       type: 'roles_changed', subject: 'alice', actor: { id: 'bob', type: 'user' },
-      payload: { roles: ['assessor', 'operator'], before: ['admin', 'approver', 'assessor', 'operator'], reason: 'narrowing access' },
+      payload: { roles: ['assessor', 'operator'], before: ['approver', 'assessor', 'operator'], reason: 'narrowing access' },
     });
     expect(checkRegistryChain(events)).toEqual([]);
     const count = events.length;
@@ -143,7 +145,7 @@ describe('changing roles', () => {
     expect(() => registry.setRoles(ADMIN, 'alice', { roles: ['operator'] })).toThrow(); // a reason is required
     expect(() => registry.setRoles(ADMIN, 'alice', { roles: ['operator'], reason: 'ok then', tenantId: 'tenant-b' })).toThrow(/Unrecognized key/);
     expect(await code(() => setPrincipalRoles('tenant-b', 'alice', ['admin'], 'wrong tenant', NOW))).toBe('not_found');
-    expect(getPrincipal('alice')!.roles).toEqual(['admin', 'approver', 'assessor', 'operator']);
+    expect(getPrincipal('alice')!.roles).toEqual(['approver', 'assessor', 'operator']);
     expect(getPrincipal('mallory')!.roles).toContain('admin');
   });
 

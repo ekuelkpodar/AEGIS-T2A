@@ -251,6 +251,37 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect(running.fixture.stats().writeRequests).toBe(0);
   });
 
+  it('removing the admin role and retiring a user wait for a second administrator', async () => {
+    const ada = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    const cy = (method: string, path: string, body?: unknown) => call('cy.admin', ['admin'], method, path, body);
+    for (const id of ['bea.admin', 'cy.admin']) await ada('POST', '/tenant/users', { principalId: id, displayName: id, roles: ['admin'] });
+    await ada('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] });
+
+    const proposed = await ada('PUT', '/tenant/principals/bea.admin/roles', { roles: ['operator'], reason: 'leaving the admin group' });
+    expect([proposed.status, proposed.json.proposal.status, proposed.json.principal.roles]).toEqual([202, 'pending', ['admin']]);
+    const id = proposed.json.proposal.proposalId;
+    expect((await ada('POST', `/tenant/proposals/${id}/confirm`, {})).status).toBe(403); // the proposer
+    expect((await call('bea.admin', ['admin'], 'POST', `/tenant/proposals/${id}/confirm`, {})).status).toBe(403); // the subject
+    expect((await call('rita.requester', ['operator'], 'POST', `/tenant/proposals/${id}/confirm`, {})).status).toBe(403);
+    expect((await call('alice', ['admin'], 'POST', `/tenant/proposals/${id}/confirm`, {})).status).toBe(404); // another tenant
+    expect((await call('bea.admin', ['admin'], 'GET', '/tenant/principals')).status).toBe(200); // still an administrator
+    const confirmed = await cy('POST', `/tenant/proposals/${id}/confirm`, {});
+    expect([confirmed.status, confirmed.json.principal.roles, confirmed.json.proposal.status]).toEqual([200, ['operator'], 'confirmed']);
+    expect((await call('bea.admin', ['admin'], 'GET', '/tenant/principals')).status).toBe(403);
+    expect((await cy('POST', `/tenant/proposals/${id}/confirm`, {})).status).toBe(409);
+
+    const retire = await ada('POST', '/tenant/principals/rita.requester/retire', { reason: 'left the company' });
+    expect([retire.status, retire.json.proposal.type, retire.json.principal.retiredAt]).toEqual([202, 'retire_user', null]);
+    const rejected = await cy('POST', `/tenant/proposals/${retire.json.proposal.proposalId}/reject`, { reason: 'still here until Friday' });
+    expect([rejected.status, rejected.json.proposal.status]).toEqual([200, 'rejected']);
+    const again = await ada('POST', '/tenant/principals/rita.requester/retire', { reason: 'left the company' });
+    expect((await cy('POST', `/tenant/proposals/${again.json.proposal.proposalId}/confirm`, {})).json.principal.status).toBe('suspended');
+    expect((await ada('POST', '/tenant/principals/rita.requester/reactivate', { reason: 'rehired' })).status).toBe(409);
+    expect((await ada('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Another Rita' })).status).toBe(409);
+    expect((await ada('POST', '/tenant/principals/ada.admin/retire', { reason: 'self' })).status).toBe(403);
+    expect((await ada('GET', '/tenant/proposals')).json.proposals.map((p: any) => p.status)).toEqual(['confirmed', 'rejected', 'confirmed']);
+  });
+
   it('registers a user, an agent and a target, then releases with them, and suspension stops the next one', async () => {
     const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
     expect((await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] })).status).toBe(201);

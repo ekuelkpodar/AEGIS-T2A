@@ -189,8 +189,10 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
   tenant.command('set-roles <principalId>').description('Replace the roles a user holds in your tenant (admin). Use --roles "" to remove all.')
     .requiredOption('--roles <operator,approver,assessor,admin>').requiredOption('--reason <text>')
     .action(async (id: string, o: { roles: string; reason: string }) => {
-      const { principal } = await api('PUT', `/tenant/principals/${encodeURIComponent(id)}/roles`, { roles: roleList(o.roles), reason: o.reason }) as { principal: { principalId: string; roles: string[] } };
-      print(`${principal.principalId} now holds: ${principal.roles.join(', ') || 'no roles'}.`);
+      const { principal, proposal } = await api('PUT', `/tenant/principals/${encodeURIComponent(id)}/roles`, { roles: roleList(o.roles), reason: o.reason }) as { principal: { principalId: string; roles: string[] }; proposal: { proposalId: string; expiresAt: string } | null };
+      print(proposal
+        ? `Nothing has changed yet. Removing the admin role needs a second administrator: ask one to run "tenant confirm ${proposal.proposalId}" before ${proposal.expiresAt}.`
+        : `${principal.principalId} now holds: ${principal.roles.join(', ') || 'no roles'}.`);
     });
 
   tenant.command('host-set-roles <principalId>').description('Host operation: set a user\'s roles directly in this machine\'s database, e.g. to restore an administrator')
@@ -199,6 +201,32 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
       runMigrations();
       const principal = setPrincipalRoles(o.tenant, id, roleList(o.roles), o.reason, new Date().toISOString());
       print(`${principal.principalId} now holds: ${(principal.roles ?? []).join(', ') || 'no roles'}. They also need a token carrying the role.`);
+    });
+
+  tenant.command('retire <principalId>').description('Retire a user or agent for good (admin). A user needs a second administrator to confirm.')
+    .requiredOption('--reason <text>')
+    .action(async (id: string, o: { reason: string }) => {
+      const { principal, proposal } = await api('POST', `/tenant/principals/${encodeURIComponent(id)}/retire`, { reason: o.reason }) as { principal: { principalId: string }; proposal: { proposalId: string; expiresAt: string } | null };
+      print(proposal
+        ? `Nothing has changed yet. Retiring a user needs a second administrator: ask one to run "tenant confirm ${proposal.proposalId}" before ${proposal.expiresAt}.`
+        : `${principal.principalId} is retired. This cannot be undone.`);
+    });
+
+  tenant.command('proposals').description('List changes waiting for, or decided by, a second administrator (admin)').action(async () => {
+    const { proposals } = await api('GET', '/tenant/proposals') as { proposals: { proposalId: string; type: string; subject: string; status: string; proposedBy: string; expiresAt: string; reason: string }[] };
+    if (proposals.length === 0) print('No proposals.');
+    for (const p of proposals) print(`${p.proposalId}  ${p.status.padEnd(9)} ${p.type.padEnd(18)} ${p.subject}  by ${p.proposedBy}; expires ${p.expiresAt}; ${p.reason}`);
+  });
+
+  tenant.command('confirm <proposalId>').description('Confirm a change another administrator proposed (admin)').action(async (id: string) => {
+    const { proposal } = await api('POST', `/tenant/proposals/${encodeURIComponent(id)}/confirm`, {}) as { proposal: { type: string; subject: string } };
+    print(`Confirmed: ${proposal.type} for ${proposal.subject}.`);
+  });
+
+  tenant.command('reject <proposalId>').description('Reject or withdraw a pending proposal (admin)').requiredOption('--reason <text>')
+    .action(async (id: string, o: { reason: string }) => {
+      const { proposal } = await api('POST', `/tenant/proposals/${encodeURIComponent(id)}/reject`, { reason: o.reason }) as { proposal: { type: string; subject: string } };
+      print(`Rejected: ${proposal.type} for ${proposal.subject}. Nothing was changed.`);
     });
 
   tenant.command('principals').description('List your tenant\'s principals (admin)').action(async () => {
