@@ -994,8 +994,12 @@ export async function complete(
 ): Promise<LLMCompletionResult> {
   const provider = getLLMProvider();
   const result = await provider.complete(options);
+  await reportUsage(options, result);
+  return (await applyOutputGuardrails(result)).result;
+}
 
-  // Measured token-usage accounting (per-agent cost attribution)
+/** Measured token-usage accounting (per-agent cost attribution). Does nothing without agentContext or usage. */
+export async function reportUsage(options: LLMCompletionOptions, result: LLMCompletionResult): Promise<void> {
   if (usageReporter && options.agentContext && result.usage) {
     await usageReporter({
       agentId: options.agentContext.agentId,
@@ -1005,24 +1009,29 @@ export async function complete(
       outputTokens: result.usage.outputTokens,
     });
   }
+}
 
-  // Output safety guardrails
-  if (getConfig().llmGuardrailsEnabled) {
-    const { getLLMGuardrails } = await import('../../security/llm-guardrails.js');
-    const check = await getLLMGuardrails().checkOutput(result.content, {
-      modelName: result.model,
-      promptTokens: result.usage?.inputTokens,
-      completionTokens: result.usage?.outputTokens,
-    });
-    if (!check.safe) {
-      throw new LLMSafetyError(check.violations.map((v) => v.type));
-    }
-    if (check.sanitizedOutput !== undefined) {
-      return { ...result, content: check.sanitizedOutput };
-    }
+export type OutputGuardrailVerdict = 'off' | 'passed' | 'sanitized';
+
+/**
+ * Output safety guardrails: throws LLMSafetyError when the completion is blocked, and returns the
+ * sanitized content when something was redacted. `off` when LLM_GUARDRAILS_ENABLED is false.
+ */
+export async function applyOutputGuardrails(result: LLMCompletionResult): Promise<{ result: LLMCompletionResult; verdict: OutputGuardrailVerdict }> {
+  if (!getConfig().llmGuardrailsEnabled) return { result, verdict: 'off' };
+  const { getLLMGuardrails } = await import('../../security/llm-guardrails.js');
+  const check = await getLLMGuardrails().checkOutput(result.content, {
+    modelName: result.model,
+    promptTokens: result.usage?.inputTokens,
+    completionTokens: result.usage?.outputTokens,
+  });
+  if (!check.safe) {
+    throw new LLMSafetyError(check.violations.map((v) => v.type));
   }
-
-  return result;
+  if (check.sanitizedOutput !== undefined) {
+    return { result: { ...result, content: check.sanitizedOutput }, verdict: 'sanitized' };
+  }
+  return { result, verdict: 'passed' };
 }
 
 /**

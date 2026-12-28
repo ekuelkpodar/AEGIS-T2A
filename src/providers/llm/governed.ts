@@ -3,7 +3,9 @@
  *
  * Intent parsing, planning and the app builder each send a prompt to the configured model. Before the
  * request is built, the call is described by the server, put to the `aegis.model` policy, and made only
- * on an ALLOW; no answer from the policy engine means no call. Every attempt, made or refused, is
+ * on an ALLOW; no answer from the policy engine means no call. A completion from the prompt cache is
+ * decided the same way, and every completion handed back has passed the output guardrails. Every attempt,
+ * made, refused or answered from the cache, is
  * recorded as one signed audit event that names the provider, the model, the purpose, the caller and the
  * decision. The ledger keeps hashes of an event's inputs and outputs, not their text; what is hashed
  * here is the description, the size of the prompt and the token counts the provider reported, never the
@@ -14,7 +16,8 @@ import { getAuditLedger } from '../../audit/index.js';
 import { getConfig } from '../../core/config.js';
 import { getPolicyDecisionPoint, type PolicyDecisionPoint } from '../../core/pdp.js';
 import { ActorType, EventType } from '../../core/types.js';
-import type { LLMCompletionOptions, LLMCompletionResult, LLMProvider } from './index.js';
+import { LLMSafetyError, applyOutputGuardrails, reportUsage, type LLMCompletionOptions, type LLMCompletionResult, type LLMProvider, type OutputGuardrailVerdict } from './index.js';
+import { getCachedCompletion } from './prompt-cache.js';
 
 export const MODEL_POLICY_PATH = 'aegis.model.decision';
 
@@ -25,6 +28,8 @@ export interface ModelCallContext {
   purpose: ModelCallPurpose;
   actorId: string;
   intentId?: string;
+  /** The prompt cache name to look under. Left out: the cache is not used. */
+  cacheModel?: string;
 }
 
 export class ModelCallRefusedError extends Error {
@@ -34,13 +39,19 @@ export class ModelCallRefusedError extends Error {
   }
 }
 
-/** Send `options` to `provider` if the policy allows it, and record the attempt either way. */
+export type GovernedCompletion = LLMCompletionResult & { fromCache: boolean };
+
+/**
+ * Hand back a completion for `options` if the policy allows the call, and record the attempt either way.
+ * The completion comes from the prompt cache when `context.cacheModel` is given and holds one, otherwise
+ * from `provider`; in both cases it has passed the output guardrails before it is returned.
+ */
 export async function governedComplete(
   provider: LLMProvider,
   options: LLMCompletionOptions,
   context: ModelCallContext,
   pdp: PolicyDecisionPoint = getPolicyDecisionPoint(),
-): Promise<LLMCompletionResult> {
+): Promise<GovernedCompletion> {
   const call = {
     provider: provider.name,
     model: options.model ?? 'provider-default',
@@ -52,9 +63,23 @@ export async function governedComplete(
 
   let result: LLMCompletionResult | undefined;
   let threw: unknown;
+  let fromCache = false;
+  let guardrails: OutputGuardrailVerdict | 'not_reached' = 'not_reached';
+  let blocked = false;
+  let usage: LLMCompletionResult['usage'] | null = null;
   if (allowed) {
-    try { result = await provider.complete(options); } catch (error) { threw = error; }
+    try {
+      const cached = context.cacheModel ? getCachedCompletion(context.cacheModel, options) : null;
+      fromCache = cached !== null;
+      const raw: LLMCompletionResult = cached ? { content: cached.content, model: cached.model } : await provider.complete(options);
+      usage = raw.usage ?? null;
+      if (!cached) await reportUsage(options, raw);
+      const checked = await applyOutputGuardrails(raw).catch((error) => { blocked = error instanceof LLMSafetyError; throw error; });
+      guardrails = checked.verdict;
+      result = checked.result;
+    } catch (error) { threw = error; }
   }
+  const errorCode = decision.failure ? 'policy_unavailable' : !allowed ? 'policy_denied' : blocked ? 'output_blocked' : 'model_error';
   await getAuditLedger().record({
     eventType: EventType.MODEL_CALLED,
     intentId: context.intentId,
@@ -67,14 +92,14 @@ export async function governedComplete(
       messages: options.messages.length,
       promptCharacters: options.messages.reduce((n, m) => n + m.content.length, 0),
     },
-    outputs: { made: allowed, answered: result !== undefined, model: result?.model ?? null, usage: result?.usage ?? null },
+    outputs: { made: allowed && !fromCache, fromCache, answered: result !== undefined, model: result?.model ?? null, usage, guardrails: blocked ? 'blocked' : guardrails },
     success: result !== undefined,
-    ...(result === undefined ? { errorCode: decision.failure ? 'policy_unavailable' : !allowed ? 'policy_denied' : 'model_error' } : {}),
+    ...(result === undefined ? { errorCode } : {}),
     policyDecision: `${decision.policyId ?? 'none'}${decision.policyRevision ? `@${decision.policyRevision}` : ''}/${decision.ruleId}/${decision.failure ? 'UNAVAILABLE' : decision.outcome}`,
   });
 
   if (threw !== undefined) throw threw;
   if (decision.failure) throw new ModelCallRefusedError('policy_unavailable', 'The policy engine gave no decision, so no request was sent to the model');
   if (!allowed) throw new ModelCallRefusedError('policy_denied', decision.reason, decision.ruleId);
-  return result!;
+  return { ...result!, fromCache };
 }

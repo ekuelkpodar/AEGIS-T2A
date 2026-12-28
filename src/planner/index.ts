@@ -26,7 +26,7 @@ import { isNamedOperationAdapter, listNamedOperations, namedManifest } from '../
 import { execute, queryOne, queryAll } from '../core/database.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { selectModelForTask } from '../providers/llm/router.js';
-import { getCachedCompletion, setCachedCompletion } from '../providers/llm/prompt-cache.js';
+import { setCachedCompletion } from '../providers/llm/prompt-cache.js';
 import { getLLMProvider, type LLMCompletionOptions } from '../providers/llm/index.js';
 import { governedComplete } from '../providers/llm/governed.js';
 import { verifyIntentAlignment } from '../security/intent-alignment.js';
@@ -380,7 +380,6 @@ ${JSON.stringify(intent.metadata ?? {}, null, 2)}
       model,
     };
 
-    const cached = getCachedCompletion(cacheModel, options);
 
     const text = await withSpan('gen_ai.plan', {
       'gen_ai.system': provider.name,
@@ -391,12 +390,12 @@ ${JSON.stringify(intent.metadata ?? {}, null, 2)}
       'aegis.intent.action_type': intent.actionType,
       'aegis.intent.risk_level': intent.riskLevel,
     }, async (span) => {
-      if (cached) {
+      // The gate decides the call, looks in the prompt cache, and applies the output guardrails.
+      const result = await governedComplete(provider, options, { purpose: 'plan', actorId: intent.userId, intentId: intent.intentId, cacheModel });
+      if (result.fromCache) {
         setSpanAttributes(span, { 'aegis.cache.hit': true });
-        return cached.content;
+        return result.content;
       }
-
-      const result = await governedComplete(provider, options, { purpose: 'plan', actorId: intent.userId, intentId: intent.intentId });
 
       if (result.usage) {
         setSpanAttributes(span, {

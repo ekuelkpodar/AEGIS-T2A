@@ -15,7 +15,7 @@ import {
 import { generateIntentId, generateIdempotencyKey } from '../core/ids.js';
 import { componentLogger } from '../core/logger.js';
 import { selectModelForTask } from '../providers/llm/router.js';
-import { getCachedCompletion, setCachedCompletion } from '../providers/llm/prompt-cache.js';
+import { setCachedCompletion } from '../providers/llm/prompt-cache.js';
 import { getLLMProvider, type LLMCompletionOptions } from '../providers/llm/index.js';
 import { ModelCallRefusedError, governedComplete } from '../providers/llm/governed.js';
 
@@ -146,8 +146,10 @@ export async function parseIntent(
 
   let validated: z.infer<typeof ParsedIntentResponseSchema>;
   try {
-    const cached = getCachedCompletion(cacheModel, options);
-    const text = cached ? cached.content : (await governedComplete(provider, options, { purpose: 'intent', actorId: userId })).content;
+    // The gate decides the call, looks in the prompt cache, and applies the output guardrails.
+    const completion = await governedComplete(provider, options, { purpose: 'intent', actorId: userId, cacheModel });
+    const cached = completion.fromCache;
+    const text = completion.content;
 
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {

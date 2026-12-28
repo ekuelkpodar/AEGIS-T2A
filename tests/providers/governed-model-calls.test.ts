@@ -2,7 +2,7 @@
  * Enterprise M3, M7: the gate in front of model calls. A prompt goes to the model only on an ALLOW from
  * the `aegis.model` policy; every attempt is one audit event with no prompt or completion text in it.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import { existsSync, readdirSync, readFileSync, unlinkSync } from 'fs';
@@ -12,13 +12,15 @@ import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, queryAll, runMigrations } from '../../src/core/database.js';
 import { hashObject } from '../../src/core/crypto.js';
 import { OpaPdp } from '../../src/core/pdp.js';
-import type { LLMCompletionOptions, LLMProvider } from '../../src/providers/llm/index.js';
+import { LLMSafetyError, setUsageReporter, type LLMCompletionOptions, type LLMProvider } from '../../src/providers/llm/index.js';
+import { setCachedCompletion } from '../../src/providers/llm/prompt-cache.js';
+import { getLLMGuardrails } from '../../src/security/llm-guardrails.js';
 import { MODEL_POLICY_PATH, ModelCallRefusedError, governedComplete } from '../../src/providers/llm/governed.js';
 import { closedPort } from '../helpers/fake-opa.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
 
 const dbPath = join(tmpdir(), `aegis-model-calls-${randomUUID()}.db`);
-const KEYS = ['DATABASE_PATH', 'AEGIS_APPROVED_MODELS'];
+const KEYS = ['DATABASE_PATH', 'AEGIS_APPROVED_MODELS', 'PROMPT_CACHE_ENABLED', 'LLM_GUARDRAILS_ENABLED'];
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 const PROMPT = 'synthetic prompt canary 7f3a';
 const REPLY = 'synthetic reply canary 91bc';
@@ -65,7 +67,7 @@ describe('the gate in front of a model call', () => {
     const pdp = stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model', policyRevision: 'r1', ruleId: 'model-allow-approved' }));
     const p = provider();
     const result = await governedComplete(p, options('llama3'), who, pdp);
-    expect(result.content).toBe(REPLY);
+    expect(result).toMatchObject({ content: REPLY, fromCache: false });
     expect(p.asked).toHaveLength(1);
     expect(pdp.calls).toEqual([{ path: MODEL_POLICY_PATH, input: { call: { provider: 'ollama', model: 'llama3', purpose: 'plan', approved_models: ['ollama:*', 'anthropic:claude-opus'] } } }]);
     const event = last();
@@ -75,7 +77,7 @@ describe('the gate in front of a model call', () => {
     });
     // The ledger keeps hashes. What is hashed is the description and sizes, not the prompt or the reply.
     expect(event.inputs_hash).toBe(hashObject({ call: { provider: 'ollama', model: 'llama3', purpose: 'plan' }, messages: 1, promptCharacters: PROMPT.length }));
-    expect(event.outputs_hash).toBe(hashObject({ made: true, answered: true, model: 'llama3', usage: { inputTokens: 7, outputTokens: 3 } }));
+    expect(event.outputs_hash).toBe(hashObject({ made: true, fromCache: false, answered: true, model: 'llama3', usage: { inputTokens: 7, outputTokens: 3 }, guardrails: 'passed' }));
     expect(JSON.stringify(queryAll('SELECT * FROM audit_events'))).not.toContain('canary');
   });
 
@@ -94,7 +96,7 @@ describe('the gate in front of a model call', () => {
     expect(p.asked).toEqual([]);
     expect(events()).toHaveLength(before + 1);
     expect(last()).toMatchObject({ success: 0, error_code: 'policy_denied', target_resource: 'ollama:llama3', policy_decision: 'aegis.model/model-deny-unapproved/DENY' });
-    expect(last().outputs_hash).toBe(hashObject({ made: false, answered: false, model: null, usage: null }));
+    expect(last().outputs_hash).toBe(hashObject({ made: false, fromCache: false, answered: false, model: null, usage: null, guardrails: 'not_reached' }));
   });
 
   it('any answer that is not an ALLOW sends nothing', async () => {
@@ -117,7 +119,87 @@ describe('the gate in front of a model call', () => {
     const failing = { name: 'ollama', complete: async () => { throw new Error('connect ECONNREFUSED'); }, testConnection: async () => false } as LLMProvider;
     await expect(governedComplete(failing, options(), who, stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model' })))).rejects.toThrow('connect ECONNREFUSED');
     expect(last()).toMatchObject({ success: 0, error_code: 'model_error' });
-    expect(last().outputs_hash).toBe(hashObject({ made: true, answered: false, model: null, usage: null }));
+    expect(last().outputs_hash).toBe(hashObject({ made: true, fromCache: false, answered: false, model: null, usage: null, guardrails: 'not_reached' }));
+  });
+
+  describe('what is handed back', () => {
+    const allow = () => stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model' }));
+    const outputs = (o: Record<string, unknown>) => hashObject(o);
+    afterEach(() => {
+      vi.restoreAllMocks();
+      setUsageReporter(null);
+      delete process.env['PROMPT_CACHE_ENABLED'];
+      delete process.env['LLM_GUARDRAILS_ENABLED'];
+    });
+
+    it('a completion the output guardrails block is not handed back, and the record says so', async () => {
+      vi.spyOn(getLLMGuardrails(), 'checkOutput').mockResolvedValue({ safe: false, violations: [{ type: 'secret_exposure' }], riskScore: 100, allowWithWarning: false } as never);
+      const p = provider();
+      const refusal = await governedComplete(p, options('llama3'), who, allow()).catch((e) => e);
+      expect(refusal).toBeInstanceOf(LLMSafetyError);
+      expect(p.asked).toHaveLength(1);
+      expect(last()).toMatchObject({ success: 0, error_code: 'output_blocked' });
+      expect(last().outputs_hash).toBe(outputs({ made: true, fromCache: false, answered: false, model: null, usage: { inputTokens: 7, outputTokens: 3 }, guardrails: 'blocked' }));
+    });
+
+    it('a completion the guardrails redact is handed back redacted', async () => {
+      vi.spyOn(getLLMGuardrails(), 'checkOutput').mockResolvedValue({ safe: true, violations: [], sanitizedOutput: '[REDACTED]', riskScore: 10, allowWithWarning: true } as never);
+      const result = await governedComplete(provider(), options('llama3'), who, allow());
+      expect(result.content).toBe('[REDACTED]');
+      expect(last().outputs_hash).toBe(outputs({ made: true, fromCache: false, answered: true, model: 'llama3', usage: { inputTokens: 7, outputTokens: 3 }, guardrails: 'sanitized' }));
+    });
+
+    it('with LLM_GUARDRAILS_ENABLED=false the check is not run, and the record says it was off', async () => {
+      process.env['LLM_GUARDRAILS_ENABLED'] = 'false';
+      resetConfig();
+      const check = vi.spyOn(getLLMGuardrails(), 'checkOutput');
+      await governedComplete(provider(), options('llama3'), who, allow());
+      expect(check).not.toHaveBeenCalled();
+      expect(last().outputs_hash).toBe(outputs({ made: true, fromCache: false, answered: true, model: 'llama3', usage: { inputTokens: 7, outputTokens: 3 }, guardrails: 'off' }));
+    });
+
+    it('a cached completion is decided, checked and recorded like any other, and the model is not asked', async () => {
+      process.env['PROMPT_CACHE_ENABLED'] = 'true';
+      resetConfig();
+      const asked = options('llama3-cache-test');
+      setCachedCompletion('ollama:cache-test', asked, { content: REPLY, model: 'llama3' });
+      const check = vi.spyOn(getLLMGuardrails(), 'checkOutput');
+      const pdp = allow();
+      const p = provider();
+      const result = await governedComplete(p, asked, { ...who, cacheModel: 'ollama:cache-test' }, pdp);
+      expect(result).toMatchObject({ content: REPLY, fromCache: true });
+      expect(p.asked).toEqual([]);
+      expect(pdp.calls).toHaveLength(1);
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(last()).toMatchObject({ success: 1, target_resource: 'ollama:llama3-cache-test' });
+      expect(last().outputs_hash).toBe(outputs({ made: false, fromCache: true, answered: true, model: 'llama3', usage: null, guardrails: 'passed' }));
+
+      // Without a cache name the cache is not used.
+      await governedComplete(p, asked, who, pdp);
+      expect(p.asked).toHaveLength(1);
+    });
+
+    it('a cached completion is not handed back when the policy refuses the call', async () => {
+      process.env['PROMPT_CACHE_ENABLED'] = 'true';
+      resetConfig();
+      const asked = options('llama3-cache-denied');
+      setCachedCompletion('ollama:cache-denied', asked, { content: REPLY, model: 'llama3' });
+      await expect(governedComplete(provider(), asked, { ...who, cacheModel: 'ollama:cache-denied' }, stubPdp(() => ({ outcome: 'DENY', policyId: 'aegis.model', ruleId: 'model-deny-unapproved' }))))
+        .rejects.toMatchObject({ code: 'policy_denied' });
+    });
+
+    it('measured usage is reported for a call made for an agent, and not for a cached completion', async () => {
+      const reports: unknown[] = [];
+      setUsageReporter((r) => { reports.push(r); });
+      const forAgent = { ...options('llama3-usage'), agentContext: { agentId: 'agent-1', tenantId: 'tenant-1' } } as LLMCompletionOptions;
+      await governedComplete(provider(), forAgent, who, allow());
+      expect(reports).toEqual([{ agentId: 'agent-1', tenantId: 'tenant-1', model: 'llama3-usage', inputTokens: 7, outputTokens: 3 }]);
+      process.env['PROMPT_CACHE_ENABLED'] = 'true';
+      resetConfig();
+      setCachedCompletion('ollama:usage', forAgent, { content: REPLY, model: 'llama3' });
+      await governedComplete(provider(), forAgent, { ...who, cacheModel: 'ollama:usage' }, allow());
+      expect(reports).toHaveLength(1);
+    });
   });
 
   it('an approved list that is not in the form <provider>:<model> stops the configuration from loading, so nothing is sent', async () => {
