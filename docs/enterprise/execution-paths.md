@@ -114,10 +114,15 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   earlier steps are undone as after any failure. Either way the step is not
   sent again, the attempt row keeps the resolution, who gave it and the
   note, and a signed audit event (`resolve_uncertain_step`) is written.
+- `GET /api/v1/workflows/held` (role `approver`) lists the held workflows
+  of the caller's tenant: the step, the attempt and when it was sent. The
+  step's own audit event carries `outcome_uncertain`, so the ledger shows
+  when a workflow became held.
 
 Limits: nothing asks the provider what happened; the resolution is one
 person's word, checked only for not being the requester's. Nobody is
-alerted that a workflow is held, and there is no list of held workflows. A
+alerted that a workflow is held; the list has to be read, and it shows the
+newest 200 across tenants before filtering. A
 later step that needs the resolved step's outputs gets none. A failure the
 executor reports without throwing is still an ordinary failure, even where
 the provider's answer was lost inside an adapter. Two workflows of the same
