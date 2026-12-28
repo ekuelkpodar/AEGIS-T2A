@@ -79,6 +79,36 @@ So through the CLI or a channel, a step that needs an approval stays held
 (`approval_required`); nothing runs. A test fails if another file starts
 writing approval records.
 
+## Attempts at a step (native engine)
+
+Each time the native engine hands a step to the executor it first writes a
+row in `step_attempts` (workflow, step, attempt number, whether the step
+writes, and an operation id: the SHA-256 of the plan id, the step id and
+the step's idempotency key) and closes the row when the step ends:
+`completed`, `failed`, `refused` (nothing was run; the refusal's code is
+kept) or `uncertain`. A step that cannot be written down is not sent.
+
+- A step that only reads is tried again after an error or a timeout, up to
+  its retry limit, as before.
+- A step that writes is sent once. If the executor throws or the step
+  outlasts its timeout, the send may already have been accepted, so the
+  step ends as `outcome_uncertain` and is not sent again. Until this
+  change it was sent again, up to three more times, with the earlier send
+  still under way.
+- A step that writes is not sent while an earlier attempt at it in the same
+  workflow is still `running` (the process died mid-send), `uncertain` or
+  `completed`. The table also refuses a second completion of a writing
+  step in one workflow.
+
+Limits: an uncertain step fails the workflow, and the engine then undoes
+the earlier steps as it does after any failure; nothing reconciles with the
+provider to learn what happened, and no person is asked. Two workflows of
+the same plan are separate runs: the second is sent, and only the shared
+operation id shows the repeat. No provider receipt is kept, because a step
+result carries none. Undo steps are not recorded as attempts. The Temporal
+engine has its own retry settings and does not use this table. Nothing is
+promised about a provider doing a write exactly once.
+
 ## Behind the connection test gate
 
 The cloud and on-premises connection tests (`POST /cloud/test`,
