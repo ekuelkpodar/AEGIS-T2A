@@ -268,8 +268,11 @@ const Settings = {
       if (result.success) {
         Toast.success(`${provider} connection successful!`);
         button.classList.add('success');
+      } else if (result.error === 'not_verified') {
+        // The server made no check: say so, and show neither success nor failure.
+        Toast.warning(result.message);
       } else {
-        Toast.error(`Connection failed: ${result.error || 'Unknown error'}`);
+        Toast.error(`Connection failed: ${result.message || result.error || 'Unknown error'}`);
         button.classList.add('error');
       }
     } catch (error) {

@@ -41,6 +41,8 @@ import {
   safeProjectPath,
 } from './builder-safety.js';
 import { authenticate, principalOf, type AuthSettings } from './auth.js';
+import { isIP } from 'net';
+import { EgressBlockedError, blockedAddressReason, egressPolicyFromConfig, guardedLookup } from '../executor/egress.js';
 import { DOCKER_LOCAL_TEST, describeCloudTest, governedConnectionTest } from './connection-tests.js';
 import { callerTenant, installationOnly, requireRole, scopedTenant, visibleTo } from './tenancy.js';
 import { createReleaseRouter } from './release-routes.js';
@@ -1341,11 +1343,23 @@ export function createRouter(auth: AuthSettings): Router {
     details?: Record<string, unknown>;
   }> {
     const host = config.host as string;
-    const port = (config.port as number) || 22;
+    const port = config.port === undefined || config.port === null ? 22 : (config.port as number);
 
     if (!host) {
       return { success: false, message: 'Missing SSH host' };
     }
+    if (typeof host !== 'string' || !Number.isInteger(port) || port < 1 || port > 65535) {
+      return { success: false, message: 'Invalid SSH host or port' };
+    }
+    // The same address rules as a workflow step's outbound request: never link-local or metadata
+    // addresses, and loopback only when the installation allows it, for a literal address and for
+    // every address a name resolves to.
+    const egress = egressPolicyFromConfig();
+    const literal = isIP(host) ? blockedAddressReason(host, egress.allowLocalhost) : null;
+    if (literal) {
+      return { success: false, message: `Not tested: ${literal}` };
+    }
+    let blocked: string | undefined;
 
     // Test TCP connectivity to SSH port
     try {
@@ -1359,7 +1373,8 @@ export function createRouter(auth: AuthSettings): Router {
           resolve(true);
         });
 
-        socket.on('error', () => {
+        socket.on('error', (error) => {
+          if (error instanceof EgressBlockedError) blocked = error.message;
           socket.destroy();
           resolve(false);
         });
@@ -1369,7 +1384,7 @@ export function createRouter(auth: AuthSettings): Router {
           resolve(false);
         });
 
-        socket.connect(port, host);
+        socket.connect({ port, host, lookup: guardedLookup(egress) });
       });
 
       if (connected) {
@@ -1381,7 +1396,7 @@ export function createRouter(auth: AuthSettings): Router {
       } else {
         return {
           success: false,
-          message: `Cannot connect to SSH port ${port} on ${host}`,
+          message: blocked ? `Not tested: ${blocked}` : `Cannot connect to SSH port ${port} on ${host}`,
         };
       }
     } catch (error) {
@@ -1535,33 +1550,23 @@ export function createRouter(auth: AuthSettings): Router {
         return;
       }
 
-      let testResult = { success: false, message: '' };
-
-      switch (channel) {
-        case 'telegram':
-          if (config?.botToken) {
-            testResult = { success: true, message: 'Telegram bot token validated' };
-          } else {
-            testResult = { success: false, message: 'Missing Telegram bot token' };
-          }
-          break;
-        case 'slack':
-          if (config?.botToken && config?.signingSecret) {
-            testResult = { success: true, message: 'Slack credentials validated' };
-          } else {
-            testResult = { success: false, message: 'Missing Slack credentials' };
-          }
-          break;
-        case 'whatsapp':
-          if (config?.phoneNumberId && config?.accessToken) {
-            testResult = { success: true, message: 'WhatsApp credentials validated' };
-          } else {
-            testResult = { success: false, message: 'Missing WhatsApp credentials' };
-          }
-          break;
+      // This route contacts no channel: it can only say whether the fields are there. It used to answer
+      // success for any non-empty value; a check that was not made is not reported as a success.
+      const filled = (v: unknown) => typeof v === 'string' && v.trim() !== '';
+      const needs: Record<string, [string, string[]]> = {
+        telegram: ['Telegram bot token', ['botToken']],
+        slack: ['Slack credentials', ['botToken', 'signingSecret']],
+        whatsapp: ['WhatsApp credentials', ['phoneNumberId', 'accessToken']],
+      };
+      const [what, fields] = needs[channel as string]!;
+      if (!fields.every((f) => filled((config as Record<string, unknown> | undefined)?.[f]))) {
+        res.json({ success: false, verified: false, error: 'missing_configuration', message: `Missing ${what}` });
+        return;
       }
-
-      res.json(testResult);
+      res.json({
+        success: false, verified: false, error: 'not_verified',
+        message: `${what} present. Not verified: this installation does not check channel credentials against the provider.`,
+      });
     } catch (error) {
       next(error);
     }

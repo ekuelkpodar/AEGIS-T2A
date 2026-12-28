@@ -21,7 +21,7 @@ import { stubPdp, type StubDecision } from '../helpers/stub-pdp.js';
 
 const SECRET = 'cloud-routes-secret-at-least-32-characters';
 const CANARY = 'synthetic-connection-secret-91c4';
-const KEYS = ['DATABASE_PATH', 'AEGIS_OFFLINE', 'LLM_PROVIDER', 'RATE_LIMIT_MAX_REQUESTS', 'SANDBOX_ALLOWED_DOMAINS', 'GCP_PROJECT_ID',
+const KEYS = ['DATABASE_PATH', 'AEGIS_OFFLINE', 'LLM_PROVIDER', 'RATE_LIMIT_MAX_REQUESTS', 'SANDBOX_ALLOWED_DOMAINS', 'SANDBOX_ALLOW_LOCALHOST', 'GCP_PROJECT_ID',
   'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'GOOGLE_APPLICATION_CREDENTIALS'];
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 let app: Server;
@@ -33,7 +33,7 @@ let connections = 0;
 
 beforeAll(async () => {
   for (const k of KEYS) delete process.env[k];
-  Object.assign(process.env, { DATABASE_PATH: join(tmpdir(), `aegis-cloud-${randomUUID()}.db`), AEGIS_OFFLINE: 'false', LLM_PROVIDER: 'ollama', RATE_LIMIT_MAX_REQUESTS: '100000' });
+  Object.assign(process.env, { DATABASE_PATH: join(tmpdir(), `aegis-cloud-${randomUUID()}.db`), AEGIS_OFFLINE: 'false', LLM_PROVIDER: 'ollama', RATE_LIMIT_MAX_REQUESTS: '100000', SANDBOX_ALLOW_LOCALHOST: 'true' });
   resetConfig();
   runMigrations();
   const auth = resolveAuthSettings({ nodeEnv: 'test', jwtSecret: SECRET, jwtAlgorithm: 'HS256', jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined });
@@ -175,6 +175,68 @@ describe('POST /cloud/test', () => {
     for (const tenantId of ['../evil', 't/../../x', 'a b', 'x'.repeat(129), 42]) {
       expect(await post({ provider: 'azure', config: { tenantId, clientId: 'c', clientSecret: 's' } }), String(tenantId)).toEqual({ status: 200, json: { success: false, message: 'Invalid Azure tenant id' } });
     }
+  });
+});
+
+describe('the SSH port test keeps the address rules of a workflow step\'s outbound request', () => {
+  it('never reaches link-local or metadata addresses, and loopback only when the installation allows it', async () => {
+    setPolicyDecisionPoint(stubPdp(() => allow));
+    for (const host of ['169.254.169.254', '0.0.0.0', 'fe80::1', '::ffff:169.254.169.254']) {
+      const res = await post({ provider: 'onprem', config: { type: 'ssh', host, port: targetPort } });
+      expect(res.json, host).toMatchObject({ success: false, message: expect.stringMatching(/^Not tested: address .* never allowed$/) });
+    }
+    process.env['SANDBOX_ALLOW_LOCALHOST'] = 'false';
+    resetConfig();
+    try {
+      expect((await post(SSH)).json).toEqual({ success: false, message: 'Not tested: address 127.0.0.1 is loopback (SANDBOX_ALLOW_LOCALHOST is off)' });
+      // A name is checked by what it resolves to.
+      const named = await post({ provider: 'onprem', config: { type: 'ssh', host: 'localhost', port: targetPort } });
+      expect(named.json).toMatchObject({ success: false, message: expect.stringMatching(/^Not tested: Egress blocked: localhost resolves to address .* is loopback/) });
+      expect(connections).toBe(0);
+    } finally {
+      process.env['SANDBOX_ALLOW_LOCALHOST'] = 'true';
+      resetConfig();
+    }
+    expect((await post({ provider: 'onprem', config: { type: 'ssh', host: 'localhost', port: targetPort } })).json).toMatchObject({ success: true });
+    expect(connections).toBe(1);
+  });
+
+  it('refuses a port that is not one', async () => {
+    setPolicyDecisionPoint(stubPdp(() => allow));
+    for (const port of [0, 70000, 22.5, '22; id', -1]) {
+      expect((await post({ provider: 'onprem', config: { type: 'ssh', host: '127.0.0.1', port } })).json, String(port)).toEqual({ success: false, message: 'Invalid SSH host or port' });
+    }
+    expect(connections).toBe(0);
+  });
+});
+
+describe('POST /channels/test', () => {
+  const test = async (body: unknown) => {
+    const res = await fetch(`${base}/channels/test`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: res.status, json: await res.json() as Record<string, unknown> };
+  };
+
+  it('contacts no channel, so it never reports a credential as verified', async () => {
+    for (const [channel, config, what] of [
+      ['telegram', { botToken: CANARY }, 'Telegram bot token'],
+      ['slack', { botToken: CANARY, signingSecret: CANARY }, 'Slack credentials'],
+      ['whatsapp', { phoneNumberId: '1', accessToken: CANARY }, 'WhatsApp credentials'],
+    ] as const) {
+      const res = await test({ channel, config });
+      expect(res, channel).toEqual({ status: 200, json: {
+        success: false, verified: false, error: 'not_verified',
+        message: `${what} present. Not verified: this installation does not check channel credentials against the provider.`,
+      } });
+      expect(JSON.stringify(res.json)).not.toContain(CANARY);
+    }
+  });
+
+  it('says what is missing, and refuses a channel it does not know', async () => {
+    expect(await test({ channel: 'slack', config: { botToken: 'x' } })).toEqual({ status: 200, json: { success: false, verified: false, error: 'missing_configuration', message: 'Missing Slack credentials' } });
+    expect((await test({ channel: 'telegram', config: { botToken: '   ' } })).json).toMatchObject({ error: 'missing_configuration', message: 'Missing Telegram bot token' });
+    expect((await test({ channel: 'whatsapp', config: { phoneNumberId: 7, accessToken: true } })).json).toMatchObject({ error: 'missing_configuration' });
+    expect((await test({ channel: 'telegram' })).json).toMatchObject({ error: 'missing_configuration' });
+    expect(await test({ channel: 'pager', config: {} })).toEqual({ status: 400, json: { success: false, error: 'Invalid channel' } });
   });
 });
 
