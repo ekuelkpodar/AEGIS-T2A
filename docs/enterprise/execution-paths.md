@@ -181,6 +181,12 @@ three places that send a prompt to a language model. Each goes through
    (`GET /api/v1/tenant/model-usage`, `aegis policy model-usage`); the
    totals that belong to no tenant are read by installation operators
    (`GET /api/v1/settings/model-usage`), who do not see a tenant's.
+8. A tenant can set a daily token limit by a two-person policy change
+   (`aegis policy propose --daily-token-limit 500000`). The gate sends the
+   policy the tenant's measured total for the UTC day and the limit; once
+   the total has reached the limit, further calls for that tenant are
+   refused (rule `model-deny-tenant-token-limit`) until the next UTC day or
+   a changed limit.
 
 A test reads `src/` and fails if any file outside `src/providers` calls a
 provider's `complete()` directly.
@@ -188,9 +194,13 @@ provider's `complete()` directly.
 Limits: a list is per installation and per tenant, not per agent, role or
 purpose. A tenant's empty list means no limit of its own, so a tenant
 cannot refuse every model this way. The gate describes the model the caller asks for; it does not verify
-which model the provider actually served. There is no budget or cost rule
-in the policy: usage is counted and can be read, and nothing is refused for
-it. The counts are tokens, not money. The older in-memory per-agent tracker
+which model the provider actually served. The token limit is checked before a call, on what has
+been measured so far: the call that takes a tenant past its limit is not
+stopped, calls in flight at the same moment can each pass, and usage a
+provider does not report is not counted, so the limit is a brake and not an
+exact cap. It also refuses a cached completion once the limit is reached.
+There is no limit for the installation as a whole or per agent, and no cost
+rule: the counts are tokens, not money. The older in-memory per-agent tracker
 is still only fed by a call that carries an agent context, and none of the
 three callers sets one. A completion the guardrails block is counted, since
 the provider was asked. The guardrails are

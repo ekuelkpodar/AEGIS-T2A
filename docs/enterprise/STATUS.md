@@ -14,19 +14,18 @@ compliance.
 
 ## Exactly one next action
 
-**M7, a token limit per tenant, enforced at the model call gate.** Usage is
-now counted per tenant and day (`model_usage`). Add a daily token limit to
-the tenant policy (the same two-person change), have the gate send the
-day's measured total and the limit to `aegis.model`, and deny a call once
-the total has reached the limit, with a rule of its own. The call that
-crosses the limit is not stopped (its size is not known beforehand); say so.
+**M3, the builder's file writes and `docker` runs, one by one.** A build is
+decided once, before it starts; what it then writes and runs is neither
+decided nor recorded. Record each generated file (path and SHA-256, not
+content) and each `docker` command (argument list and exit code) as audit
+events tied to the build, with a characterization test of what a build
+writes today using a stand-in model and no Docker.
 
 Blocked, needs the owner: the Temporal row in `tenant-isolation.md`. No
 Temporal server can be started in this environment (`which temporal` finds
 nothing; `@temporalio/testing` is not a dependency, and adding it needs
 approval and a download). Until it is run, M2 stays "in progress" and
-enterprise isolation is not claimed. Also open in M3: declarations a tenant writes itself; the builder's file
-writes and `docker` runs one by one; channels (flags off, not examined further).
+enterprise isolation is not claimed. Also open in M3: declarations a tenant writes itself; channels (flags off, not examined further).
 
 ## What works now (and how to see it)
 
@@ -57,9 +56,9 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | `npm run lint` | 0 errors, 82 warnings (unchanged from baseline) |
 | `npm run build` | exit 0 |
 | `npx vitest run` | see "Test counts" below |
-| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 206/206 pass; coverage 100% |
+| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 207/207 pass; coverage 100% |
 | `npm run catalog:validate` | OK |
-| `npm run catalog:rules` | 101 rules across 10 policies, each mapped exactly once |
+| `npm run catalog:rules` | 102 rules across 10 policies, each mapped exactly once |
 | `python -m unittest discover -s controlplane/tests -t .` | OK (24 tests at baseline) |
 | `npm run demo:governed-release -- --scenario all` | 6/6 scenarios pass, 73 checks; 15.8 s wall clock on this machine |
 
@@ -124,6 +123,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After reviewed declarations (digests) | 85 | 1120 | 0 | 2 |
 | After approved models per tenant | 85 | 1123 | 0 | 2 |
 | After measured model usage per tenant | 85 | 1128 | 0 | 2 |
+| After the tenant daily token limit | 85 | 1131 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -220,6 +220,7 @@ change it; the governed release path does not use it.
 - Reviewed declarations: migration 23 (`tenant_policy.enabled_operation_digests`); `enabledOperationDigests` on the tenant policy and on a proposed change (set by the server); `GET /tenant/operations`; CLI `policy operations`; rule `step-deny-operation-changed` (`aegis.step` revision `2026-12-28.4`); proposing an undeclared id is a 400, approving after the declaration changed is a 409; `TenantPolicyService` takes an optional second constructor argument.
 - Approved models per tenant: migration 24 (`tenant_policy.approved_models`); `approvedModels` on the tenant policy and accepted by `POST /tenant/policy/changes`; CLI `policy propose --approved-models`; rule `model-deny-unapproved-by-tenant` (`aegis.model` revision `2026-12-28.2`); the model call gate sends `tenant_approved_models`.
 - Model usage: migration 25 (table `model_usage`); `GET /tenant/model-usage`, `GET /settings/model-usage`; CLI `policy model-usage`.
+- Token limit: migration 26 (`tenant_policy.daily_token_limit`); `dailyTokenLimit` on the tenant policy and accepted by `POST /tenant/policy/changes`; CLI `policy propose --daily-token-limit` / `--no-daily-token-limit`; rule `model-deny-tenant-token-limit` (`aegis.model` revision `2026-12-28.3`); the gate sends `tenant_usage`.
 - M2 evidence: optional `registry` section in the evidence package (`aegis.release-evidence/v1`, additive; older packages still verify); `registryRecords` in the verification result.
 - M2 agent credentials: routes `POST|GET /tenant/agents/:id/credentials`, `POST /tenant/agents/:id/credentials/:credentialId/revoke`; optional `credentialRequired` on `PUT /tenant/agents`; optional `agentCredential` on `POST /operations/releases`; error code `agent_credential_invalid`, reason code `agent_credential_revoked`; CLI `tenant issue-agent-credential|revoke-agent-credential` and `AEGIS_AGENT_CREDENTIAL`; migration 13.
 - M2 retirement and proposals: routes `POST /tenant/principals/:id/retire`, `GET /tenant/proposals`, `POST /tenant/proposals/:id/confirm|reject`; `PUT /tenant/principals/:id/roles` and retire answer `202` with a proposal when a second administrator is needed, and the roles route now returns `{principal, proposal}`; `retiredAt` on principals; CLI `tenant retire|proposals|confirm|reject`; migration 12.
