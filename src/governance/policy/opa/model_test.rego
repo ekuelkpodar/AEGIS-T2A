@@ -1,0 +1,103 @@
+package aegis.model_test
+
+import rego.v1
+
+import data.aegis.model
+
+d(c) := r if {
+	r := model.decision with input as {"call": c}
+}
+
+c(provider, name, approved) := {"provider": provider, "model": name, "purpose": "plan", "approved_models": approved}
+
+test_with_no_list_the_configured_provider_is_used if {
+	r := d(c("ollama", "llama3", []))
+	r.decision == "ALLOW"
+	r.allow == true
+	r.rule_id == "model-allow-no-approved-list"
+	r.policy_id == "aegis.model"
+	r.policy_revision == model.policy_revision
+	d(json.remove(c("ollama", "llama3", []), ["/approved_models"])).rule_id == "model-allow-no-approved-list"
+}
+
+test_with_a_list_only_a_listed_provider_and_model_is_used if {
+	approved := ["anthropic:claude-opus", "ollama:*"]
+	d(c("anthropic", "claude-opus", approved)).rule_id == "model-allow-approved"
+	d(c("ollama", "anything", approved)).rule_id == "model-allow-approved"
+	d(c("ollama", "provider-default", approved)).rule_id == "model-allow-approved"
+
+	denied := d(c("anthropic", "claude-haiku", approved))
+	denied.decision == "DENY"
+	denied.allow == false
+	denied.rule_id == "model-deny-unapproved"
+	d(c("openai", "gpt", approved)).rule_id == "model-deny-unapproved"
+
+	# The choice left to the provider is not any model: it needs the provider's wildcard.
+	d(c("anthropic", "provider-default", approved)).rule_id == "model-deny-unapproved"
+
+	# An entry is matched whole.
+	d(c("anthropic", "claude-opus-next", approved)).decision == "DENY"
+	d(c("ollama2", "x", approved)).decision == "DENY"
+	d(c("x", "*", ["*:*"])).decision == "DENY"
+}
+
+malformed := [
+	{},
+	{"provider": "ollama", "model": "m", "purpose": "plan", "approved_models": "ollama:*"},
+	{"provider": "ollama", "model": "m", "purpose": "plan", "approved_models": [7]},
+	{"provider": "ollama", "model": "m", "purpose": "chat", "approved_models": []},
+	{"provider": "", "model": "m", "purpose": "plan", "approved_models": []},
+	{"provider": "ollama", "model": "", "purpose": "plan", "approved_models": []},
+	{"provider": 1, "model": "m", "purpose": "plan", "approved_models": []},
+	{"provider": "ollama", "model": null, "purpose": "plan", "approved_models": []},
+	{"provider": "ollama", "model": "m", "approved_models": []},
+]
+
+test_what_is_not_well_formed_is_denied if {
+	every bad in malformed {
+		r := d(bad)
+		r.decision == "DENY"
+		r.rule_id == "model-deny-malformed"
+		r.rule_ids == ["model-deny-malformed"]
+	}
+	model.decision.rule_id == "model-deny-malformed" with input as {}
+	model.decision.rule_id == "model-deny-malformed" with input as {"call": "plan"}
+}
+
+test_default_decision_is_a_denial if {
+	# No rule at all can only be simulated: every input fires a denial or an allow.
+	r := model.decision with model.deny_rules as set() with model.allow_rules as set()
+	r.decision == "DENY"
+	r.allow == false
+	r.rule_id == "default-deny"
+	r.policy_revision == model.policy_revision
+}
+
+grid contains call if {
+	some provider in ["ollama", "anthropic", ""]
+	some name in ["m1", "provider-default"]
+	some purpose in ["intent", "plan", "build", "chat"]
+	some approved in [[], ["ollama:*"], ["anthropic:m1"]]
+	call := {"provider": provider, "model": name, "purpose": purpose, "approved_models": approved}
+}
+
+fired contains {"id": r.id, "tier": "deny", "priority": r.priority} if {
+	some call in grid
+	some r in model.deny_rules with input as {"call": call}
+}
+
+fired contains {"id": r.id, "tier": "allow", "priority": r.priority} if {
+	some call in grid
+	some r in model.allow_rules with input as {"call": call}
+}
+
+test_catalog_matches_rules if {
+	fired == {entry | some entry in model.catalog}
+	count(model.catalog) == count({entry.priority | some entry in model.catalog})
+}
+
+test_every_call_is_decided_by_a_rule if {
+	every call in grid {
+		d(call).rule_id != "default-deny"
+	}
+}

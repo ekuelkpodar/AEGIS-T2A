@@ -821,6 +821,72 @@
       ]
     },
     {
+      "policy_id": "aegis.model",
+      "rule_id": "model-deny-malformed",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "GOVERN 1.4",
+          "coverage": "partial",
+          "rationale": "A model call that is not described in a form the policy can decide is refused before a request is built, and the refusal is recorded. (aegis.model decides the requests that intent parsing, planning and the app builder send to a language model; the approved list is one list for the installation, and the policy sees no prompt text.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.model",
+      "rule_id": "model-deny-unapproved",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM03:2025",
+          "coverage": "partial",
+          "rationale": "When the installation lists its approved models, a request to any other provider or model is refused before it is built, which limits the models and suppliers that prompts can reach. (aegis.model decides the requests that intent parsing, planning and the app builder send to a language model; the approved list is one list for the installation, and the policy sees no prompt text.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "GOVERN 6.1",
+          "coverage": "partial",
+          "rationale": "The installation's choice of third-party models is enforced at each call rather than left to configuration alone. (aegis.model decides the requests that intent parsing, planning and the app builder send to a language model; the approved list is one list for the installation, and the policy sees no prompt text.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.model",
+      "rule_id": "model-allow-approved",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "GOVERN 6.1",
+          "coverage": "partial",
+          "rationale": "A request goes to a provider and model on the installation's approved list, and the decision is recorded with the call. (aegis.model decides the requests that intent parsing, planning and the app builder send to a language model; the approved list is one list for the installation, and the policy sees no prompt text.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.model",
+      "rule_id": "model-allow-no-approved-list",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "GOVERN 1.4",
+          "coverage": "partial",
+          "rationale": "With no approved list, the configured provider is used and each call is still decided and recorded with the rule that allowed it. (aegis.model decides the requests that intent parsing, planning and the app builder send to a language model; the approved list is one list for the installation, and the policy sees no prompt text.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.model",
+      "rule_id": "default-deny",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "GOVERN 1.4",
+          "coverage": "partial",
+          "rationale": "A model call that no rule allows is refused. (aegis.model decides the requests that intent parsing, planning and the app builder send to a language model; the approved list is one list for the installation, and the policy sees no prompt text.)"
+        }
+      ]
+    },
+    {
       "policy_id": "aegis.release",
       "rule_id": "default-deny",
       "controls": [
