@@ -42,7 +42,7 @@ import {
 } from './builder-safety.js';
 import { authenticate, principalOf, type AuthSettings } from './auth.js';
 import { isIP } from 'net';
-import { EgressBlockedError, blockedAddressReason, egressPolicyFromConfig, guardedLookup } from '../executor/egress.js';
+import { EgressBlockedError, blockedAddressReason, egressFetch, egressPolicyFromConfig, guardedLookup } from '../executor/egress.js';
 import { DOCKER_LOCAL_TEST, describeCloudTest, governedConnectionTest } from './connection-tests.js';
 import { callerTenant, installationOnly, requireRole, scopedTenant, visibleTo } from './tenancy.js';
 import { createReleaseRouter } from './release-routes.js';
@@ -1420,10 +1420,15 @@ export function createRouter(auth: AuthSettings): Router {
     const url = `${protocol}://${host}:${port}/version`;
 
     try {
-      const response = await outboundFetch(url, { signal: AbortSignal.timeout(5000) });
+      // Through the egress guard: allowlist, address rules on every resolved address, no redirect followed.
+      const response = await egressFetch(url, { timeoutMs: 5000, maxResponseBytes: 65536 });
 
-      if (response.ok) {
-        const data = await response.json() as { Version: string; ApiVersion: string; Os: string; Arch: string };
+      if (response.status >= 200 && response.status < 300) {
+        let data: { Version?: unknown; ApiVersion?: unknown; Os?: unknown; Arch?: unknown };
+        try { data = JSON.parse(response.body) as typeof data; } catch { return { success: false, message: 'The answer is not a Docker API version document' }; }
+        if (data === null || typeof data !== 'object' || typeof data.Version !== 'string') {
+          return { success: false, message: 'The answer is not a Docker API version document' };
+        }
         return {
           success: true,
           message: 'Docker API accessible',
@@ -1445,7 +1450,7 @@ export function createRouter(auth: AuthSettings): Router {
     } catch (error) {
       return {
         success: false,
-        message: error instanceof Error ? error.message : 'Docker connection test failed',
+        message: error instanceof EgressBlockedError ? `Not tested: ${error.message}` : error instanceof Error ? error.message : 'Docker connection test failed',
       };
     }
   }
@@ -1505,12 +1510,17 @@ export function createRouter(auth: AuthSettings): Router {
     // If API server and token provided
     if (apiServer && token) {
       try {
-        const response = await outboundFetch(`${apiServer}/api/v1/namespaces`, {
+        if (typeof apiServer !== 'string' || typeof token !== 'string' || /[\r\n]/.test(token)) {
+          return { success: false, message: 'Invalid Kubernetes API server or token' };
+        }
+        // Through the egress guard: allowlist, address rules on every resolved address, no redirect followed.
+        const response = await egressFetch(`${apiServer.replace(/\/+$/, '')}/api/v1/namespaces`, {
           headers: { Authorization: `Bearer ${token}` },
-          signal: AbortSignal.timeout(10000),
+          timeoutMs: 10000,
+          maxResponseBytes: 1048576,
         });
 
-        if (response.ok) {
+        if (response.status >= 200 && response.status < 300) {
           return {
             success: true,
             message: 'Kubernetes API accessible',
@@ -1525,7 +1535,7 @@ export function createRouter(auth: AuthSettings): Router {
       } catch (error) {
         return {
           success: false,
-          message: error instanceof Error ? error.message : 'Kubernetes connection test failed',
+          message: error instanceof EgressBlockedError ? `Not tested: ${error.message}` : error instanceof Error ? error.message : 'Kubernetes connection test failed',
         };
       }
     }

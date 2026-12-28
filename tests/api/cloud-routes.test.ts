@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import { randomUUID } from 'crypto';
 import { createServer as createTcpServer, type Server as TcpServer } from 'net';
-import type { Server } from 'http';
+import { createServer as createHttpServer, type Server, type Server as HttpServer } from 'http';
 import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -207,6 +207,90 @@ describe('the SSH port test keeps the address rules of a workflow step\'s outbou
       expect((await post({ provider: 'onprem', config: { type: 'ssh', host: '127.0.0.1', port } })).json, String(port)).toEqual({ success: false, message: 'Invalid SSH host or port' });
     }
     expect(connections).toBe(0);
+  });
+});
+
+describe('the Docker API and Kubernetes API tests go through the egress guard', () => {
+  let api: HttpServer;
+  let apiPort: number;
+  let bouncer: HttpServer;
+  let bouncerPort: number;
+  let hits: { url: string; authorization?: string }[] = [];
+  let versionBody = JSON.stringify({ Version: '27.0.1', ApiVersion: '1.46', Os: 'linux', Arch: 'amd64' });
+
+  beforeAll(async () => {
+    api = createHttpServer((req, res) => {
+      hits.push({ url: req.url ?? '', authorization: req.headers.authorization });
+      if (req.url === '/version') { res.writeHead(200, { 'Content-Type': 'application/json' }).end(versionBody); return; }
+      if (req.url === '/api/v1/namespaces') {
+        const ok = req.headers.authorization === `Bearer ${CANARY}`;
+        res.writeHead(ok ? 200 : 401, { 'Content-Type': 'application/json' }).end(JSON.stringify({ items: [] }));
+        return;
+      }
+      res.writeHead(404).end();
+    }).listen(0, '127.0.0.1');
+    await new Promise<void>((r) => api.once('listening', () => r()));
+    apiPort = (api.address() as AddressInfo).port;
+    // Answers every request by pointing at the other listener.
+    bouncer = createHttpServer((req, res) => { res.writeHead(302, { Location: `http://127.0.0.1:${apiPort}${req.url}` }).end(); }).listen(0, '127.0.0.1');
+    await new Promise<void>((r) => bouncer.once('listening', () => r()));
+    bouncerPort = (bouncer.address() as AddressInfo).port;
+  });
+  afterAll(async () => {
+    await new Promise<void>((r) => api.close(() => r()));
+    await new Promise<void>((r) => bouncer.close(() => r()));
+  });
+  beforeEach(() => { hits = []; setPolicyDecisionPoint(stubPdp(() => allow)); });
+
+  const docker = (config: Record<string, unknown>) => post({ provider: 'onprem', config: { type: 'docker', ...config } });
+  const kube = (config: Record<string, unknown>) => post({ provider: 'onprem', config: { type: 'kubernetes', ...config } });
+
+  it('a Docker API on an allowed address answers as before', async () => {
+    expect((await docker({ host: '127.0.0.1', port: apiPort })).json).toEqual({
+      success: true, message: 'Docker API accessible', details: { host: '127.0.0.1', port: apiPort, version: '27.0.1', apiVersion: '1.46', os: 'linux', arch: 'amd64' },
+    });
+    expect(hits.map((h) => h.url)).toEqual(['/version']);
+  });
+
+  it('an answer that is not a version document is not a success, and a redirect is not followed', async () => {
+    const good = versionBody;
+    try {
+      for (const body of ['<html>login</html>', 'null', '{"Version":7}', '[]']) {
+        versionBody = body;
+        expect((await docker({ host: '127.0.0.1', port: apiPort })).json, body).toEqual({ success: false, message: 'The answer is not a Docker API version document' });
+      }
+    } finally { versionBody = good; }
+    hits = [];
+    expect((await docker({ host: '127.0.0.1', port: bouncerPort })).json).toEqual({ success: false, message: 'Docker API returned status 302' });
+    expect((await kube({ apiServer: `http://127.0.0.1:${bouncerPort}`, token: CANARY })).json).toEqual({ success: false, message: 'Kubernetes API returned status 302' });
+    expect(hits).toEqual([]); // the token did not travel on to where the redirect pointed
+  });
+
+  it('the guard refuses what the address rules or the allowlist refuse, even when the policy allowed the test', async () => {
+    expect((await docker({ host: '169.254.169.254', port: 80 })).json).toMatchObject({ success: false, message: expect.stringMatching(/^Not tested: Egress blocked: address 169\.254\.169\.254 is link-local, metadata/) });
+    expect((await docker({ host: 'unlisted.example.test' })).json).toEqual({ success: false, message: 'Not tested: Egress blocked (no allowlist configured): unlisted.example.test' });
+    expect((await kube({ apiServer: 'https://unlisted.example.test:6443', token: CANARY })).json).toEqual({ success: false, message: 'Not tested: Egress blocked (no allowlist configured): unlisted.example.test' });
+    expect((await kube({ apiServer: 'ftp://127.0.0.1', token: CANARY })).json).toEqual({ success: false, message: 'Not tested: Egress blocked: scheme ftp: is not allowed' });
+    process.env['SANDBOX_ALLOW_LOCALHOST'] = 'false';
+    resetConfig();
+    try {
+      expect((await docker({ host: '127.0.0.1', port: apiPort })).json).toMatchObject({ success: false, message: expect.stringMatching(/^Not tested: Egress blocked: address 127\.0\.0\.1 is loopback/) });
+    } finally {
+      process.env['SANDBOX_ALLOW_LOCALHOST'] = 'true';
+      resetConfig();
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it('a Kubernetes API is asked with the token, which appears in no answer or audit event', async () => {
+    const ok = await kube({ apiServer: `http://127.0.0.1:${apiPort}/`, token: CANARY });
+    expect(ok.json).toEqual({ success: true, message: 'Kubernetes API accessible', details: { apiServer: `http://127.0.0.1:${apiPort}/` } });
+    expect(hits).toEqual([{ url: '/api/v1/namespaces', authorization: `Bearer ${CANARY}` }]);
+    expect((await kube({ apiServer: `http://127.0.0.1:${apiPort}`, token: 'wrong' })).json).toEqual({ success: false, message: 'Kubernetes API returned status 401' });
+    for (const token of [`a\r\nX-Injected: 1`, 42]) {
+      expect((await kube({ apiServer: `http://127.0.0.1:${apiPort}`, token })).json, String(token)).toEqual({ success: false, message: 'Invalid Kubernetes API server or token' });
+    }
+    expect(JSON.stringify(queryAll('SELECT * FROM audit_events'))).not.toContain(CANARY);
   });
 });
 
