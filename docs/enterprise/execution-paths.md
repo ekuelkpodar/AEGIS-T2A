@@ -100,6 +100,14 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   `completed`. The table also refuses a second completion of a writing
   step in one workflow.
 
+- The executor reports the same thing without throwing when a writing
+  step's handler was started and gave no answer: it outlasted the step's
+  timeout, or its HTTP request left in full and the answer was lost (a
+  timeout, a dropped connection, an answer cut short; `AnswerLostError`
+  from the request function in `src/executor/egress.ts`). A request that
+  cannot have left (nothing listening, a name that does not resolve, an
+  address the egress rules refuse) and an answer outside 2xx stay known
+  failures.
 - After such a step the workflow is held (`paused`, at that step, with an
   error that starts `outcome_uncertain:`). Nothing is undone and nothing
   more is sent; resuming it does not send the step again. Until this
@@ -123,9 +131,11 @@ Limits: nothing asks the provider what happened; the resolution is one
 person's word, checked only for not being the requester's. Nobody is
 alerted that a workflow is held; the list has to be read, and it shows the
 newest 200 across tenants before filtering. A
-later step that needs the resolved step's outputs gets none. A failure the
-executor reports without throwing is still an ordinary failure, even where
-the provider's answer was lost inside an adapter. Two workflows of the same
+later step that needs the resolved step's outputs gets none. Only the request function the `http`, `webhook` and named-operation
+handlers share tells a lost answer from a request that never left; an
+integration with its own client (Zapier, the cloud SDK stand-ins) reports a
+lost answer as an ordinary failure unless the step's own timeout passes
+first. An answer that arrived whole and says the write failed is believed. Two workflows of the same
 plan are separate runs: the second is sent, and only the shared operation
 id shows the repeat. No provider receipt is kept, because a step result
 carries none. Undo steps are not recorded as attempts. The Temporal engine
