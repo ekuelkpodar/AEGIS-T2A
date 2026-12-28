@@ -335,6 +335,8 @@ describe('an operation that authenticates (ADR 0002)', () => {
       { id: 'vault.echo_fail', description: 'Echo, refused', owner: 'ops', origin: base(), method: 'GET', path: '/echo-fail', effect: 'read', credential: { secret: 'orders_api_token', scheme: 'Bearer' } },
       { id: 'vault.note', description: 'Write with a key', owner: 'ops', origin: base(), method: 'POST', path: '/orders/{orderId}/notes', effect: 'write',
         parameters: { orderId: { type: 'integer', in: 'path' }, text: { type: 'string', in: 'body' } }, credential: { secret: 'partner_key', header: 'X-Api-Key' } },
+      { id: 'vault.person', description: 'Read a person record', owner: 'hr', origin: base(), method: 'GET', path: '/items/{itemId}', effect: 'read', dataClasses: ['hr', 'pii'],
+        parameters: { itemId: { type: 'string', in: 'path' } } },
       { id: 'vault.open', description: 'No credential', owner: 'ops', origin: base(), method: 'GET', path: '/items/{itemId}', effect: 'read', parameters: { itemId: { type: 'string', in: 'path' } } },
     ],
   });
@@ -554,6 +556,22 @@ describe('an operation that authenticates (ADR 0002)', () => {
         // A read with a credential, and an unauthenticated named operation, are not held by this rule.
         expect((await run('op:vault.echo', {}, 'tenant-real-b')).policyDecision).toMatchObject({ ruleId: 'step-allow-read', outcome: 'ALLOW' });
         expect((await run('op:vault.open', { itemId: 'A-1' }, 'tenant-real-b')).status).toBe('completed');
+      });
+
+      it('obligations from the shipped policy: a read keeps a bounded answer, and an operation declared with a sensitive data class keeps only a hash', async () => {
+        const executor = await start();
+        const run = async (toolAdapter: string, parameters: Record<string, unknown>) => {
+          const plan = store(stepOf(toolAdapter, parameters), 'tenant-real-c');
+          return authorizedStepExecutor((s, c) => executor.executeStep(s, c), pdp)(plan.steps[0]!, { ...context, planId: plan.planId, intentId: plan.intentId });
+        };
+        const ordinary = await run('op:vault.open', { itemId: 'A-1' });
+        expect(ordinary).toMatchObject({ status: 'completed', outputs: { status: 200, body: { ok: true } }, policyDecision: { ruleId: 'step-allow-read', obligations: ['max_output_bytes'] } });
+
+        const person = await run('op:vault.person', { itemId: 'P-1' });
+        expect(seen.map((r) => r.url)).toEqual(['/items/A-1', '/items/P-1']); // the record was really read
+        expect(person.status).toBe('completed');
+        expect(person.outputs).toEqual({ withheld: 'hash_outputs', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+        expect(person.policyDecision).toMatchObject({ outcome: 'ALLOW', obligations: ['hash_outputs', 'max_output_bytes'] });
       });
     });
   });

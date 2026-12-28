@@ -21,6 +21,10 @@
 #   approved: true when an approval for this workflow and plan is on record,
 #             signed, unexpired, from someone other than the requester
 #
+# An ALLOW may come with obligations (`obligations`, a list of {obligation, ...}):
+# conditions the step gate must meet when the step runs. The gate refuses to
+# run a step under an obligation it does not know.
+#
 # Output (`decision`): decision ALLOW | AWAIT_APPROVAL | DENY, allow, reason,
 # policy_id, rule_id (highest-priority rule of the deciding tier) and rule_ids
 # (every rule of that tier, sorted). Tier precedence: deny > approval > allow >
@@ -32,7 +36,7 @@ package aegis.step
 policy_id := "aegis.step"
 
 # Bump on every change to the rules below. Recorded with each decision.
-policy_revision := "2026-12-28.1"
+policy_revision := "2026-12-28.2"
 
 risk_levels := {"low", "medium", "high", "destructive"}
 
@@ -181,6 +185,32 @@ allow_rules contains {
 }
 
 # ------------------------------------------------------------------------------
+# Obligations: what an ALLOW comes with
+# ------------------------------------------------------------------------------
+
+# A step that only reads may keep at most this much of what it read.
+max_read_output_bytes := 1048576
+
+# Data classes an operation's declaration may name whose answers are not kept.
+sensitive_data_classes := {"cui", "financial", "phi", "pii"}
+
+obligations contains {"obligation": "max_output_bytes", "value": max_read_output_bytes} if {
+	side_effect == false
+}
+
+obligations contains {"obligation": "hash_outputs"} if {
+	some class in object.get(operation, "data_classes", [])
+	class in sensitive_data_classes
+}
+
+# Every obligation this policy can attach. The step gate must know each one.
+obligation_catalog := ["hash_outputs", "max_output_bytes"]
+
+applied_obligations := sort([o | some o in obligations]) if {
+	tier.decision == "ALLOW"
+} else := []
+
+# ------------------------------------------------------------------------------
 # Decision
 # ------------------------------------------------------------------------------
 
@@ -197,9 +227,10 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.step",
-	"policy_revision": "2026-12-28.1",
+	"policy_revision": "2026-12-28.2",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
+	"obligations": [],
 }
 
 # Priorities are unique, so exactly one rule is the top of its tier.
@@ -211,6 +242,7 @@ decision := {
 	"policy_revision": policy_revision,
 	"rule_id": top.id,
 	"rule_ids": sort([r.id | some r in tier.rules]),
+	"obligations": applied_obligations,
 } if {
 	some top in tier.rules
 	top.priority == max({r.priority | some r in tier.rules})

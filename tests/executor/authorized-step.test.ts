@@ -16,9 +16,9 @@ import { closeDatabase, execute, queryAll, runMigrations } from '../../src/core/
 import { OpaPdp, type PolicyDecisionPoint } from '../../src/core/pdp.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
 import { EventType, type PlanManifest, type PlanStep, type StepExecutionResult } from '../../src/core/types.js';
-import { STEP_POLICY_PATH, authorizedStepExecutor, stepRefusal } from '../../src/executor/authorized-step.js';
+import { STEP_POLICY_PATH, authorizedStepExecutor, readObligations, stepRefusal } from '../../src/executor/authorized-step.js';
 import { WORKFLOW_APPROVAL_TTL_MS, recordWorkflowApproval, usableWorkflowApproval } from '../../src/workflow/approval-records.js';
-import { WorkflowEngine } from '../../src/workflow/index.js';
+import { type ExecutionContext, WorkflowEngine } from '../../src/workflow/index.js';
 import { closedPort } from '../helpers/fake-opa.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
 
@@ -373,7 +373,7 @@ describe('the policy decision on the step', () => {
       recordWorkflowApproval({ workflowId: workflow.workflowId, planId: plan.planId, approverId: 'approver-1' });
       const approved = await attempt(plan, plan.steps[0]!, context, pdp);
       expect(approved.called).toBe(1);
-      expect(approved.result.policyDecision).toEqual({ policyId: 'aegis.step', policyRevision: '2026-12-28.1', ruleId: 'step-allow-approved', outcome: 'ALLOW' });
+      expect(approved.result.policyDecision).toEqual({ policyId: 'aegis.step', policyRevision: '2026-12-28.2', ruleId: 'step-allow-approved', outcome: 'ALLOW' });
 
       // Undoing a high-risk step is allowed by the shipped policy without an approval, and says by which rule.
       const undoable = store({ compensation: true });
@@ -392,7 +392,7 @@ describe('the policy decision on the step', () => {
       const held = await engine.createWorkflow(fresh);
       await engine.startWorkflow(held.workflowId, fresh);
       expect(queryAll<{ policy_decision: string | null }>("SELECT event_type, error_code, success, policy_decision FROM audit_events WHERE workflow_id = ? ORDER BY rowid", [held.workflowId]).filter((e) => e.policy_decision))
-        .toEqual([{ event_type: 'approval_requested', error_code: 'approval_required', success: 0, policy_decision: 'aegis.step@2026-12-28.1/step-approval-high-risk/AWAIT_APPROVAL' }]);
+        .toEqual([{ event_type: 'approval_requested', error_code: 'approval_required', success: 0, policy_decision: 'aegis.step@2026-12-28.2/step-approval-high-risk/AWAIT_APPROVAL' }]);
       // Held, not failed: no step_failed event is written for it.
       expect(queryAll("SELECT 1 FROM audit_events WHERE workflow_id = ? AND event_type = 'step_failed'", [held.workflowId])).toEqual([]);
     });
@@ -411,6 +411,111 @@ describe('in the workflow engine', () => {
     expect(done.status).toBe('failed');
     expect(done.error).toContain('policy_denied');
     expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe('obligations an ALLOW comes with (Enterprise M3)', () => {
+  const allowWith = (obligations: unknown) => stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.step', ruleId: 'step-allow-stub', result: { obligations } as Record<string, unknown> }));
+  const MARKER = 'synthetic-sensitive-answer-7f3a';
+  const answering = (outputs: Record<string, unknown>) => async (s: PlanStep): Promise<StepExecutionResult> => ({ ...ok(s), outputs });
+  const through = async (obligations: unknown, outputs: Record<string, unknown>) => {
+    const plan = store();
+    const handler = vi.fn(answering(outputs));
+    const result = await authorizedStepExecutor(handler, allowWith(obligations))(plan.steps[0]!, contextOf(plan));
+    return { result, called: handler.mock.calls.length };
+  };
+
+  it('readObligations takes the two the gate knows and names what it cannot meet', () => {
+    expect(readObligations(undefined)).toEqual({ obligations: [] });
+    expect(readObligations([])).toEqual({ obligations: [] });
+    expect(readObligations([{ obligation: 'hash_outputs' }, { obligation: 'max_output_bytes', value: 10 }])).toEqual({ obligations: [{ id: 'hash_outputs' }, { id: 'max_output_bytes', value: 10 }] });
+    expect(readObligations([{ obligation: 'notify_owner' }])).toEqual({ unsupported: 'this version does not know obligation notify_owner' });
+    for (const bad of [{ obligation: 'max_output_bytes' }, { obligation: 'max_output_bytes', value: 0 }, { obligation: 'max_output_bytes', value: '10' }, { obligation: 'max_output_bytes', value: 1.5 }]) {
+      expect(readObligations([bad]), JSON.stringify(bad)).toEqual({ unsupported: 'obligation max_output_bytes has no usable value' });
+    }
+    // What is not a well-formed name is not repeated.
+    for (const bad of [{}, null, 'hash_outputs', { obligation: 42 }, { obligation: 'Drop Table; --' }, { id: 'hash_outputs' }]) {
+      expect(readObligations([bad]), JSON.stringify(bad)).toEqual({ unsupported: 'an obligation has no usable name' });
+    }
+    expect(readObligations({ obligation: 'hash_outputs' })).toEqual({ unsupported: 'the decision\'s obligations are not a list' });
+  });
+
+  it('hash_outputs: the step runs, and its answer leaves the gate as a hash only', async () => {
+    const { result, called } = await through([{ obligation: 'hash_outputs' }], { body: { name: MARKER }, status: 200 });
+    expect(called).toBe(1);
+    expect(result.status).toBe('completed');
+    expect(result.outputs).toEqual({ withheld: 'hash_outputs', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(JSON.stringify(result)).not.toContain(MARKER);
+    expect(result.policyDecision).toMatchObject({ outcome: 'ALLOW', obligations: ['hash_outputs'] });
+    // The same answer gives the same hash, whatever the key order; a different one does not.
+    const again = await through([{ obligation: 'hash_outputs' }], { status: 200, body: { name: MARKER } });
+    const other = await through([{ obligation: 'hash_outputs' }], { status: 200, body: { name: `${MARKER}!` } });
+    expect(again.result.outputs).toEqual(result.outputs);
+    expect(other.result.outputs).not.toEqual(result.outputs);
+  });
+
+  it('max_output_bytes: an answer within the bound is kept; a larger one fails the step and is not kept', async () => {
+    const small = await through([{ obligation: 'max_output_bytes', value: 200 }], { body: 'x'.repeat(50) });
+    expect(small.result).toMatchObject({ status: 'completed', outputs: { body: 'x'.repeat(50) }, policyDecision: { obligations: ['max_output_bytes'] } });
+    const large = await through([{ obligation: 'max_output_bytes', value: 200 }], { body: MARKER.repeat(20) });
+    expect(large.called).toBe(1); // it ran: the bound is on what is kept
+    expect(large.result).toMatchObject({ status: 'failed', errorCode: 'obligation_unmet', outputs: {} });
+    expect(large.result.error).toBe('obligation_unmet: the step ran, but its answer is larger than the 200 bytes the policy allows for it; the answer was not kept');
+    expect(JSON.stringify(large.result)).not.toContain(MARKER);
+    // Two bounds: the smaller one holds. With a hash too, the bound is checked on the answer itself, before it is hashed.
+    expect((await through([{ obligation: 'max_output_bytes', value: 5000 }, { obligation: 'max_output_bytes', value: 20 }], { body: 'x'.repeat(50) })).result.errorCode).toBe('obligation_unmet');
+    expect((await through([{ obligation: 'hash_outputs' }, { obligation: 'max_output_bytes', value: 20 }], { body: 'x'.repeat(50) })).result.errorCode).toBe('obligation_unmet');
+  });
+
+  it('an obligation the gate does not know, or cannot read, stops the step before it runs', async () => {
+    for (const obligations of [[{ obligation: 'notify_owner' }], [{ obligation: 'hash_outputs' }, { obligation: 'encrypt_outputs' }], [{ obligation: 'max_output_bytes' }], 'hash_outputs', [null]]) {
+      const { result, called } = await through(obligations, { body: MARKER });
+      expect(called, JSON.stringify(obligations)).toBe(0);
+      expect(result, JSON.stringify(obligations)).toMatchObject({ status: 'failed', errorCode: 'obligation_unsupported', outputs: {}, costIncurred: 0, policyDecision: { outcome: 'ALLOW' } });
+    }
+    const named = await through([{ obligation: 'notify_owner' }], {});
+    expect(named.result.error).toBe('obligation_unsupported: policy rule step-allow-stub allows this step only under a condition that cannot be met here (this version does not know obligation notify_owner); nothing was run');
+  });
+
+  it('a step with no obligations is untouched, a failed step is left as it failed, and obligations on anything but an ALLOW are not read', async () => {
+    expect((await through(undefined, { body: MARKER })).result).toMatchObject({ status: 'completed', outputs: { body: MARKER } });
+    expect('obligations' in (await through([], { body: MARKER })).result.policyDecision!).toBe(false);
+
+    const plan = store();
+    const failing = async (s: PlanStep): Promise<StepExecutionResult> => ({ ...ok(s), status: 'failed', outputs: {}, error: 'http_status_500: no' });
+    const failed = await authorizedStepExecutor(failing, allowWith([{ obligation: 'hash_outputs' }]))(plan.steps[0]!, contextOf(plan));
+    expect(failed).toMatchObject({ status: 'failed', outputs: {}, error: 'http_status_500: no' });
+
+    const held = stubPdp(() => ({ outcome: 'AWAIT_APPROVAL', policyId: 'aegis.step', ruleId: 'step-approval-stub', reason: 'r', result: { obligations: [{ obligation: 'notify_owner' }] } }));
+    const p2 = store();
+    const res = await authorizedStepExecutor(async (s) => ok(s), held)(p2.steps[0]!, contextOf(p2));
+    expect(res.errorCode).toBe('approval_required'); // not obligation_unsupported: there is nothing to meet until it is allowed
+  });
+
+  it('through the engine: the withheld answer is not stored, not handed to the next step, and the audit event names the obligation', async () => {
+    const plan = store();
+    const second: PlanStep = { ...plan.steps[0]!, stepId: generateStepId(), sequenceNumber: 1, action: 'second', dependencies: [plan.steps[0]!.stepId] };
+    plan.steps.push(second);
+    plan.checksum = computePlanChecksum(plan);
+    execute('UPDATE plans SET steps = ?, checksum = ? WHERE plan_id = ?', [JSON.stringify(plan.steps), plan.checksum, plan.planId]);
+
+    const seenByNext: unknown[] = [];
+    const handler = async (s: PlanStep, c: ExecutionContext): Promise<StepExecutionResult> => {
+      if (s.action === 'second') { seenByNext.push(c.stepOutputs.get(plan.steps[0]!.stepId)); return ok(s); }
+      return { ...ok(s), outputs: { body: { name: MARKER } } };
+    };
+    const engine = new WorkflowEngine();
+    await engine.initialize();
+    const { workflowId } = await engine.createWorkflow(plan);
+    engine.setStepExecutor(authorizedStepExecutor(handler, allowWith([{ obligation: 'hash_outputs' }])));
+    expect((await engine.startWorkflow(workflowId, plan)).status).toBe('completed');
+
+    expect(seenByNext).toEqual([{ withheld: 'hash_outputs', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
+    expect(queryAll<{ policy_decision: string }>("SELECT policy_decision FROM audit_events WHERE workflow_id = ? AND event_type = 'step_completed' ORDER BY rowid", [workflowId]))
+      .toEqual([{ policy_decision: 'aegis.step/step-allow-stub/ALLOW+hash_outputs' }, { policy_decision: 'aegis.step/step-allow-stub/ALLOW+hash_outputs' }]);
+    for (const table of ['step_executions', 'workflows', 'audit_events']) {
+      expect(JSON.stringify(queryAll(`SELECT * FROM ${table}`)), table).not.toContain(MARKER);
+    }
   });
 });
 

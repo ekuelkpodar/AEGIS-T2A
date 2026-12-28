@@ -412,7 +412,7 @@ export interface StepDlpFinding {
 /** Why a step could not be run at all, as opposed to having run and failed. */
 export type StepUnavailableCode = 'executor_unavailable' | 'simulation_only' | 'capability_unavailable';
 /** Why a step was refused before anything ran: unavailable, or not what was stored and decided. */
-export type StepErrorCode = StepUnavailableCode | 'invalid_parameters' | 'plan_mismatch' | 'policy_denied' | 'policy_unavailable' | 'tenant_not_active' | 'approval_required';
+export type StepErrorCode = StepUnavailableCode | 'invalid_parameters' | 'plan_mismatch' | 'policy_denied' | 'policy_unavailable' | 'tenant_not_active' | 'approval_required' | 'obligation_unsupported' | 'obligation_unmet';
 
 export interface StepExecutionResult {
   stepId: string;
@@ -422,7 +422,7 @@ export interface StepExecutionResult {
   /** Set when nothing was run. A step is never reported as completed in that case. */
   errorCode?: StepErrorCode;
   /** The policy decision made on this step just before it ran or was refused (aegis.step). */
-  policyDecision?: { policyId: string | null; policyRevision?: string; ruleId: string; outcome: 'ALLOW' | 'DENY' | 'AWAIT_APPROVAL' };
+  policyDecision?: { policyId: string | null; policyRevision?: string; ruleId: string; outcome: 'ALLOW' | 'DENY' | 'AWAIT_APPROVAL'; /** Ids of the obligations an ALLOW came with. */ obligations?: string[] };
   durationMs: number;
   costIncurred: number;
   /** The step's parameters as recorded: redacted unless DLP is off or in shadow mode (F15). */

@@ -141,6 +141,47 @@ test_credentialed_write_waits_unless_the_tenant_trusts_the_operation if {
 }
 
 # ------------------------------------------------------------------------------
+# Obligations
+# ------------------------------------------------------------------------------
+
+test_a_read_may_keep_a_bounded_answer_and_a_write_has_no_such_bound if {
+	d(s("low", false, false)).obligations == [{"obligation": "max_output_bytes", "value": 1048576}]
+	d(s("low", true, false)).obligations == []
+}
+
+test_an_operation_with_a_sensitive_data_class_keeps_only_a_hash if {
+	sensitive := object.union(named("low", true, false, false, []), {"operation": {"data_classes": ["inventory", "pii"]}})
+	d(sensitive).obligations == [{"obligation": "hash_outputs"}]
+	ordinary := object.union(named("low", true, false, false, []), {"operation": {"data_classes": ["inventory"]}})
+	d(ordinary).obligations == []
+
+	# Both at once, in a fixed order.
+	read := object.union(named("low", false, false, false, []), {"operation": {"data_classes": ["phi"]}})
+	d(read).obligations == [{"obligation": "hash_outputs"}, {"obligation": "max_output_bytes", "value": 1048576}]
+}
+
+test_only_an_allow_carries_obligations if {
+	held := d(s("high", false, false))
+	held.decision == "AWAIT_APPROVAL"
+	held.obligations == []
+	denied := d({"step": {"tool_adapter": "", "side_effect": false, "risk_level": "low"}})
+	denied.decision == "DENY"
+	denied.obligations == []
+	d({}).obligations == []
+}
+
+test_obligation_catalog_lists_every_obligation_the_policy_attaches if {
+	attached := {o.obligation |
+		some inp in grid
+		some o in step.obligations with input as inp
+	}
+	sensitive := {o.obligation |
+		some o in step.obligations with input as object.union(named("low", false, false, false, []), {"operation": {"data_classes": ["cui"]}})
+	}
+	attached | sensitive == {id | some id in step.obligation_catalog}
+}
+
+# ------------------------------------------------------------------------------
 # Deny
 # ------------------------------------------------------------------------------
 

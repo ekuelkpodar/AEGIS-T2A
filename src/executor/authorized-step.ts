@@ -22,7 +22,7 @@
  * A refusal is a failed step with a stable code. Nothing is run. The
  * governed release path has its own, stricter checks and does not use this.
  */
-import { canonicalJson, computePlanChecksum } from '../core/crypto.js';
+import { canonicalJson, computePlanChecksum, sha256 } from '../core/crypto.js';
 import { queryOne } from '../core/database.js';
 import { componentLogger } from '../core/logger.js';
 import { getPolicyDecisionPoint, type PolicyDecisionPoint } from '../core/pdp.js';
@@ -116,6 +116,47 @@ function checkStored(step: PlanStep, context: ExecutionContext): StoredCheck {
 
 export const STEP_POLICY_PATH = 'aegis.step.decision';
 /**
+ * What an ALLOW may come with. The gate meets each one itself, after the step has run and before its
+ * result goes anywhere else. An obligation it does not know is a reason not to run the step at all.
+ */
+export type StepObligation = { id: 'max_output_bytes'; value: number } | { id: 'hash_outputs' };
+
+/** The obligations in a decision, or the reason they cannot be met. Nothing from the decision is echoed but a well-formed id. */
+export function readObligations(raw: unknown): { obligations: StepObligation[] } | { unsupported: string } {
+  if (raw === undefined || raw === null) return { obligations: [] };
+  if (!Array.isArray(raw)) return { unsupported: 'the decision\'s obligations are not a list' };
+  const obligations: StepObligation[] = [];
+  for (const item of raw) {
+    const id = item !== null && typeof item === 'object' ? (item as { obligation?: unknown }).obligation : undefined;
+    if (id === 'hash_outputs') obligations.push({ id });
+    else if (id === 'max_output_bytes') {
+      const value = (item as { value?: unknown }).value;
+      if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) return { unsupported: 'obligation max_output_bytes has no usable value' };
+      obligations.push({ id, value });
+    } else {
+      return { unsupported: typeof id === 'string' && /^[a-z][a-z0-9_]{0,39}$/.test(id) ? `this version does not know obligation ${id}` : 'an obligation has no usable name' };
+    }
+  }
+  return { obligations };
+}
+
+/** Meet the obligations on a step that ran. */
+function meetObligations(result: StepExecutionResult, obligations: StepObligation[]): StepExecutionResult {
+  if (result.status !== 'completed') return result;
+  let outputs = result.outputs ?? {};
+  const limit = obligations.filter((o): o is Extract<StepObligation, { id: 'max_output_bytes' }> => o.id === 'max_output_bytes').reduce((min, o) => Math.min(min, o.value), Infinity);
+  if (Buffer.byteLength(JSON.stringify(outputs)) > limit) {
+    return {
+      ...result, status: 'failed', outputs: {}, errorCode: 'obligation_unmet',
+      error: `obligation_unmet: the step ran, but its answer is larger than the ${limit} bytes the policy allows for it; the answer was not kept`,
+    };
+  }
+  // The answer is known by its hash only: it is not stored, audited or handed to later steps.
+  if (obligations.some((o) => o.id === 'hash_outputs')) outputs = { withheld: 'hash_outputs', sha256: sha256(canonicalJson(outputs)) };
+  return { ...result, outputs };
+}
+
+/**
  * For a named operation: what its declaration says it carries, and which operations the plan's tenant trusts.
  * Both are read from the installation's declaration and the tenant's stored policy, never from the plan.
  */
@@ -153,6 +194,7 @@ export function authorizedStepExecutor(run?: StepRunner, pdp?: PolicyDecisionPoi
     if (!('planned' in stored)) return refused(stored.refusal);
 
     let policyDecision: StepExecutionResult['policyDecision'];
+    let obligations: StepObligation[] = [];
     {
       const planned = stored.planned;
       const decision = await (pdp ?? getPolicyDecisionPoint()).decide(STEP_POLICY_PATH, {
@@ -171,13 +213,19 @@ export function authorizedStepExecutor(run?: StepRunner, pdp?: PolicyDecisionPoi
         policyId: decision.policyId, ...(decision.policyRevision ? { policyRevision: decision.policyRevision } : {}),
         ruleId: decision.ruleId, outcome: decision.outcome,
       };
+      const read = decision.outcome === 'ALLOW' && !decision.failure ? readObligations(decision.result?.['obligations']) : { obligations: [] };
+      if ('unsupported' in read) {
+        return refused({ code: 'obligation_unsupported', detail: `policy rule ${decision.ruleId} allows this step only under a condition that cannot be met here (${read.unsupported})` }, policyDecision);
+      }
+      obligations = read.obligations;
+      if (obligations.length > 0) policyDecision = { ...policyDecision, obligations: obligations.map((o) => o.id).sort() };
       if (decision.failure) {
         return refused({ code: 'policy_unavailable', detail: `no usable policy decision for this step (${decision.failure.kind})` }, policyDecision);
       }
       if (decision.outcome === 'AWAIT_APPROVAL') return refused({ code: 'approval_required', detail: `policy rule ${decision.ruleId}: ${decision.reason}` }, policyDecision);
       if (decision.outcome !== 'ALLOW') return refused({ code: 'policy_denied', detail: `policy rule ${decision.ruleId}: ${decision.reason}` }, policyDecision);
     }
-    const result = await (run ?? ((s, c) => getExecutor().executeStep(s, c)))(step, context);
+    const result = meetObligations(await (run ?? ((s, c) => getExecutor().executeStep(s, c)))(step, context), obligations);
     return policyDecision ? { ...result, policyDecision } : result;
   };
 }

@@ -197,7 +197,7 @@ describe.skipIf(!haveOpa)('offline intent -> execution flow (real app, AEGIS_OFF
     }
     // The step was put to the step policy just before it ran, and its audit event says which rule let it run (Enterprise M3).
     const stepEvent = (events.json.events as Array<{ eventType: string; policyDecision?: string }>).find((e) => e.eventType.toUpperCase() === 'STEP_COMPLETED');
-    expect(stepEvent?.policyDecision).toMatch(/^aegis\.step@[0-9.-]+\/step-allow-read\/ALLOW$/);
+    expect(stepEvent?.policyDecision).toMatch(/^aegis\.step@[0-9.-]+\/step-allow-read\/ALLOW\+max_output_bytes$/); // a read, allowed with a bound on what it may keep
     const listed = await api(assessor, 'GET', '/policy/rules');
     expect(listed.status).toBe(200);
     expect((listed.json.policies as Array<{ policyId: string; count: number }>).map((p) => [p.policyId, p.count])).toEqual([['aegis.gateway', 11], ['aegis.step', 10]]);
