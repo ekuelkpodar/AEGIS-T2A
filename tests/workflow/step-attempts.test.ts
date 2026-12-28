@@ -284,3 +284,24 @@ describe('after a write whose outcome is not known', () => {
     expect(h.seen).toEqual(['reserve', 'charge']);
   });
 });
+
+describe('undoing a step', () => {
+  it('TODAY: an undo the executor reports as failed or refused, without throwing, is taken as done', async () => {
+    const engine = new WorkflowEngine();
+    await engine.initialize();
+    const plan = makePlan(
+      { action: 'reserve', sideEffect: true, compensationAction: { action: 'release', toolAdapter: 'http', parameters: {}, idempotencyKey: 'undo-reserve' } },
+      { action: 'charge', sideEffect: true },
+    );
+    engine.setStepExecutor(async (s) => {
+      if (s.action === 'reserve') return done(s.stepId);
+      if (s.action === 'charge') return { stepId: s.stepId, status: 'failed', outputs: {}, error: 'http_status_422', durationMs: 1, costIncurred: 0 };
+      return { stepId: s.stepId, status: 'failed', outputs: {}, error: 'policy_denied: undo refused', errorCode: 'policy_denied', durationMs: 1, costIncurred: 0 };
+    });
+    const workflow = await engine.createWorkflow(plan);
+    const state = await engine.startWorkflow(workflow.workflowId, plan);
+    expect(state.status).toBe('failed');
+    expect(state.error).toBe('http_status_422'); // nothing says the reservation is still in place
+  });
+});
+
