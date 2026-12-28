@@ -14,21 +14,19 @@ compliance.
 
 ## Exactly one next action
 
-**M3, tie a tenant's enabled operations to the declaration they reviewed.**
-A tenant now enables named operations by a two-person change, but by id
-only: if the installation later changes an operation's destination,
-credential or parameters, the tenant keeps using it with no new review
-(the brief: "require review for changed capabilities"). Give each
-declaration a digest of what it sends and where, store the digest with the
-tenant's enabled list when the change is approved, and deny at the step gate
-when the declared digest no longer matches, with a rule of its own.
+**M3, approved models per tenant.** `AEGIS_APPROVED_MODELS` is one list for
+the installation. Add an approved-model list to the tenant policy (the same
+two-person change), have the model call gate send the calling tenant's list
+to `aegis.model` beside the installation's, and deny a call that is on the
+installation's list but not on the tenant's. Start with a characterization
+test of what the gate sends today for a tenant's intent.
 
 Blocked, needs the owner: the Temporal row in `tenant-isolation.md`. No
 Temporal server can be started in this environment (`which temporal` finds
 nothing; `@temporalio/testing` is not a dependency, and adding it needs
 approval and a download). Until it is run, M2 stays "in progress" and
-enterprise isolation is not claimed. Also open in M3: approved models per tenant; the builder's file writes and
-`docker` runs one by one; channels (flags off, not examined further).
+enterprise isolation is not claimed. Also open in M3: declarations a tenant writes itself; the builder's file
+writes and `docker` runs one by one; channels (flags off, not examined further).
 
 ## What works now (and how to see it)
 
@@ -59,9 +57,9 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | `npm run lint` | 0 errors, 82 warnings (unchanged from baseline) |
 | `npm run build` | exit 0 |
 | `npx vitest run` | see "Test counts" below |
-| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 204/204 pass; coverage 100% |
+| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 205/205 pass; coverage 100% |
 | `npm run catalog:validate` | OK |
-| `npm run catalog:rules` | 99 rules across 10 policies, each mapped exactly once |
+| `npm run catalog:rules` | 100 rules across 10 policies, each mapped exactly once |
 | `python -m unittest discover -s controlplane/tests -t .` | OK (24 tests at baseline) |
 | `npm run demo:governed-release -- --scenario all` | 6/6 scenarios pass, 73 checks; 15.8 s wall clock on this machine |
 
@@ -123,6 +121,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the attestor, wizard and control-plane reviews | 85 | 1111 | 0 | 2 |
 | After the builder policy decision | 85 | 1116 | 0 | 2 |
 | After per-tenant enabled operations | 85 | 1118 | 0 | 2 |
+| After reviewed declarations (digests) | 85 | 1120 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -216,6 +215,7 @@ change it; the governed release path does not use it.
 - Model calls: setting `AEGIS_APPROVED_MODELS`; audit event type `model_called`; `POST /intents` can answer 403 `policy_denied` or 503 `policy_unavailable` for the model call, and the gateway's `errorCode` gained those two values; a new policy `aegis.model` (5 rules) in the catalog mappings. Behaviour change: with no policy engine reachable, no prompt is sent, so intent parsing and planning by model stop (before, the prompt was sent and the intent denied afterwards). `POST /settings/test-llm` no longer replaces the active provider. Behaviour change: the output guardrails now run on intent parsing, planning and builds (they ran on none), so a completion they block fails that request; new exports `reportUsage`, `applyOutputGuardrails`, `testProviderConnection`.
 - The app builder: a new policy `aegis.build` (5 rules) and setting `AEGIS_BUILDER_ALLOW_PRODUCTION`; `POST /build` can answer 403 `policy_denied` or 503 `policy_unavailable`. Behaviour change: with the builder's flag on and `NODE_ENV=production`, builds are refused until that setting is true, and no build starts without a reachable policy engine.
 - Named operations per tenant: migration 22 (`tenant_policy.enabled_operations`); `enabledOperations` on the tenant policy, on `GET /tenant/policy` and accepted by `POST /tenant/policy/changes`; CLI `policy propose --enabled-operations`; rule `step-deny-operation-not-enabled` in `aegis.step` (revision `2026-12-28.3`). Behaviour change: in an installation with tenants, a tenant's plan can no longer use a named operation until that tenant enables it.
+- Reviewed declarations: migration 23 (`tenant_policy.enabled_operation_digests`); `enabledOperationDigests` on the tenant policy and on a proposed change (set by the server); `GET /tenant/operations`; CLI `policy operations`; rule `step-deny-operation-changed` (`aegis.step` revision `2026-12-28.4`); proposing an undeclared id is a 400, approving after the declaration changed is a 409; `TenantPolicyService` takes an optional second constructor argument.
 - M2 evidence: optional `registry` section in the evidence package (`aegis.release-evidence/v1`, additive; older packages still verify); `registryRecords` in the verification result.
 - M2 agent credentials: routes `POST|GET /tenant/agents/:id/credentials`, `POST /tenant/agents/:id/credentials/:credentialId/revoke`; optional `credentialRequired` on `PUT /tenant/agents`; optional `agentCredential` on `POST /operations/releases`; error code `agent_credential_invalid`, reason code `agent_credential_revoked`; CLI `tenant issue-agent-credential|revoke-agent-credential` and `AEGIS_AGENT_CREDENTIAL`; migration 13.
 - M2 retirement and proposals: routes `POST /tenant/principals/:id/retire`, `GET /tenant/proposals`, `POST /tenant/proposals/:id/confirm|reject`; `PUT /tenant/principals/:id/roles` and retire answer `202` with a proposal when a second administrator is needed, and the roles route now returns `{principal, proposal}`; `retiredAt` on principals; CLI `tenant retire|proposals|confirm|reject`; migration 12.

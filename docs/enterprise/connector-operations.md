@@ -132,6 +132,25 @@ or `POST /api/v1/tenant/policy/changes` with `{"enabledOperations": [...], "reas
 The planner for a tenant's intent is told only of the operations that
 tenant has enabled.
 
+**What is enabled is the declaration that was reviewed.** Each declaration
+has a digest: a SHA-256 over everything in it except its description and
+owner, so over where it sends, with which method and parameters, and which
+secret it carries. When enabling is proposed the server stores the digest
+of each operation as declared at that moment; the approver can only approve
+while the declaration is still the same (otherwise 409, and it is proposed
+again); and the step gate sends the policy both the current digest and the
+reviewed one. If the installation changes an operation afterwards, the
+tenant's plans stop using it (rule `step-deny-operation-changed`) until the
+tenant enables it again, which is a new two-person review. An id the
+installation does not declare cannot be enabled (400).
+
+```bash
+aegis policy operations      # what is declared, where it sends, enabled or not, changed or not
+```
+
+or `GET /api/v1/tenant/operations`. It shows the destination and whether a
+credential is carried, not which secret.
+
 ### What the policy decides about a credentialed operation
 
 For a named operation the step gate sends `aegis.step` what the declaration
@@ -173,12 +192,14 @@ with `capability_unavailable`.
 - Removing an echoed credential is an exact match on its value; an endpoint
   that returns it encoded or split is not caught.
 - Declarations themselves are still one file for the installation: a
-  tenant chooses among them and cannot declare its own. An enabled id is
-  not checked against what is declared, and enabling is not tied to a
-  version of the declaration: if the installation changes an operation's
-  destination or credential, tenants that enabled it keep using it without
-  a new review. An installation that already had tenants using named
-  operations must have each tenant enable them after this change.
+  tenant chooses among them and cannot declare its own. Every tenant's
+  members can read the whole list, destinations included. The digest covers
+  the declaration, not the secret's value or what the endpoint does: a
+  rotated or replaced secret file, or a changed service behind the same
+  address, is not a change it sees. Nobody is notified when a declaration
+  changes; the tenant finds out from the listing or from a denied step. An
+  installation that already had tenants using named operations must have
+  each tenant enable them after this change.
 - Trusting an operation is all or nothing per tenant: not per requester,
   agent, parameter value or amount. A trusted id is not checked against what
   is declared, so a misspelt one trusts nothing.
