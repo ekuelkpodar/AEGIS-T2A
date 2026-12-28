@@ -129,6 +129,11 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   only an undo that threw was noticed, and the executor reports failures
   without throwing, so a refused or failed undo was logged as done. The
   Temporal workflow function has the same check (stand-in tested only).
+- The same from the command line: `aegis held list` and
+  `aegis held resolve <workflowId> --happened | --did-not-happen --note "..."`.
+- A resolution, like an approval, is refused (409) when the stored intent
+  does not say who asked: with no known requester, "not the requester"
+  cannot be checked.
 - `GET /api/v1/workflows/held` (role `approver`) lists the held workflows
   of the caller's tenant: the step, the attempt and when it was sent. The
   step's own audit event carries `outcome_uncertain`, so the ledger shows
@@ -156,7 +161,10 @@ with stand-ins for Temporal (`tests/workflow/temporal-workflow-steps.test.ts`);
 it has not been run against a Temporal service, and its undo steps keep
 the five-attempt retry. An undo that did not complete is written on the
 workflow and nothing else follows from it: no one is alerted, and an undo
-whose own outcome is not known is listed as not undone, not held. Nothing is
+whose own outcome is not known is listed as not undone, not held. `src/executor/resilient-executor.ts` tries a failed step again whether or
+not it writes; nothing in the application uses it
+(`tests/core/unreached-outbound.test.ts`), and it must not be wired in as
+it is. Nothing is
 promised about a provider doing a write exactly once.
 
 ## Behind the connection test gate

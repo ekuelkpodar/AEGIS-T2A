@@ -54,6 +54,12 @@ describe('outbound paths nothing in the application starts', () => {
     }
   });
 
+  it('the resilient executor, which tries a failed step again whether or not it writes, has no caller', () => {
+    const own = join('src', 'executor', 'resilient-executor.ts');
+    expect(read(own)).toMatch(/private async executeWithRetry\(/);
+    expect(src.filter((f) => f !== own && /resilient-executor|ResilientExecutor/.test(read(f)))).toEqual([]);
+  });
+
   it('both go through the offline guard when a library user does start them', () => {
     expect(read(join('src', 'cli', 'setup-wizard.ts'))).toMatch(/const outboundFetch = guardedFetch\(/);
     expect(read(join('src', 'cli', 'setup-wizard.ts')).match(/\bfetch\(/g)).toBeNull();
