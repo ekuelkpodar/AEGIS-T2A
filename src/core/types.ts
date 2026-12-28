@@ -422,7 +422,9 @@ export interface StepDlpFinding {
 /** Why a step could not be run at all, as opposed to having run and failed. */
 export type StepUnavailableCode = 'executor_unavailable' | 'simulation_only' | 'capability_unavailable';
 /** Why a step was refused before anything ran: unavailable, or not what was stored and decided. */
-export type StepErrorCode = StepUnavailableCode | 'invalid_parameters' | 'plan_mismatch' | 'policy_denied' | 'policy_unavailable' | 'tenant_not_active' | 'approval_required' | 'obligation_unsupported' | 'obligation_unmet';
+export type StepErrorCode = StepUnavailableCode | 'invalid_parameters' | 'plan_mismatch' | 'policy_denied' | 'policy_unavailable' | 'tenant_not_active' | 'approval_required' | 'obligation_unsupported' | 'obligation_unmet'
+  /** A step that writes was sent and how it ended is not known. It is not sent again. The one code here that does not mean "nothing was run". */
+  | 'outcome_uncertain';
 
 export interface StepExecutionResult {
   stepId: string;

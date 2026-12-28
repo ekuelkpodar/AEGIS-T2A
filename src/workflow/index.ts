@@ -13,6 +13,7 @@ import {
   ActorType,
   EventType,
 } from '../core/types.js';
+import { createHash } from 'crypto';
 import { getAuditLedger } from '../audit/index.js';
 import { generateWorkflowId, generateId } from '../core/ids.js';
 import { componentLogger, logWorkflow, logStep } from '../core/logger.js';
@@ -377,16 +378,50 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     let lastError: string | undefined;
     const maxRetries = step.retryPolicy?.maxRetries ?? 3;
 
+    const uncertain = (reason: string): StepExecutionResult => ({
+      stepId: step.stepId,
+      status: 'failed',
+      outputs: {},
+      error: `outcome_uncertain: ${reason}; the step writes, so it was not sent again`,
+      errorCode: 'outcome_uncertain',
+      durationMs: Date.now() - startTime,
+      costIncurred: 0,
+    });
+
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      // A step that writes is not sent while an earlier send of it in this workflow has no known end, or ended well.
+      if (step.sideEffect) {
+        const earlier = queryOne<{ attempt: number; state: string }>(
+          "SELECT attempt, state FROM step_attempts WHERE workflow_id = ? AND step_id = ? AND state IN ('running', 'uncertain', 'completed') ORDER BY attempt LIMIT 1",
+          [context.workflowId, step.stepId]);
+        if (earlier) {
+          return uncertain(earlier.state === 'completed'
+            ? `attempt ${earlier.attempt} at this step completed and the workflow did not record it`
+            : `how attempt ${earlier.attempt} at this step ended is not known`);
+        }
+      }
+      // The attempt is written down before the step is sent. A step that cannot be written down is not sent.
+      const attemptId = this.openAttempt(step, context);
       try {
         const result = await Promise.race([
           this.stepExecutor(step, context),
           this.timeout(step.timeout, step.stepId),
         ]);
 
+        // A code on a failed result means nothing was run (refused), except the one that says the outcome is not known.
+        this.closeAttempt(attemptId, result.status === 'completed' ? 'completed'
+          : result.errorCode === 'outcome_uncertain' ? 'uncertain' : result.errorCode ? 'refused' : 'failed', result.errorCode);
         return result;
       } catch (error) {
         lastError = error instanceof Error ? error.message : 'Unknown error';
+
+        // The send may have been accepted before the error or the timeout. Sending a write again could do it twice.
+        if (step.sideEffect) {
+          this.closeAttempt(attemptId, 'uncertain', 'outcome_uncertain');
+          logger.error({ stepId: step.stepId, attempt, error: lastError }, 'A step that writes ended without a known outcome; it is not sent again');
+          return uncertain(lastError);
+        }
+        this.closeAttempt(attemptId, 'failed');
 
         if (attempt < maxRetries) {
           const backoff = (step.retryPolicy?.backoffMs ?? 1000) *
@@ -410,6 +445,22 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       durationMs: Date.now() - startTime,
       costIncurred: 0,
     };
+  }
+
+  /** Writes down that a step is about to be handed to the executor. Throws when it cannot be written down. */
+  private openAttempt(step: PlanStep, context: ExecutionContext): string {
+    const attemptId = generateId();
+    const operationId = createHash('sha256').update(`${context.planId}\n${step.stepId}\n${step.idempotencyKey}`).digest('hex');
+    execute(
+      `INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, started_at)
+       VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(attempt), 0) + 1 FROM step_attempts WHERE workflow_id = ? AND step_id = ?), ?, 'running', ?)`,
+      [attemptId, context.workflowId, step.stepId, operationId, context.workflowId, step.stepId, step.sideEffect ? 1 : 0, new Date().toISOString()],
+    );
+    return attemptId;
+  }
+
+  private closeAttempt(attemptId: string, state: 'completed' | 'failed' | 'refused' | 'uncertain', errorCode?: string): void {
+    execute('UPDATE step_attempts SET state = ?, error_code = ?, ended_at = ? WHERE attempt_id = ?', [state, errorCode ?? null, new Date().toISOString(), attemptId]);
   }
 
   /**

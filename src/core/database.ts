@@ -970,6 +970,33 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE tenant_policy ADD COLUMN daily_token_limit INTEGER;
     `,
   },
+  {
+    // Rollback: DROP TABLE step_attempts; then delete schema_version row 27. Version 26 code neither
+    // writes nor reads it, and sends a writing step again after an error or a timeout.
+    version: 27,
+    name: 'step_attempts',
+    sql: `
+      -- One row per time the native engine hands a workflow step to the executor. Written before the
+      -- step is sent and closed when it ends, so a send whose end was never seen stays 'running'.
+      -- operation_id names the logical operation: the plan, the step and the step's idempotency key.
+      CREATE TABLE IF NOT EXISTS step_attempts (
+        attempt_id TEXT PRIMARY KEY,
+        workflow_id TEXT NOT NULL,
+        step_id TEXT NOT NULL,
+        operation_id TEXT NOT NULL,
+        attempt INTEGER NOT NULL,
+        writes INTEGER NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('running', 'completed', 'failed', 'refused', 'uncertain')),
+        error_code TEXT,
+        started_at TEXT NOT NULL,
+        ended_at TEXT,
+        UNIQUE (workflow_id, step_id, attempt)
+      );
+      -- Within one workflow a step that writes completes at most once.
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_step_attempts_one_completion ON step_attempts(workflow_id, step_id) WHERE state = 'completed' AND writes = 1;
+      CREATE INDEX IF NOT EXISTS idx_step_attempts_operation ON step_attempts(operation_id);
+    `,
+  },
 ];
 
 /**
