@@ -321,6 +321,11 @@ describe('at the step gate and in the planner', () => {
     expect(prompt).toContain('- op:orders.add_note - Add a note to an order [write]. Parameters: orderId (integer), text (string), urgent (boolean, optional). No other parameters.');
     expect(prompt).toContain('- op:status.down - An endpoint that is down [read]. Parameters: none. No other parameters.');
     expect(prompt).not.toContain('127.0.0.1');
+    // A tenant's planner is told only of what that tenant has enabled.
+    expect(namedOperationsPrompt('tenant-prompt')).toBe('');
+    execute(`INSERT INTO tenant_policy (tenant_id, version, release_freeze, enabled_operations, updated_at, updated_by) VALUES ('tenant-prompt', 1, 0, '["inventory.get_item"]', ?, 'test')`, [new Date().toISOString()]);
+    expect(namedOperationsPrompt('tenant-prompt')).toContain('- op:inventory.get_item - ');
+    expect(namedOperationsPrompt('tenant-prompt')).not.toMatch(/orders\.add_note|status\.down/);
     expect(adapterWarning('op:orders.add_note')).toBeNull();
     expect(adapterWarning('op:orders.cancel')).toBe('no operation named op:orders.cancel is declared by this installation; the step will fail with capability_unavailable');
     expect(parameterProblem('op:orders.add_note', { orderId: 1 })).toMatch(/^orders\.add_note: text: /);
@@ -495,6 +500,9 @@ describe('an operation that authenticates (ADR 0002)', () => {
     const trust = (tenantId: string, ids: string[]) => execute(
       `INSERT INTO tenant_policy (tenant_id, version, release_freeze, max_cost_ceiling_minor, trusted_operations, updated_at, updated_by) VALUES (?, 1, 0, NULL, ?, ?, 'test')
        ON CONFLICT(tenant_id) DO UPDATE SET trusted_operations = excluded.trusted_operations`, [tenantId, JSON.stringify(ids), new Date().toISOString()]);
+    const enable = (tenantId: string, ids: string[]) => execute(
+      `INSERT INTO tenant_policy (tenant_id, version, release_freeze, max_cost_ceiling_minor, enabled_operations, updated_at, updated_by) VALUES (?, 1, 0, NULL, ?, ?, 'test')
+       ON CONFLICT(tenant_id) DO UPDATE SET enabled_operations = excluded.enabled_operations`, [tenantId, JSON.stringify(ids), new Date().toISOString()]);
     const NOTE = { orderId: 7, text: 'hello' };
 
     it('a named operation\'s declared facts and the tenant\'s trusted list go to the policy from stored state; other adapters carry neither', async () => {
@@ -509,10 +517,10 @@ describe('an operation that authenticates (ADR 0002)', () => {
         return { operation, tenant_policy };
       };
       expect(await asked('op:vault.note', NOTE, 'tenant-trusting')).toEqual({
-        operation: { id: 'vault.note', uses_credential: true, data_classes: [], owner: 'ops' }, tenant_policy: { trusted_operations: ['vault.note'] },
+        operation: { id: 'vault.note', uses_credential: true, data_classes: [], owner: 'ops' }, tenant_policy: { scoped: true, enabled_operations: [], trusted_operations: ['vault.note'] },
       });
-      expect((await asked('op:vault.note', NOTE, 'tenant-other')).tenant_policy).toEqual({ trusted_operations: [] }); // another tenant's trust is not this one's
-      expect((await asked('op:vault.note', NOTE, null)).tenant_policy).toEqual({ trusted_operations: [] });
+      expect((await asked('op:vault.note', NOTE, 'tenant-other')).tenant_policy).toEqual({ scoped: true, enabled_operations: [], trusted_operations: [] }); // another tenant's trust is not this one's
+      expect((await asked('op:vault.note', NOTE, null)).tenant_policy).toEqual({ scoped: false, enabled_operations: [], trusted_operations: [] });
       expect((await asked('op:vault.open', { itemId: 'A-1' }, 'tenant-trusting')).operation).toMatchObject({ id: 'vault.open', uses_credential: false });
       expect(await asked('http:request', { url: `${base()}/x` }, 'tenant-trusting')).toEqual({ operation: undefined, tenant_policy: undefined });
       // A plan cannot claim trust or facts for itself: parameters are not where either is read from.
@@ -543,6 +551,7 @@ describe('an operation that authenticates (ADR 0002)', () => {
           const plan = store(stepOf(toolAdapter, parameters), tenantId);
           return authorizedStepExecutor((s, c) => executor.executeStep(s, c), pdp)(plan.steps[0]!, { ...context, planId: plan.planId, intentId: plan.intentId });
         };
+        for (const tenant of ['tenant-real-a', 'tenant-real-b']) enable(tenant, ['vault.note', 'vault.echo', 'vault.open']);
         const held = await run('op:vault.note', NOTE, 'tenant-real-a');
         expect(held).toMatchObject({ status: 'failed', errorCode: 'approval_required', policyDecision: { policyId: 'aegis.step', ruleId: 'step-approval-credentialed-write', outcome: 'AWAIT_APPROVAL' } });
         expect(credentials).toEqual([]);
@@ -558,12 +567,35 @@ describe('an operation that authenticates (ADR 0002)', () => {
         expect((await run('op:vault.open', { itemId: 'A-1' }, 'tenant-real-b')).status).toBe('completed');
       });
 
+      it('a tenant\'s plan cannot use a named operation the tenant has not enabled: nothing is sent, with or without trust; a plan with no tenant can', async () => {
+        const executor = await start();
+        const run = async (toolAdapter: string, parameters: Record<string, unknown>, tenantId: string | null) => {
+          const plan = store(stepOf(toolAdapter, parameters), tenantId);
+          return authorizedStepExecutor((s, c) => executor.executeStep(s, c), pdp)(plan.steps[0]!, { ...context, planId: plan.planId, intentId: plan.intentId });
+        };
+        const sent = seen.length;
+        const refused = await run('op:vault.open', { itemId: 'A-1' }, 'tenant-real-d');
+        expect(refused).toMatchObject({ status: 'failed', errorCode: 'policy_denied', policyDecision: { policyId: 'aegis.step', ruleId: 'step-deny-operation-not-enabled', outcome: 'DENY' } });
+        trust('tenant-real-d', ['vault.note']);
+        expect((await run('op:vault.note', NOTE, 'tenant-real-d')).policyDecision).toMatchObject({ ruleId: 'step-deny-operation-not-enabled' });
+        // Another tenant enabling it does not help this one.
+        enable('tenant-real-e', ['vault.open']);
+        expect((await run('op:vault.open', { itemId: 'A-1' }, 'tenant-real-d')).errorCode).toBe('policy_denied');
+        expect(seen).toHaveLength(sent);
+        expect(credentials).toEqual([]);
+
+        expect((await run('op:vault.open', { itemId: 'A-1' }, 'tenant-real-e')).status).toBe('completed');
+        expect((await run('op:vault.open', { itemId: 'A-1' }, null)).status).toBe('completed'); // single-tenant installation
+        expect(seen).toHaveLength(sent + 2);
+      });
+
       it('obligations from the shipped policy: a read keeps a bounded answer, and an operation declared with a sensitive data class keeps only a hash', async () => {
         const executor = await start();
         const run = async (toolAdapter: string, parameters: Record<string, unknown>) => {
           const plan = store(stepOf(toolAdapter, parameters), 'tenant-real-c');
           return authorizedStepExecutor((s, c) => executor.executeStep(s, c), pdp)(plan.steps[0]!, { ...context, planId: plan.planId, intentId: plan.intentId });
         };
+        enable('tenant-real-c', ['vault.open', 'vault.person']);
         const ordinary = await run('op:vault.open', { itemId: 'A-1' });
         expect(ordinary).toMatchObject({ status: 'completed', outputs: { status: 200, body: { ok: true } }, policyDecision: { ruleId: 'step-allow-read', obligations: ['max_output_bytes'] } });
 

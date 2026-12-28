@@ -900,6 +900,18 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE tenant_policy ADD COLUMN trusted_operations TEXT;
     `,
   },
+  {
+    // Rollback: the column can stay (version 21 code ignores it) or be dropped with
+    // ALTER TABLE tenant_policy DROP COLUMN enabled_operations; then delete schema_version row 22.
+    // Under version 21 code every tenant can again use every named operation the installation declares.
+    version: 22,
+    name: 'enabled_operations_on_tenant_policy',
+    sql: `
+      -- Named operations (ids, as a JSON array) this tenant's plans may use. NULL means none.
+      -- Changed only through a two-person policy change.
+      ALTER TABLE tenant_policy ADD COLUMN enabled_operations TEXT;
+    `,
+  },
 ];
 
 /**

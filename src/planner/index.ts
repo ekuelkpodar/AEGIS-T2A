@@ -24,6 +24,7 @@ import { handlerCapability } from '../executor/capabilities.js';
 import { parameterProblem } from '../executor/manifests.js';
 import { isNamedOperationAdapter, listNamedOperations, namedManifest } from '../executor/named-operations.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
+import { getTenantPolicy } from '../release/tenant-policy.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { selectModelForTask } from '../providers/llm/router.js';
 import { setCachedCompletion } from '../providers/llm/prompt-cache.js';
@@ -86,8 +87,16 @@ export function adapterWarning(toolAdapter: string): string | null {
  * The named operations this installation declares, for the planner: the name to use as toolAdapter and
  * the parameters each takes. Empty when none are declared. Origins are not given: a step cannot choose one.
  */
-export function namedOperationsPrompt(): string {
-  const operations = listNamedOperations();
+/** The tenant the stored intent belongs to, or null in a single-tenant installation or for an intent not stored. */
+function tenantOfIntent(intentId: string): string | null {
+  return queryOne<{ tenant_id: string | null }>('SELECT tenant_id FROM intents WHERE intent_id = ?', [intentId])?.tenant_id ?? null;
+}
+
+export function namedOperationsPrompt(tenantId: string | null = null): string {
+  // A tenant's planner is told only of the operations that tenant has enabled: the others would be
+  // denied at the step gate, and their descriptions are not that tenant's to read.
+  const enabled = tenantId ? new Set(getTenantPolicy(tenantId).enabledOperations) : null;
+  const operations = listNamedOperations().filter((op) => !enabled || enabled.has(op.id));
   if (operations.length === 0) return '';
   const lines = operations.map((op) => {
     const parameters = Object.entries(op.parameters).map(([name, p]) => `${name} (${p.type}${p.required ? '' : ', optional'}${p.enum ? `: ${p.enum.join(' | ')}` : ''})`);
@@ -371,7 +380,7 @@ ${JSON.stringify(intent.metadata ?? {}, null, 2)}
     const messages = [
       {
         role: 'user' as const,
-        content: `${PLANNING_PROMPT}${namedOperationsPrompt()}\n\n${intentContext}`,
+        content: `${PLANNING_PROMPT}${namedOperationsPrompt(tenantOfIntent(intent.intentId))}\n\n${intentContext}`,
       },
     ];
     const options: LLMCompletionOptions = {

@@ -157,7 +157,8 @@ function meetObligations(result: StepExecutionResult, obligations: StepObligatio
 }
 
 /**
- * For a named operation: what its declaration says it carries, and which operations the plan's tenant trusts.
+ * For a named operation: what its declaration says it carries, whether the plan belongs to a tenant, and
+ * which operations that tenant has enabled and which it trusts.
  * Both are read from the installation's declaration and the tenant's stored policy, never from the plan.
  */
 function operationFacts(toolAdapter: string, tenantId: string | null): Record<string, unknown> {
@@ -165,7 +166,11 @@ function operationFacts(toolAdapter: string, tenantId: string | null): Record<st
   if (!manifest) return {};
   return {
     operation: { id: manifest.operations[0]!.operationId, uses_credential: manifest.credential !== undefined, data_classes: manifest.dataClasses, owner: manifest.owner },
-    tenant_policy: { trusted_operations: tenantId ? getTenantPolicy(tenantId).trustedOperations : [] },
+    tenant_policy: {
+      scoped: tenantId !== null,
+      enabled_operations: tenantId ? getTenantPolicy(tenantId).enabledOperations : [],
+      trusted_operations: tenantId ? getTenantPolicy(tenantId).trustedOperations : [],
+    },
   };
 }
 

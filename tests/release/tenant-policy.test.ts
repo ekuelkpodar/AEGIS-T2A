@@ -164,4 +164,31 @@ describe('operations the tenant trusts to write with a credential (Enterprise M3
       expect(getTenantPolicy('tenant-a').trustedOperations, stored).toEqual([]);
     }
   });
+
+  it('the operations a tenant\'s plans may use are enabled the same way: two people, whole list, nothing until approved', async () => {
+    expect(getTenantPolicy('tenant-a').enabledOperations).toEqual([]);
+    const change = policy.propose(PAT, { enabledOperations: ['orders.add_note', 'inventory.get_item', 'orders.add_note'], reason: 'order desk goes live' });
+    expect(change.changes).toEqual({ enabledOperations: ['inventory.get_item', 'orders.add_note'] });
+    expect(getTenantPolicy('tenant-a').enabledOperations).toEqual([]);
+    const before = getTenantPolicy('tenant-a');
+    const { policy: now } = policy.approve(ADMIN, change.changeId);
+    expect(now).toMatchObject({ version: before.version + 1, enabledOperations: ['inventory.get_item', 'orders.add_note'], trustedOperations: before.trustedOperations, releaseFreeze: before.releaseFreeze });
+    expect(getTenantPolicy('tenant-b').enabledOperations).toEqual([]); // one tenant's list is not another's
+
+    expect(await code(() => policy.propose(PAT, { enabledOperations: ['orders.add_note', 'inventory.get_item'], reason: 'again' }))).toBe('invalid_request');
+    // Changing what is trusted leaves what is enabled, and the other way round.
+    policy.approve(ADMIN, policy.propose(PAT, { trustedOperations: ['orders.add_note'], reason: 'trusted' }).changeId);
+    expect(getTenantPolicy('tenant-a')).toMatchObject({ enabledOperations: ['inventory.get_item', 'orders.add_note'], trustedOperations: ['orders.add_note'] });
+    policy.approve(ADMIN, policy.propose(PAT, { enabledOperations: [], reason: 'desk closed' }).changeId);
+    expect(getTenantPolicy('tenant-a')).toMatchObject({ enabledOperations: [], trustedOperations: ['orders.add_note'] });
+
+    for (const bad of [['op:orders.add_note'], ['*'], 'orders.add_note', [42]]) {
+      expect(() => policy.propose(PAT, { enabledOperations: bad, reason: 'bad list' }), JSON.stringify(bad)).toThrow();
+    }
+    policy.approve(ADMIN, policy.propose(PAT, { enabledOperations: ['orders.add_note'], reason: 'reopened' }).changeId);
+    for (const stored of ['not json', '{"orders.add_note":true}', '"orders.add_note"']) {
+      execute('UPDATE tenant_policy SET enabled_operations = ? WHERE tenant_id = ?', [stored, 'tenant-a']);
+      expect(getTenantPolicy('tenant-a').enabledOperations, stored).toEqual([]);
+    }
+  });
 });
