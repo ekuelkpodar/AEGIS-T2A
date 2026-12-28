@@ -140,6 +140,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After one attempt for Temporal writes (M4, stand-in tested) | 88 | 1163 | 0 | 2 |
 | After undo results are checked (M4) | 88 | 1167 | 0 | 2 |
 | After the held-workflow CLI and the requester check | 88 | 1168 | 0 | 2 |
+| After rejection is limited to requests that have not run | 88 | 1168 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

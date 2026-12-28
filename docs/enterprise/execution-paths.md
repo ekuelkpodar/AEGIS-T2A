@@ -134,6 +134,11 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
 - A resolution, like an approval, is refused (409) when the stored intent
   does not say who asked: with no known requester, "not the requester"
   cannot be checked.
+- A held workflow cannot be dismissed: cancelling leaves it held, and
+  rejecting (`POST /workflows/:id/approve` with `rejected`) is now refused
+  with 409 `not_rejectable` for any workflow that is not waiting for
+  approval or pending. Until this change a rejection, which the requester
+  may give, set a held, running or finished workflow to `cancelled`.
 - `GET /api/v1/workflows/held` (role `approver`) lists the held workflows
   of the caller's tenant: the step, the attempt and when it was sent. The
   step's own audit event carries `outcome_uncertain`, so the ledger shows
