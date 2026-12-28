@@ -37,7 +37,7 @@ needOpa('Rego rule extraction (WS2 M5)', () => {
       'aegis.industry.healthcare',
       'aegis.industry.logistics',
     ]);
-    expect([...rego.values()].map((p) => p.ruleIds.length)).toEqual([15, 5, 8, 12, 5, 19, 13, 8, 7, 8]);
+    expect([...rego.values()].map((p) => p.ruleIds.length)).toEqual([15, 5, 8, 12, 6, 19, 13, 8, 7, 8]);
     for (const p of rego.values()) expect(p.ruleIds).toContain('default-deny');
     expect(rego.get('aegis.authz')!.ruleIds).toEqual(
       expect.arrayContaining(['missing-tool-scope', 'budget-exceeded', 'dev-environment-allow', 'system-admin-full-access'])
@@ -104,7 +104,7 @@ default decision := {"rule_id": "default-f"}
 
   it('`catalog rules` exits 0 on the repository', () => {
     const out = execFileSync('npx', ['tsx', 'src/cli/index.ts', 'catalog', 'rules'], { encoding: 'utf8' });
-    expect(out).toContain('Rule mappings OK: 100 rule(s) across 10 polic(ies)');
+    expect(out).toContain('Rule mappings OK: 101 rule(s) across 10 polic(ies)');
   }, 30_000);
 });
 

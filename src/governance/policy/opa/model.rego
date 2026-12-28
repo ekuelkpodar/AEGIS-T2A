@@ -12,6 +12,10 @@
 #   purpose:  intent | plan | build
 #   approved_models: the installation's list (AEGIS_APPROVED_MODELS), entries
 #             "<provider>:<model>" or "<provider>:*"; empty when none is set
+#   tenant_approved_models: the same kind of list from the policy of the
+#             tenant the call is made for; empty when that tenant has set
+#             none, or when the call is made for no tenant. It can only
+#             narrow what the installation allows.
 #
 # Output (`decision`): decision ALLOW | DENY, allow, reason, policy_id,
 # policy_revision, rule_id and rule_ids. A denial beats an allow. Anything no
@@ -23,11 +27,13 @@ import rego.v1
 
 policy_id := "aegis.model"
 
-policy_revision := "2026-12-28.1"
+policy_revision := "2026-12-28.2"
 
 call := object.get(input, "call", {})
 
 approved := object.get(call, "approved_models", [])
+
+tenant_approved := object.get(call, "tenant_approved_models", [])
 
 purposes := {"intent", "plan", "build"}
 
@@ -41,6 +47,20 @@ well_formed if {
 	every entry in approved {
 		is_string(entry)
 	}
+	is_array(tenant_approved)
+	every entry in tenant_approved {
+		is_string(entry)
+	}
+}
+
+listed_by_tenant if {
+	some entry in tenant_approved
+	entry == sprintf("%s:%s", [call.provider, call.model])
+}
+
+listed_by_tenant if {
+	some entry in tenant_approved
+	entry == sprintf("%s:*", [call.provider])
 }
 
 listed if {
@@ -73,6 +93,16 @@ deny_rules contains {
 	well_formed
 	count(approved) > 0
 	not listed
+}
+
+deny_rules contains {
+	"id": "model-deny-unapproved-by-tenant",
+	"priority": 185,
+	"reason": "The tenant this call is made for lists its approved models, and this provider and model are not among them",
+} if {
+	well_formed
+	count(tenant_approved) > 0
+	not listed_by_tenant
 }
 
 # ------------------------------------------------------------------------------
@@ -112,7 +142,7 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.model",
-	"policy_revision": "2026-12-28.1",
+	"policy_revision": "2026-12-28.2",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
 }
@@ -135,6 +165,7 @@ decision := {
 catalog := [
 	{"id": "model-deny-malformed", "tier": "deny", "priority": 200},
 	{"id": "model-deny-unapproved", "tier": "deny", "priority": 190},
+	{"id": "model-deny-unapproved-by-tenant", "tier": "deny", "priority": 185},
 	{"id": "model-allow-approved", "tier": "allow", "priority": 10},
 	{"id": "model-allow-no-approved-list", "tier": "allow", "priority": 9},
 ]

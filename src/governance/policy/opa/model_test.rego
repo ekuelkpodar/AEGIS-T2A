@@ -41,6 +41,38 @@ test_with_a_list_only_a_listed_provider_and_model_is_used if {
 	d(c("x", "*", ["*:*"])).decision == "DENY"
 }
 
+t(provider, name, approved, tenant) := object.union(c(provider, name, approved), {"tenant_approved_models": tenant})
+
+test_a_tenants_list_narrows_what_the_installation_allows_and_never_widens_it if {
+	# No tenant list: as before.
+	d(t("ollama", "llama3", [], [])).rule_id == "model-allow-no-approved-list"
+
+	# The tenant lists models and the installation does not.
+	d(t("ollama", "llama3", [], ["ollama:llama3"])).decision == "ALLOW"
+	denied := d(t("ollama", "mistral", [], ["ollama:llama3"]))
+	denied.decision == "DENY"
+	denied.rule_id == "model-deny-unapproved-by-tenant"
+	denied.rule_ids == ["model-deny-unapproved-by-tenant"]
+	d(t("anthropic", "claude-opus", [], ["anthropic:*"])).decision == "ALLOW"
+	d(t("ollama", "provider-default", [], ["ollama:llama3"])).rule_id == "model-deny-unapproved-by-tenant"
+
+	# Both list: the call must be on both.
+	d(t("ollama", "llama3", ["ollama:*"], ["ollama:llama3"])).rule_id == "model-allow-approved"
+	d(t("ollama", "mistral", ["ollama:*"], ["ollama:llama3"])).rule_id == "model-deny-unapproved-by-tenant"
+
+	# A tenant cannot approve what the installation does not.
+	both := d(t("openai", "gpt", ["ollama:*"], ["openai:*"]))
+	both.decision == "DENY"
+	both.rule_id == "model-deny-unapproved"
+	neither := d(t("openai", "gpt", ["ollama:*"], ["ollama:*"]))
+	neither.rule_id == "model-deny-unapproved"
+	neither.rule_ids == ["model-deny-unapproved", "model-deny-unapproved-by-tenant"]
+
+	# A tenant list that is not a list of strings is malformed, not ignored.
+	d(t("ollama", "llama3", [], "ollama:*")).rule_id == "model-deny-malformed"
+	d(t("ollama", "llama3", [], [7])).rule_id == "model-deny-malformed"
+}
+
 malformed := [
 	{},
 	{"provider": "ollama", "model": "m", "purpose": "plan", "approved_models": "ollama:*"},
@@ -78,7 +110,8 @@ grid contains call if {
 	some name in ["m1", "provider-default"]
 	some purpose in ["intent", "plan", "build", "chat"]
 	some approved in [[], ["ollama:*"], ["anthropic:m1"]]
-	call := {"provider": provider, "model": name, "purpose": purpose, "approved_models": approved}
+	some tenant in [[], ["ollama:m1"]]
+	call := {"provider": provider, "model": name, "purpose": purpose, "approved_models": approved, "tenant_approved_models": tenant}
 }
 
 fired contains {"id": r.id, "tier": "deny", "priority": r.priority} if {
