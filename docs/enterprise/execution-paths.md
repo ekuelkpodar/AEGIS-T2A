@@ -132,13 +132,53 @@ provider is made. `GET /channels/status` returns fixed values (every
 channel inactive); that matches the code, since nothing in the application
 starts a channel (`src/channels/*.ts` is imported nowhere).
 
+## Behind the model call gate
+
+Intent parsing (`src/gateway/intent-parser.ts`), planning
+(`src/planner/index.ts`) and the app builder (`src/api/routes.ts`) are the
+three places that send a prompt to a language model. Each goes through
+`governedComplete` in `src/providers/llm/governed.ts`:
+
+1. The server describes the call: the configured provider's name, the model
+   asked for (or `provider-default` when the caller left the choice to the
+   provider), the purpose (`intent`, `plan` or `build`) and the installation's
+   approved list. No prompt text is part of the description.
+2. The `aegis.model` policy decides it. With no approved list
+   (`AEGIS_APPROVED_MODELS` unset) the configured provider is used. With a
+   list, only an entry `<provider>:<model>` or `<provider>:*` allows the
+   call; `provider-default` needs the provider's wildcard.
+3. On anything but an ALLOW, or with no answer from the policy engine,
+   nothing is sent. `POST /intents` answers 403 `policy_denied` or 503
+   `policy_unavailable`; the keyword fallback (F16) does not stand in for a
+   refused call.
+4. Every attempt is one signed `model_called` audit event: actor, intent,
+   `model_call:<purpose>`, `<provider>:<model>`, the policy decision, and an
+   error code (`policy_denied`, `policy_unavailable`, `model_error`) when no
+   answer came back. The ledger keeps hashes of inputs and outputs; what is
+   hashed is the description, the prompt's size and the reported token
+   counts, never the prompt or the completion.
+
+A test reads `src/` and fails if any file outside `src/providers` calls a
+provider's `complete()` directly.
+
+Limits: the list is one list for the installation, not per tenant or per
+agent. The gate describes the model the caller asks for; it does not verify
+which model the provider actually served. There is no budget or cost rule
+in the policy. A cached completion (`PROMPT_CACHE_ENABLED`) is returned
+without a model call, so without a decision or an event. The module-level
+`complete()` in `src/providers/llm/index.ts`, which holds the output
+guardrails and usage reporting, has no caller in `src/`, so those do not run
+on these three paths; `src/providers/llm.ts` is an older copy that nothing
+imports. The policy has been run in a real OPA in the tests, with stand-in
+providers; no real model endpoint was contacted.
+
 ## Not behind the step gate
 
 | Path | What it can do | What stands in front of it today |
 |---|---|---|
 | The governance proxy (`src/governance/server.ts`, a separate process) | Its own token issue, policy evaluation, approvals, audit and budgets, 30 routes | Management routes need an installation operator's verified token; `/evaluate` needs an agent token. See `tenant-isolation.md`. Its decisions and audit trail are its own, in memory, and are not the step gate's. Not started by the main application |
 | The builder (`/build*` routes, `src/api/builder-safety.ts`) | Writes model-generated files and runs `docker` on them | `admin` role, installation operators only, off unless its feature flag is on, argument-array process launches. A signed audit event is written before a build starts (`build_requested`) and when one is stopped (`build_stopped`); a build that cannot be recorded does not start. No policy decision, and what the build then generates and runs is not recorded |
-| Model providers (`src/providers/llm.ts`, `src/providers/llm/index.ts`) | Sends prompts to the configured model endpoint | Offline mode and the egress guard for the configured URL; output guardrails on the completion path. No policy decision per call (brief M7) |
+| Model provider connection test (`POST /settings/test-llm` and `testConnection()` in `src/providers/llm/index.ts`) | Contacts the configured or a supplied model endpoint to see if it answers; sends no prompt from a request | Admin role and installation operator; offline mode and the egress guard. The provider tried is used for the test only (it used to become the active provider, so later prompts went to the endpoint and key from the request). No policy decision and no audit event |
 | Channels (`src/channels/*.ts`) | Send messages to Slack, Telegram, WhatsApp | Off unless their feature flags are on. The workflow steps they start pass the gate; the messages they send do not. Not examined further |
 | Identity attestors (`src/identity/attestors/*.ts`) | Read cloud instance metadata endpoints with a plain `fetch` | Not examined |
 | Setup wizard and control-plane client (`src/cli/setup-wizard.ts`, `src/controlplane/client.ts`) | Outbound requests during setup and to the optional control plane | The egress guard. Not examined further |
