@@ -212,7 +212,33 @@ test_default_is_deny if {
 	r.policy_revision == step.policy_revision
 }
 
-for_tenant(inp, enabled) := object.union(inp, {"tenant_policy": {"scoped": true, "enabled_operations": enabled}})
+for_tenant(inp, enabled) := object.union(inp, {
+	"operation": {"digest": "d1"},
+	"tenant_policy": {"scoped": true, "enabled_operations": enabled, "enabled_digests": {id: "d1" | some id in enabled}},
+})
+
+test_an_enabled_operation_is_usable_only_as_the_declaration_the_tenant_reviewed if {
+	read := for_tenant(named("low", false, false, false, []), ["orders.add_note"])
+	d(read).decision == "ALLOW"
+
+	changed := d(object.union(read, {"operation": {"digest": "d2"}}))
+	changed.decision == "DENY"
+	changed.rule_id == "step-deny-operation-changed"
+
+	# No digest on record, another operation's digest, or no digest for the declaration: not reviewed.
+	d(object.union(read, {"tenant_policy": {"enabled_digests": {"orders.add_note": null}}})).rule_id == "step-deny-operation-changed"
+	d(json.patch(read, [{"op": "replace", "path": "/tenant_policy/enabled_digests", "value": {"orders.list": "d1"}}])).rule_id == "step-deny-operation-changed"
+	d(json.patch(read, [{"op": "replace", "path": "/tenant_policy/enabled_digests", "value": "d1"}])).rule_id == "step-deny-operation-changed"
+	d(object.union(read, {"operation": {"digest": null}})).rule_id == "step-deny-operation-changed"
+	d(json.patch(read, [{"op": "replace", "path": "/operation/digest", "value": ""}, {"op": "replace", "path": "/tenant_policy/enabled_digests", "value": {"orders.add_note": ""}}])).rule_id == "step-deny-operation-changed"
+
+	# An approval or trust does not stand in for the review.
+	d(object.union(for_tenant(named("low", true, true, true, ["orders.add_note"]), ["orders.add_note"]), {"operation": {"digest": "d2"}})).rule_id == "step-deny-operation-changed"
+
+	# Not enabled at all is the other rule; a plan with no tenant is not affected.
+	d(object.union(for_tenant(named("low", false, false, false, []), []), {"operation": {"digest": "d2"}})).rule_id == "step-deny-operation-not-enabled"
+	d(object.union(named("low", false, false, false, []), {"operation": {"digest": "d2"}})).decision == "ALLOW"
+}
 
 test_a_tenants_plan_may_use_a_named_operation_only_when_the_tenant_enabled_it if {
 	read := named("low", false, false, false, [])
@@ -264,7 +290,8 @@ grid contains inp if {
 
 grid contains inp if {
 	some enabled in [[], ["orders.add_note"]]
-	inp := for_tenant(named("low", false, false, false, []), enabled)
+	some digest in ["d1", "d2"]
+	inp := object.union(for_tenant(named("low", false, false, false, []), enabled), {"operation": {"digest": digest}})
 }
 
 fired contains {"id": r.id, "tier": "deny", "priority": r.priority} if {

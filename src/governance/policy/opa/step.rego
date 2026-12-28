@@ -13,10 +13,12 @@
 #             any allowed destination, such as a bare http or webhook call,
 #             rather than through a named operation with a fixed one)
 #   operation: for a named operation only, from its declaration: id,
-#             uses_credential, data_classes, owner
+#             uses_credential, data_classes, owner, and digest (one value
+#             for what the declaration sends and where)
 #   tenant_policy: for a named operation only: scoped (true when the plan
 #             belongs to a tenant), enabled_operations (the ids that tenant's
-#             plans may use) and trusted_operations (the ids it lets write
+#             plans may use), enabled_digests (for each, the digest of the
+#             declaration the tenant reviewed) and trusted_operations (the ids it lets write
 #             with a credential unapproved)
 #   compensation: true when the step undoes a step of this plan that already
 #             ran (the gate has checked it is the undo the stored plan gives)
@@ -38,7 +40,7 @@ package aegis.step
 policy_id := "aegis.step"
 
 # Bump on every change to the rules below. Recorded with each decision.
-policy_revision := "2026-12-28.3"
+policy_revision := "2026-12-28.4"
 
 risk_levels := {"low", "medium", "high", "destructive"}
 
@@ -106,6 +108,28 @@ deny_rules contains {
 	is_string(operation.id)
 	tenant_scoped
 	not enabled_operation
+}
+
+# What the tenant enabled is the declaration it reviewed. If the installation
+# has changed the operation since (another destination, credential or
+# parameter), the tenant's plans stop using it until the tenant enables it
+# again.
+reviewed_declaration if {
+	is_string(operation.digest)
+	operation.digest != ""
+	object.get(object.get(input, "tenant_policy", {}), "enabled_digests", {})[operation.id] == operation.digest
+}
+
+deny_rules contains {
+	"id": "step-deny-operation-changed",
+	"priority": 189,
+	"reason": "This named operation's declaration is not the one the plan's tenant reviewed when it enabled it",
+} if {
+	well_formed
+	is_string(operation.id)
+	tenant_scoped
+	enabled_operation
+	not reviewed_declaration
 }
 
 # ------------------------------------------------------------------------------
@@ -253,7 +277,7 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.step",
-	"policy_revision": "2026-12-28.3",
+	"policy_revision": "2026-12-28.4",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
 	"obligations": [],
@@ -280,6 +304,7 @@ decision := {
 catalog := [
 	{"id": "step-deny-malformed", "tier": "deny", "priority": 200},
 	{"id": "step-deny-operation-not-enabled", "tier": "deny", "priority": 190},
+	{"id": "step-deny-operation-changed", "tier": "deny", "priority": 189},
 	{"id": "step-approval-destructive", "tier": "approval", "priority": 100},
 	{"id": "step-approval-high-risk", "tier": "approval", "priority": 90},
 	{"id": "step-approval-credentialed-write", "tier": "approval", "priority": 85},

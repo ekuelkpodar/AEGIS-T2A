@@ -1242,6 +1242,24 @@
     },
     {
       "policy_id": "aegis.step",
+      "rule_id": "step-deny-operation-changed",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "A named operation a tenant enabled stops being usable by that tenant's plans when its declaration (destination, credential, parameters) is no longer the one the tenant reviewed, until the tenant enables it again by a two-person change; a changed tool is not used on an old review. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        },
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM03:2025",
+          "coverage": "partial",
+          "rationale": "The review a tenant gave is bound to a digest of the operation's declaration, so a later change to where it sends data or which credential it carries is caught at the step gate. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
       "rule_id": "step-approval-destructive",
       "controls": [
         {
