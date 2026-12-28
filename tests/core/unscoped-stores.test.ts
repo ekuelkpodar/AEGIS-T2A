@@ -98,3 +98,29 @@ describe('tables reached only by id', () => {
     expect(readers.sort()).toEqual(['secrets/index.ts: ephemeral_credentials x6', 'simulation/index.ts: simulations x1', 'workflow/approval-records.ts: approvals x1']);
   });
 });
+
+/**
+ * The older audit export. `AuditLedger.export` and the queryable audit index (`exportForCompliance` and
+ * its searches) can return events without regard to tenant: the first only filters by tenant when its
+ * caller passes one, and the index has no tenant at all. Reviewed for Enterprise M2: no route, command
+ * or job calls either. This fails when one starts to, so the export is scoped before it gets a caller.
+ * Tenants read their events through GET /audit/events, and evidence through the governed release export.
+ */
+describe('audit export without a tenant', () => {
+  it('has no caller outside the audit module', () => {
+    const uses: string[] = [];
+    for (const file of sources(SRC)) {
+      const rel = relative(SRC, file).split(sep).join('/');
+      if (rel.startsWith('audit/')) continue;
+      const text = readFileSync(file, 'utf8');
+      if (/QueryableAuditIndex|exportForCompliance|queryable-audit-index/.test(text)) uses.push(`${rel}: queryable audit index`);
+      // The ledger's export, however the ledger is held.
+      if (/(?:getAuditLedger\(\)|[lL]edger\w*)\s*\.\s*export\s*\(/.test(text)) uses.push(`${rel}: AuditLedger.export`);
+    }
+    expect(uses).toEqual([]);
+  });
+
+  it('the queryable audit index still has no tenant (update tenant-isolation.md when this changes)', () => {
+    expect(readFileSync(join(SRC, 'audit', 'queryable-audit-index.ts'), 'utf8')).not.toMatch(/tenant/i);
+  });
+});
