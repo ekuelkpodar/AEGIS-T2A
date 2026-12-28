@@ -41,6 +41,7 @@ import {
   safeProjectPath,
 } from './builder-safety.js';
 import { authenticate, principalOf, type AuthSettings } from './auth.js';
+import { DOCKER_LOCAL_TEST, describeCloudTest, governedConnectionTest } from './connection-tests.js';
 import { callerTenant, installationOnly, requireRole, scopedTenant, visibleTo } from './tenancy.js';
 import { createReleaseRouter } from './release-routes.js';
 import { isGovernedPlan } from '../release/store.js';
@@ -1030,27 +1031,22 @@ export function createRouter(auth: AuthSettings): Router {
         return;
       }
 
-      let testResult: { success: boolean; message: string; details?: Record<string, unknown> } = {
-        success: false,
-        message: '',
-      };
-
-      switch (provider) {
-        case 'aws':
-          testResult = await testAWSConnection(config);
-          break;
-        case 'azure':
-          testResult = await testAzureConnection(config);
-          break;
-        case 'gcp':
-          testResult = await testGCPConnection(config);
-          break;
-        case 'onprem':
-          testResult = await testOnPremConnection(config);
-          break;
+      const facts = describeCloudTest(provider, config, 'request');
+      if (!facts) {
+        // Nothing to test is named, so nothing is attempted: this only says what is missing.
+        res.json(await cloudTest(provider)(config ?? {}));
+        return;
       }
-
-      res.json(testResult);
+      const tested = await governedConnectionTest(principalOf(res).sub, facts, () => cloudTest(provider)(config ?? {}));
+      if (tested.status === 'unavailable') {
+        res.status(503).json({ success: false, error: 'policy_unavailable', message: 'The policy engine gave no decision, so the test was not made' });
+        return;
+      }
+      if (tested.status === 'denied') {
+        res.status(403).json({ success: false, error: 'policy_denied', message: tested.reason, ruleId: tested.ruleId });
+        return;
+      }
+      res.json(tested.result);
     } catch (error) {
       next(error);
     }
@@ -1059,6 +1055,14 @@ export function createRouter(auth: AuthSettings): Router {
   // Get cloud provider status - checks all configured providers
   router.get('/cloud/status', requireRole('admin'), installationOnly, async (_req: Request, res: Response, next: NextFunction) => {
     try {
+      // Each configured provider is tested through the same gate as POST /cloud/test, with the installation's own configuration.
+      const check = async (provider: string, config: Record<string, unknown>): Promise<TestResult> => {
+        const facts = describeCloudTest(provider, config, 'installation');
+        if (!facts) return cloudTest(provider)(config);
+        const tested = await governedConnectionTest(principalOf(res).sub, facts, () => cloudTest(provider)(config));
+        if (tested.status === 'ran') return tested.result;
+        return { success: false, message: tested.status === 'denied' ? `Not tested: ${tested.reason}` : 'Not tested: the policy engine gave no decision' };
+      };
       const awsStatus: { configured: boolean; connected?: boolean; error?: string } = { configured: false };
       const azureStatus: { configured: boolean; connected?: boolean; error?: string } = { configured: false };
       const gcpStatus: { configured: boolean; connected?: boolean; error?: string } = { configured: false };
@@ -1068,7 +1072,7 @@ export function createRouter(auth: AuthSettings): Router {
       if (process.env['AWS_ACCESS_KEY_ID'] && process.env['AWS_SECRET_ACCESS_KEY']) {
         awsStatus.configured = true;
         try {
-          const result = await testAWSConnection({
+          const result = await check('aws', {
             accessKeyId: process.env['AWS_ACCESS_KEY_ID'],
             secretAccessKey: process.env['AWS_SECRET_ACCESS_KEY'],
             region: process.env['AWS_REGION'],
@@ -1085,7 +1089,7 @@ export function createRouter(auth: AuthSettings): Router {
       if (process.env['AZURE_TENANT_ID'] && process.env['AZURE_CLIENT_ID']) {
         azureStatus.configured = true;
         try {
-          const result = await testAzureConnection({
+          const result = await check('azure', {
             tenantId: process.env['AZURE_TENANT_ID'],
             clientId: process.env['AZURE_CLIENT_ID'],
             clientSecret: process.env['AZURE_CLIENT_SECRET'],
@@ -1102,7 +1106,7 @@ export function createRouter(auth: AuthSettings): Router {
       if (process.env['GCP_PROJECT_ID'] || process.env['GOOGLE_APPLICATION_CREDENTIALS']) {
         gcpStatus.configured = true;
         try {
-          const result = await testGCPConnection({
+          const result = await check('gcp', {
             projectId: process.env['GCP_PROJECT_ID'],
             keyFile: process.env['GOOGLE_APPLICATION_CREDENTIALS'],
           });
@@ -1116,8 +1120,8 @@ export function createRouter(auth: AuthSettings): Router {
 
       // Check Docker (local)
       try {
-        const dockerResult = await testDockerLocal();
-        if (dockerResult.success) {
+        const docker = await governedConnectionTest(principalOf(res).sub, DOCKER_LOCAL_TEST, testDockerLocal);
+        if (docker.status === 'ran' && docker.result.success) {
           onpremStatus.configured = true;
           onpremStatus.connected = true;
         }
@@ -1140,6 +1144,10 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Test AWS connection
+  type TestResult = { success: boolean; message: string; details?: Record<string, unknown> };
+  const cloudTest = (provider: string): ((config: Record<string, unknown>) => Promise<TestResult>) =>
+    ({ aws: testAWSConnection, azure: testAzureConnection, gcp: testGCPConnection, onprem: testOnPremConnection })[provider as 'aws']!;
+
   async function testAWSConnection(config: Record<string, unknown>): Promise<{
     success: boolean;
     message: string;
@@ -1194,6 +1202,10 @@ export function createRouter(auth: AuthSettings): Router {
 
     try {
       const tenantId = config.tenantId as string;
+      // The tenant id becomes part of the token endpoint's path.
+      if (typeof tenantId !== 'string' || !/^[A-Za-z0-9.-]{1,128}$/.test(tenantId)) {
+        return { success: false, message: 'Invalid Azure tenant id' };
+      }
       const clientId = config.clientId as string;
       const clientSecret = config.clientSecret as string;
 

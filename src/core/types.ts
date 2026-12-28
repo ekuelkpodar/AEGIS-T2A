@@ -125,6 +125,8 @@ export const EventType = {
   SECRET_REVOKED: 'secret_revoked',
   POLICY_VIOLATION: 'policy_violation',
   ANOMALY_DETECTED: 'anomaly_detected',
+  /** An administrator's connection test, made or refused (Enterprise M3). */
+  CONNECTION_TESTED: 'connection_tested',
 } as const;
 
 export type EventType = typeof EventType[keyof typeof EventType];
