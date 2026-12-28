@@ -34,6 +34,29 @@ policy marked as a compensation: the policy does not hold it for an
 approval, but a deny, or no answer, stops it, and the workflow records what
 was not undone.
 
+### Obligations
+
+An ALLOW from `aegis.step` can come with obligations: conditions the gate
+meets itself, after the step has run and before its result goes anywhere
+else. Their names are recorded on the step's audit event, after the
+outcome (`.../step-allow-read/ALLOW+max_output_bytes`).
+
+| Obligation | Attached by the shipped policy when | What the gate does |
+|---|---|---|
+| `max_output_bytes` (`value`) | The step only reads. `value` is 1048576 | If the step's outputs, as JSON, are larger, the step fails with `obligation_unmet` and the outputs are dropped. The read itself did happen |
+| `hash_outputs` | A named operation's declaration names a data class the policy lists as sensitive (`cui`, `financial`, `phi`, `pii`) | Replaces the outputs with `{ withheld, sha256 }`. The answer is not stored, audited or handed to later steps |
+
+If a decision carries an obligation this version does not know, or one it
+cannot read, the step does not run (`obligation_unsupported`). So a policy
+can be given a new obligation before the code that meets it, and nothing
+runs under it in the meantime. Obligations on anything but an ALLOW are not
+read.
+
+Limits: both obligations are met at the gate, on the step's outputs. They do
+not bound or hide what the handler itself received in memory, the size limit
+is not applied to writes, and a step decision carries no expiry (it is asked
+for and used once, immediately; approvals are what expire, after 24 hours).
+
 Not yet the same under Temporal: the Temporal workflow
 (`src/workflow/temporal/workflows.ts`) treats a step refused with
 `approval_required` as a failed step and starts compensation, where the

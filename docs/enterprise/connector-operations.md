@@ -147,8 +147,10 @@ with `capability_unavailable`.
 - Trusting an operation is all or nothing per tenant: not per requester,
   agent, parameter value or amount. A trusted id is not checked against what
   is declared, so a misspelt one trusts nothing.
-- `data_classes` and `owner` are sent to the policy, but no shipped rule
-  uses them yet.
+- `owner` is sent to the policy, but no shipped rule uses it. `data_classes`
+  is used for one thing: an operation that names `cui`, `financial`, `phi`
+  or `pii` has its answer kept as a hash only (see "Obligations" in
+  `execution-paths.md`), so a later step cannot use what it read.
 - Declared in a file for the whole installation, not per tenant, and read
   only at start-up. There is no API or review step for changing it.
 - `dataClasses` and `providerIdempotency` are recorded, not enforced.
