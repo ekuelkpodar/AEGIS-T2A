@@ -188,9 +188,17 @@ export class ZapierMcpClient {
         },
         body: JSON.stringify({ actionId, input }),
         signal: controller.signal,
+        // A redirect is an answer, not somewhere else to send the request and its key.
+        redirect: 'manual',
       });
 
-      const json = (await response.json()) as Record<string, unknown>;
+      const parsed: unknown = await response.json().catch(() => null);
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        circuit.recordFailure('zapier:mcp');
+        health.update('zapier:mcp', 'degraded', 'Answer is not a JSON object');
+        return { success: false, status: response.status, error: 'The answer is not a JSON object' };
+      }
+      const json = parsed as Record<string, unknown>;
       if (response.ok) {
         circuit.recordSuccess('zapier:mcp');
         health.update('zapier:mcp', 'healthy');
@@ -198,7 +206,10 @@ export class ZapierMcpClient {
         circuit.recordFailure('zapier:mcp');
         health.update('zapier:mcp', 'degraded', `HTTP ${response.status}`);
       }
-      return { success: response.ok, status: response.status, ...json };
+      // The answer cannot set these two: a body that says `success: true` does not turn a failed request
+      // into a success, and a 200 whose body reports an error is a failure.
+      const succeeded = response.ok && json['success'] !== false && (json['error'] === undefined || json['error'] === null);
+      return { ...json, success: succeeded, status: response.status };
     } catch (error) {
       logger.error({ error }, 'Zapier MCP request failed');
       circuit.recordFailure('zapier:mcp');
