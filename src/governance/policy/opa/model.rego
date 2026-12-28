@@ -16,6 +16,10 @@
 #             tenant the call is made for; empty when that tenant has set
 #             none, or when the call is made for no tenant. It can only
 #             narrow what the installation allows.
+#   tenant_usage: for a call made for a tenant: tokens_today (the tokens
+#             providers have reported for that tenant's calls today, as
+#             measured) and daily_limit (the tenant's own limit, or null).
+#             Left out when the call is made for no tenant.
 #
 # Output (`decision`): decision ALLOW | DENY, allow, reason, policy_id,
 # policy_revision, rule_id and rule_ids. A denial beats an allow. Anything no
@@ -27,13 +31,28 @@ import rego.v1
 
 policy_id := "aegis.model"
 
-policy_revision := "2026-12-28.2"
+policy_revision := "2026-12-28.3"
 
 call := object.get(input, "call", {})
 
 approved := object.get(call, "approved_models", [])
 
 tenant_approved := object.get(call, "tenant_approved_models", [])
+
+tenant_usage := object.get(call, "tenant_usage", {"tokens_today": 0, "daily_limit": null})
+
+daily_limit := object.get(tenant_usage, "daily_limit", null)
+
+usage_well_formed if {
+	daily_limit == null
+}
+
+usage_well_formed if {
+	is_number(daily_limit)
+	daily_limit >= 0
+	is_number(tenant_usage.tokens_today)
+	tenant_usage.tokens_today >= 0
+}
 
 purposes := {"intent", "plan", "build"}
 
@@ -51,6 +70,7 @@ well_formed if {
 	every entry in tenant_approved {
 		is_string(entry)
 	}
+	usage_well_formed
 }
 
 listed_by_tenant if {
@@ -105,6 +125,19 @@ deny_rules contains {
 	not listed_by_tenant
 }
 
+# The total is what has been measured so far. The call that takes a tenant
+# past its limit is not stopped, because its size is not known beforehand;
+# the calls after it are.
+deny_rules contains {
+	"id": "model-deny-tenant-token-limit",
+	"priority": 180,
+	"reason": "The tenant this call is made for has reached its daily token limit",
+} if {
+	well_formed
+	is_number(daily_limit)
+	tenant_usage.tokens_today >= daily_limit
+}
+
 # ------------------------------------------------------------------------------
 # Allow
 # ------------------------------------------------------------------------------
@@ -142,7 +175,7 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.model",
-	"policy_revision": "2026-12-28.2",
+	"policy_revision": "2026-12-28.3",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
 }
@@ -166,6 +199,7 @@ catalog := [
 	{"id": "model-deny-malformed", "tier": "deny", "priority": 200},
 	{"id": "model-deny-unapproved", "tier": "deny", "priority": 190},
 	{"id": "model-deny-unapproved-by-tenant", "tier": "deny", "priority": 185},
+	{"id": "model-deny-tenant-token-limit", "tier": "deny", "priority": 180},
 	{"id": "model-allow-approved", "tier": "allow", "priority": 10},
 	{"id": "model-allow-no-approved-list", "tier": "allow", "priority": 9},
 ]

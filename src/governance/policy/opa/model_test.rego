@@ -73,6 +73,30 @@ test_a_tenants_list_narrows_what_the_installation_allows_and_never_widens_it if 
 	d(t("ollama", "llama3", [], [7])).rule_id == "model-deny-malformed"
 }
 
+u(tokens, limit) := object.union(c("ollama", "llama3", []), {"tenant_usage": {"tokens_today": tokens, "daily_limit": limit}})
+
+test_a_tenant_at_its_daily_token_limit_is_refused if {
+	d(u(0, 1000)).decision == "ALLOW"
+	d(u(999, 1000)).decision == "ALLOW"
+
+	at := d(u(1000, 1000))
+	at.decision == "DENY"
+	at.rule_id == "model-deny-tenant-token-limit"
+	d(u(250000, 1000)).rule_id == "model-deny-tenant-token-limit"
+
+	# A limit of nothing refuses every call; no limit refuses none.
+	d(u(0, 0)).rule_id == "model-deny-tenant-token-limit"
+	d(u(999999999, null)).decision == "ALLOW"
+	d(c("ollama", "llama3", [])).decision == "ALLOW"
+
+	# A limit or a total that is not a number is malformed, not ignored.
+	d(u(10, "1000")).rule_id == "model-deny-malformed"
+	d(u("10", 1000)).rule_id == "model-deny-malformed"
+	d(u(-1, 1000)).rule_id == "model-deny-malformed"
+	d(u(10, -5)).rule_id == "model-deny-malformed"
+	d(object.union(c("ollama", "llama3", []), {"tenant_usage": {"daily_limit": 1000}})).rule_id == "model-deny-malformed"
+}
+
 malformed := [
 	{},
 	{"provider": "ollama", "model": "m", "purpose": "plan", "approved_models": "ollama:*"},
@@ -111,7 +135,8 @@ grid contains call if {
 	some purpose in ["intent", "plan", "build", "chat"]
 	some approved in [[], ["ollama:*"], ["anthropic:m1"]]
 	some tenant in [[], ["ollama:m1"]]
-	call := {"provider": provider, "model": name, "purpose": purpose, "approved_models": approved, "tenant_approved_models": tenant}
+	some usage in [{"tokens_today": 5, "daily_limit": null}, {"tokens_today": 5, "daily_limit": 5}]
+	call := {"provider": provider, "model": name, "purpose": purpose, "approved_models": approved, "tenant_approved_models": tenant, "tenant_usage": usage}
 }
 
 fired contains {"id": r.id, "tier": "deny", "priority": r.priority} if {

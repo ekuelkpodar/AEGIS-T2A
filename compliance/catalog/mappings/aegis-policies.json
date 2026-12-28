@@ -936,6 +936,18 @@
     },
     {
       "policy_id": "aegis.model",
+      "rule_id": "model-deny-tenant-token-limit",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM10:2025",
+          "coverage": "partial",
+          "rationale": "Once the tokens providers have reported for a tenant's calls in a day reach the limit that tenant set by its own two-person policy change, further model calls for it are refused before a request is built; the call that crosses the limit is not stopped, and usage a provider does not report is not counted. (aegis.model decides the requests that intent parsing, planning and the app builder send to a language model; the installation and each tenant can list approved models, and the policy sees no prompt text.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.model",
       "rule_id": "model-allow-approved",
       "controls": [
         {
