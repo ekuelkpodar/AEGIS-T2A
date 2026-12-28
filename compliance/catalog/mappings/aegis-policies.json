@@ -227,6 +227,72 @@
       "unmapped_reason": "Loosens policy in the development environment for developer and higher roles. It enforces nothing, so it is mapped to no control; the scope, restricted-role, approval and limit rules still outrank it."
     },
     {
+      "policy_id": "aegis.build",
+      "rule_id": "build-deny-malformed",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "GOVERN 1.4",
+          "coverage": "partial",
+          "rationale": "A build that is not described in a form the policy can decide is refused before anything is generated, and the refusal is recorded. (aegis.build decides whether the app builder may start a build; the builder is off unless its feature flag is on, and the policy sees the build's type and the installation's environment, not the generated code.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.build",
+      "rule_id": "build-deny-production",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM05:2025",
+          "coverage": "partial",
+          "rationale": "Model-generated code is not built and run on a production installation unless the installation has allowed it, which limits where unreviewed model output is executed. (aegis.build decides whether the app builder may start a build; the builder is off unless its feature flag is on, and the policy sees the build's type and the installation's environment, not the generated code.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 2.4",
+          "coverage": "partial",
+          "rationale": "The installation can keep generated code from running in production without turning the feature off elsewhere. (aegis.build decides whether the app builder may start a build; the builder is off unless its feature flag is on, and the policy sees the build's type and the installation's environment, not the generated code.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.build",
+      "rule_id": "build-allow-outside-production",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "GOVERN 1.4",
+          "coverage": "partial",
+          "rationale": "Outside production a build is allowed, and the decision is recorded with the request. (aegis.build decides whether the app builder may start a build; the builder is off unless its feature flag is on, and the policy sees the build's type and the installation's environment, not the generated code.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.build",
+      "rule_id": "build-allow-production-by-installation",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "GOVERN 1.4",
+          "coverage": "partial",
+          "rationale": "A production build runs only on the installation's recorded choice, and the decision is recorded with the request. (aegis.build decides whether the app builder may start a build; the builder is off unless its feature flag is on, and the policy sees the build's type and the installation's environment, not the generated code.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.build",
+      "rule_id": "default-deny",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "GOVERN 1.4",
+          "coverage": "partial",
+          "rationale": "A build that no rule allows is refused. (aegis.build decides whether the app builder may start a build; the builder is off unless its feature flag is on, and the policy sees the build's type and the installation's environment, not the generated code.)"
+        }
+      ]
+    },
+    {
       "policy_id": "aegis.connect",
       "rule_id": "connect-deny-malformed",
       "controls": [
