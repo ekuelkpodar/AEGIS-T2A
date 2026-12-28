@@ -114,18 +114,23 @@ kubeconfig it names; these routes now need the policy engine.
 
 Limits: the gate decides whether a test is made, not what the test function
 then does, so it relies on each test doing only what was described. The
-allowlist check is on the name in the request. The SSH test applies the
-step executor's address rules (never link-local or metadata addresses,
-loopback only with `SANDBOX_ALLOW_LOCALHOST`) to a literal address and to
-every address a name resolves to; the Docker API and Kubernetes API tests
-do not yet. The Azure and GCP tests were not run against the real endpoints
-here.
+allowlist check is on the name in the request. After an ALLOW, the tests
+of request-named hosts keep the step executor's rules as well. The SSH test
+applies its address rules (never link-local or metadata addresses, loopback
+only with `SANDBOX_ALLOW_LOCALHOST`) to a literal address and to every
+address a name resolves to. The Docker API and Kubernetes API tests are sent
+through the egress guard itself (`egressFetch`): the same address rules, the
+allowlist, http or https only, no redirect followed, a bounded answer. The
+Azure and GCP tests still use a plain guarded fetch to their fixed
+endpoints, and were not run against the real endpoints here.
 
 `POST /channels/test` is not behind this gate because it contacts nothing:
 it reports whether the fields are present. It used to answer `success: true`
 ("validated") for any non-empty value. It now answers `success: false`,
 `verified: false`, `error: "not_verified"`, since no check against the
-provider is made. `GET /channels/status` still returns fixed values.
+provider is made. `GET /channels/status` returns fixed values (every
+channel inactive); that matches the code, since nothing in the application
+starts a channel (`src/channels/*.ts` is imported nowhere).
 
 ## Not behind the step gate
 
