@@ -14,20 +14,20 @@ compliance.
 
 ## Exactly one next action
 
-**M3, a policy decision for the app builder.** `POST /build` writes
-model-generated files and runs `docker` on them behind a role, a feature
-flag and an audit event, but no policy decides it. Describe the build on the
-server (type, whether it runs a container, the caller) and decide it before
-the build is recorded as started, in the way `POST /cloud/test` is decided
-by `aegis.connect`, with 403 and 503 answers and the decision in the
-`build_requested` event.
+**M3, declarations per tenant with a review step.** Named connector
+operations are one file for the installation
+(`AEGIS_CONNECTOR_OPERATIONS_FILE`). Start with a characterization test of
+how the file is loaded today, then let a tenant's administrator propose a
+declaration that a second person must accept before the planner or the step
+gate will use it, stored per tenant, in the way tenant policy changes are
+proposed and accepted in `src/release/tenant-policy.ts`.
 
 Blocked, needs the owner: the Temporal row in `tenant-isolation.md`. No
 Temporal server can be started in this environment (`which temporal` finds
 nothing; `@temporalio/testing` is not a dependency, and adding it needs
 approval and a download). Until it is run, M2 stays "in progress" and
-enterprise isolation is not claimed. Also open in M3: declarations per tenant with a review step; approved
-models per tenant; channels (flags off, not examined further).
+enterprise isolation is not claimed. Also open in M3: approved models per tenant; the builder's file writes and
+`docker` runs one by one; channels (flags off, not examined further).
 
 ## What works now (and how to see it)
 
@@ -58,9 +58,9 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | `npm run lint` | 0 errors, 82 warnings (unchanged from baseline) |
 | `npm run build` | exit 0 |
 | `npx vitest run` | see "Test counts" below |
-| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 197/197 pass; coverage 100% |
+| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 203/203 pass; coverage 100% |
 | `npm run catalog:validate` | OK |
-| `npm run catalog:rules` | 93 rules across 9 policies, each mapped exactly once |
+| `npm run catalog:rules` | 98 rules across 10 policies, each mapped exactly once |
 | `python -m unittest discover -s controlplane/tests -t .` | OK (24 tests at baseline) |
 | `npm run demo:governed-release -- --scenario all` | 6/6 scenarios pass, 73 checks; 15.8 s wall clock on this machine |
 
@@ -120,6 +120,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the model call gate | 83 | 1098 | 0 | 2 |
 | After cache and guardrails moved into the gate | 83 | 1104 | 0 | 2 |
 | After the attestor, wizard and control-plane reviews | 85 | 1111 | 0 | 2 |
+| After the builder policy decision | 85 | 1116 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -211,6 +212,7 @@ change it; the governed release path does not use it.
 - M2, governance proxy: `createGovernanceRoutes` takes a required seventh argument (`access`); 23 routes answer 401 or 403 without an installation operator's token; `POST /approvals/:requestId/vote` no longer accepts `approver_id` or `approver_role`; `POST /approvals/webhook/slack` answers 403; new environment variables `OPERATOR_JWT_ALGORITHM`, `OPERATOR_JWT_SECRET`, `OPERATOR_JWT_PUBLIC_KEY_FILE`, `OPERATOR_JWT_ISSUER`, `OPERATOR_JWT_AUDIENCE`; the proxy does not start without a way to verify operators. The `compression` middleware was removed: the package was never a dependency, so the process could not start.
 - Audit event types `build_requested` and `build_stopped`. The `zapier` adapter: a response body can no longer set `success` or `status` in the step's outputs, a 200 that reports an `error` is a failure, an answer that is not a JSON object is a failure, and a redirect is not followed.
 - Model calls: setting `AEGIS_APPROVED_MODELS`; audit event type `model_called`; `POST /intents` can answer 403 `policy_denied` or 503 `policy_unavailable` for the model call, and the gateway's `errorCode` gained those two values; a new policy `aegis.model` (5 rules) in the catalog mappings. Behaviour change: with no policy engine reachable, no prompt is sent, so intent parsing and planning by model stop (before, the prompt was sent and the intent denied afterwards). `POST /settings/test-llm` no longer replaces the active provider. Behaviour change: the output guardrails now run on intent parsing, planning and builds (they ran on none), so a completion they block fails that request; new exports `reportUsage`, `applyOutputGuardrails`, `testProviderConnection`.
+- The app builder: a new policy `aegis.build` (5 rules) and setting `AEGIS_BUILDER_ALLOW_PRODUCTION`; `POST /build` can answer 403 `policy_denied` or 503 `policy_unavailable`. Behaviour change: with the builder's flag on and `NODE_ENV=production`, builds are refused until that setting is true, and no build starts without a reachable policy engine.
 - M2 evidence: optional `registry` section in the evidence package (`aegis.release-evidence/v1`, additive; older packages still verify); `registryRecords` in the verification result.
 - M2 agent credentials: routes `POST|GET /tenant/agents/:id/credentials`, `POST /tenant/agents/:id/credentials/:credentialId/revoke`; optional `credentialRequired` on `PUT /tenant/agents`; optional `agentCredential` on `POST /operations/releases`; error code `agent_credential_invalid`, reason code `agent_credential_revoked`; CLI `tenant issue-agent-credential|revoke-agent-credential` and `AEGIS_AGENT_CREDENTIAL`; migration 13.
 - M2 retirement and proposals: routes `POST /tenant/principals/:id/retire`, `GET /tenant/proposals`, `POST /tenant/proposals/:id/confirm|reject`; `PUT /tenant/principals/:id/roles` and retire answer `202` with a proposal when a second administrator is needed, and the roles route now returns `{principal, proposal}`; `retiredAt` on principals; CLI `tenant retire|proposals|confirm|reject`; migration 12.
