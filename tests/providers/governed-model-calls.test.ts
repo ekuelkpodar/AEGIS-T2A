@@ -14,6 +14,7 @@ import { hashObject } from '../../src/core/crypto.js';
 import { OpaPdp } from '../../src/core/pdp.js';
 import { LLMSafetyError, setUsageReporter, type LLMCompletionOptions, type LLMProvider } from '../../src/providers/llm/index.js';
 import { setCachedCompletion } from '../../src/providers/llm/prompt-cache.js';
+import { readModelUsage } from '../../src/providers/llm/usage.js';
 import { getLLMGuardrails } from '../../src/security/llm-guardrails.js';
 import { MODEL_POLICY_PATH, ModelCallRefusedError, governedComplete } from '../../src/providers/llm/governed.js';
 import { closedPort } from '../helpers/fake-opa.js';
@@ -157,6 +158,62 @@ describe('the gate in front of a model call', () => {
       // A stored list that cannot be read sets no limit of the tenant's own; the installation's list still applies.
       execute("UPDATE tenant_policy SET approved_models = 'not json' WHERE tenant_id = 'tenant-m1'");
       expect(await sent({ purpose: 'intent', actorId: 'mia' })).toEqual([]);
+    });
+  });
+
+  describe('measured usage', () => {
+    const at = new Date().toISOString();
+    const today = at.slice(0, 10);
+    const allow = () => stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model' }));
+    const silent = (name: string): LLMProvider => ({ name, complete: async (o) => ({ content: REPLY, model: o.model ?? 'm' }), testConnection: async () => true }) as LLMProvider;
+    afterEach(() => { vi.restoreAllMocks(); delete process.env['PROMPT_CACHE_ENABLED']; });
+
+    it('is counted for the tenant the call is made for, as the provider reported it, and read back by that tenant only', async () => {
+      execute("INSERT OR REPLACE INTO governed_principals (principal_id, tenant_id, kind, status, created_at, updated_at) VALUES ('uma', 'tenant-u1', 'user', 'active', ?, ?)", [at, at]);
+      execute("INSERT OR REPLACE INTO governed_principals (principal_id, tenant_id, kind, status, created_at, updated_at) VALUES ('vic', 'tenant-u2', 'user', 'active', ?, ?)", [at, at]);
+      const none = readModelUsage(null).length;
+      const uma = { purpose: 'intent' as const, actorId: 'uma' };
+      await governedComplete(provider(), options('llama3-u'), uma, allow());
+      await governedComplete(provider(), options('llama3-u'), uma, allow());
+      await governedComplete(provider(), options('llama3-u'), { ...uma, purpose: 'plan' }, allow());
+      await governedComplete(provider(), options('llama3-u'), { purpose: 'intent', actorId: 'vic' }, allow());
+      expect(readModelUsage('tenant-u1')).toEqual([
+        { day: today, provider: 'ollama', model: 'llama3-u', purpose: 'intent', calls: 2, unreportedCalls: 0, inputTokens: 14, outputTokens: 6 },
+        { day: today, provider: 'ollama', model: 'llama3-u', purpose: 'plan', calls: 1, unreportedCalls: 0, inputTokens: 7, outputTokens: 3 },
+      ]);
+      expect(readModelUsage('tenant-u2')).toEqual([{ day: today, provider: 'ollama', model: 'llama3-u', purpose: 'intent', calls: 1, unreportedCalls: 0, inputTokens: 7, outputTokens: 3 }]);
+      expect(readModelUsage('tenant-u3')).toEqual([]);
+      expect(readModelUsage(null)).toHaveLength(none); // nothing was added to the rows of no tenant
+    });
+
+    it('a provider that reports no counts adds a call and no tokens: nothing is estimated', async () => {
+      execute("INSERT OR REPLACE INTO governed_principals (principal_id, tenant_id, kind, status, created_at, updated_at) VALUES ('wes', 'tenant-u4', 'user', 'active', ?, ?)", [at, at]);
+      await governedComplete(silent('quiet'), options('q1'), { purpose: 'intent', actorId: 'wes' }, allow());
+      expect(readModelUsage('tenant-u4')).toEqual([{ day: today, provider: 'quiet', model: 'q1', purpose: 'intent', calls: 1, unreportedCalls: 1, inputTokens: 0, outputTokens: 0 }]);
+    });
+
+    it('a refused call, a failed call and a cached completion add nothing; a completion the guardrails block was still paid for', async () => {
+      execute("INSERT OR REPLACE INTO governed_principals (principal_id, tenant_id, kind, status, created_at, updated_at) VALUES ('xan', 'tenant-u5', 'user', 'active', ?, ?)", [at, at]);
+      const xan = { purpose: 'intent' as const, actorId: 'xan' };
+      await governedComplete(provider(), options('m5'), xan, stubPdp(() => ({ outcome: 'DENY', policyId: 'aegis.model' }))).catch(() => undefined);
+      const failing = { name: 'ollama', complete: async () => { throw new Error('down'); }, testConnection: async () => false } as LLMProvider;
+      await governedComplete(failing, options('m5'), xan, allow()).catch(() => undefined);
+      process.env['PROMPT_CACHE_ENABLED'] = 'true';
+      resetConfig();
+      setCachedCompletion('ollama:u5', options('m5'), { content: REPLY, model: 'm5' });
+      await governedComplete(provider(), options('m5'), { ...xan, cacheModel: 'ollama:u5' }, allow());
+      expect(readModelUsage('tenant-u5')).toEqual([]);
+
+      vi.spyOn(getLLMGuardrails(), 'checkOutput').mockResolvedValue({ safe: false, violations: [{ type: 'secret_exposure' }], riskScore: 100, allowWithWarning: false } as never);
+      await governedComplete(provider(), options('m5'), xan, allow()).catch(() => undefined);
+      expect(readModelUsage('tenant-u5')).toEqual([{ day: today, provider: 'ollama', model: 'm5', purpose: 'intent', calls: 1, unreportedCalls: 0, inputTokens: 7, outputTokens: 3 }]);
+    });
+
+    it('a call for no tenant is counted under no tenant', async () => {
+      const before = readModelUsage(null).filter((u) => u.model === 'm-none');
+      await governedComplete(provider(), options('m-none'), { purpose: 'build', actorId: 'root' }, allow());
+      const after = readModelUsage(null).filter((u) => u.model === 'm-none');
+      expect(after).toEqual([{ day: today, provider: 'ollama', model: 'm-none', purpose: 'build', calls: (before[0]?.calls ?? 0) + 1, unreportedCalls: 0, inputTokens: (before[0]?.inputTokens ?? 0) + 7, outputTokens: (before[0]?.outputTokens ?? 0) + 3 }]);
     });
   });
 

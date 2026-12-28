@@ -3,6 +3,7 @@
  * guards, against the release-service fixture. Policy answers come from a
  * stub here; tests/e2e/governed-release.test.ts uses real OPA.
  */
+import { recordModelUsage } from '../../src/providers/llm/usage.js';
 import { parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
@@ -524,6 +525,22 @@ describe('tenant registry API (Enterprise M2)', () => {
     } finally {
       setNamedOperations([]);
     }
+  });
+
+  it('a tenant reads its own measured model usage and nobody else\'s', async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const adas = (await call('ada.admin', ['admin'], 'GET', '/tenant/policy')).json.policy.tenantId as string;
+    const alices = (await call('alice', ['admin'], 'GET', '/tenant/policy')).json.policy.tenantId as string;
+    expect(adas).not.toBe(alices);
+    recordModelUsage({ tenantId: adas, provider: 'ollama', model: 'llama3', purpose: 'plan', usage: { inputTokens: 11, outputTokens: 5 } });
+    recordModelUsage({ tenantId: adas, provider: 'ollama', model: 'llama3', purpose: 'plan', usage: null });
+    recordModelUsage({ tenantId: alices, provider: 'anthropic', model: 'x', purpose: 'intent', usage: { inputTokens: 900, outputTokens: 90 } });
+    recordModelUsage({ tenantId: null, provider: 'ollama', model: 'ops', purpose: 'build', usage: { inputTokens: 1, outputTokens: 1 } });
+    const mine = await call('ada.admin', ['admin'], 'GET', '/tenant/model-usage');
+    expect(mine.status).toBe(200);
+    expect(mine.json.usage).toEqual([{ day, provider: 'ollama', model: 'llama3', purpose: 'plan', calls: 2, unreportedCalls: 1, inputTokens: 11, outputTokens: 5 }]);
+    expect((await call('alice', ['admin'], 'GET', '/tenant/model-usage')).json.usage).toEqual([{ day, provider: 'anthropic', model: 'x', purpose: 'intent', calls: 1, unreportedCalls: 0, inputTokens: 900, outputTokens: 90 }]);
+    expect((await call('nobody.known', ['admin'], 'GET', '/tenant/model-usage')).status).toBe(403);
   });
 
   it('removing the admin role and retiring a user wait for a second administrator', async () => {

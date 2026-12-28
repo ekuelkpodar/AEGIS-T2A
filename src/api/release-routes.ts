@@ -14,6 +14,7 @@ import { DelegationService } from '../release/delegation.js';
 import { TenantPolicyService } from '../release/tenant-policy.js';
 import { getPrincipal } from '../release/store.js';
 import { describeDeclaredOperations } from '../executor/named-operations.js';
+import { readModelUsage } from '../providers/llm/usage.js';
 import { OPERATION_STATES, ReleaseError, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
 
@@ -135,6 +136,11 @@ export function createReleaseRouter(): Router {
   router.get('/tenant/policy', member, handle((_req, res) => {
     getReleaseService();
     res.json({ policy: tenantPolicy.current(principalOf(res)) });
+  }));
+  // Measured model usage for the caller's own tenant: calls a model answered and the token counts providers reported.
+  router.get('/tenant/model-usage', member, handle((_req, res) => {
+    getReleaseService();
+    res.json({ usage: readModelUsage(tenantPolicy.current(principalOf(res)).tenantId) });
   }));
   // What the installation declares, for the people who decide what their tenant enables.
   router.get('/tenant/operations', member, handle((_req, res) => {

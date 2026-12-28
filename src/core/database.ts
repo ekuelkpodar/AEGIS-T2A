@@ -936,6 +936,28 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE tenant_policy ADD COLUMN approved_models TEXT;
     `,
   },
+  {
+    // Rollback: DROP TABLE model_usage; then delete schema_version row 25. Version 24 code neither
+    // writes nor reads it. The totals it held are lost; the model_called audit events are not.
+    version: 25,
+    name: 'model_usage',
+    sql: `
+      -- Measured model usage per tenant and day: calls a model answered and the token counts the
+      -- provider reported. tenant_id '' means no tenant. Nothing in it is estimated.
+      CREATE TABLE IF NOT EXISTS model_usage (
+        tenant_id TEXT NOT NULL DEFAULT '',
+        day TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        calls INTEGER NOT NULL DEFAULT 0,
+        unreported_calls INTEGER NOT NULL DEFAULT 0,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (tenant_id, day, provider, model, purpose)
+      );
+    `,
+  },
 ];
 
 /**

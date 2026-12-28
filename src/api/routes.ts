@@ -44,6 +44,7 @@ import { authenticate, principalOf, type AuthSettings } from './auth.js';
 import { isIP } from 'net';
 import { EgressBlockedError, blockedAddressReason, egressFetch, egressPolicyFromConfig, guardedLookup } from '../executor/egress.js';
 import { governedComplete } from '../providers/llm/governed.js';
+import { readModelUsage } from '../providers/llm/usage.js';
 import { DOCKER_LOCAL_TEST, describeCloudTest, governedConnectionTest } from './connection-tests.js';
 import { callerTenant, installationOnly, requireRole, scopedTenant, visibleTo } from './tenancy.js';
 import { createReleaseRouter } from './release-routes.js';
@@ -839,6 +840,16 @@ export function createRouter(auth: AuthSettings): Router {
         },
         currentProvider: provider.name,
       });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Measured model usage that belongs to no tenant: a single-tenant installation's, or the operators' own calls.
+  // A tenant's usage is read by that tenant (GET /tenant/model-usage); operators do not see it here.
+  router.get('/settings/model-usage', requireRole('admin'), installationOnly, (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json({ usage: readModelUsage(null) });
     } catch (error) {
       next(error);
     }

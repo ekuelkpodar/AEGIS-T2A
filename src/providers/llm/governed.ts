@@ -19,6 +19,8 @@ import { ActorType, EventType } from '../../core/types.js';
 import { LLMSafetyError, applyOutputGuardrails, reportUsage, type LLMCompletionOptions, type LLMCompletionResult, type LLMProvider, type OutputGuardrailVerdict } from './index.js';
 import { getCachedCompletion } from './prompt-cache.js';
 import { queryOne } from '../../core/database.js';
+import { logger } from '../../core/logger.js';
+import { recordModelUsage } from './usage.js';
 import { getPrincipal } from '../../release/store.js';
 import { getTenantPolicy } from '../../release/tenant-policy.js';
 
@@ -43,16 +45,15 @@ export class ModelCallRefusedError extends Error {
 }
 
 /**
- * The approved-model list of the tenant the call is made for: the tenant of the stored intent, or else of the
- * caller as a registered principal. Empty when there is neither, as in a single-tenant installation, and for
+ * The tenant the call is made for: the tenant of the stored intent, or else of the caller as a registered
+ * principal. None when there is neither, as in a single-tenant installation, and for
  * an installation operator. Read from stored state; nothing in the prompt or the request can name a tenant.
  */
-function tenantApprovedModels(context: ModelCallContext): string[] {
+function tenantOfCall(context: ModelCallContext): string | null {
   const ofIntent = context.intentId
     ? queryOne<{ tenant_id: string | null }>('SELECT tenant_id FROM intents WHERE intent_id = ?', [context.intentId])?.tenant_id ?? null
     : null;
-  const tenantId = ofIntent ?? getPrincipal(context.actorId)?.tenantId ?? null;
-  return tenantId ? getTenantPolicy(tenantId).approvedModels : [];
+  return ofIntent ?? getPrincipal(context.actorId)?.tenantId ?? null;
 }
 
 export type GovernedCompletion = LLMCompletionResult & { fromCache: boolean };
@@ -68,12 +69,13 @@ export async function governedComplete(
   context: ModelCallContext,
   pdp: PolicyDecisionPoint = getPolicyDecisionPoint(),
 ): Promise<GovernedCompletion> {
+  const tenantId = tenantOfCall(context);
   const call = {
     provider: provider.name,
     model: options.model ?? 'provider-default',
     purpose: context.purpose,
     approved_models: getConfig().approvedModels,
-    tenant_approved_models: tenantApprovedModels(context),
+    tenant_approved_models: tenantId ? getTenantPolicy(tenantId).approvedModels : [],
   };
   const decision = await pdp.decide(MODEL_POLICY_PATH, { call });
   const allowed = decision.outcome === 'ALLOW' && !decision.failure;
@@ -90,7 +92,11 @@ export async function governedComplete(
       fromCache = cached !== null;
       const raw: LLMCompletionResult = cached ? { content: cached.content, model: cached.model } : await provider.complete(options);
       usage = raw.usage ?? null;
-      if (!cached) await reportUsage(options, raw);
+      if (!cached) {
+        await reportUsage(options, raw);
+        // The measured totals for the call's tenant. A failure to count does not take the completion away.
+        try { recordModelUsage({ tenantId, provider: call.provider, model: raw.model, purpose: call.purpose, usage: raw.usage ?? null }); } catch (error) { logger.error({ error }, 'Model usage was not recorded'); }
+      }
       const checked = await applyOutputGuardrails(raw).catch((error) => { blocked = error instanceof LLMSafetyError; throw error; });
       guardrails = checked.verdict;
       result = checked.result;

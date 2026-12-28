@@ -60,6 +60,7 @@ const MATRIX: Record<string, Role[]> = {
   'GET /compliance/dpia/templates/:templateId': ['assessor'],
   'GET /policy/rules': ['operator', 'approver', 'assessor'],
   'GET /settings': ['admin'],
+  'GET /settings/model-usage': ['admin'],
   'POST /settings/test-llm': ['admin'],
   'GET /settings/ollama/models': ['admin'],
   'GET /settings/ollama/discover': ['admin'],
