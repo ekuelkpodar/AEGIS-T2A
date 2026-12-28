@@ -14,12 +14,13 @@ compliance.
 
 ## Exactly one next action
 
-**M3, approved models per tenant.** `AEGIS_APPROVED_MODELS` is one list for
-the installation. Add an approved-model list to the tenant policy (the same
-two-person change), have the model call gate send the calling tenant's list
-to `aegis.model` beside the installation's, and deny a call that is on the
-installation's list but not on the tenant's. Start with a characterization
-test of what the gate sends today for a tenant's intent.
+**M3/M7, token usage per tenant on the model call gate.** The gate knows
+the tenant each call is made for and the token counts the provider reports,
+but the usage reporter is only called for a call that carries an agent
+context, which none of the three callers sets, so budgets see nothing. Have
+the gate report usage under the call's tenant and actor, with a
+characterization test of today's reporter first, and add a per-tenant token
+total that can be read back; no budget rule yet.
 
 Blocked, needs the owner: the Temporal row in `tenant-isolation.md`. No
 Temporal server can be started in this environment (`which temporal` finds
@@ -57,9 +58,9 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | `npm run lint` | 0 errors, 82 warnings (unchanged from baseline) |
 | `npm run build` | exit 0 |
 | `npx vitest run` | see "Test counts" below |
-| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 205/205 pass; coverage 100% |
+| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 206/206 pass; coverage 100% |
 | `npm run catalog:validate` | OK |
-| `npm run catalog:rules` | 100 rules across 10 policies, each mapped exactly once |
+| `npm run catalog:rules` | 101 rules across 10 policies, each mapped exactly once |
 | `python -m unittest discover -s controlplane/tests -t .` | OK (24 tests at baseline) |
 | `npm run demo:governed-release -- --scenario all` | 6/6 scenarios pass, 73 checks; 15.8 s wall clock on this machine |
 
@@ -122,6 +123,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the builder policy decision | 85 | 1116 | 0 | 2 |
 | After per-tenant enabled operations | 85 | 1118 | 0 | 2 |
 | After reviewed declarations (digests) | 85 | 1120 | 0 | 2 |
+| After approved models per tenant | 85 | 1123 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -216,6 +218,7 @@ change it; the governed release path does not use it.
 - The app builder: a new policy `aegis.build` (5 rules) and setting `AEGIS_BUILDER_ALLOW_PRODUCTION`; `POST /build` can answer 403 `policy_denied` or 503 `policy_unavailable`. Behaviour change: with the builder's flag on and `NODE_ENV=production`, builds are refused until that setting is true, and no build starts without a reachable policy engine.
 - Named operations per tenant: migration 22 (`tenant_policy.enabled_operations`); `enabledOperations` on the tenant policy, on `GET /tenant/policy` and accepted by `POST /tenant/policy/changes`; CLI `policy propose --enabled-operations`; rule `step-deny-operation-not-enabled` in `aegis.step` (revision `2026-12-28.3`). Behaviour change: in an installation with tenants, a tenant's plan can no longer use a named operation until that tenant enables it.
 - Reviewed declarations: migration 23 (`tenant_policy.enabled_operation_digests`); `enabledOperationDigests` on the tenant policy and on a proposed change (set by the server); `GET /tenant/operations`; CLI `policy operations`; rule `step-deny-operation-changed` (`aegis.step` revision `2026-12-28.4`); proposing an undeclared id is a 400, approving after the declaration changed is a 409; `TenantPolicyService` takes an optional second constructor argument.
+- Approved models per tenant: migration 24 (`tenant_policy.approved_models`); `approvedModels` on the tenant policy and accepted by `POST /tenant/policy/changes`; CLI `policy propose --approved-models`; rule `model-deny-unapproved-by-tenant` (`aegis.model` revision `2026-12-28.2`); the model call gate sends `tenant_approved_models`.
 - M2 evidence: optional `registry` section in the evidence package (`aegis.release-evidence/v1`, additive; older packages still verify); `registryRecords` in the verification result.
 - M2 agent credentials: routes `POST|GET /tenant/agents/:id/credentials`, `POST /tenant/agents/:id/credentials/:credentialId/revoke`; optional `credentialRequired` on `PUT /tenant/agents`; optional `agentCredential` on `POST /operations/releases`; error code `agent_credential_invalid`, reason code `agent_credential_revoked`; CLI `tenant issue-agent-credential|revoke-agent-credential` and `AEGIS_AGENT_CREDENTIAL`; migration 13.
 - M2 retirement and proposals: routes `POST /tenant/principals/:id/retire`, `GET /tenant/proposals`, `POST /tenant/proposals/:id/confirm|reject`; `PUT /tenant/principals/:id/roles` and retire answer `202` with a proposal when a second administrator is needed, and the roles route now returns `{principal, proposal}`; `retiredAt` on principals; CLI `tenant retire|proposals|confirm|reject`; migration 12.

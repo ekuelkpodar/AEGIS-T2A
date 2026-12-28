@@ -141,12 +141,19 @@ three places that send a prompt to a language model. Each goes through
 
 1. The server describes the call: the configured provider's name, the model
    asked for (or `provider-default` when the caller left the choice to the
-   provider), the purpose (`intent`, `plan` or `build`) and the installation's
-   approved list. No prompt text is part of the description.
+   provider), the purpose (`intent`, `plan` or `build`), the installation's
+   approved list, and the approved list of the tenant the call is made for.
+   That tenant is the stored intent's, or else the caller's as a registered
+   principal; it is read from stored state, and nothing in the request or
+   the prompt can name it. No prompt text is part of the description.
 2. The `aegis.model` policy decides it. With no approved list
    (`AEGIS_APPROVED_MODELS` unset) the configured provider is used. With a
    list, only an entry `<provider>:<model>` or `<provider>:*` allows the
-   call; `provider-default` needs the provider's wildcard.
+   call; `provider-default` needs the provider's wildcard. A tenant can set
+   a list of its own by a two-person policy change
+   (`aegis policy propose --approved-models ollama:llama3,anthropic:*`). It
+   narrows the installation's list for calls made for that tenant (rule
+   `model-deny-unapproved-by-tenant`) and cannot widen it.
 3. On anything but an ALLOW, or with no answer from the policy engine,
    nothing is sent. `POST /intents` answers 403 `policy_denied` or 503
    `policy_unavailable`; the keyword fallback (F16) does not stand in for a
@@ -171,8 +178,9 @@ three places that send a prompt to a language model. Each goes through
 A test reads `src/` and fails if any file outside `src/providers` calls a
 provider's `complete()` directly.
 
-Limits: the list is one list for the installation, not per tenant or per
-agent. The gate describes the model the caller asks for; it does not verify
+Limits: a list is per installation and per tenant, not per agent, role or
+purpose. A tenant's empty list means no limit of its own, so a tenant
+cannot refuse every model this way. The gate describes the model the caller asks for; it does not verify
 which model the provider actually served. There is no budget or cost rule
 in the policy. Token usage is reported to the usage reporter only for a call
 that carries an agent context, and none of the three callers sets one, so
