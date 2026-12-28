@@ -401,6 +401,15 @@ describe('resolving a write whose outcome is not known', () => {
     expect(Date.parse(mine.heldSince)).not.toBeNaN();
     expect(list.json.held.map((h: { workflowId: string }) => h.workflowId)).not.toContain(ordinary);
 
+    // Rejecting is for a request that has not run. It does not dismiss a held workflow, for the requester or anyone.
+    for (const who of ['alice', 'bob']) {
+      const rejected = await call('POST', `/workflows/${workflowId}/approve`, { bearer: token(who, ['approver']), body: { decision: 'rejected', rationale: 'make it go away' } });
+      expect(rejected.status, who).toBe(409);
+      expect(rejected.json.code).toBe('not_rejectable');
+    }
+    expect(queryOne('SELECT status, error FROM workflows WHERE workflow_id = ?', [workflowId]))
+      .toEqual({ status: 'paused', error: 'outcome_uncertain: connection lost; the step writes, so it was not sent again' });
+
     const res = await call('POST', path, { bearer: bob, body: { happened: false, note: 'no charge on the provider statement' } });
     expect(res.status).toBe(200);
     expect(res.json.workflow).toMatchObject({ status: 'failed' });
@@ -417,6 +426,10 @@ describe('resolving a write whose outcome is not known', () => {
 
     // Once resolved it is no longer on the list of held workflows.
     expect((await call('GET', '/workflows/held', { bearer: bob })).json.held.map((h: { workflowId: string }) => h.workflowId)).not.toContain(workflowId);
+
+    // Nor does it rewrite a workflow that has already ended.
+    expect((await call('POST', `/workflows/${workflowId}/approve`, { bearer: bob, body: { decision: 'rejected', rationale: 'too late' } })).status).toBe(409);
+    expect(queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [workflowId])?.status).toBe('failed');
 
     const again = await call('POST', path, { bearer: bob, body: { happened: true, note: 'second thoughts' } });
     expect(again.status).toBe(409);

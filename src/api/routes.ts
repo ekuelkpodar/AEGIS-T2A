@@ -503,6 +503,12 @@ export function createRouter(auth: AuthSettings): Router {
           await workflowEngine.startWorkflow(workflow.workflowId, plan);
         }
       } else {
+        // Rejecting is for a request that has not run. It must not dismiss a workflow that is held for a
+        // write with an unknown outcome, or rewrite one that has run or ended.
+        if (workflow.status !== 'awaiting_approval' && workflow.status !== 'pending') {
+          res.status(409).json({ error: `A workflow that is ${workflow.status} cannot be rejected`, code: 'not_rejectable' });
+          return;
+        }
         await workflowEngine.rejectWorkflow(workflow.workflowId, approverId, body.rationale ?? 'Rejected');
 
         await auditLedger.record({
