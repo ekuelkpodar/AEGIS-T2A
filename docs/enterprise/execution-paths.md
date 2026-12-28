@@ -139,8 +139,15 @@ first. An answer that arrived whole and says the write failed is believed. Two w
 plan are separate runs: the second is sent, and only the shared operation
 id shows the repeat. No provider receipt is kept, because a step result
 carries none. Undo steps are not recorded as attempts. The Temporal engine
-has its own retry settings, does not use this table and does not hold
-workflows this way (the route answers 409 `not_supported`). Nothing is
+does not use this table and does not hold workflows (the route answers 409
+`not_supported`). Its workflow function now asks for one attempt at a step
+that writes (a step that reads keeps five), and after a write with an
+unknown outcome, reported or because the one attempt gave no result, it
+ends the workflow as failed with nothing undone and a note that what
+happened has to be checked by hand. That is tested by calling the function
+with stand-ins for Temporal (`tests/workflow/temporal-workflow-steps.test.ts`);
+it has not been run against a Temporal service, and its undo steps keep
+the five-attempt retry. Nothing is
 promised about a provider doing a write exactly once.
 
 ## Behind the connection test gate
