@@ -139,6 +139,9 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   with 409 `not_rejectable` for any workflow that is not waiting for
   approval or pending. Until this change a rejection, which the requester
   may give, set a held, running or finished workflow to `cancelled`.
+  Approving a workflow that is not waiting for approval answers 409
+  `not_awaiting_approval` (it was an unhandled error, HTTP 500) and records
+  nothing.
 - `GET /api/v1/workflows/held` (role `approver`) lists the held workflows
   of the caller's tenant: the step, the attempt and when it was sent. The
   step's own audit event carries `outcome_uncertain`, so the ledger shows

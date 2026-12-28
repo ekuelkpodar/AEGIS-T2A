@@ -407,6 +407,11 @@ describe('resolving a write whose outcome is not known', () => {
       expect(rejected.status, who).toBe(409);
       expect(rejected.json.code).toBe('not_rejectable');
     }
+    // Approving does not move it on either: an approval is not a finding about what happened.
+    const approved = await call('POST', `/workflows/${workflowId}/approve`, { bearer: bob, body: { decision: 'approved' } });
+    expect(approved.status).toBe(409);
+    expect(approved.json.code).toBe('not_awaiting_approval');
+    expect(queryAll('SELECT 1 FROM approvals WHERE workflow_id = ?', [workflowId])).toEqual([]);
     expect(queryOne('SELECT status, error FROM workflows WHERE workflow_id = ?', [workflowId]))
       .toEqual({ status: 'paused', error: 'outcome_uncertain: connection lost; the step writes, so it was not sent again' });
 

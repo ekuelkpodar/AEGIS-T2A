@@ -473,6 +473,13 @@ export function createRouter(auth: AuthSettings): Router {
         }
       }
 
+      // An approval is for a workflow that is waiting for one. In any other state it changes nothing: in
+      // particular it is not a finding about a write whose outcome is not known.
+      if (body.decision === 'approved' && workflow.status !== 'awaiting_approval') {
+        res.status(409).json({ error: `A workflow that is ${workflow.status} is not waiting for approval`, code: 'not_awaiting_approval' });
+        return;
+      }
+
       let recorded: ReturnType<typeof recordWorkflowApproval> = null;
       if (body.decision === 'approved') {
         await workflowEngine.approveWorkflow(workflow.workflowId, approverId);
