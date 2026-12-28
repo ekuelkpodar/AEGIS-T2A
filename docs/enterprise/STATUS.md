@@ -23,6 +23,11 @@ operations with no such read and for a read that itself fails. Start with a
 test, against a loopback stand-in, of a write whose answer is lost and
 whose verify read says it happened.
 
+Needs the owner's decision: whether a plan whose workflow has completed or
+failed may be run again through `POST /plans/:planId/execute`. Today it
+may, and its writes are sent again; refusing it would change that route's
+behaviour for existing callers, so it was left as it is.
+
 Blocked, needs the owner: the Temporal row in `tenant-isolation.md`. No
 Temporal server can be started in this environment (`which temporal` finds
 nothing; `@temporalio/testing` is not a dependency, and adding it needs
