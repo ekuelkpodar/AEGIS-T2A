@@ -535,7 +535,21 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
             timeout: comp.compensationAction.timeout ?? 60000,
           };
 
-          await this.stepExecutor(compensationStep, context);
+          // The undo is an attempt like any other write: written down first, closed with how it ended.
+          const attemptId = this.openAttempt(compensationStep, context);
+          let result: StepExecutionResult;
+          try {
+            result = await this.stepExecutor(compensationStep, context);
+          } catch (error) {
+            this.closeAttempt(attemptId, 'uncertain', 'outcome_uncertain');
+            throw error;
+          }
+          this.closeAttempt(attemptId, result.status === 'completed' ? 'completed'
+            : result.errorCode === 'outcome_uncertain' ? 'uncertain' : result.errorCode ? 'refused' : 'failed', result.errorCode);
+          // An undo that was refused or failed did not undo anything, whether or not the executor threw.
+          if (result.status !== 'completed') {
+            throw new Error(result.error ?? 'the undo did not complete');
+          }
         } else {
           // Nothing undid this step: it must not be logged as compensated.
           throw new Error(EXECUTOR_UNAVAILABLE);

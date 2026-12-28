@@ -286,22 +286,47 @@ describe('after a write whose outcome is not known', () => {
 });
 
 describe('undoing a step', () => {
-  it('TODAY: an undo the executor reports as failed or refused, without throwing, is taken as done', async () => {
+  const twoSteps = () => makePlan(
+    { action: 'reserve', sideEffect: true, compensationAction: { action: 'release', toolAdapter: 'http', parameters: {}, idempotencyKey: 'undo-reserve' } },
+    { action: 'charge', sideEffect: true },
+  );
+  async function failAtCharge(undo: (s: PlanStep) => Promise<StepExecutionResult>) {
     const engine = new WorkflowEngine();
     await engine.initialize();
-    const plan = makePlan(
-      { action: 'reserve', sideEffect: true, compensationAction: { action: 'release', toolAdapter: 'http', parameters: {}, idempotencyKey: 'undo-reserve' } },
-      { action: 'charge', sideEffect: true },
-    );
+    const plan = twoSteps();
     engine.setStepExecutor(async (s) => {
       if (s.action === 'reserve') return done(s.stepId);
       if (s.action === 'charge') return { stepId: s.stepId, status: 'failed', outputs: {}, error: 'http_status_422', durationMs: 1, costIncurred: 0 };
-      return { stepId: s.stepId, status: 'failed', outputs: {}, error: 'policy_denied: undo refused', errorCode: 'policy_denied', durationMs: 1, costIncurred: 0 };
+      return undo(s);
     });
     const workflow = await engine.createWorkflow(plan);
     const state = await engine.startWorkflow(workflow.workflowId, plan);
-    expect(state.status).toBe('failed');
-    expect(state.error).toBe('http_status_422'); // nothing says the reservation is still in place
+    const undoRows = queryAll<{ step_id: string; attempt: number; writes: number; state: string; error_code: string | null }>(
+      "SELECT step_id, attempt, writes, state, error_code FROM step_attempts WHERE workflow_id = ? AND step_id LIKE '%-compensation'", [workflow.workflowId]);
+    return { state, reserveId: plan.steps[0]!.stepId, undoRows };
+  }
+
+  it('an undo that is refused or fails, without throwing, is written on the workflow as not undone', async () => {
+    const refused = await failAtCharge(async (s) => ({ stepId: s.stepId, status: 'failed', outputs: {}, error: 'policy_denied: undo refused', errorCode: 'policy_denied', durationMs: 1, costIncurred: 0 }));
+    expect(refused.state.status).toBe('failed');
+    // Until this change the error was just 'http_status_422': nothing said the reservation was still in place.
+    expect(refused.state.error).toBe(`http_status_422 | compensation_incomplete: not undone: ${refused.reserveId} (policy_denied: undo refused)`);
+    expect(refused.undoRows).toEqual([{ step_id: `${refused.reserveId}-compensation`, attempt: 1, writes: 1, state: 'refused', error_code: 'policy_denied' }]);
+
+    const failed = await failAtCharge(async (s) => ({ stepId: s.stepId, status: 'failed', outputs: {}, error: 'http_status_500', durationMs: 1, costIncurred: 0 }));
+    expect(failed.state.error).toContain(`compensation_incomplete: not undone: ${failed.reserveId} (http_status_500)`);
+    expect(failed.undoRows).toMatchObject([{ state: 'failed', error_code: null }]);
+  });
+
+  it('an undo that throws is not undone, and its attempt has no known end', async () => {
+    const thrown = await failAtCharge(async () => { throw new Error('connection lost'); });
+    expect(thrown.state.error).toContain(`compensation_incomplete: not undone: ${thrown.reserveId} (connection lost)`);
+    expect(thrown.undoRows).toMatchObject([{ state: 'uncertain', error_code: 'outcome_uncertain' }]);
+  });
+
+  it('an undo that completes leaves no such note, and is on record as an attempt', async () => {
+    const fine = await failAtCharge(async (s) => done(s.stepId));
+    expect(fine.state.error).toBe('http_status_422');
+    expect(fine.undoRows).toMatchObject([{ attempt: 1, writes: 1, state: 'completed', error_code: null }]);
   });
 });
-

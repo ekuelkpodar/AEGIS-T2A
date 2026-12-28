@@ -51,7 +51,7 @@ const writeActivities = proxyActivities<{
 
 const activities = proxyActivities<{
   executePlanStep(request: ExecuteStepRequest): Promise<StepActivityResult>;
-  compensateStep(request: ExecuteStepRequest): Promise<{ status: string; outputs: Record<string, unknown>; durationMs: number; costIncurred: number; error?: string }>;
+  compensateStep(request: ExecuteStepRequest): Promise<StepActivityResult>;
   fetchPlanPayload(payloadId: string): Promise<PlanManifest | null>;
 }>({
   startToCloseTimeout: DEFAULT_ACTIVITY_TIMEOUT,
@@ -236,6 +236,7 @@ async function runCompensation(
   workflowState.updatedAt = new Date().toISOString();
 
   const compensations = [...workflowState.compensationStack].reverse();
+  const notUndone: string[] = [];
   for (const comp of compensations) {
     const step: PlanStep = {
       stepId: `${comp.stepId}-compensation`,
@@ -259,10 +260,19 @@ async function runCompensation(
       timeout: comp.compensationAction.timeout ?? 60000,
     };
 
-    await activities.compensateStep(buildRequest(step, plan, stepOutputs));
+    // An undo that was refused or failed, or whose attempts all ended without a result, did not undo anything.
+    try {
+      const result = await activities.compensateStep(buildRequest(step, plan, stepOutputs));
+      if (result.status !== 'completed') notUndone.push(`${comp.stepId} (${result.error ?? 'the undo did not complete'})`);
+    } catch (error) {
+      notUndone.push(`${comp.stepId} (${error instanceof Error ? error.message : 'the undo gave no result'})`);
+    }
   }
 
   workflowState.status = 'failed';
+  if (notUndone.length > 0) {
+    workflowState.error = [workflowState.error, `compensation_incomplete: not undone: ${notUndone.join('; ')}`].filter(Boolean).join(' | ');
+  }
   workflowState.updatedAt = new Date().toISOString();
 }
 

@@ -75,6 +75,23 @@ describe('the Temporal workflow function (stand-ins for Temporal; not run agains
     expect(done.error).toMatch(/^outcome_uncertain: activity StartToClose timeout; the step writes, so it was not run again/);
   });
 
+  it('an undo that is refused, fails, or gives no result is written on the workflow as not undone', async () => {
+    const failCharge = (undo: () => Promise<unknown>) => async (action: string) => (action === 'charge'
+      ? { status: 'failed', outputs: {}, durationMs: 1, costIncurred: 0, error: 'http_status_422' } : action === 'release' ? undo() : ok);
+    state.run = failCharge(async () => ({ status: 'failed', outputs: {}, durationMs: 1, costIncurred: 0, error: 'policy_denied: undo refused', errorCode: 'policy_denied' }));
+    const refused = await planWorkflow({ plan: plan(reserve(), step('charge')) });
+    expect(refused.status).toBe('failed');
+    // Until this change the error was just 'http_status_422'.
+    expect(refused.error).toBe('http_status_422 | compensation_incomplete: not undone: step-reserve (policy_denied: undo refused)');
+
+    state.run = failCharge(async () => { throw new Error('activity retries used up'); });
+    const lost = await planWorkflow({ plan: plan(reserve(), step('charge')) });
+    expect(lost.error).toBe('http_status_422 | compensation_incomplete: not undone: step-reserve (activity retries used up)');
+
+    state.run = failCharge(async () => ok);
+    expect((await planWorkflow({ plan: plan(reserve(), step('charge')) })).error).toBe('http_status_422');
+  });
+
   it('a write that failed with a known answer is undone as before', async () => {
     state.run = async (action) => (action === 'charge' ? { status: 'failed', outputs: {}, durationMs: 1, costIncurred: 0, error: 'http_status_422' } : ok);
     const done = await planWorkflow({ plan: plan(reserve(), step('charge')) });
