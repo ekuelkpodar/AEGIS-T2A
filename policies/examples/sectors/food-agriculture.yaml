@@ -1,0 +1,16 @@
+sectors:
+  food-agriculture:
+    approver: &p qualified_individual
+    tools:
+      read_monitoring_logs: {tier: read, data: []}
+      build_traceability_file: {tier: draft, data: [supplier_data]}
+      draft_corrective_action: {tier: draft, data: [supplier_data]}
+      place_lot_on_hold: {tier: act, data: [], approver: *p, approvals: 0}
+      contact_supplier: {tier: act, data: [supplier_data], approver: *p, approvals: 1}
+    prohibited:
+      release_held_lot: "Default: a qualified person evaluates affected food first (21 CFR Part 117)"
+      change_critical_limit: "Default: limits change only through reanalysis of the food safety plan"
+      sign_record_review: "A qualified individual oversees record review (21 CFR 117.165)"
+      start_recall: "Default: recall is an executive decision made with FDA or USDA"
+    data_hosting:
+      supplier_data: [private_cloud, approved_vendor]

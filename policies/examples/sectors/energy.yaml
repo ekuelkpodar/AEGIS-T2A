@@ -1,0 +1,16 @@
+sectors:
+  energy:
+    approver: &p shift_operations_manager
+    tools:
+      read_scada_replica: {tier: read, data: [bcsi]}
+      run_contingency_study: {tier: read, data: [bcsi]}
+      draft_switching_order: {tier: draft, data: [bcsi]}
+      collect_compliance_evidence: {tier: draft, data: [bcsi]}
+      create_work_order: {tier: act, data: [], approver: *p, approvals: 1}
+    prohibited:
+      send_scada_command: "Default: no agent path into a BES Cyber System"
+      issue_operating_instruction: "Default: certified system operators only"
+      change_relay_setting: "Default: protection settings need engineering review"
+      change_perimeter_rule: "Default: people make perimeter changes (NERC CIP-005 and CIP-010 apply)"
+    data_hosting:
+      bcsi: [onprem, bcsi_approved_cloud]

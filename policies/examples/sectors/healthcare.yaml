@@ -1,0 +1,15 @@
+sectors:
+  healthcare:
+    approver: &p treating_clinician
+    tools:
+      read_chart: {tier: read, data: [phi], requires: [minimum_necessary, care_relationship]}
+      draft_clinical_note: {tier: draft, data: [phi], requires: [care_relationship]}
+      draft_prior_authorization: {tier: draft, data: [phi], requires: [minimum_necessary]}
+      send_patient_message: {tier: act, data: [phi], approver: *p, approvals: 1, requires: [patient_contact_consent]}
+    prohibited:
+      sign_order: "Default: orders need a licensed clinician"
+      prescribe: "Prescribing needs a licensed prescriber"
+      deny_coverage: "Default: a qualified person reviews. Some states require it"
+      release_substance_use_record: "Needs specific consent or an exception (42 CFR Part 2)"
+    data_hosting:
+      phi: [onprem, baa_cloud]

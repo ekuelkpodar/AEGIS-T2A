@@ -1,0 +1,15 @@
+sectors:
+  critical-manufacturing:
+    approver: &p maintenance_supervisor
+    tools:
+      read_production_data: {tier: read, data: [process_data]}
+      predict_equipment_failure: {tier: read, data: [process_data]}
+      draft_corrective_action: {tier: draft, data: [process_data, export_controlled]}
+      create_work_order: {tier: act, data: [process_data], approver: *p, approvals: 1}
+    prohibited:
+      start_machine: "Default: worker safety (lockout and guarding, 29 CFR 1910.147 and 1910.212)"
+      change_robot_safety_zone: "Default: needs a new human risk assessment (see ANSI/A3 R15.06)"
+      write_plc: "Default: no agent writes to controllers"
+      release_product_lot: "Default: quality release is a human sign-off"
+    data_hosting:
+      export_controlled: [us_person_enclave]

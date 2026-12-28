@@ -1,0 +1,16 @@
+sectors:
+  communications:
+    approver: &p network_change_manager
+    tools:
+      read_network_telemetry: {tier: read, data: []}
+      lookup_customer_account: {tier: read, data: [cpni], requires: [customer_authenticated]}
+      draft_outage_report: {tier: draft, data: [outage_data]}
+      place_ai_voice_call: {tier: act, data: [], approver: campaign_manager, approvals: 1, requires: [prior_express_consent, do_not_call_checked, opt_out_checked]}
+      push_network_config: {tier: act, data: [], approver: *p, approvals: 2, requires: [rollback_tested]}
+    prohibited:
+      change_911_routing: "Default: no agent changes to 911 (duties sit in 47 CFR Part 9)"
+      send_emergency_alert: "Only authorized alerting officials may originate alerts"
+      provision_lawful_intercept: "Default: designated staff only (CALEA)"
+    data_hosting:
+      cpni: [private_cloud, approved_vendor]
+      outage_data: [private_cloud, onprem]

@@ -1,0 +1,15 @@
+sectors:
+  defense-industrial-base:
+    approver: &p facility_security_officer
+    tools:
+      search_controlled_documents: {tier: read, data: [cui, export_controlled], requires: [user_need_to_know]}
+      draft_security_plan: {tier: draft, data: [cui]}
+      draft_proposal: {tier: draft, data: [cui]}
+      send_external_file: {tier: act, data: [], approver: *p, approvals: 1, requires: [export_screened, cui_screened]}
+    prohibited:
+      submit_compliance_affirmation: "A senior official must affirm (32 CFR Part 170)"
+      process_classified: "Classified work needs an accredited system (32 CFR Part 117)"
+      call_banned_model: "Covered foreign AI is barred (FY2026 NDAA)"
+    data_hosting:
+      cui: [cmmc_enclave, fedramp_moderate]
+      export_controlled: [us_person_enclave]

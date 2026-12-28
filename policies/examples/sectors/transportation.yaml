@@ -1,0 +1,16 @@
+sectors:
+  transportation:
+    approver: &p dispatcher
+    tools:
+      read_telematics: {tier: read, data: [driver_data]}
+      plan_route: {tier: draft, data: [driver_data]}
+      draft_security_plan: {tier: draft, data: [ssi], requires: [covered_person_need_to_know]}
+      assign_load: {tier: act, data: [driver_data], approver: *p, approvals: 1, requires: [hours_available, driver_qualified, hazmat_checked]}
+    prohibited:
+      edit_driver_log: "Electronic log edits belong to the driver and carrier (49 CFR Part 395)"
+      override_hours_limit: "Hours of service limits (49 CFR Part 395)"
+      control_vehicle_or_signal: "Default: vehicle and signal control stay with qualified staff"
+      release_aircraft: "Dispatch release needs certificated staff (14 CFR Part 121)"
+    data_hosting:
+      ssi: [onprem, private_cloud]
+      driver_data: [private_cloud, approved_vendor]

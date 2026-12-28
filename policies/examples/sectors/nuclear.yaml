@@ -1,0 +1,15 @@
+sectors:
+  nuclear:
+    approver: &p responsible_engineer
+    tools:
+      search_corrective_actions: {tier: read, data: [plant_records]}
+      draft_condition_report: {tier: draft, data: [plant_records]}
+      draft_licensing_submittal: {tier: draft, data: [plant_records]}
+      file_condition_report: {tier: act, data: [plant_records], approver: *p, approvals: 1}
+    prohibited:
+      write_plant_system: "Default: no agent path to critical digital assets (protected under 10 CFR 73.54)"
+      decide_operability: "Default: operability is a plant operator decision"
+      sign_licensing_submittal: "Submittals must be complete and accurate (10 CFR 50.9)"
+      process_safeguards_information: "Safeguards information stays in approved systems (10 CFR 73.21)"
+    data_hosting:
+      plant_records: [onprem]

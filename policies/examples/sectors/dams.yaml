@@ -1,0 +1,15 @@
+sectors:
+  dams:
+    approver: &p dam_safety_engineer
+    tools:
+      read_instrumentation: {tier: read, data: [ceii]}
+      draft_inspection_summary: {tier: draft, data: [ceii]}
+      draft_emergency_plan_update: {tier: draft, data: [ceii]}
+      notify_dam_safety_engineer: {tier: act, data: [], approver: *p, approvals: 0}
+      create_work_order: {tier: act, data: [], approver: *p, approvals: 1}
+    prohibited:
+      operate_gate: "Default: gate control stays with qualified operators"
+      change_alarm_threshold: "Default: thresholds belong to the engineer's monitoring plan"
+      activate_emergency_plan: "Default: activation is a human decision"
+    data_hosting:
+      ceii: [onprem, private_cloud]

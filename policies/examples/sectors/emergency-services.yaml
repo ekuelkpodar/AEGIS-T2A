@@ -1,0 +1,16 @@
+sectors:
+  emergency-services:
+    approver: &p shift_supervisor
+    tools:
+      transcribe_call: {tier: read, data: [caller_pii]}
+      suggest_call_type: {tier: draft, data: [caller_pii]}
+      draft_incident_report: {tier: draft, data: [caller_pii, cji], requires: [authorized_cji_user]}
+      open_non_emergency_ticket: {tier: act, data: [caller_pii], approver: *p, approvals: 1}
+    prohibited:
+      dispatch_unit: "Default: dispatch is a telecommunicator decision"
+      lower_call_priority: "Default: an agent may flag up, never down"
+      end_emergency_call: "Default: a 911 caller always reaches a person"
+      send_public_alert: "Only authorized alerting officials may originate alerts"
+    data_hosting:
+      cji: [cjis_agreement]
+      caller_pii: [cjis_agreement, private_cloud]

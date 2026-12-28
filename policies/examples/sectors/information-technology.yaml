@@ -1,0 +1,15 @@
+sectors:
+  information-technology:
+    approver: &p change_manager
+    tools:
+      read_security_logs: {tier: read, data: [customer_data]}
+      open_pull_request: {tier: draft, data: []}
+      isolate_endpoint: {tier: act, data: [], approver: soc_lead, approvals: 1}
+      deploy_to_production: {tier: act, data: [], approver: *p, approvals: 2, requires: [tests_passed, sbom_generated, rollback_ready]}
+    prohibited:
+      disable_logging: "Default: agents never touch their own audit trail"
+      grant_admin_role: "Default: no privilege changes by an agent"
+      edit_agent_policy: "Default: agents never edit their own policy"
+      delete_backup: "Default: recovery copies are out of reach"
+    data_hosting:
+      customer_data: [private_cloud, approved_vendor]

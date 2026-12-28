@@ -1,0 +1,16 @@
+sectors:
+  water:
+    approver: &p licensed_operator
+    tools:
+      read_scada_replica: {tier: read, data: [ot_data]}
+      analyze_lab_results: {tier: read, data: []}
+      draft_compliance_report: {tier: draft, data: []}
+      draft_public_notice: {tier: draft, data: []}
+      create_work_order: {tier: act, data: [], approver: *p, approvals: 1}
+    prohibited:
+      change_chemical_dose: "Default: treatment changes need a licensed operator"
+      open_or_close_valve: "Default: no agent path into the control network"
+      change_alarm_limit: "Default: alarm limits are set by operations"
+      issue_public_notice: "Default: a person issues notices (40 CFR Part 141 Subpart Q)"
+    data_hosting:
+      ot_data: [onprem, private_cloud]

@@ -1,0 +1,16 @@
+sectors:
+  financial-services:
+    approver: &p credit_officer
+    tools:
+      lookup_customer: {tier: read, data: [npi], requires: [customer_authenticated]}
+      draft_credit_memo: {tier: draft, data: [npi]}
+      draft_suspicious_activity_narrative: {tier: draft, data: [npi, sar_confidential], requires: [authorized_bsa_user]}
+      send_adverse_action_notice: {tier: act, data: [npi], approver: *p, approvals: 1, requires: [specific_reasons_verified]}
+      initiate_payment: {tier: act, data: [npi], approver: payments_approver, approvals: 2, requires: [payee_verified, within_limit]}
+    prohibited:
+      decide_credit: "Default: a person decides. Regulation B requires specific reasons"
+      file_suspicious_activity_report: "Default: filing is a compliance officer decision"
+      tell_customer_about_report: "Disclosing a suspicious activity report is illegal"
+    data_hosting:
+      npi: [private_cloud, approved_vendor]
+      sar_confidential: [private_cloud]

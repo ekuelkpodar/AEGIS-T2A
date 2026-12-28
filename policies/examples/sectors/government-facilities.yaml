@@ -1,0 +1,14 @@
+sectors:
+  government-facilities:
+    approver: &p program_official
+    tools:
+      search_agency_records: {tier: read, data: [privacy_act], requires: [routine_use_documented]}
+      draft_records_response: {tier: draft, data: [privacy_act]}
+      draft_benefit_recommendation: {tier: draft, data: [privacy_act], requires: [impact_assessment_on_file, predeployment_test_passed]}
+      send_status_notice: {tier: act, data: [privacy_act], approver: *p, approvals: 1}
+    prohibited:
+      deny_benefit: "High-impact AI needs human oversight and an appeal (OMB M-25-21)"
+      release_records: "Default: release needs a records officer"
+      award_contract: "Only a contracting officer can bind the government"
+    data_hosting:
+      privacy_act: [fedramp_authorized]

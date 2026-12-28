@@ -1,0 +1,15 @@
+sectors:
+  commercial-facilities:
+    approver: &p facility_manager
+    tools:
+      read_building_alarms: {tier: read, data: []}
+      answer_tenant_question: {tier: draft, data: [tenant_pii]}
+      summarize_rental_application: {tier: draft, data: [tenant_pii], requires: [automated_decision_notice_given]}
+      adjust_hvac_schedule: {tier: act, data: [], approver: *p, approvals: 1, requires: [within_comfort_limits]}
+    prohibited:
+      decide_rental_application: "Default: a person decides. Colorado and California add notice and review rights"
+      run_face_match: "Default: off. Illinois BIPA and similar laws require consent"
+      silence_fire_alarm: "Default: life safety systems are never changed by an agent"
+      unlock_door: "Default: physical access stays with security staff"
+    data_hosting:
+      tenant_pii: [private_cloud, approved_vendor]

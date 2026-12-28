@@ -1,0 +1,15 @@
+sectors:
+  chemical:
+    approver: &p process_safety_engineer
+    tools:
+      read_historian_replica: {tier: read, data: [process_data]}
+      search_safety_data_sheets: {tier: read, data: []}
+      draft_change_package: {tier: draft, data: [process_data, process_safety_info]}
+      create_work_order: {tier: act, data: [process_data], approver: *p, approvals: 1, requires: [change_screening_done]}
+    prohibited:
+      write_setpoint: "Default: process control stays with qualified operators"
+      bypass_interlock: "Default: safety functions are never changed by an agent"
+      authorize_change: "Management of change needs human authorization (29 CFR 1910.119(l))"
+      approve_startup: "Pre-startup safety review is a human sign-off (29 CFR 1910.119(i))"
+    data_hosting:
+      process_safety_info: [onprem, private_cloud]
