@@ -79,12 +79,52 @@ So through the CLI or a channel, a step that needs an approval stays held
 (`approval_required`); nothing runs. A test fails if another file starts
 writing approval records.
 
+## Behind the connection test gate
+
+The cloud and on-premises connection tests (`POST /cloud/test`,
+`GET /cloud/status`) do not run a plan, so they do not pass the step gate.
+They pass their own (`src/api/connection-tests.ts`), after the `admin` role
+check, the installation-operator check and the offline refusal:
+
+1. The server describes the test from the request: its kind, whether it
+   opens a connection, the destination host and who named it (the code, the
+   installation's configuration, or the request), and whether the request
+   names a file on the server. No configuration value is part of it.
+2. The `aegis.connect` policy decides. Only an ALLOW lets the test be made;
+   no answer from the policy engine is a 503 and no test.
+3. One signed audit event (`connection_tested`) is written per attempt, made
+   or refused, with the decision. It holds the description above and whether
+   the test worked; not the provider's message, which can quote
+   configuration.
+
+What the shipped policy decides:
+
+| Test | Decision |
+|---|---|
+| Opens no connection (AWS key format, local Docker) | Allowed |
+| Reaches the provider's own endpoint (Azure token endpoint, GCP metadata server) | Allowed |
+| Reaches a destination from the installation's configuration | Allowed |
+| Reaches a host the request names (SSH port, Docker API, Kubernetes API) | Allowed only when the host is in `SANDBOX_ALLOWED_DOMAINS`; otherwise 403 `connect-deny-unlisted-destination` |
+| Names a file on the server in the request (`kubeconfig`, GCP `keyFile`) | 403 `connect-deny-caller-path` |
+
+Behaviour that changed when the gate went in: a request-named host that is
+not on the allowlist is no longer probed; a request can no longer make the
+server check whether a file exists (GCP `keyFile`) or run `kubectl` with a
+kubeconfig it names; these routes now need the policy engine.
+
+Limits: the gate decides whether a test is made, not what the test function
+then does, so it relies on each test doing only what was described. The
+allowlist check is on the name in the request; the SSH test opens a plain
+TCP connection without the address checks that the step executor's egress
+guard applies after DNS resolution. The Azure and GCP tests were not run
+against the real endpoints here. The channel tests (`POST /channels/test`)
+are not behind this gate.
+
 ## Not behind the step gate
 
 | Path | What it can do | What stands in front of it today |
 |---|---|---|
 | The governance proxy (`src/governance/server.ts`, a separate process) | Its own token issue, policy evaluation, approvals, audit and budgets, about 30 routes | No authentication step found; tenant read from the request. See `tenant-isolation.md`. Not started by the main application |
-| Cloud connection tests (`/cloud/*` routes in `src/api/routes.ts`, `src/providers/cloud.ts`) | Outbound requests to cloud provider endpoints with stored credentials | `admin` role, installation operators only once the registry is in use, the egress guard. No policy decision, no per-request audit event found |
 | The builder (`/build*` routes, `src/api/builder-safety.ts`) | Writes model-generated files and runs `docker` on them | `admin` role, installation operators only, off unless its feature flag is on, argument-array process launches. No policy decision |
 | Model providers (`src/providers/llm.ts`, `src/providers/llm/index.ts`) | Sends prompts to the configured model endpoint | Offline mode and the egress guard for the configured URL; output guardrails on the completion path. No policy decision per call (brief M7) |
 | Channels (`src/channels/*.ts`) | Send messages to Slack, Telegram, WhatsApp | Off unless their feature flags are on. The workflow steps they start pass the gate; the messages they send do not. Not examined further |
