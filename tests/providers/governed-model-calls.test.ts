@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { resetConfig } from '../../src/core/config.js';
-import { closeDatabase, queryAll, runMigrations } from '../../src/core/database.js';
+import { closeDatabase, execute, queryAll, runMigrations } from '../../src/core/database.js';
 import { hashObject } from '../../src/core/crypto.js';
 import { OpaPdp } from '../../src/core/pdp.js';
 import { LLMSafetyError, setUsageReporter, type LLMCompletionOptions, type LLMProvider } from '../../src/providers/llm/index.js';
@@ -69,7 +69,7 @@ describe('the gate in front of a model call', () => {
     const result = await governedComplete(p, options('llama3'), who, pdp);
     expect(result).toMatchObject({ content: REPLY, fromCache: false });
     expect(p.asked).toHaveLength(1);
-    expect(pdp.calls).toEqual([{ path: MODEL_POLICY_PATH, input: { call: { provider: 'ollama', model: 'llama3', purpose: 'plan', approved_models: ['ollama:*', 'anthropic:claude-opus'] } } }]);
+    expect(pdp.calls).toEqual([{ path: MODEL_POLICY_PATH, input: { call: { provider: 'ollama', model: 'llama3', purpose: 'plan', approved_models: ['ollama:*', 'anthropic:claude-opus'], tenant_approved_models: [] } } }]);
     const event = last();
     expect(event).toMatchObject({
       actor_id: 'olivia', intent_id: 'int_model_test', action: 'model_call:plan', target_resource: 'ollama:llama3', success: 1, error_code: null,
@@ -84,7 +84,7 @@ describe('the gate in front of a model call', () => {
   it('a model the caller did not choose is described as the provider\'s default', async () => {
     const pdp = stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model' }));
     await governedComplete(provider('anthropic'), options(), who, pdp);
-    expect(pdp.calls[0]!.input.call).toEqual({ provider: 'anthropic', model: 'provider-default', purpose: 'plan', approved_models: [] });
+    expect(pdp.calls[0]!.input.call).toEqual({ provider: 'anthropic', model: 'provider-default', purpose: 'plan', approved_models: [], tenant_approved_models: [] });
   });
 
   it('on a DENY nothing is sent, the refusal names the rule, and the attempt is recorded', async () => {
@@ -120,6 +120,44 @@ describe('the gate in front of a model call', () => {
     await expect(governedComplete(failing, options(), who, stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model' })))).rejects.toThrow('connect ECONNREFUSED');
     expect(last()).toMatchObject({ success: 0, error_code: 'model_error' });
     expect(last().outputs_hash).toBe(hashObject({ made: true, fromCache: false, answered: false, model: null, usage: null, guardrails: 'not_reached' }));
+  });
+
+  describe('the tenant the call is made for', () => {
+    const at = new Date().toISOString();
+    const tenantApproves = (tenantId: string, models: string[]) => execute(
+      `INSERT INTO tenant_policy (tenant_id, version, release_freeze, approved_models, updated_at, updated_by) VALUES (?, 1, 0, ?, ?, 'test')
+       ON CONFLICT(tenant_id) DO UPDATE SET approved_models = excluded.approved_models`, [tenantId, JSON.stringify(models), at]);
+    const member = (principalId: string, tenantId: string) => execute(
+      "INSERT OR REPLACE INTO governed_principals (principal_id, tenant_id, kind, status, created_at, updated_at) VALUES (?, ?, 'user', 'active', ?, ?)", [principalId, tenantId, at, at]);
+    const intentOf = (intentId: string, tenantId: string | null) => execute(
+      `INSERT OR REPLACE INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at, tenant_id)
+       VALUES (?, 'someone', 'test', '{}', 'low', 'internal', '{}', 'approved', 0.9, ?, ?, ?)`, [intentId, at, at, tenantId]);
+    const sent = async (context: { purpose: 'intent' | 'plan' | 'build'; actorId: string; intentId?: string }) => {
+      const pdp = stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model' }));
+      await governedComplete(provider(), options('llama3'), context, pdp);
+      return pdp.calls[0]!.input.call.tenant_approved_models;
+    };
+
+    it('its approved list is read from stored state: the stored intent\'s tenant, or else the caller\'s', async () => {
+      tenantApproves('tenant-m1', ['ollama:llama3']);
+      tenantApproves('tenant-m2', ['anthropic:*']);
+      member('mia', 'tenant-m1');
+      member('noor', 'tenant-m2');
+      intentOf('int_m1', 'tenant-m1');
+      intentOf('int_none', null);
+
+      expect(await sent({ purpose: 'intent', actorId: 'mia' })).toEqual(['ollama:llama3']); // no intent stored yet: the caller's tenant
+      expect(await sent({ purpose: 'plan', actorId: 'mia', intentId: 'int_m1' })).toEqual(['ollama:llama3']);
+      // The stored intent's tenant decides, whoever the call names as actor.
+      expect(await sent({ purpose: 'plan', actorId: 'noor', intentId: 'int_m1' })).toEqual(['ollama:llama3']);
+      expect(await sent({ purpose: 'intent', actorId: 'noor' })).toEqual(['anthropic:*']);
+      // No tenant: a single-tenant installation, an installation operator, an unknown caller.
+      expect(await sent({ purpose: 'plan', actorId: 'olivia', intentId: 'int_none' })).toEqual([]);
+      expect(await sent({ purpose: 'build', actorId: 'root' })).toEqual([]);
+      // A stored list that cannot be read sets no limit of the tenant's own; the installation's list still applies.
+      execute("UPDATE tenant_policy SET approved_models = 'not json' WHERE tenant_id = 'tenant-m1'");
+      expect(await sent({ purpose: 'intent', actorId: 'mia' })).toEqual([]);
+    });
   });
 
   describe('what is handed back', () => {
@@ -253,5 +291,23 @@ describe.skipIf(!haveOpa)('with the repository\'s aegis.model policy in a real O
     await expect(governedComplete(p, options(), who, pdp)).rejects.toMatchObject({ code: 'policy_denied', ruleId: 'model-deny-unapproved' });
     await expect(governedComplete(provider('openai'), options('llama3'), who, pdp)).rejects.toMatchObject({ code: 'policy_denied' });
     expect(p.asked).toHaveLength(1);
+  });
+
+  it('a tenant\'s own list narrows the installation\'s for calls made for that tenant, and cannot widen it', async () => {
+    const at = new Date().toISOString();
+    execute("INSERT OR REPLACE INTO governed_principals (principal_id, tenant_id, kind, status, created_at, updated_at) VALUES ('tess', 'tenant-real-m', 'user', 'active', ?, ?)", [at, at]);
+    execute(`INSERT INTO tenant_policy (tenant_id, version, release_freeze, approved_models, updated_at, updated_by) VALUES ('tenant-real-m', 1, 0, '["ollama:llama3","openai:*"]', ?, 'test')
+             ON CONFLICT(tenant_id) DO UPDATE SET approved_models = excluded.approved_models`, [at]);
+    const tess = { purpose: 'intent' as const, actorId: 'tess' };
+    approve('ollama:*');
+    const p = provider();
+    await governedComplete(p, options('llama3'), tess, pdp);
+    await expect(governedComplete(p, options('mistral'), tess, pdp)).rejects.toMatchObject({ code: 'policy_denied', ruleId: 'model-deny-unapproved-by-tenant' });
+    expect(last()).toMatchObject({ actor_id: 'tess', success: 0, error_code: 'policy_denied', target_resource: 'ollama:mistral' });
+    // The tenant lists openai, the installation does not: still refused, by the installation's rule.
+    await expect(governedComplete(provider('openai'), options('gpt'), tess, pdp)).rejects.toMatchObject({ code: 'policy_denied', ruleId: 'model-deny-unapproved' });
+    // Someone outside that tenant is not held to its list.
+    await governedComplete(p, options('mistral'), who, pdp);
+    expect(p.asked.map((o) => o.model)).toEqual(['llama3', 'mistral']);
   });
 });

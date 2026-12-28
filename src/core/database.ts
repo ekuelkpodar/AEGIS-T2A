@@ -924,6 +924,18 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE tenant_policy ADD COLUMN enabled_operation_digests TEXT;
     `,
   },
+  {
+    // Rollback: the column can stay (version 23 code ignores it) or be dropped with
+    // ALTER TABLE tenant_policy DROP COLUMN approved_models; then delete schema_version row 24.
+    // Under version 23 code only the installation's list limits which models a tenant's prompts go to.
+    version: 24,
+    name: 'approved_models_on_tenant_policy',
+    sql: `
+      -- Models this tenant approves (a JSON array of "<provider>:<model>" or "<provider>:*"). NULL or
+      -- empty means the tenant sets no limit of its own. Changed only through a two-person policy change.
+      ALTER TABLE tenant_policy ADD COLUMN approved_models TEXT;
+    `,
+  },
 ];
 
 /**

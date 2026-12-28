@@ -18,6 +18,9 @@ import { getPolicyDecisionPoint, type PolicyDecisionPoint } from '../../core/pdp
 import { ActorType, EventType } from '../../core/types.js';
 import { LLMSafetyError, applyOutputGuardrails, reportUsage, type LLMCompletionOptions, type LLMCompletionResult, type LLMProvider, type OutputGuardrailVerdict } from './index.js';
 import { getCachedCompletion } from './prompt-cache.js';
+import { queryOne } from '../../core/database.js';
+import { getPrincipal } from '../../release/store.js';
+import { getTenantPolicy } from '../../release/tenant-policy.js';
 
 export const MODEL_POLICY_PATH = 'aegis.model.decision';
 
@@ -39,6 +42,19 @@ export class ModelCallRefusedError extends Error {
   }
 }
 
+/**
+ * The approved-model list of the tenant the call is made for: the tenant of the stored intent, or else of the
+ * caller as a registered principal. Empty when there is neither, as in a single-tenant installation, and for
+ * an installation operator. Read from stored state; nothing in the prompt or the request can name a tenant.
+ */
+function tenantApprovedModels(context: ModelCallContext): string[] {
+  const ofIntent = context.intentId
+    ? queryOne<{ tenant_id: string | null }>('SELECT tenant_id FROM intents WHERE intent_id = ?', [context.intentId])?.tenant_id ?? null
+    : null;
+  const tenantId = ofIntent ?? getPrincipal(context.actorId)?.tenantId ?? null;
+  return tenantId ? getTenantPolicy(tenantId).approvedModels : [];
+}
+
 export type GovernedCompletion = LLMCompletionResult & { fromCache: boolean };
 
 /**
@@ -57,6 +73,7 @@ export async function governedComplete(
     model: options.model ?? 'provider-default',
     purpose: context.purpose,
     approved_models: getConfig().approvedModels,
+    tenant_approved_models: tenantApprovedModels(context),
   };
   const decision = await pdp.decide(MODEL_POLICY_PATH, { call });
   const allowed = decision.outcome === 'ALLOW' && !decision.failure;

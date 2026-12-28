@@ -36,8 +36,13 @@ const ChangeSchema = z.object({
    * Replaces the list in force. A named operation that is not listed is denied to the tenant.
    */
   enabledOperations: z.array(z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/, 'must be an operation id such as orders.add_note')).max(100).optional(),
+  /**
+   * The whole list of models this tenant approves, as `<provider>:<model>` or `<provider>:*`. Replaces the list in
+   * force. It narrows the installation's own list and cannot widen it. An empty list sets no tenant limit.
+   */
+  approvedModels: z.array(z.string().regex(/^[a-z0-9_-]+:(\*|[A-Za-z0-9._:/-]+)$/, 'must be <provider>:<model> or <provider>:*')).max(100).optional(),
   reason: z.string().min(3).max(300),
-}).strict().refine((c) => c.releaseFreeze !== undefined || c.maxCostCeilingMinor !== undefined || c.trustedOperations !== undefined || c.enabledOperations !== undefined, { message: 'Name at least one setting to change' });
+}).strict().refine((c) => c.releaseFreeze !== undefined || c.maxCostCeilingMinor !== undefined || c.trustedOperations !== undefined || c.enabledOperations !== undefined || c.approvedModels !== undefined, { message: 'Name at least one setting to change' });
 
 const sortedUnique = (ids: readonly string[]) => [...new Set(ids)].sort();
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -55,6 +60,8 @@ export interface TenantPolicy {
   enabledOperations: string[];
   /** For each enabled operation, the digest of the declaration that was in force when enabling it was proposed and approved. */
   enabledOperationDigests: Record<string, string>;
+  /** Models this tenant approves. Sorted, no repeats. Empty: no limit of the tenant's own. */
+  approvedModels: string[];
   updatedAt: string | null;
   updatedBy: string | null;
 }
@@ -63,7 +70,7 @@ export interface PolicyChange {
   changeId: string;
   tenantId: string;
   baseVersion: number;
-  changes: { releaseFreeze?: boolean; maxCostCeilingMinor?: number | null; trustedOperations?: string[]; enabledOperations?: string[]; /** Set by the server when enabledOperations is proposed; not accepted from the caller. */ enabledOperationDigests?: Record<string, string> };
+  changes: { releaseFreeze?: boolean; maxCostCeilingMinor?: number | null; trustedOperations?: string[]; enabledOperations?: string[]; approvedModels?: string[]; /** Set by the server when enabledOperations is proposed; not accepted from the caller. */ enabledOperationDigests?: Record<string, string> };
   reason: string;
   proposedBy: string;
   proposedAt: string;
@@ -87,7 +94,7 @@ const sameDigests = (ids: readonly string[], a: Record<string, string>, b: Recor
 
 export function getTenantPolicy(tenantId: string): TenantPolicy {
   const row = queryOne<Record<string, unknown>>('SELECT * FROM tenant_policy WHERE tenant_id = ?', [tenantId]);
-  if (!row) return { tenantId, version: 0, releaseFreeze: false, maxCostCeilingMinor: null, trustedOperations: [], enabledOperations: [], enabledOperationDigests: {}, updatedAt: null, updatedBy: null };
+  if (!row) return { tenantId, version: 0, releaseFreeze: false, maxCostCeilingMinor: null, trustedOperations: [], enabledOperations: [], enabledOperationDigests: {}, approvedModels: [], updatedAt: null, updatedBy: null };
   // A stored list that cannot be read trusts nothing and enables nothing.
   const list = (column: string): string[] => {
     try { const parsed: unknown = JSON.parse((row[column] as string | null) ?? '[]'); return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []; } catch { return []; }
@@ -99,6 +106,7 @@ export function getTenantPolicy(tenantId: string): TenantPolicy {
     trustedOperations: sortedUnique(trusted),
     enabledOperations: sortedUnique(list('enabled_operations')),
     enabledOperationDigests: digests(row['enabled_operation_digests']),
+    approvedModels: sortedUnique(list('approved_models')),
     updatedAt: row['updated_at'] as string, updatedBy: row['updated_by'] as string,
   };
 }
@@ -171,6 +179,7 @@ export class TenantPolicyService {
     const { reason, ...requested } = ChangeSchema.parse(input);
     const changes: PolicyChange['changes'] = requested;
     if (changes.trustedOperations) changes.trustedOperations = sortedUnique(changes.trustedOperations);
+    if (changes.approvedModels) changes.approvedModels = sortedUnique(changes.approvedModels);
     if (changes.enabledOperations) {
       // What is enabled is the declaration as it stands now, by digest. An id that is not declared cannot be enabled.
       changes.enabledOperations = sortedUnique(changes.enabledOperations);
@@ -187,6 +196,7 @@ export class TenantPolicyService {
       const same = (changes.releaseFreeze === undefined || changes.releaseFreeze === policy.releaseFreeze)
         && (changes.maxCostCeilingMinor === undefined || changes.maxCostCeilingMinor === policy.maxCostCeilingMinor)
         && (changes.trustedOperations === undefined || sameList(changes.trustedOperations, policy.trustedOperations))
+        && (changes.approvedModels === undefined || sameList(changes.approvedModels, policy.approvedModels))
         && (changes.enabledOperations === undefined || (sameList(changes.enabledOperations, policy.enabledOperations)
           && sameDigests(changes.enabledOperations, changes.enabledOperationDigests ?? {}, policy.enabledOperationDigests)));
       if (same) throw new ReleaseError('invalid_request', 400, 'The policy already says that');
@@ -227,19 +237,20 @@ export class TenantPolicyService {
         trustedOperations: change.changes.trustedOperations ?? before.trustedOperations,
         enabledOperations: change.changes.enabledOperations ?? before.enabledOperations,
         enabledOperationDigests: change.changes.enabledOperations ? (change.changes.enabledOperationDigests ?? {}) : before.enabledOperationDigests,
+        approvedModels: change.changes.approvedModels ?? before.approvedModels,
         updatedAt: at, updatedBy: me.principalId,
       };
       execute(
-        `INSERT INTO tenant_policy (tenant_id, version, release_freeze, max_cost_ceiling_minor, trusted_operations, enabled_operations, enabled_operation_digests, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO tenant_policy (tenant_id, version, release_freeze, max_cost_ceiling_minor, trusted_operations, enabled_operations, enabled_operation_digests, approved_models, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(tenant_id) DO UPDATE SET version = excluded.version, release_freeze = excluded.release_freeze,
-           max_cost_ceiling_minor = excluded.max_cost_ceiling_minor, trusted_operations = excluded.trusted_operations, enabled_operations = excluded.enabled_operations, enabled_operation_digests = excluded.enabled_operation_digests,
+           max_cost_ceiling_minor = excluded.max_cost_ceiling_minor, trusted_operations = excluded.trusted_operations, enabled_operations = excluded.enabled_operations, enabled_operation_digests = excluded.enabled_operation_digests, approved_models = excluded.approved_models,
            updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-        [next.tenantId, next.version, next.releaseFreeze ? 1 : 0, next.maxCostCeilingMinor, JSON.stringify(next.trustedOperations), JSON.stringify(next.enabledOperations), JSON.stringify(next.enabledOperationDigests), at, me.principalId],
+        [next.tenantId, next.version, next.releaseFreeze ? 1 : 0, next.maxCostCeilingMinor, JSON.stringify(next.trustedOperations), JSON.stringify(next.enabledOperations), JSON.stringify(next.enabledOperationDigests), JSON.stringify(next.approvedModels), at, me.principalId],
       );
       execute("UPDATE policy_changes SET status = 'approved', decided_by = ?, decided_at = ? WHERE change_id = ?", [me.principalId, at, changeId]);
       recordRegistryEvent(me.tenantId, 'policy_changed', { id: me.principalId, type: 'user' }, changeId, {
         version: next.version, proposedBy: change.proposedBy, approvedBy: me.principalId, changes: change.changes,
-        before: { releaseFreeze: before.releaseFreeze, maxCostCeilingMinor: before.maxCostCeilingMinor, trustedOperations: before.trustedOperations, enabledOperations: before.enabledOperations },
+        before: { releaseFreeze: before.releaseFreeze, maxCostCeilingMinor: before.maxCostCeilingMinor, trustedOperations: before.trustedOperations, enabledOperations: before.enabledOperations, approvedModels: before.approvedModels },
       }, at);
       this.settle(me.tenantId, at); // other pending changes were made against the old version
       return { policy: next, change: this.find(me.tenantId, changeId) };

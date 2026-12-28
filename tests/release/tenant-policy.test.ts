@@ -227,4 +227,21 @@ describe('operations the tenant trusts to write with a credential (Enterprise M3
     delete declared['inventory.get_item'];
     expect(await code(() => policy.approve(ADMIN, gone.changeId))).toBe('conflict');
   });
+
+  it('a tenant approves models by the same two-person change; an empty list sets no limit of its own', async () => {
+    expect(getTenantPolicy('tenant-a').approvedModels).toEqual([]);
+    const change = policy.propose(PAT, { approvedModels: ['ollama:llama3', 'anthropic:*', 'ollama:llama3'], reason: 'models reviewed by security' });
+    expect(change.changes).toEqual({ approvedModels: ['anthropic:*', 'ollama:llama3'] });
+    expect(getTenantPolicy('tenant-a').approvedModels).toEqual([]);
+    expect(await code(() => policy.approve(PAT, change.changeId))).toBe('forbidden');
+    policy.approve(ADMIN, change.changeId);
+    expect(getTenantPolicy('tenant-a')).toMatchObject({ approvedModels: ['anthropic:*', 'ollama:llama3'], enabledOperations: [], trustedOperations: [] });
+    expect(getTenantPolicy('tenant-b').approvedModels).toEqual([]);
+    expect(await code(() => policy.propose(PAT, { approvedModels: ['ollama:llama3', 'anthropic:*'], reason: 'again' }))).toBe('invalid_request');
+    for (const bad of [['llama3'], ['*:*'], ['ollama:'], ['Ollama:llama3'], 'ollama:*', [7]]) {
+      expect(() => policy.propose(PAT, { approvedModels: bad, reason: 'bad list' }), JSON.stringify(bad)).toThrow();
+    }
+    policy.approve(ADMIN, policy.propose(PAT, { approvedModels: [], reason: 'back to the installation list' }).changeId);
+    expect(getTenantPolicy('tenant-a').approvedModels).toEqual([]);
+  });
 });
