@@ -2,6 +2,7 @@
  * Enterprise M2: a tenant's own release policy, and the separate duty of
  * changing it. Only a policy author proposes; someone else approves.
  */
+import { execute } from '../../src/core/database.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getKeystore } from '../../src/core/crypto.js';
 import {
@@ -128,5 +129,39 @@ describe('changes are made against one version of the policy', () => {
     policy.approve(ADMIN, change.changeId);
     expect(getTenantPolicy('tenant-b')).toMatchObject({ version: 0, releaseFreeze: false });
     expect(registrySnapshot('tenant-b').policy.release_freeze).toBe(false);
+  });
+});
+
+describe('operations the tenant trusts to write with a credential (Enterprise M3)', () => {
+  const TRUST = { trustedOperations: ['orders.add_note', 'inventory.adjust', 'orders.add_note'], reason: 'partner order desk, reviewed' };
+
+  it('is a list that only a two-person policy change sets; it replaces the list in force, sorted and without repeats', async () => {
+    expect(getTenantPolicy('tenant-a').trustedOperations).toEqual([]);
+    const change = policy.propose(PAT, TRUST);
+    expect(change.changes).toEqual({ trustedOperations: ['inventory.adjust', 'orders.add_note'] });
+    expect(getTenantPolicy('tenant-a').trustedOperations).toEqual([]); // proposing trusts nothing yet
+    expect(await code(() => policy.approve({ sub: 'pat', roles: ['policy_author', 'admin'] }, change.changeId))).toBe('forbidden');
+
+    const { policy: now } = policy.approve(ADMIN, change.changeId);
+    expect(now).toMatchObject({ version: 1, trustedOperations: ['inventory.adjust', 'orders.add_note'], releaseFreeze: false, maxCostCeilingMinor: null });
+    expect(policy.current(PAT).trustedOperations).toEqual(['inventory.adjust', 'orders.add_note']);
+
+    // The same list again is not a change; another setting leaves the list as it is; an empty list trusts nothing again.
+    expect(await code(() => policy.propose(PAT, { trustedOperations: ['orders.add_note', 'inventory.adjust'], reason: 'again' }))).toBe('invalid_request');
+    policy.approve(ADMIN, policy.propose(PAT, FREEZE).changeId);
+    expect(getTenantPolicy('tenant-a')).toMatchObject({ version: 2, releaseFreeze: true, trustedOperations: ['inventory.adjust', 'orders.add_note'] });
+    policy.approve(ADMIN, policy.propose(PAT, { trustedOperations: [], reason: 'contract ended' }).changeId);
+    expect(getTenantPolicy('tenant-a')).toMatchObject({ version: 3, releaseFreeze: true, trustedOperations: [] });
+  });
+
+  it('takes operation ids only, and a stored list that cannot be read trusts nothing', () => {
+    for (const bad of [['op:orders.add_note'], ['orders'], ['*'], ['Orders.Add'], 'orders.add_note', [42]]) {
+      expect(() => policy.propose(PAT, { trustedOperations: bad, reason: 'bad list' }), JSON.stringify(bad)).toThrow();
+    }
+    policy.approve(ADMIN, policy.propose(PAT, TRUST).changeId);
+    for (const stored of ['not json', '{"orders.add_note":true}', '"orders.add_note"']) {
+      execute('UPDATE tenant_policy SET trusted_operations = ? WHERE tenant_id = ?', [stored, 'tenant-a']);
+      expect(getTenantPolicy('tenant-a').trustedOperations, stored).toEqual([]);
+    }
   });
 });

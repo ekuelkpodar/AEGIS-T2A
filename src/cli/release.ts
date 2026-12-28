@@ -166,22 +166,25 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
     });
 
   // ---- Tenant registry (Enterprise M2) ----
-  const policy = program.command('policy').description('Your tenant\'s own limits on releases (they only tighten the installation\'s policy)');
+  const policy = program.command('policy').description('Your tenant\'s own policy: limits on releases, and the named operations it trusts to write with a credential');
   policy.command('show').description('The policy in force and its pending changes').action(async () => {
-    const { policy: p } = await api('GET', '/tenant/policy') as { policy: { version: number; releaseFreeze: boolean; maxCostCeilingMinor: number | null } };
+    const { policy: p } = await api('GET', '/tenant/policy') as { policy: { version: number; releaseFreeze: boolean; maxCostCeilingMinor: number | null; trustedOperations?: string[] } };
     print(`Version ${p.version}: releases ${p.releaseFreeze ? 'FROZEN (recovery still works)' : 'not frozen'}; highest cost ceiling ${p.maxCostCeilingMinor ?? 'not limited by the tenant'}.`);
+    print(`Operations trusted to write with a credential without an approval: ${p.trustedOperations?.length ? p.trustedOperations.join(', ') : 'none'}.`);
     const { changes } = await api('GET', '/tenant/policy/changes') as { changes: { changeId: string; status: string; proposedBy: string; changes: Record<string, unknown>; reason: string }[] };
     for (const c of changes.filter((x) => x.status === 'pending')) print(`  pending ${c.changeId} by ${c.proposedBy}: ${JSON.stringify(c.changes)} (${c.reason})`);
   });
   policy.command('propose').description('Propose a change (policy author); someone else must approve it')
     .requiredOption('--reason <text>').option('--freeze', 'stop new releases').option('--unfreeze', 'allow releases again')
     .option('--max-cost-ceiling <minor units>', 'highest cost ceiling a release may carry').option('--no-max-cost-ceiling', 'remove the tenant\'s cost limit')
-    .action(async (o: { reason: string; freeze?: boolean; unfreeze?: boolean; maxCostCeiling?: string | false }) => {
+    .option('--trusted-operations <ids>', 'the whole list of named operations (comma-separated ids, or "none") whose credentialed writes need no approval')
+    .action(async (o: { reason: string; freeze?: boolean; unfreeze?: boolean; maxCostCeiling?: string | false; trustedOperations?: string }) => {
       const body: Record<string, unknown> = { reason: o.reason };
       if (o.freeze) body['releaseFreeze'] = true;
       if (o.unfreeze) body['releaseFreeze'] = false;
       if (o.maxCostCeiling === false) body['maxCostCeilingMinor'] = null;
       else if (typeof o.maxCostCeiling === 'string') body['maxCostCeilingMinor'] = Number(o.maxCostCeiling);
+      if (o.trustedOperations !== undefined) body['trustedOperations'] = o.trustedOperations === 'none' ? [] : o.trustedOperations.split(',').map((s) => s.trim()).filter(Boolean);
       const { change } = await api('POST', '/tenant/policy/changes', body) as { change: { changeId: string; expiresAt: string } };
       print(`Proposed ${change.changeId}. An administrator other than you must approve it before ${change.expiresAt}.`);
     });

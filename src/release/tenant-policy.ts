@@ -25,8 +25,16 @@ export const POLICY_CHANGE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const ChangeSchema = z.object({
   releaseFreeze: z.boolean().optional(),
   maxCostCeilingMinor: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  /**
+   * The whole list of named operations (ids, without the `op:` prefix) whose credentialed writes this tenant
+   * lets run without a recorded approval. Replaces the list in force. Not checked against what is declared.
+   */
+  trustedOperations: z.array(z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/, 'must be an operation id such as orders.add_note')).max(100).optional(),
   reason: z.string().min(3).max(300),
-}).strict().refine((c) => c.releaseFreeze !== undefined || c.maxCostCeilingMinor !== undefined, { message: 'Name at least one setting to change' });
+}).strict().refine((c) => c.releaseFreeze !== undefined || c.maxCostCeilingMinor !== undefined || c.trustedOperations !== undefined, { message: 'Name at least one setting to change' });
+
+const sortedUnique = (ids: readonly string[]) => [...new Set(ids)].sort();
+const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 const ReasonSchema = z.object({ reason: z.string().min(3).max(300) }).strict();
 
 export interface TenantPolicy {
@@ -35,6 +43,8 @@ export interface TenantPolicy {
   version: number;
   releaseFreeze: boolean;
   maxCostCeilingMinor: number | null;
+  /** Named operations whose credentialed writes need no recorded approval in this tenant. Sorted, no repeats. */
+  trustedOperations: string[];
   updatedAt: string | null;
   updatedBy: string | null;
 }
@@ -43,7 +53,7 @@ export interface PolicyChange {
   changeId: string;
   tenantId: string;
   baseVersion: number;
-  changes: { releaseFreeze?: boolean; maxCostCeilingMinor?: number | null };
+  changes: { releaseFreeze?: boolean; maxCostCeilingMinor?: number | null; trustedOperations?: string[] };
   reason: string;
   proposedBy: string;
   proposedAt: string;
@@ -57,10 +67,14 @@ export interface PolicyCaller { sub: string; roles: readonly string[] }
 
 export function getTenantPolicy(tenantId: string): TenantPolicy {
   const row = queryOne<Record<string, unknown>>('SELECT * FROM tenant_policy WHERE tenant_id = ?', [tenantId]);
-  if (!row) return { tenantId, version: 0, releaseFreeze: false, maxCostCeilingMinor: null, updatedAt: null, updatedBy: null };
+  if (!row) return { tenantId, version: 0, releaseFreeze: false, maxCostCeilingMinor: null, trustedOperations: [], updatedAt: null, updatedBy: null };
+  let trusted: string[] = [];
+  // A stored list that cannot be read trusts nothing.
+  try { const parsed: unknown = JSON.parse((row['trusted_operations'] as string | null) ?? '[]'); if (Array.isArray(parsed)) trusted = parsed.filter((v): v is string => typeof v === 'string'); } catch { trusted = []; }
   return {
     tenantId, version: row['version'] as number, releaseFreeze: row['release_freeze'] === 1,
     maxCostCeilingMinor: (row['max_cost_ceiling_minor'] as number | null) ?? null,
+    trustedOperations: sortedUnique(trusted),
     updatedAt: row['updated_at'] as string, updatedBy: row['updated_by'] as string,
   };
 }
@@ -127,13 +141,15 @@ export class TenantPolicyService {
   propose(caller: PolicyCaller, input: unknown): PolicyChange {
     const me = this.withRole(caller, 'policy_author');
     const { reason, ...changes } = ChangeSchema.parse(input);
+    if (changes.trustedOperations) changes.trustedOperations = sortedUnique(changes.trustedOperations);
     const now = this.now();
     const at = now.toISOString();
     return transaction(() => {
       this.settle(me.tenantId, at);
       const policy = getTenantPolicy(me.tenantId);
       const same = (changes.releaseFreeze === undefined || changes.releaseFreeze === policy.releaseFreeze)
-        && (changes.maxCostCeilingMinor === undefined || changes.maxCostCeilingMinor === policy.maxCostCeilingMinor);
+        && (changes.maxCostCeilingMinor === undefined || changes.maxCostCeilingMinor === policy.maxCostCeilingMinor)
+        && (changes.trustedOperations === undefined || sameList(changes.trustedOperations, policy.trustedOperations));
       if (same) throw new ReleaseError('invalid_request', 400, 'The policy already says that');
       const change: PolicyChange = {
         changeId: `pchg_${randomUUID()}`, tenantId: me.tenantId, baseVersion: policy.version, changes, reason, proposedBy: me.principalId,
@@ -163,18 +179,20 @@ export class TenantPolicyService {
         tenantId: me.tenantId, version: before.version + 1,
         releaseFreeze: change.changes.releaseFreeze ?? before.releaseFreeze,
         maxCostCeilingMinor: change.changes.maxCostCeilingMinor !== undefined ? change.changes.maxCostCeilingMinor : before.maxCostCeilingMinor,
+        trustedOperations: change.changes.trustedOperations ?? before.trustedOperations,
         updatedAt: at, updatedBy: me.principalId,
       };
       execute(
-        `INSERT INTO tenant_policy (tenant_id, version, release_freeze, max_cost_ceiling_minor, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO tenant_policy (tenant_id, version, release_freeze, max_cost_ceiling_minor, trusted_operations, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(tenant_id) DO UPDATE SET version = excluded.version, release_freeze = excluded.release_freeze,
-           max_cost_ceiling_minor = excluded.max_cost_ceiling_minor, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-        [next.tenantId, next.version, next.releaseFreeze ? 1 : 0, next.maxCostCeilingMinor, at, me.principalId],
+           max_cost_ceiling_minor = excluded.max_cost_ceiling_minor, trusted_operations = excluded.trusted_operations,
+           updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+        [next.tenantId, next.version, next.releaseFreeze ? 1 : 0, next.maxCostCeilingMinor, JSON.stringify(next.trustedOperations), at, me.principalId],
       );
       execute("UPDATE policy_changes SET status = 'approved', decided_by = ?, decided_at = ? WHERE change_id = ?", [me.principalId, at, changeId]);
       recordRegistryEvent(me.tenantId, 'policy_changed', { id: me.principalId, type: 'user' }, changeId, {
         version: next.version, proposedBy: change.proposedBy, approvedBy: me.principalId, changes: change.changes,
-        before: { releaseFreeze: before.releaseFreeze, maxCostCeilingMinor: before.maxCostCeilingMinor },
+        before: { releaseFreeze: before.releaseFreeze, maxCostCeilingMinor: before.maxCostCeilingMinor, trustedOperations: before.trustedOperations },
       }, at);
       this.settle(me.tenantId, at); // other pending changes were made against the old version
       return { policy: next, change: this.find(me.tenantId, changeId) };

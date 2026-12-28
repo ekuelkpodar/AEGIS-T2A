@@ -888,6 +888,18 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE audit_events ADD COLUMN policy_decision TEXT;
     `,
   },
+  {
+    // Rollback: the column can stay (version 20 code ignores it) or be dropped with
+    // ALTER TABLE tenant_policy DROP COLUMN trusted_operations; then delete schema_version row 21.
+    // Under version 20 code no operation is trusted, so credentialed writes wait for an approval again.
+    version: 21,
+    name: 'trusted_operations_on_tenant_policy',
+    sql: `
+      -- Named operations (ids, as a JSON array) whose credentialed writes this tenant lets run without a
+      -- recorded approval. NULL means none. Changed only through a two-person policy change.
+      ALTER TABLE tenant_policy ADD COLUMN trusted_operations TEXT;
+    `,
+  },
 ];
 
 /**
