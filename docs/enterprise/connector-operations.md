@@ -104,6 +104,34 @@ bytes, and hold no line break or control character.
 Each of those is tested, including a byte search of the database files
 after a whole workflow has run (`tests/executor/named-operations.test.ts`).
 
+### Which tenants may use an operation
+
+Operations are declared once, for the installation, and some carry its
+credentials. In an installation with tenants, a plan that belongs to a
+tenant may use a named operation only when **that tenant has enabled it**.
+The step gate tells `aegis.step` whether the plan belongs to a tenant
+(`tenant_policy.scoped`) and which ids that tenant has enabled
+(`tenant_policy.enabled_operations`), both from stored state. An operation
+that is not on the list is denied before anything is sent (rule
+`step-deny-operation-not-enabled`), whether or not the tenant trusts it and
+whether or not an approval is on record. A tenant starts with nothing
+enabled. A plan with no tenant (a single-tenant installation) is not
+affected.
+
+A tenant enables operations the way it changes its other policy: a policy
+author proposes the whole list, a different administrator approves it, and
+both are recorded.
+
+```bash
+aegis policy propose --enabled-operations inventory.get_item,orders.add_note --reason "order desk goes live"
+aegis policy approve <changeId>      # an administrator other than the author
+```
+
+or `POST /api/v1/tenant/policy/changes` with `{"enabledOperations": [...], "reason": "..."}`.
+
+The planner for a tenant's intent is told only of the operations that
+tenant has enabled.
+
 ### What the policy decides about a credentialed operation
 
 For a named operation the step gate sends `aegis.step` what the declaration
@@ -144,6 +172,13 @@ with `capability_unavailable`.
   a secret to an origin of their choosing.
 - Removing an echoed credential is an exact match on its value; an endpoint
   that returns it encoded or split is not caught.
+- Declarations themselves are still one file for the installation: a
+  tenant chooses among them and cannot declare its own. An enabled id is
+  not checked against what is declared, and enabling is not tied to a
+  version of the declaration: if the installation changes an operation's
+  destination or credential, tenants that enabled it keep using it without
+  a new review. An installation that already had tenants using named
+  operations must have each tenant enable them after this change.
 - Trusting an operation is all or nothing per tenant: not per requester,
   agent, parameter value or amount. A trusted id is not checked against what
   is declared, so a misspelt one trusts nothing.
