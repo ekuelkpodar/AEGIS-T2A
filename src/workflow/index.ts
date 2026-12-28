@@ -676,6 +676,12 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       throw new Error(`Workflow not found: ${workflowId}`);
     }
 
+    // Rejecting is for a request that has not run. Whoever calls this (the API, the host CLI), it does not
+    // dismiss a workflow held for a write with an unknown outcome, or rewrite one that has run or ended.
+    if (workflow.status !== 'awaiting_approval' && workflow.status !== 'pending') {
+      throw new Error(`A workflow that is ${workflow.status} cannot be rejected`);
+    }
+
     workflow.status = 'cancelled';
     workflow.error = `Rejected by ${approverId}: ${reason}`;
     workflow.updatedAt = new Date().toISOString();

@@ -230,6 +230,10 @@ describe('after a write whose outcome is not known', () => {
     expect(h.seen).toEqual(['reserve', 'charge']); // until this change the engine went on to send 'release'
     expect(h.state).toMatchObject({ status: 'paused', currentStepId: h.ids[1], completedSteps: [h.ids[0]], failedSteps: [] });
     expect(h.state.error).toMatch(/^outcome_uncertain: connection lost/);
+    // It cannot be dismissed by rejecting or cancelling it, whoever calls the engine.
+    await expect(h.engine.rejectWorkflow(h.workflowId, 'cli-user', 'make it go away')).rejects.toThrow('A workflow that is paused cannot be rejected');
+    await h.engine.cancelWorkflow(h.workflowId);
+    expect(await h.engine.getWorkflow(h.workflowId)).toMatchObject({ status: 'paused', currentStepId: h.ids[1] });
     // Resuming does not send it again; it stays held.
     const again = await h.engine.resumeWorkflow(h.workflowId, h.plan);
     expect(again.status).toBe('paused');
