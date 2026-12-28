@@ -136,7 +136,7 @@ starts a channel (`src/channels/*.ts` is imported nowhere).
 
 | Path | What it can do | What stands in front of it today |
 |---|---|---|
-| The governance proxy (`src/governance/server.ts`, a separate process) | Its own token issue, policy evaluation, approvals, audit and budgets, about 30 routes | No authentication step found; tenant read from the request. See `tenant-isolation.md`. Not started by the main application |
+| The governance proxy (`src/governance/server.ts`, a separate process) | Its own token issue, policy evaluation, approvals, audit and budgets, 30 routes | Management routes need an installation operator's verified token; `/evaluate` needs an agent token. See `tenant-isolation.md`. Its decisions and audit trail are its own, in memory, and are not the step gate's. Not started by the main application |
 | The builder (`/build*` routes, `src/api/builder-safety.ts`) | Writes model-generated files and runs `docker` on them | `admin` role, installation operators only, off unless its feature flag is on, argument-array process launches. No policy decision |
 | Model providers (`src/providers/llm.ts`, `src/providers/llm/index.ts`) | Sends prompts to the configured model endpoint | Offline mode and the egress guard for the configured URL; output guardrails on the completion path. No policy decision per call (brief M7) |
 | Channels (`src/channels/*.ts`) | Send messages to Slack, Telegram, WhatsApp | Off unless their feature flags are on. The workflow steps they start pass the gate; the messages they send do not. Not examined further |

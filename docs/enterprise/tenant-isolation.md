@@ -37,9 +37,38 @@ route (`src/api/tenancy.ts`).
 | Path | What a caller from one tenant can see or do | What it needs |
 |---|---|---|
 | Evidence for the older workflow path (audit export) | Not looked at in this pass | Review |
-| **The governance proxy** (`src/governance/server.ts`, built by `deploy/docker/Dockerfile.proxy`; a separate process the main application does not start) | About 30 routes under `/api/v1/governance`: token issue and validation, policy evaluation and reload, approvals, audit events and export, budgets, rate limits. It reads `tenant_id` from the request body or query. Searching its server and route files for an authentication step found none. It is excluded from the TypeScript build check and from every test in this page. Nothing here applies to it | Do not expose it in an installation with more than one tenant. The plan of record (PLAN.md, D1) is to merge it into the main application, where the rules on this page apply |
 | The Temporal workflow engine | Workflow ids carry no tenant, and the workflow tests have not been run with Temporal switched on | A run of the workflow tests against Temporal, and the tenant in the workflow id |
 | Knowledge, memory and ontology stores (`src/knowledge`, `src/memory`, `src/ontology`) | No tenant column. Reviewed: no API route, command, job or model prompt reads or writes them; only two pure text helpers (`knowledge/tokenize`, `knowledge/vector`) are used elsewhere. So nothing crosses tenants today, and `tests/core/unscoped-stores.test.ts` fails if anything outside those folders starts using a store | A tenant column before any of them is given a caller |
+
+## The governance proxy: installation operators only
+
+`src/governance/server.ts` is a separate process the main application does
+not start. It keeps tokens, approvals, audit events, budgets and rate limits
+for every tenant in one process, in memory, and has no tenant registry. Until
+this change all 30 of its routes answered a caller with no credentials: such
+a caller could issue itself a `system_admin` agent token for any tenant, read
+any tenant's audit events and budgets by naming the tenant in the query, and
+record approval votes under any name and role given in the request body.
+
+It is not made tenant-scoped. It is closed instead
+(`src/governance/api/access.ts`, `tests/governance/proxy-access.test.ts`):
+
+| Routes | Who reaches them |
+|---|---|
+| The 23 management routes (token issue, revoke and listing; policy listing and reload; approvals and votes; audit events and export; budgets; rate limits; statistics) | A bearer token verified as the main application verifies one, with the `admin` role, for a principal named in `AEGIS_HOST_OPERATORS`. A tenant's own administrator is refused. With no operators named, nobody passes |
+| `POST /evaluate` | An agent, by the agent token in its Authorization header; the tenant is the one in that verified token |
+| `POST /tokens/validate`, `POST /tokens/refresh` | Whoever holds the token presented; they act on that token only |
+| `GET /health`, `GET /ready`, `GET /.well-known/jwks.json` | Anyone |
+| `POST /approvals/webhook/slack` | Nobody: it answers 403. It used to record a vote for whoever the body named, and this process cannot verify that Slack sent a callback |
+
+A route added later is closed unless it is put on the open list. A vote is
+recorded under the verified operator; a name or role in the body is refused.
+
+What this does not give: a tenant cannot manage or read its own data in the
+proxy at all, an installation operator sees every tenant's, the state is
+lost when the process stops, and CORS is open to any origin. The compose
+file for it was not run here. The plan of record (PLAN.md, D1) is still to
+merge it into the main application, where the rules on this page apply.
 
 ## Reached only by id, through a scoped record
 

@@ -48,6 +48,12 @@ services:
       - TOKEN_TTL_SECONDS=3600
       - AUDIT_BACKEND=file
       - AUDIT_FILE_PATH=/app/audit/audit.log
+      # Who may manage the proxy: an installation operator's bearer token with the admin role.
+      # The proxy does not start without a secret (or OIDC_ISSUER_URL), and no one is an operator
+      # until AEGIS_HOST_OPERATORS names them. Give both from your environment; never commit them.
+      - OPERATOR_JWT_ALGORITHM=HS256
+      - OPERATOR_JWT_SECRET=${AEGIS_OPERATOR_JWT_SECRET:?set AEGIS_OPERATOR_JWT_SECRET}
+      - AEGIS_HOST_OPERATORS=${AEGIS_HOST_OPERATORS:-}
     volumes:
       - ../../policies:/app/policies:ro
       - audit-logs:/app/audit
