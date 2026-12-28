@@ -48,22 +48,37 @@ beforeEach(() => {
   state.run = async () => ok;
 });
 
+const reserve = () => step('reserve', { compensationAction: { action: 'release', toolAdapter: 'http', parameters: {}, idempotencyKey: 'undo-reserve' } });
+
 describe('the Temporal workflow function (stand-ins for Temporal; not run against a server)', () => {
-  it('TODAY: a step that writes is scheduled with the same five-attempt retry as one that reads', async () => {
+  it('a step that writes is scheduled for one attempt; one that reads keeps the five-attempt retry', async () => {
     const done = await planWorkflow({ plan: plan(step('look', { sideEffect: false }), step('charge')) });
     expect(done.status).toBe('completed');
-    expect(calls()).toEqual(['run:look@5', 'run:charge@5']);
+    expect(calls()).toEqual(['run:charge@1', 'run:look@5']); // until this change: 'run:charge@5'
   });
 
-  it('TODAY: a write reported as an unknown outcome fails the workflow and the earlier step is undone', async () => {
+  it('a write reported as an unknown outcome ends the workflow with nothing undone and nothing more run', async () => {
     state.run = async (action) => (action === 'charge'
       ? { status: 'failed', outputs: {}, durationMs: 1, costIncurred: 0, error: 'outcome_uncertain: lost', errorCode: 'outcome_uncertain' }
       : ok);
-    const done = await planWorkflow({ plan: plan(
-      step('reserve', { compensationAction: { action: 'release', toolAdapter: 'http', parameters: {}, idempotencyKey: 'undo-reserve' } }),
-      step('charge'),
-    ) });
+    const done = await planWorkflow({ plan: plan(reserve(), step('charge'), step('notify')) });
+    expect(calls()).toEqual(['run:reserve@1', 'run:charge@1']); // until this change the engine went on to 'undo:release'
+    expect(done).toMatchObject({ status: 'failed', completedSteps: ['step-reserve'], failedSteps: ['step-charge'] });
+    expect(done.error).toMatch(/^outcome_uncertain: lost \| nothing was undone/);
+  });
+
+  it('a write whose one attempt gives no result is treated the same way', async () => {
+    state.run = async (action) => { if (action === 'charge') throw new Error('activity StartToClose timeout'); return ok; };
+    const done = await planWorkflow({ plan: plan(reserve(), step('charge')) });
+    expect(calls()).toEqual(['run:reserve@1', 'run:charge@1']);
     expect(done.status).toBe('failed');
-    expect(calls()).toEqual(['run:reserve@5', 'run:charge@5', 'undo:release@5']);
+    expect(done.error).toMatch(/^outcome_uncertain: activity StartToClose timeout; the step writes, so it was not run again/);
+  });
+
+  it('a write that failed with a known answer is undone as before', async () => {
+    state.run = async (action) => (action === 'charge' ? { status: 'failed', outputs: {}, durationMs: 1, costIncurred: 0, error: 'http_status_422' } : ok);
+    const done = await planWorkflow({ plan: plan(reserve(), step('charge')) });
+    expect(done.status).toBe('failed');
+    expect(calls()).toEqual(['run:reserve@1', 'run:charge@1', 'undo:release@5']);
   });
 });

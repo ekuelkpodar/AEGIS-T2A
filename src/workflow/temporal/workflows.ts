@@ -35,8 +35,22 @@ const ACTIVITY_RETRY_POLICY = {
   nonRetryableErrorTypes: ['PlanPayloadMissingError', 'ValidationError'],
 };
 
+type StepActivityResult = { status: string; outputs: Record<string, unknown>; durationMs: number; costIncurred: number; error?: string; errorCode?: string };
+
+/**
+ * A step that writes is scheduled once. If the activity fails or times out, the write may already have
+ * been accepted, and running it again could do it twice.
+ */
+const writeActivities = proxyActivities<{
+  executePlanStep(request: ExecuteStepRequest): Promise<StepActivityResult>;
+}>({
+  startToCloseTimeout: DEFAULT_ACTIVITY_TIMEOUT,
+  heartbeatTimeout: '1 minute',
+  retry: { maximumAttempts: 1 },
+});
+
 const activities = proxyActivities<{
-  executePlanStep(request: ExecuteStepRequest): Promise<{ status: string; outputs: Record<string, unknown>; durationMs: number; costIncurred: number; error?: string }>;
+  executePlanStep(request: ExecuteStepRequest): Promise<StepActivityResult>;
   compensateStep(request: ExecuteStepRequest): Promise<{ status: string; outputs: Record<string, unknown>; durationMs: number; costIncurred: number; error?: string }>;
   fetchPlanPayload(payloadId: string): Promise<PlanManifest | null>;
 }>({
@@ -142,7 +156,30 @@ export async function planWorkflow(input: PlanWorkflowInput): Promise<WorkflowSt
     workflowState.currentStepId = step.stepId;
     workflowState.updatedAt = new Date().toISOString();
 
-    const result = await activities.executePlanStep(buildRequest(step, plan, stepOutputs));
+    let result: StepActivityResult;
+    if (step.sideEffect) {
+      try {
+        result = await writeActivities.executePlanStep(buildRequest(step, plan, stepOutputs));
+      } catch (error) {
+        // The one attempt ended without a result: failed, timed out, or its worker was lost.
+        result = {
+          status: 'failed', outputs: {}, durationMs: 0, costIncurred: 0, errorCode: 'outcome_uncertain',
+          error: `outcome_uncertain: ${error instanceof Error ? error.message : 'the activity gave no result'}; the step writes, so it was not run again`,
+        };
+      }
+    } else {
+      result = await activities.executePlanStep(buildRequest(step, plan, stepOutputs));
+    }
+
+    // A write whose outcome is not known: nothing is undone, since the write may have happened, and
+    // nothing more is run. This engine has no step for a person's resolution; the workflow ends here.
+    if (result.errorCode === 'outcome_uncertain') {
+      workflowState.failedSteps.push(step.stepId);
+      workflowState.status = 'failed';
+      workflowState.error = `${result.error ?? 'outcome_uncertain'} | nothing was undone; what happened has to be checked by hand`;
+      workflowState.updatedAt = new Date().toISOString();
+      return workflowState;
+    }
 
     if (result.status === 'completed') {
       workflowState.completedSteps.push(step.stepId);
