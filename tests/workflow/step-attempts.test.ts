@@ -152,6 +152,16 @@ describe('a step that writes', () => {
     await new Promise((resolve) => setTimeout(resolve, 250)); // let the stand-in send end before the database closes
   });
 
+  it('is held the same way when the executor itself reports that the answer was lost', async () => {
+    const r = await run({ sideEffect: true }, async (_c, s) => ({
+      stepId: s.stepId, status: 'failed', outputs: {}, error: 'outcome_uncertain: Execution timed out after 300ms; the request may have been acted on',
+      errorCode: 'outcome_uncertain', durationMs: 1, costIncurred: 0,
+    }));
+    expect(r.calls()).toBe(1);
+    expect(r.state).toMatchObject({ status: 'paused', currentStepId: r.stepId, failedSteps: [] });
+    expect(brief(r.workflowId)).toEqual([[1, 'uncertain', 'outcome_uncertain']]);
+  });
+
   it('is not sent while an earlier send of it in the same workflow has no known end, as after a crash', async () => {
     const engine = new WorkflowEngine();
     await engine.initialize();

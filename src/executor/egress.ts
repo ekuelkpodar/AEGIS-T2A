@@ -34,6 +34,17 @@ export interface EgressPolicy {
   allowedDomains: string[];
 }
 
+/**
+ * The request was handed to the network in full and no complete answer was read: a timeout, a dropped
+ * connection, an answer cut short. Whether the other side acted on it is not known.
+ */
+export class AnswerLostError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AnswerLostError';
+  }
+}
+
 export class EgressBlockedError extends Error {
   constructor(message: string) {
     super(message);
@@ -203,11 +214,13 @@ export function egressFetch(
 
   return new Promise<EgressResponse>((resolve, reject) => {
     let settled = false;
+    let sent = false;
     const fail = (error: Error): void => {
       if (settled) return;
       settled = true;
       req.destroy();
-      reject(error);
+      // Before the request has left, nothing can have happened on the other side. After, it may have.
+      reject(sent && !(error instanceof EgressBlockedError) ? new AnswerLostError(error.message) : error);
     };
     const req = request(
       url,
@@ -245,6 +258,7 @@ export function egressFetch(
         res.on('error', fail);
       }
     );
+    req.on('finish', () => { sent = true; });
     req.on('timeout', () => fail(new Error(`Request timed out after ${timeoutMs} ms`)));
     req.on('error', fail);
     if (init.body !== undefined) req.write(init.body);

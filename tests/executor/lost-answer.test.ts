@@ -11,6 +11,7 @@ import { resetConfig } from '../../src/core/config.js';
 import type { PlanStep } from '../../src/core/types.js';
 import { generateStepId } from '../../src/core/ids.js';
 import { Executor } from '../../src/executor/index.js';
+import { AnswerLostError, EgressBlockedError, egressFetch } from '../../src/executor/egress.js';
 import { closedPort } from '../helpers/fake-opa.js';
 
 const KEYS = ['SANDBOX_ALLOW_LOCALHOST', 'AEGIS_OFFLINE'];
@@ -76,22 +77,43 @@ describe('a write that cannot have been sent', () => {
     const result = await executor.executeStep(step(`http://127.0.0.1:${await closedPort()}/x`), context);
     expect(result.status).toBe('failed');
     expect(result.errorCode).toBeUndefined();
+    expect(result.error).not.toMatch(/outcome_uncertain/);
   });
 });
 
 describe('a write that was sent and never answered', () => {
-  it('TODAY: the step outlasting its timeout is reported as an ordinary failure', async () => {
+  it('the step outlasting its timeout is an unknown outcome, not a known failure', async () => {
     const result = await run('/silent');
     expect(received).toEqual(['POST /silent {"n":1}']);
-    expect(result.status).toBe('failed');
-    expect(result.error).toMatch(/timed out/);
-    expect(result.errorCode).toBeUndefined();
+    expect(result).toMatchObject({ status: 'failed', errorCode: 'outcome_uncertain', outputs: {}, costIncurred: 0 });
+    expect(result.error).toMatch(/^outcome_uncertain: Execution timed out after 300ms; the request may have been acted on$/);
   });
 
-  it('TODAY: a dropped connection after the request was taken is reported as an ordinary failure', async () => {
+  it('a dropped connection after the request was taken is an unknown outcome', async () => {
     const result = await run('/drop', { timeout: 3000 });
     expect(received).toEqual(['POST /drop {"n":1}']);
-    expect(result.status).toBe('failed');
-    expect(result.errorCode).toBeUndefined();
+    expect(result).toMatchObject({ status: 'failed', errorCode: 'outcome_uncertain' });
+    expect(result.error).toMatch(/^outcome_uncertain: /);
+  });
+
+  it('for a step that only reads, both stay ordinary failures, which the engine may try again', async () => {
+    const read = { toolAdapter: 'http', sideEffect: false, parameters: { url: `http://127.0.0.1:${port}/silent` } };
+    expect((await run('/silent', read)).errorCode).toBeUndefined();
+    const dropped = await run('/drop', { ...read, parameters: { url: `http://127.0.0.1:${port}/drop` }, timeout: 3000 });
+    expect(dropped.status).toBe('failed');
+    expect(dropped.errorCode).toBeUndefined();
+  });
+});
+
+describe('the request function itself', () => {
+  it('says the answer was lost only once the request has left', async () => {
+    const policy = { enforceAllowlist: false, allowLocalhost: true, allowedDomains: [] };
+    await expect(egressFetch(`http://127.0.0.1:${port}/drop`, { method: 'POST', body: '{}' }, policy)).rejects.toBeInstanceOf(AnswerLostError);
+    await expect(egressFetch(`http://127.0.0.1:${port}/silent`, { method: 'POST', body: '{}', timeoutMs: 100 }, policy)).rejects.toBeInstanceOf(AnswerLostError);
+    const unsent = await egressFetch(`http://127.0.0.1:${await closedPort()}/x`, { method: 'POST', body: '{}' }, policy).catch((e: unknown) => e);
+    expect(unsent).toBeInstanceOf(Error);
+    expect(unsent).not.toBeInstanceOf(AnswerLostError);
+    // Refused by the egress rules before anything is sent.
+    expect(() => egressFetch('http://127.0.0.1:1/x', { method: 'POST' }, { ...policy, allowLocalhost: false })).toThrow(EgressBlockedError);
   });
 });

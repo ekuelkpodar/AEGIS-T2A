@@ -50,6 +50,7 @@ beforeAll(async () => {
       seen.push({ method: req.method ?? '', url: req.url ?? '', body, contentType: req.headers['content-type'] });
       const path = (req.url ?? '').split('?')[0]!;
       credentials.push({ url: path, authorization: req.headers['authorization'], apiKey: req.headers['x-api-key'] as string | undefined });
+      if (path === '/orders/666/notes') { req.socket.destroy(); return; } // takes the request, then drops the connection
       if (path === '/echo' || path === '/echo-fail') {
         // An endpoint that sends the caller's credential back, in a header and in the body.
         const sent = String(req.headers['authorization'] ?? req.headers['x-api-key'] ?? '');
@@ -221,6 +222,18 @@ describe('in the executor, declared in a file', () => {
     const climb = await executor.executeStep(stepOf('op:inventory.get_item', { itemId: '../orders/1/notes?x#y' }), context);
     expect(climb.status).toBe('completed');
     expect(seen[2]).toMatchObject({ method: 'GET', url: '/items/..%2Forders%2F1%2Fnotes%3Fx%23y' });
+  });
+
+  it('a write whose answer is lost after the request was taken is an unknown outcome, not a known failure', async () => {
+    const executor = await executorWithFile();
+    const lost = await executor.executeStep(stepOf('op:orders.add_note', { orderId: 666, text: 'call back' }, { sideEffect: true }), context);
+    expect(seen.map((r) => `${r.method} ${r.url}`)).toEqual(['POST /orders/666/notes']);
+    expect(lost).toMatchObject({ status: 'failed', errorCode: 'outcome_uncertain' });
+    expect(lost.error).toMatch(/^outcome_uncertain: /);
+    // An answer that arrived and says no is a known failure.
+    const refused = await executor.executeStep(stepOf('op:payments.refund', { amount: 5 }, { sideEffect: true }), context);
+    expect(refused.status).toBe('failed');
+    expect(refused.errorCode).toBeUndefined();
   });
 
   it('refuses parameters the operation does not declare, before anything is sent, without repeating values', async () => {

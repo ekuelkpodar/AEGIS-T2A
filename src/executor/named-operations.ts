@@ -16,7 +16,7 @@ import { join } from 'path';
 import { getConfig } from '../core/config.js';
 import { canonicalJson, sha256 } from '../core/crypto.js';
 import { z } from 'zod';
-import { egressFetch } from './egress.js';
+import { AnswerLostError, egressFetch } from './egress.js';
 import type { StepConnectorManifest } from './manifests.js';
 
 export const NAMED_OPERATION_PREFIX = 'op:';
@@ -313,7 +313,9 @@ export async function runNamedOperation(op: NamedOperation, parameters: Record<s
     response = await egressFetch(request.url, { method: request.method, headers, body: request.body, timeoutMs: op.timeoutMs });
   } catch (error) {
     // Whatever the transport says, the credential is not in what is reported.
-    throw new Error(withoutCredential(error instanceof Error ? error.message : 'the request failed', secret));
+    // And an answer lost after the request left stays told apart from a request that never left.
+    const message = withoutCredential(error instanceof Error ? error.message : 'the request failed', secret);
+    throw error instanceof AnswerLostError ? new AnswerLostError(message) : new Error(message);
   }
   if (response.status < 200 || response.status > 299) {
     throw new Error(`http_status_${response.status}: ${op.id} was answered with HTTP ${response.status}; the step is not complete`);

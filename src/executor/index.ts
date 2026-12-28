@@ -16,7 +16,7 @@ import type { ExecutionContext } from '../workflow/index.js';
 import { parameterProblem } from './manifests.js';
 import { NAMED_OPERATION_PREFIX, checkConnectorSecrets, listNamedOperations, loadNamedOperationsFile, runNamedOperation, setNamedOperations } from './named-operations.js';
 import { enforceSandboxGuardrails } from './sandbox-guard.js';
-import { egressFetch } from './egress.js';
+import { AnswerLostError, egressFetch } from './egress.js';
 import { applyInputDlp } from './input-dlp.js';
 import { getIntegrationCatalog, ZapierMcpClient } from '../integrations/index.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
@@ -93,6 +93,9 @@ const DLP_PATTERNS = [
  * The http and webhook handlers: one outbound request through the egress
  * guard (allowlist, metadata and link-local block, no redirects).
  */
+/** The handler was started and did not finish within the step's timeout. */
+class StepTimedOutError extends Error {}
+
 async function outboundHttp(params: Record<string, unknown>, defaultMethod: string): Promise<Record<string, unknown>> {
   const url = params['url'];
   if (typeof url !== 'string') {
@@ -308,13 +311,16 @@ export class Executor {
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
 
       logger.error({ error, stepId: step.stepId }, 'Step execution failed');
+      // A step that writes, whose handler was started and gave no answer: it timed out, or its request
+      // left and the answer was lost. It is not a known failure, and must not be undone or sent again as one.
+      const outcomeUnknown = step.sideEffect && (error instanceof StepTimedOutError || error instanceof AnswerLostError);
 
       return {
         stepId: step.stepId,
         status: 'failed',
         outputs: {},
-        error: errorMessage,
-        ...(error instanceof StepUnavailableError ? { errorCode: error.code } : {}),
+        error: outcomeUnknown ? `outcome_uncertain: ${errorMessage}; the request may have been acted on` : errorMessage,
+        ...(outcomeUnknown ? { errorCode: 'outcome_uncertain' as const } : error instanceof StepUnavailableError ? { errorCode: error.code } : {}),
         durationMs,
         costIncurred: 0,
         inputs: recordParams,
@@ -483,7 +489,7 @@ export class Executor {
    */
   private timeout(ms: number): Promise<never> {
     return new Promise((_, reject) => {
-      setTimeout(() => reject(new Error(`Execution timed out after ${ms}ms`)), ms);
+      setTimeout(() => reject(new StepTimedOutError(`Execution timed out after ${ms}ms`)), ms);
     });
   }
 }
