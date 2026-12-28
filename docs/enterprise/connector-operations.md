@@ -104,6 +104,34 @@ bytes, and hold no line break or control character.
 Each of those is tested, including a byte search of the database files
 after a whole workflow has run (`tests/executor/named-operations.test.ts`).
 
+### What the policy decides about a credentialed operation
+
+For a named operation the step gate sends `aegis.step` what the declaration
+says it carries (`operation`: `id`, `uses_credential`, `data_classes`,
+`owner`) and the ids the plan's tenant trusts
+(`tenant_policy.trusted_operations`). Both come from the installation's
+declaration and the tenant's stored policy, never from the plan.
+
+- A **write that carries a credential waits for a recorded approval**
+  (rule `step-approval-credentialed-write`), whatever its risk level.
+- Unless the **tenant trusts that operation by name**. Then it is decided
+  like any other write with a fixed destination: on its risk level. Trust
+  waives this one rule only; a high-risk or destructive step still waits.
+- A read with a credential, and a named operation with none, are not held
+  by this rule.
+
+A tenant sets its trusted list the way it sets its other policy: a policy
+author proposes the whole list, a different administrator approves it, and
+both are recorded.
+
+```bash
+aegis policy propose --trusted-operations orders.add_note,inventory.adjust --reason "order desk, reviewed"
+aegis policy approve <changeId>      # an administrator other than the author
+aegis policy propose --trusted-operations none --reason "contract ended"
+```
+
+or `POST /api/v1/tenant/policy/changes` with `{"trustedOperations": [...], "reason": "..."}`.
+
 An operation that is not declared has no handler: `op:anything.else` fails
 with `capability_unavailable`.
 
@@ -116,7 +144,11 @@ with `capability_unavailable`.
   a secret to an origin of their choosing.
 - Removing an echoed credential is an exact match on its value; an endpoint
   that returns it encoded or split is not caught.
-- The policy is not told that an operation uses a credential.
+- Trusting an operation is all or nothing per tenant: not per requester,
+  agent, parameter value or amount. A trusted id is not checked against what
+  is declared, so a misspelt one trusts nothing.
+- `data_classes` and `owner` are sent to the policy, but no shipped rule
+  uses them yet.
 - Declared in a file for the whole installation, not per tenant, and read
   only at start-up. There is no API or review step for changing it.
 - `dataClasses` and `providerIdempotency` are recorded, not enforced.

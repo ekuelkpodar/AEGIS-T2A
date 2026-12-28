@@ -331,7 +331,10 @@ npm run cli -- tenant activate-agent deploy-bot --reason "go live"
 release policy is the same for every tenant. A tenant can tighten it for
 itself, never loosen it, with two settings: a release freeze (no new
 deployment; recovery of a failed release still works) and a highest cost
-ceiling a release may carry. Changing them is a separate duty:
+ceiling a release may carry. Outside releases, the same policy holds one
+more setting: the named operations the tenant trusts to write with a
+credential without a recorded approval (see `connector-operations.md`).
+Changing any of them is a separate duty:
 
 | Duty | Role | What it may do |
 |---|---|---|
