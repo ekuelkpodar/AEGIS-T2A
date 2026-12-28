@@ -171,9 +171,9 @@ export class ZapierMcpClient {
     }
 
     if (!this.endpoint) {
-      logger.warn('Zapier MCP endpoint not configured; returning mock response');
+      logger.warn('Zapier MCP endpoint not configured; nothing was sent');
       health.update('zapier:mcp', 'degraded', 'Endpoint not configured');
-      return { success: false, mock: true, reason: 'zapier_mcp_endpoint_not_configured' };
+      return { success: false, reason: 'zapier_mcp_endpoint_not_configured' };
     }
 
     const controller = new AbortController();

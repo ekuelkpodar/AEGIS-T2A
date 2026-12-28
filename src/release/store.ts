@@ -29,6 +29,12 @@ export interface GovernedPrincipal {
   delegators: string[];
   /** Agents: the user accountable for it. */
   ownerId?: string | null;
+  /** Users: the roles the tenant grants. A role in a token counts only if it is also here. Always set when read. */
+  roles?: string[];
+  /** When the principal was retired. A retired principal is also suspended, for good. */
+  retiredAt?: string | null;
+  /** Agents: a release request through this agent must carry the agent's own credential. */
+  credentialRequired?: boolean;
   synthetic: boolean;
 }
 
@@ -95,13 +101,14 @@ const json = <T>(text: string | null): T | null => (text === null ? null : (JSON
 export function upsertPrincipal(p: GovernedPrincipal, at: string): void {
   execute(
     `INSERT INTO governed_principals
-       (principal_id, tenant_id, kind, status, display_name, scopes, delegators, synthetic, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (principal_id, tenant_id, kind, status, display_name, scopes, delegators, roles, synthetic, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(principal_id) DO UPDATE SET
        status = excluded.status, display_name = excluded.display_name, scopes = excluded.scopes,
-       delegators = excluded.delegators, updated_at = excluded.updated_at
-     WHERE governed_principals.tenant_id = excluded.tenant_id AND governed_principals.kind = excluded.kind`,
-    [p.principalId, p.tenantId, p.kind, p.status, p.displayName, JSON.stringify(p.scopes), JSON.stringify(p.delegators), p.synthetic ? 1 : 0, at, at],
+       delegators = excluded.delegators, roles = excluded.roles, updated_at = excluded.updated_at
+     WHERE governed_principals.tenant_id = excluded.tenant_id AND governed_principals.kind = excluded.kind
+       AND governed_principals.retired_at IS NULL`,
+    [p.principalId, p.tenantId, p.kind, p.status, p.displayName, JSON.stringify(p.scopes), JSON.stringify(p.delegators), JSON.stringify(p.kind === 'user' ? [...new Set(p.roles ?? [])].sort() : []), p.synthetic ? 1 : 0, at, at],
   );
 }
 
@@ -117,14 +124,30 @@ export function getPrincipal(principalId: string): GovernedPrincipal | null {
     scopes: JSON.parse(row['scopes'] as string) as string[],
     delegators: JSON.parse(row['delegators'] as string) as string[],
     ownerId: (row['owner_id'] as string | null | undefined) ?? null,
+    roles: JSON.parse((row['roles'] as string | undefined) ?? '[]') as string[],
+    retiredAt: (row['retired_at'] as string | null | undefined) ?? null,
+    credentialRequired: row['credential_required'] === 1,
     synthetic: row['synthetic'] === 1,
   };
+}
+
+export const REGISTRY_ROLES = ['operator', 'approver', 'assessor', 'policy_author', 'admin'] as const;
+export type RegistryRole = (typeof REGISTRY_ROLES)[number];
+
+/**
+ * Whether a principal holds a role in its tenant's registry. As with token
+ * roles, `admin` stands for every role.
+ */
+export function holdsRole(principal: Pick<GovernedPrincipal, 'kind' | 'roles'> | null, role: RegistryRole): boolean {
+  if (!principal || principal.kind !== 'user') return false;
+  const roles = principal.roles ?? [];
+  return roles.includes(role) || roles.includes('admin');
 }
 
 /** Suspend or reactivate a principal within its own tenant. Returns false when there is no such principal there. */
 export function setPrincipalStatus(tenantId: string, principalId: string, status: 'active' | 'suspended', at: string): boolean {
   return execute(
-    'UPDATE governed_principals SET status = ?, updated_at = ? WHERE principal_id = ? AND tenant_id = ?',
+    'UPDATE governed_principals SET status = ?, updated_at = ? WHERE principal_id = ? AND tenant_id = ? AND retired_at IS NULL',
     [status, at, principalId, tenantId],
   ).changes === 1;
 }
@@ -337,18 +360,18 @@ export function insertOperation(op: NewOperation, events: NewEvent[]): { intentI
   transaction(() => {
     execute(
       `INSERT INTO intents
-         (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at, tenant_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT tenant_id FROM governed_principals WHERE principal_id = ? AND kind = 'user'))`,
       [intentId, intent.userId, intent.nlText, JSON.stringify(intent), intent.riskLevel, intent.sensitivity,
-        JSON.stringify(intent.budget), intent.policyStatus, intent.confidence, op.at, op.at],
+        JSON.stringify(intent.budget), intent.policyStatus, intent.confidence, op.at, op.at, intent.userId],
     );
     execute(
       `INSERT INTO plans
          (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration,
-          risk_level, approval_required, checksum, signature, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          risk_level, approval_required, checksum, signature, created_at, updated_at, tenant_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT tenant_id FROM intents WHERE intent_id = ?))`,
       [planId, intentId, manifest.version, JSON.stringify(steps), 0, manifest.totalEstimatedDuration,
-        'high', 1, manifest.checksum, manifest.signature ?? null, op.at, op.at],
+        'high', 1, manifest.checksum, manifest.signature ?? null, op.at, op.at, intentId],
     );
     execute(
       `INSERT INTO governed_operations

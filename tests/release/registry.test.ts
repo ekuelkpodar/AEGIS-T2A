@@ -134,7 +134,7 @@ describe('a registry change after approval stops the release', () => {
   // tenant-a is the harness's seeded tenant; give it an administrator through its own registry row.
   const ADMIN_A = { sub: 'amy.admin', roles: ['admin'] };
   beforeEach(() => {
-    sql("INSERT INTO governed_principals (principal_id, tenant_id, kind, status, display_name, created_at, updated_at) VALUES ('amy.admin', 'tenant-a', 'user', 'active', 'Amy', ?, ?)", [NOW, NOW]);
+    sql("INSERT INTO governed_principals (principal_id, tenant_id, kind, status, display_name, roles, created_at, updated_at) VALUES ('amy.admin', 'tenant-a', 'user', 'active', 'Amy', '[\"admin\"]', ?, ?)", [NOW, NOW]);
   });
   const provider = () => ({ ...h.running.fixture.stats(), ...h.running.fixture.snapshot('billing-api') });
   async function approved() {

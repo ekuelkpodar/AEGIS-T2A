@@ -11,6 +11,7 @@ import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { createRouter } from './routes.js';
 import { resolveAuthSettings, type AuthSettings } from './auth.js';
+import { TenancyError } from './tenancy.js';
 import { getConfig } from '../core/config.js';
 import { componentLogger, requestLogger } from '../core/logger.js';
 import { generateId } from '../core/ids.js';
@@ -68,6 +69,12 @@ function errorHandler(err: Error, req: Request, res: Response, _next: NextFuncti
       code: err.code,
       requestId,
     });
+    return;
+  }
+
+  if (err instanceof TenancyError) {
+    logger.warn({ requestId, code: err.code }, 'Tenant scope refused');
+    res.status(err.status).json({ error: err.message, code: err.code, requestId });
     return;
   }
 

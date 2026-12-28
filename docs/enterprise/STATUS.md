@@ -1,31 +1,43 @@
 # Enterprise upgrade status
 
-Last updated: 2026-12-22. Branch `claude/vigilant-darwin-d5zzj3`, based on
-`main` at `271d4cf`. The HEAD this file describes is the commit that adds it;
+Last updated: 2026-12-27. Branch `claude/vigilant-darwin-d5zzj3`, based on
+`main` at `1522f54`. The HEAD this file describes is the commit that adds it;
 see `git log` for the hash.
 
 **Milestone:** M0 complete. M1 complete at *local integration tested*
-maturity (merged as PR #23). M2 in progress: first slice (managed tenant
-registry) done; the rest of M2 and M3–M10 not started.
+maturity (merged as PR #23). M2 in progress: the managed tenant registry
+(PR #24), registry facts as policy data, roles held in the registry, retirement, the two-administrator rule, agent credentials, registry records in evidence, the agent record and lifecycle and delegation grants are done; the rest of M2 and
+M3 in progress (slices 1–14, see the table below). M4–M10 not started.
 
 No statement here is a claim of certification or of legal or framework
 compliance.
 
 ## Exactly one next action
 
-**M2, second slice:** move the release policy's identity facts from request
-input to data the policy reads itself. Today `GovernedReleaseService` builds
-the OPA input from registry rows; a bug there could misstate a scope. Publish
-the tenant's principals, agents and targets to OPA as data (pushed on every
-registry change, with a revision), have `aegis.release` look them up by id,
-and add a test that a wrong input field cannot widen what an agent may do.
+**M3 slice 21, credentials for named operations.** An installation can
+now declare named operations with a fixed origin, method, path and typed
+parameters (`docs/enterprise/connector-operations.md`), but they send no
+credential, so an endpoint that needs one cannot be called this way and the
+bare `http:request` adapter (where the plan supplies the headers) is still
+the only route to it. Let a declaration name a secret held in the
+application's vault, attach it as a header at send time inside the handler,
+and keep it out of plans, step parameters, outputs, audit events and logs,
+with a test for each of those. This touches secret handling, so write a
+short ADR first. Also open in M3: declarations per tenant with a review
+step; expiry and obligations on decisions; a contract test for `zapier`; a
+run of the workflow tests against Temporal (its workflow does not yet wait
+on a held step); the paths in `docs/enterprise/execution-paths.md` that are
+not behind the gate. M2 stays "in progress" until the two rows under "Not
+scoped" in `tenant-isolation.md` are gone; do not claim enterprise isolation
+before then.
 
 ## What works now (and how to see it)
 
 | Capability | Maturity | Evidence |
 |---|---|---|
 | Governed release: request → plan + digest → policy → simulation → bound approval → pre-dispatch recheck → durable intent → one write → verification → reconcile / restore → evidence | local integration tested | `npm run demo:governed-release -- --scenario all`; `tests/release/`, `tests/api/release-routes.test.ts`, `tests/e2e/governed-release.test.ts`; saved run in `docs/enterprise/samples/governed-release/` |
-| `aegis.release` policy (12 rules, mapped in the compliance catalog as `partial` / `supports`) | local integration tested | `src/governance/policy/opa/release.rego`, `release_test.rego` |
+| `aegis.step` policy (9 rules and a default deny), asked before every workflow step | Local integration tested (real OPA) | `src/governance/policy/opa/step_test.rego`, `tests/executor/authorized-step.test.ts` |
+| `aegis.release` policy (19 rules; identity facts looked up in the published tenant registry, not taken from the request; [ADR 0001](./adr/0001-registry-facts-as-policy-data.md); mapped in the compliance catalog as `partial` / `supports`) | local integration tested | `src/governance/policy/opa/release.rego`, `release_test.rego` |
 | Release-service fixture and typed HTTP adapter | local integration tested | `src/fixtures/release-service/`, `src/release/adapter.ts`, `tests/contracts/release-service.contract.test.ts` |
 | Evidence export and offline verifier (integrity and signatures; completeness reported as not established) | local integration tested | `src/release/evidence.ts`, `tests/release/evidence.test.ts`, `aegis release verify-evidence` |
 | API, CLI, console for the workflow | local integration tested | `src/api/release-routes.ts`, `src/cli/release.ts`, `frontend/releases.html` (driven in Chromium by hand-run script; no automated browser test in the suite) |
@@ -47,9 +59,9 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | `npm run lint` | 0 errors, 82 warnings (unchanged from baseline) |
 | `npm run build` | exit 0 |
 | `npx vitest run` | see "Test counts" below |
-| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 129/129 pass; coverage 100% |
+| `opa test src/governance/policy/opa/ policies/examples/industry/*.rego` | 177/177 pass; coverage 100% |
 | `npm run catalog:validate` | OK |
-| `npm run catalog:rules` | 62 rules across 6 policies, each mapped exactly once |
+| `npm run catalog:rules` | 79 rules across 7 policies, each mapped exactly once |
 | `python -m unittest discover -s controlplane/tests -t .` | OK (24 tests at baseline) |
 | `npm run demo:governed-release -- --scenario all` | 6/6 scenarios pass, 73 checks; 15.8 s wall clock on this machine |
 
@@ -62,6 +74,42 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After M1 | 62 | 799 | 0 | 2 |
 | After M2 slice 1 | 63 | 812 | 0 | 2 |
 | After console redesign | 63 | 814 | 0 | 2 |
+| After M2 slice 2 | 65 | 835 | 0 | 2 |
+| After M2 slice 3 | 66 | 849 | 0 | 2 |
+| After M2 slice 4 | 67 | 858 | 0 | 2 |
+| After M2 slice 5 | 68 | 878 | 0 | 2 |
+| After M2 slice 6 | 69 | 890 | 0 | 2 |
+| After M2 slice 7 | 70 | 901 | 0 | 2 |
+| After M2 slice 8 | 71 | 916 | 0 | 2 |
+| After M2 slice 9 | 72 | 932 | 0 | 2 |
+| After M2 slice 10 | 72 | 935 | 0 | 2 |
+| After M2 slice 11 | 72 | 937 | 0 | 2 |
+| After M2 slice 12 | 72 | 938 | 0 | 2 |
+| After M2 slice 13 | 73 | 940 | 0 | 2 |
+| After M2 slice 14 | 74 | 948 | 0 | 2 |
+| After M2 slice 15 | 75 | 952 | 0 | 2 |
+| After M2 slice 16 | 75 | 954 | 0 | 2 |
+| After M3 slice 1 | 75 | 955 | 0 | 2 |
+| After M3 slice 2 | 75 | 960 | 0 | 2 |
+| After M3 slice 3 | 76 | 970 | 0 | 2 |
+| After M3 slice 4 | 76 | 976 | 0 | 2 |
+| After M3 slice 5 | 76 | 980 | 0 | 2 |
+| After M3 slice 6 | 76 | 981 | 0 | 2 |
+| After M3 slice 7 | 76 | 982 | 0 | 2 |
+| After M3 slice 8 | 76 | 982 | 0 | 2 |
+| After M3 slice 9 | 76 | 983 | 0 | 2 |
+| After M3 slice 10 | 77 | 990 | 0 | 2 |
+| After M3 slice 11 | 77 | 992 | 0 | 2 |
+| After M3 slice 12 | 77 | 993 | 0 | 2 |
+| After M3 slice 13 | 77 | 993 | 0 | 2 |
+| After M3 slice 14 | 77 | 994 | 0 | 2 |
+| After M3 slice 15 | 77 | 995 | 0 | 2 |
+| After M3 slice 16 | 77 | 995 | 0 | 2 |
+| After M3 slice 17 | 77 | 995 | 0 | 2 |
+| After M3 slice 18 | 77 | 996 | 0 | 2 |
+| After M3 slice 19 | 77 | 996 | 0 | 2 |
+| After audit verification checks signatures (M5, first slice) | 77 | 997 | 0 | 2 |
+| After M3 slice 20 | 78 | 1028 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -77,11 +125,11 @@ change it; the governed release path does not use it.
 
 | Finding | Where | Test | Status |
 |---|---|---|---|
-| A workflow step with no executor is reported `completed` with `outputs: {mock: true}` | `src/workflow/index.ts` (step execution), `src/workflow/temporal/activities.ts` | `tests/workflow/missing-executor.characterization.test.ts` pins it | Open → M3 / PLAN A6 |
-| Executor handlers `shell`, `file`, `database`, `aws`, `github`, `notification` return mock results; `zapier` mocks when unconfigured | `src/executor/index.ts`, classified in `src/executor/capabilities.ts` | `tests/executor/handler-capabilities.test.ts` | Open → M3 |
-| `POST /plans/:planId/execute` starts a workflow with `skipApproval: true` when the plan does not require approval | `src/api/routes.ts` | — | Open for legacy plans → M3. Governed plans are refused there (`409 governed_plan`, tested) |
-| `POST /workflows/:id/approve` refuses self-approval but binds to no plan digest, target or expiry | `src/api/routes.ts` | existing route tests | Open → M3 / PLAN A5, A7 |
-| An approved workflow re-pauses at a step that itself requires approval | `src/workflow/index.ts` | noted in `tests/e2e/offline-flow.test.ts` | Open → M4 |
+| A workflow step with no executor was reported `completed` with `outputs: {mock: true}` and charged its estimated cost; a compensation with no executor was logged as completed | `src/workflow/index.ts` (step execution, compensation), `src/workflow/temporal/activities.ts` | `tests/workflow/missing-executor.characterization.test.ts` | **Closed in M3 slice 1.** The step fails with `executor_unavailable`, nothing is charged, and a compensation that did not run or failed is written on the workflow as `compensation_incomplete` |
+| Executor handlers `shell`, `file`, `database`, `aws`, `github`, `notification` returned canned successes; `zapier` returned a `completed` step when unconfigured or when its answer said it failed; an adapter with no handler was replaced by a configured fallback after the plan had been authorized | `src/executor/index.ts`, classified in `src/executor/capabilities.ts` | `tests/executor/handler-capabilities.test.ts` | **Closed in M3 slice 2.** `simulation_only`, `capability_unavailable`, a failed step, and no substitution |
+| `POST /plans/:planId/execute` started a workflow with `skipApproval: true` when the plan did not require approval, so a step that itself needed approval ran without one | `src/api/routes.ts`, `src/workflow/index.ts` | `tests/executor/authorized-step.test.ts` | **Closed in M3 slice 4** for the native engine: the route no longer passes it, the engine no longer honours it for a step that needs approval, and the step gate refuses with `approval_required`. The Temporal workflow code still reads the option; the gate in its worker refuses the step all the same (not run against Temporal) |
+| `POST /workflows/:id/approve` refused self-approval but bound to no plan, and the approval was only a status change | `src/api/routes.ts`, `src/workflow/approval-records.ts` | `tests/executor/authorized-step.test.ts`, `tests/api/routes-auth.test.ts` | **Closed in M3 slice 4.** Each approval is recorded and signed with the workflow, the plan's checksum, the approver and a 24-hour expiry, and is checked before every step that needs one (PLAN A5, A7) |
+| An approved workflow re-paused at a step that itself required approval, so it could never finish | `src/workflow/index.ts` | `tests/executor/authorized-step.test.ts` | **Closed in M3 slice 4** for the native engine: a recorded approval for the workflow and plan covers its steps |
 | `workflow approve` in the CLI approves as `cli-user` with no authentication | `src/cli/index.ts` | — | Open → M3. The new `aegis release` commands go through the API |
 | `AuditLedger.verifyChain` checks only `previous_event_hash` linkage, ignores its range arguments, rechecks no content or signature | `src/audit/index.ts` | — | Open → M5 / PLAN E2, E7 |
 | Compensation in the local engine is unverified and continues on failure | `src/workflow/index.ts` | — | Open → M4 |
@@ -95,10 +143,10 @@ change it; the governed release path does not use it.
 |---|---|---|
 | M0 reproducible foundation | F-series follow-ups | Done |
 | M1 governed release | A5 (approval carries a verified approver, bound to the plan), A7 (approvals API and minimal UI) for this workflow only; E1/E2 in miniature (append-only, hash-linked, signed records with an offline verifier, per operation) | Done for one workflow, local integration |
-| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events. Not done: registry data in OPA, roles from the registry, 2-person rule for suspension, agent credentials, retiring principals |
-| M3 single execution boundary | A1, A2, A6 | Not started |
+| M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role), retiring principals, a second administrator for removing the admin role or retiring a user, agent credentials (optional per agent), registry records in the evidence package, the agent record and lifecycle (registered, approved, active; review dates; inventory-only; autonomy ceiling; budget). scoped delegation grants (expiry, two levels, revocation that carries down, effective scope by intersection). sign-in through one OpenID Connect provider with a local test issuer (local integration tested; not tried against a real provider). tenant scoping of records of processing, intents, plans, simulations, workflows and audit events. a separate installation-operator duty for installation settings, and registry role checks on the older routes. the separate duties the brief names (operator, approver, policy author, auditor as `assessor`, tenant administrator, plus installation operator), with a tenant policy that only a policy author proposes and someone else approves. the tenant written on intents, plans, workflows and audit events, and per-tenant release counters. Not done, from the brief's M2: the separate governance proxy (not authenticated or tenant-scoped; see `tenant-isolation.md`), a run against Temporal (see `tenant-isolation.md`; isolation is not claimed), enforcement of approved models and data classes, sign-in tried against a real OpenID Connect provider, agent credentials tied to workload identity |
+| M3 single execution boundary | A1, A2, A6 | In progress. Slices 1–2 done: no made-up success when there is no step executor (native engine and Temporal activity), incomplete compensation recorded on the workflow, stand-in handlers refused (`simulation_only`), missing handlers typed (`capability_unavailable`), no adapter substitution after authorization; slice 3: one gate before every workflow step (stored plan and checksum, intent not denied, tenant active), used by the API, CLI, channels and the Temporal worker, with a test that fails on a call site that skips it; slice 4: workflow approvals recorded, signed, bound to the plan's checksum and a 24-hour expiry, and required at the gate; slice 5: a policy decision per step (`aegis.step`), fail closed. slice 6: the decision and any refusal code written on the step's signed audit event. slice 7: the planner's prompt names the adapters that act and a plan warns about each step that cannot. slice 8: every policy names its revision in each decision, and the step's audit event records it. slice 9: an `http` or `webhook` answer outside 2xx fails the step. slice 10: manifests for `http` and `webhook` (operations, parameter schema, effect), parameters validated just before use, and the operation's own effect put to the policy. slice 11: `REQUIRE_APPROVAL` is accepted from a policy as a spelling of `AWAIT_APPROVAL`. slice 12: a write through a generic adapter needs a recorded approval. slice 13: the step policy's rules are listed by `GET /policy/rules`, and the end-to-end test (real application, real OPA) checks the decision recorded on a step's audit event. slice 14: a workflow held for approval at a step waits there and resumes once approved, without undoing or repeating earlier steps. slice 15: undoing a step is put to the policy too (not held for approval; a deny or no answer stops it). slice 16: a step held for approval is recorded in the audit log as `approval_requested`, not `step_failed`. slice 17: `zapier` is listed in the manifests at *planned* maturity as one write that can reach anywhere, so a Zapier step waits for a recorded approval. slice 18: the CLI says that it records no approval, the entry points that do are listed in `execution-paths.md`, and a test fails if another file starts writing approval records. slice 19: the approve route answers with the approval as recorded (plan checksum, expiry) and its audit event's hash covers them. slice 20: named operations an installation declares (`op:<id>`: fixed origin, method and path, typed parameters, an optional declared success value that catches a 2xx carrying an application error), offered to the planner by name and decided by policy as writes with a fixed destination. Not done, from the brief's M3: credentials for named operations, and declarations per tenant with a review step; a contract test for `zapier`; expiry and obligations on decisions; a run against Temporal; the paths listed as not behind the gate in `execution-paths.md` |
 | M4 durable workflows and connectors | A5, E4 | Not started |
-| M5 evidence and compliance | E1–E9 | Not started; M1's per-operation timeline should be folded into the E1 store, not kept as a second ledger |
+| M5 evidence and compliance | E1–E9 | One slice only: audit verification now checks each event's signature as well as the chain links. Otherwise not started; M1's per-operation timeline should be folded into the E1 store, not kept as a second ledger |
 | M6–M10 | WS3, WS4, WS5, benchmarks | Not started |
 
 ## Migration status
@@ -116,6 +164,38 @@ change it; the governed release path does not use it.
 - Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
+- M2 agent records: routes `GET /tenant/agents/:id`, `POST /tenant/agents/:id/approve|activate`; optional record fields on `PUT /tenant/agents`, which now also returns `record`; reason codes `agent_not_active`, `agent_not_governed`, `agent_review_overdue`, `autonomy_exceeded`, `over_agent_budget`; CLI `tenant agent|approve-agent|activate-agent`; migration 14. Behaviour change: an agent registered through the API cannot act until approved and activated.
+- M2 delegation: routes `POST|GET /delegations`, `POST /delegations/:grantId/revoke`; CLI `delegation grant|list|revoke`; `delegationGrantId` in the `release_requested` record; `grants` per agent in the published registry; migration 15.
+- M2 OIDC: settings `OIDC_ISSUER_URL`, `OIDC_JWKS_FILE`, `OIDC_ROLES_CLAIM`, `OIDC_SUBJECT_CLAIM`; CLI `token local-issuer`; `AuthSettings.algorithm` may now be `OIDC`. No new dependency.
+- M2 tenant scoping: `tenantId` on `POST /compliance/ropa` is now optional for a registered caller and refused if it names another tenant; `AuditQuery.tenantId`. Behaviour change once the registry holds anyone: callers it does not know get 403 on `/intents*`, `/plans*`, `/simulations/*`, `/workflows*`, `/audit/events`, `/compliance/ropa*`, and another tenant's records answer 404. A single-tenant installation with no registry is unchanged.
+- M2 operator duty: setting `AEGIS_HOST_OPERATORS`; error codes `installation_operator_required`, `role_missing`, `unknown_principal` on the older routes. Behaviour change once the registry holds anyone: a tenant administrator no longer reaches `/settings*`, `/feature-flags`, `/cloud/*`, `/channels/*`, `/build*`, `/metrics`, `/health/identity`.
+- M2 tenant column: migration 16 (`tenant_id` on `intents` and `audit_events`); optional `tenantId` on audit events (signed when present) and on `AuditEventInput`; `verifyChain` takes a tenant; for a registered caller `GET /audit/verify` reports the caller's own event count.
+- M2 tenant policy: role `policy_author` (token and registry); routes `GET /tenant/policy`, `GET|POST /tenant/policy/changes`, `POST /tenant/policy/changes/:id/approve|reject`; CLI `policy show|propose|approve|reject`; `policy` in the published registry; rules `release-deny-tenant-freeze`, `release-deny-over-tenant-cost-limit` (policy revision 2026-12-27.3); migration 17.
+- M2 below the API: migration 18 (`tenant_id` on `plans` and `workflows`); metric family `aegis_release_events_by_tenant_total{tenant,event}`; `MetricsRegistry.incLabelled`.
+- M3 slice 1: `StepExecutionResult.errorCode` (`executor_unavailable`), exported `EXECUTOR_UNAVAILABLE`; workflow `error` may now carry `compensation_incomplete: …`. Behaviour change: a workflow run with no step executor now fails instead of completing.
+- M3 slice 2: `StepUnavailableError`; error codes `simulation_only`, `capability_unavailable`; counter `aegis_tool_simulation_only_refused_total`. Behaviour changes: a step on a stand-in adapter fails instead of completing; no fallback adapter is substituted at execution (`fallbackApplied` is always false); a Zapier answer with `success: false` fails the step.
+- M3 slice 3: `src/executor/authorized-step.ts` (`authorizedStepExecutor`, `stepRefusal`); step error codes `plan_mismatch`, `policy_denied`, `tenant_not_active`; counter `aegis_step_authorization_refused_total`. Behaviour changes: a workflow step that differs from the stored plan, belongs to a denied intent or to a suspended tenant fails instead of running.
+- M3 slice 4: `src/workflow/approval-records.ts` (`recordWorkflowApproval`, `usableWorkflowApproval`, 24-hour `WORKFLOW_APPROVAL_TTL_MS`); migration 19 (`plan_checksum` on `approvals`); step error code `approval_required`. Behaviour changes: `POST /plans/:planId/execute` no longer skips step approvals; an approval older than 24 hours, or given before the plan changed, no longer counts; an approved workflow now runs its approval-required steps instead of pausing again.
+- M3 slice 5: Rego package `aegis.step` (`src/governance/policy/opa/step.rego`), 8 catalog mappings; `STEP_POLICY_PATH`; `StepExecutionResult.policyDecision`; step error code `policy_unavailable`; counter `aegis_step_policy_decisions_total`. Behaviour changes: running a workflow step now needs the policy decision point to answer (it already did for creating an intent); a high-risk step, or a medium-risk step that changes something, does not run without a recorded approval even if its plan was stored as needing none.
+- M3 slice 6: migration 20 (`policy_decision` on `audit_events`); `AuditEvent.policyDecision` (signed when present; events without one are signed as before); step audit events now carry `errorCode`.
+- M3 slice 7: `adapterWarning` (planner); plan `warnings` now name steps on stand-in or unknown adapters; the planning prompt lists only `http`, `webhook` and `zapier` as available.
+- M3 slice 8: `policy_revision` in `aegis.step` and `aegis.gateway` decisions (`2026-12-27.1`); `PdpDecision.policyRevision`; the step audit event's decision reads `policy@revision/rule/outcome`.
+- M3 slice 9: behaviour change: an `http` or `webhook` step answered outside 2xx now fails with `http_status_<n>` instead of completing with the status in its outputs.
+- M3 slice 10: `src/executor/manifests.ts` (`HTTP_MANIFEST`, `WEBHOOK_MANIFEST`, `manifestFor`, `operationFor`, `parameterProblem`); step error code `invalid_parameters`. Behaviour changes: an `http` / `webhook` step with a parameter the handler would have ignored (anything but `url`, `method`, `headers`, `body`), a non-http URL, an unknown method, or a body on a read now fails before anything is sent; a step labelled a read that calls a writing method is decided by policy as a write.
+- M3 slices 11–12: decision point accepts `REQUIRE_APPROVAL`; rule `step-approval-generic-write` (`aegis.step` revision `2026-12-27.2`, mapped in the catalog); `isGenericWrite`; `generic` on step manifests. Behaviour change: a low-risk `http` POST/PUT/PATCH/DELETE or any `webhook` step now waits for a recorded approval.
+- M3 slice 13: `GET /policy/rules` adds `policies` (the gateway's and the step policy's rules, each with what it decides); its earlier fields are unchanged. `STEP_CATALOG_PATH`.
+- M3 slice 14: behaviour change: a workflow whose step is refused with `approval_required` now waits at that step (`awaiting_approval`) instead of failing and undoing its earlier steps; `POST /workflows/:id/approve` resumes it.
+- M3 slice 15: rule `step-allow-compensation` (`aegis.step` revision `2026-12-27.3`, mapped in the catalog). Behaviour change: undoing a step now needs the policy to answer; with OPA unreachable the undo does not run and the workflow records `compensation_incomplete`.
+- M3 slice 16: behaviour change: the audit event for a step held for approval has type `approval_requested` (it was `step_failed`); its code stays `approval_required`.
+- M3 slice 17: `ZAPIER_MANIFEST`. Behaviour changes: a `zapier` step is decided by policy as a write through a generic adapter and waits for a recorded approval; one with no action name fails with `invalid_parameters`.
+- M3 slice 18: `aegis workflow approve` prints that no approval was recorded (its effect on the workflow is unchanged). Known gap, recorded in `execution-paths.md`: approvals given through the CLI or a chat channel do not let an approval-required step run; only the API route does.
+- M3 slice 19: `POST /workflows/:id/approve` adds `approval` (`approvalId`, `approverId`, `planChecksum`, `expiresAt`) to its answer when it records one; `workflow` is unchanged.
+- M5 first slice: behaviour change: `GET /audit/verify` (and `verifyChain`) now also verifies each event's signature over its stored fields and reports an event edited in place; a tenant is told of its own by id and of others by count. No new fields.
+- M3 slice 20: `AEGIS_CONNECTOR_OPERATIONS_FILE`; adapter names `op:<id>`; `src/executor/named-operations.ts` (`parseNamedOperations`, `loadNamedOperationsFile`, `setNamedOperations`, `listNamedOperations`, `namedManifest`, `buildNamedRequest`, `runNamedOperation`); `namedOperationsPrompt` in the planner. With the variable unset nothing changes. With it set and the file not valid, the executor does not start.
+- M2 evidence: optional `registry` section in the evidence package (`aegis.release-evidence/v1`, additive; older packages still verify); `registryRecords` in the verification result.
+- M2 agent credentials: routes `POST|GET /tenant/agents/:id/credentials`, `POST /tenant/agents/:id/credentials/:credentialId/revoke`; optional `credentialRequired` on `PUT /tenant/agents`; optional `agentCredential` on `POST /operations/releases`; error code `agent_credential_invalid`, reason code `agent_credential_revoked`; CLI `tenant issue-agent-credential|revoke-agent-credential` and `AEGIS_AGENT_CREDENTIAL`; migration 13.
+- M2 retirement and proposals: routes `POST /tenant/principals/:id/retire`, `GET /tenant/proposals`, `POST /tenant/proposals/:id/confirm|reject`; `PUT /tenant/principals/:id/roles` and retire answer `202` with a proposal when a second administrator is needed, and the roles route now returns `{principal, proposal}`; `retiredAt` on principals; CLI `tenant retire|proposals|confirm|reject`; migration 12.
+- M2 roles: route `PUT /tenant/principals/:id/roles`; optional `roles` on `POST /tenant/users`; `roles` on returned principals; CLI `tenant set-roles` and `tenant host-set-roles`; reason code `role_missing`; migration 11 (`governed_principals.roles`). Behaviour change: a token role now also needs the registry role.
 - M2: routes `GET /tenant/principals`, `POST /tenant/users`, `PUT /tenant/agents`, `POST /tenant/principals/:id/suspend`, `POST /tenant/principals/:id/reactivate`, `GET|PUT /tenant/targets`, `GET /tenant/registry-events` (admin role; same capability switch). CLI `aegis tenant bootstrap|suspend-tenant|reactivate-tenant|principals|suspend|reactivate`.
 
 ## Limitations

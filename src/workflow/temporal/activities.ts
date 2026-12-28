@@ -38,10 +38,12 @@ export async function executePlanStep(
   if (!stepExecutor) {
     return {
       stepId: request.step.stepId,
-      status: 'completed',
-      outputs: { mock: true },
+      status: 'failed',
+      outputs: {},
+      error: 'executor_unavailable: no step executor is registered in this worker; nothing was run',
+      errorCode: 'executor_unavailable',
       durationMs: 0,
-      costIncurred: request.step.estimatedCost,
+      costIncurred: 0,
     };
   }
 

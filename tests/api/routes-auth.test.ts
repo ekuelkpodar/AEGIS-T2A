@@ -304,6 +304,25 @@ describe('approval separation of duties', () => {
       [workflowId]
     );
     expect(rows).toContainEqual({ actor_id: 'bob', action: 'approve_workflow' });
+    // The approval is on record: who, for which plan, until when (Enterprise M3).
+    const approvals = queryAll<{ approver_id: string; decision: string; plan_checksum: string; created_at: string; expires_at: string; signature: string }>(
+      'SELECT approver_id, decision, plan_checksum, created_at, expires_at, signature FROM approvals WHERE workflow_id = ?', [workflowId]);
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0]).toMatchObject({ approver_id: 'bob', decision: 'approved', plan_checksum: 'test-checksum' });
+    expect(Date.parse(approvals[0]!.expires_at) - Date.parse(approvals[0]!.created_at)).toBe(24 * 60 * 60 * 1000);
+    // The answer says what was recorded: which plan the approval covers and when it stops counting.
+    const body = res.json as { approval?: { approvalId: string; approverId: string; planChecksum: string; expiresAt: string } };
+    expect(body.approval).toEqual({ approvalId: expect.stringMatching(/^apr_/), approverId: 'bob', planChecksum: 'test-checksum', expiresAt: approvals[0]!.expires_at });
+    expect(approvals[0]!.signature).toMatch(/^v\d+:/);
+  });
+
+  it('records nothing when an approval is refused or the request is rejected', async () => {
+    const own = await seedWorkflow('alice');
+    await call('POST', `/workflows/${own}/approve`, { bearer: token('alice', ['approver']), body: { decision: 'approved' } });
+    const rejected = await seedWorkflow('alice');
+    const no = await call('POST', `/workflows/${rejected}/approve`, { bearer: token('bob', ['approver']), body: { decision: 'rejected', rationale: 'no' } });
+    expect('approval' in no.json).toBe(false);
+    expect(queryAll('SELECT approval_id FROM approvals WHERE workflow_id IN (?, ?)', [own, rejected])).toEqual([]);
   });
 
   it('lets requesters reject their own request', async () => {
@@ -341,5 +360,34 @@ describe('POST /intents when the model fails (F16)', () => {
     } finally {
       setActiveProvider(original);
     }
+  });
+});
+
+describe('records of processing in a single-tenant installation (no registry)', () => {
+  it('works as before: the request names the tenant, and lists can be filtered by it', async () => {
+    const admin = token('ada', ['admin']);
+    const body = (tenantId?: string) => ({
+      ...(tenantId ? { tenantId } : {}), systemName: 'Billing', purpose: 'Invoicing', dataCategories: ['contact'], dataSubjects: ['customers'], recipients: ['finance'],
+    });
+    expect((await call('POST', '/compliance/ropa', { bearer: admin, body: body() })).status).toBe(400);
+    const one = await call('POST', '/compliance/ropa', { bearer: admin, body: body('acme') });
+    const two = await call('POST', '/compliance/ropa', { bearer: admin, body: body('globex') });
+    expect([one.status, one.json.record.tenantId, two.json.record.tenantId]).toEqual([201, 'acme', 'globex']);
+    const assessor = token('ivy', ['assessor']);
+    const all = await call('GET', '/compliance/ropa', { bearer: assessor });
+    expect(all.json.records.map((r: { tenantId: string }) => r.tenantId).sort()).toEqual(['acme', 'globex']);
+    const filtered = await call('GET', '/compliance/ropa?tenantId=acme', { bearer: assessor });
+    expect(filtered.json.records.map((r: { ropaId: string }) => r.ropaId)).toEqual([one.json.record.ropaId]);
+    expect((await call('GET', `/compliance/ropa/${two.json.record.ropaId}`, { bearer: assessor })).status).toBe(200);
+  });
+
+  it('audit events carry no tenant, so they are signed and checked as before', async () => {
+    const assessor = token('ivy', ['assessor']);
+    const events = (await call('GET', '/audit/events?limit=5', { bearer: assessor })).json.events as Record<string, unknown>[];
+    expect(events.length).toBeGreaterThan(0);
+    expect(events.every((e) => !('tenantId' in e) || e['tenantId'] === undefined)).toBe(true);
+    const verify = (await call('GET', '/audit/verify', { bearer: assessor })).json;
+    expect(Object.keys(verify).sort()).toEqual(['errors', 'eventsChecked', 'valid']);
+    expect(verify.eventsChecked).toBeGreaterThan(0);
   });
 });

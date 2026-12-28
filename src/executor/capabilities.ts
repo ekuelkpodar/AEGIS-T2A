@@ -3,7 +3,8 @@
  *
  * A handler is `live` when it can change or read something outside this
  * process, and `simulated` when it only returns a canned result. A simulated
- * result is never a verified outcome. A live handler must name the contract
+ * result is never a verified outcome: the executor refuses a step that names
+ * a simulated handler with `simulation_only` (Enterprise M3). A live handler must name the contract
  * tests that exercise it; `tests/executor/handler-capabilities.test.ts`
  * fails when a registered handler is missing here or a live handler has no
  * contract test.
@@ -51,7 +52,7 @@ export const HANDLER_CAPABILITIES: readonly HandlerCapability[] = [
     maturity: 'planned',
     contractTests: [],
     missingContractReason:
-      'Predates the contract-test check. Calls the configured Zapier MCP endpoint and returns a mock response when none is configured.',
+      'Predates the contract-test check. Calls the configured Zapier MCP endpoint; with none configured the step fails with capability_unavailable.',
     note: 'Zapier MCP client. Not verified against any endpoint.',
   },
   { adapter: 'shell', mode: 'simulated', maturity: 'simulated', contractTests: [], note: 'Returns a canned result. Runs no command.' },

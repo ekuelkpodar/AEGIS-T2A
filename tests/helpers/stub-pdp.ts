@@ -9,10 +9,21 @@ export type StubDecision = Pick<PdpDecision, 'outcome'> & Partial<PdpDecision>;
 
 export function stubPdp(decide: (path: string, input: any) => StubDecision): PolicyDecisionPoint & {
   calls: { path: string; input: any }[];
+  /** Data documents written with writeData, in order. */
+  writes: { segments: string[]; value: any }[];
+  /** Set to make the next writeData calls fail, as an unreachable OPA would. */
+  failWrites: boolean;
 } {
   const calls: { path: string; input: any }[] = [];
+  const writes: { segments: string[]; value: any }[] = [];
   return {
     calls,
+    writes,
+    failWrites: false,
+    async writeData(segments, value) {
+      if (this.failWrites) throw new Error('OPA unavailable: stub');
+      writes.push({ segments: [...segments], value: JSON.parse(JSON.stringify(value)) });
+    },
     async decide(path, input) {
       calls.push({ path, input });
       const d = decide(path, input);

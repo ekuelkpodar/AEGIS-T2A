@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { AuditLedger } from '../../src/audit/index.js';
 import { resetConfig } from '../../src/core/config.js';
-import { closeDatabase, runMigrations } from '../../src/core/database.js';
+import { execute, closeDatabase, runMigrations } from '../../src/core/database.js';
 import { ActorType, EventType } from '../../src/core/types.js';
 
 const dbPath = join(tmpdir(), `aegis-ledger-record-${randomUUID()}.db`);
@@ -60,5 +60,37 @@ describe('AuditLedger.record', () => {
 
     const chain = await ledger.verifyChain();
     expect(chain).toEqual({ valid: true, errors: [], eventsChecked: 2 });
+  });
+
+  it('verification catches a field edited in place, which the chain of signatures alone does not', async () => {
+    const ledger = new AuditLedger();
+    await ledger.initialize();
+    const event = await ledger.record({
+      eventType: EventType.APPROVAL_DENIED, workflowId: 'wfl-2', actorId: 'carol', actorType: ActorType.USER,
+      action: 'reject_workflow', inputs: { decision: 'rejected' }, success: true,
+    });
+    expect((await ledger.verifyChain()).valid).toBe(true);
+
+    // Each of these leaves the signature and the chain links untouched.
+    const edits: Array<[string, unknown, unknown]> = [
+      ['actor_id', 'mallory', 'carol'], ['action', 'approve_workflow', 'reject_workflow'], ['success', 0, 1],
+      ['event_type', 'approval_granted', 'approval_denied'], ['policy_decision', 'aegis.step/step-allow-read/ALLOW', null], ['tenant_id', 'other', null],
+    ];
+    for (const [column, forged, original] of edits) {
+      execute(`UPDATE audit_events SET ${column} = ? WHERE event_id = ?`, [forged, event.eventId]);
+      const broken = await ledger.verifyChain();
+      expect(broken.valid, column).toBe(false);
+      expect(broken.errors, column).toEqual([`Signature does not verify at event ${event.eventId}: its stored fields were changed after it was written`]);
+      execute(`UPDATE audit_events SET ${column} = ? WHERE event_id = ?`, [original, event.eventId]);
+      expect((await ledger.verifyChain()).valid, `${column} restored`).toBe(true);
+    }
+
+    // A tenant is told about its own altered events by id, and about others only by count.
+    execute("UPDATE audit_events SET tenant_id = 'acme' WHERE event_id = ?", [event.eventId]);
+    const own = await ledger.verifyChain(undefined, undefined, 'acme');
+    expect(own.errors).toEqual([`Signature does not verify at event ${event.eventId}: its stored fields were changed after it was written`]);
+    const other = await ledger.verifyChain(undefined, undefined, 'globex');
+    expect(other).toMatchObject({ valid: false, errors: ['1 event(s) outside your tenant no longer verify'], tenantEvents: 0 });
+    execute('UPDATE audit_events SET tenant_id = NULL WHERE event_id = ?', [event.eventId]);
   });
 });

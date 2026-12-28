@@ -59,6 +59,11 @@ const ConfigSchema = z.object({
   jwtPublicKeyFile: z.string().optional(),
   jwtIssuer: z.string().min(1).optional(),
   jwtAudience: z.string().min(1).optional(),
+  // Sign-in through an OpenID Connect provider (Enterprise M2). Setting the issuer switches it on.
+  oidcIssuerUrl: z.string().min(1).optional(),
+  oidcJwksFile: z.string().min(1).optional(),
+  oidcRolesClaim: z.string().regex(/^[A-Za-z0-9_:/-]+(\.[A-Za-z0-9_:/-]+)*$/).default('roles'),
+  oidcSubjectClaim: z.string().regex(/^[A-Za-z0-9_:/-]+$/).default('sub'),
   // Comma-separated allowed browser origins; empty means same-origin only
   corsOrigins: z
     .string()
@@ -156,6 +161,8 @@ const ConfigSchema = z.object({
   sandboxEnforceEgressAllowlist: envBool(true),
   sandboxAllowLocalhost: envBool(false),
   sandboxAllowedDomains: z.array(z.string()).default([]),
+  // A JSON file declaring named operations with fixed destinations (docs/enterprise/connector-operations.md).
+  connectorOperationsFile: z.string().optional(),
   sandboxBlockedPaths: z.array(z.string()).default([]),
   sandboxReadOnlyPaths: z.array(z.string()).default([]),
   sandboxMaxPayloadBytes: z.coerce.number().int().positive().default(64 * 1024),
@@ -174,6 +181,9 @@ const ConfigSchema = z.object({
   // when set without offline mode.
   offline: envBool(false),
   allowedHosts: z.array(z.string()).default([]),
+  // Principals who run this installation (Enterprise M2). Once the tenant registry is in use, only they
+  // reach installation-wide settings; a tenant's administrator does not.
+  hostOperators: z.array(z.string()).default([]),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -194,6 +204,10 @@ function loadConfig(): Config {
     jwtPublicKeyFile: process.env['JWT_PUBLIC_KEY_FILE'],
     jwtIssuer: process.env['JWT_ISSUER'],
     jwtAudience: process.env['JWT_AUDIENCE'],
+    oidcIssuerUrl: process.env['OIDC_ISSUER_URL'],
+    oidcJwksFile: process.env['OIDC_JWKS_FILE'],
+    oidcRolesClaim: process.env['OIDC_ROLES_CLAIM'],
+    oidcSubjectClaim: process.env['OIDC_SUBJECT_CLAIM'],
     corsOrigins: process.env['CORS_ORIGINS'],
     llmProvider: process.env['LLM_PROVIDER'],
     anthropicApiKey: process.env['ANTHROPIC_API_KEY'],
@@ -258,6 +272,7 @@ function loadConfig(): Config {
     sandboxEnforceEgressAllowlist: process.env['SANDBOX_ENFORCE_EGRESS_ALLOWLIST'],
     sandboxAllowLocalhost: process.env['SANDBOX_ALLOW_LOCALHOST'],
     sandboxAllowedDomains: parseCsv(process.env['SANDBOX_ALLOWED_DOMAINS']),
+    connectorOperationsFile: process.env['AEGIS_CONNECTOR_OPERATIONS_FILE'] || undefined,
     sandboxBlockedPaths: parseCsv(process.env['SANDBOX_BLOCKED_PATHS']),
     sandboxReadOnlyPaths: parseCsv(process.env['SANDBOX_READONLY_PATHS']),
     sandboxMaxPayloadBytes: process.env['SANDBOX_MAX_PAYLOAD_BYTES'],
@@ -266,6 +281,7 @@ function loadConfig(): Config {
     intentHeuristicFallback: process.env['INTENT_HEURISTIC_FALLBACK'],
     offline: process.env['AEGIS_OFFLINE'],
     allowedHosts: parseCsv(process.env['AEGIS_ALLOWED_HOSTS']),
+    hostOperators: parseCsv(process.env['AEGIS_HOST_OPERATORS']),
   };
 
   const result = ConfigSchema.safeParse(rawConfig);

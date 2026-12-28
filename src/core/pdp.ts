@@ -41,6 +41,8 @@ export interface PdpDecision {
   reason: string;
   /** Policy package that decided; null when the PDP failed. */
   policyId: string | null;
+  /** The revision of that policy, when it names one. */
+  policyRevision?: string;
   ruleId: string;
   ruleIds: string[];
   /** Present when OPA could not give a valid decision. */
@@ -63,6 +65,12 @@ export interface PolicyDecisionPoint {
    * Throws PdpError when OPA fails or the document is undefined.
    */
   readData(path: string): Promise<unknown>;
+  /**
+   * Replace the base document at `segments` (e.g. ['aegis_registry', 'tenants', 'acme'])
+   * with `value`. This is facts for policies to look up, never policy.
+   * Throws PdpError when OPA does not confirm the write.
+   */
+  writeData(segments: readonly string[], value: unknown): Promise<void>;
 }
 
 export class PdpError extends Error {
@@ -74,7 +82,8 @@ export class PdpError extends Error {
 
 const DecisionResultSchema = z
   .object({
-    decision: z.enum(['ALLOW', 'AWAIT_APPROVAL', 'DENY']),
+    // REQUIRE_APPROVAL is accepted as another spelling of AWAIT_APPROVAL and reported as AWAIT_APPROVAL.
+    decision: z.enum(['ALLOW', 'AWAIT_APPROVAL', 'REQUIRE_APPROVAL', 'DENY']),
     reason: z.string(),
     policy_id: z.string().min(1),
     rule_id: z.string().min(1),
@@ -83,6 +92,7 @@ const DecisionResultSchema = z
   .passthrough();
 
 const POLICY_PATH = /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)+$/;
+const DATA_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export interface OpaPdpOptions {
   /** OPA base URL, e.g. http://localhost:8181 */
@@ -159,9 +169,12 @@ export class OpaPdp implements PolicyDecisionPoint {
 
     const result = parsed.data;
     return {
-      outcome: result.decision,
+      outcome: result.decision === 'REQUIRE_APPROVAL' ? 'AWAIT_APPROVAL' : result.decision,
       reason: result.reason,
       policyId: result.policy_id,
+      ...(typeof (result as Record<string, unknown>)['policy_revision'] === 'string'
+        ? { policyRevision: (result as Record<string, unknown>)['policy_revision'] as string }
+        : {}),
       ruleId: result.rule_id,
       ruleIds: result.rule_ids ?? [result.rule_id],
       result,
@@ -189,6 +202,26 @@ export class OpaPdp implements PolicyDecisionPoint {
       throw new PdpError(`${path} is undefined`);
     }
     return body.result;
+  }
+
+  async writeData(segments: readonly string[], value: unknown): Promise<void> {
+    if (segments.length === 0 || segments.some((s) => !DATA_SEGMENT.test(s))) {
+      throw new PdpError('A data path segment must be letters, digits, ".", "_" or "-"');
+    }
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}/v1/data/${segments.map(encodeURIComponent).join('/')}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(value),
+        signal: AbortSignal.timeout(this.options.timeoutMs),
+      });
+    } catch (error) {
+      throw new PdpError(`OPA unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!response.ok) {
+      throw new PdpError(`OPA answered HTTP ${response.status} to a data write`);
+    }
   }
 
   async checkHealth(): Promise<{ ok: boolean; detail: string }> {

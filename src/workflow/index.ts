@@ -16,6 +16,7 @@ import {
 import { getAuditLedger } from '../audit/index.js';
 import { generateWorkflowId, generateId } from '../core/ids.js';
 import { componentLogger, logWorkflow, logStep } from '../core/logger.js';
+import { usableWorkflowApproval } from './approval-records.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
 import { getConfig } from '../core/config.js';
 import { TemporalWorkflowEngine } from './temporal/engine.js';
@@ -233,7 +234,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       }
 
       // Check if step needs approval
-      if (step.approvalRequired && !options.skipApproval) {
+      // A step that needs approval waits, unless an approval for this workflow and plan is on record.
+      if (step.approvalRequired && !usableWorkflowApproval(workflow.workflowId)) {
         workflow.status = 'awaiting_approval';
         workflow.currentStepId = step.stepId;
         workflow.updatedAt = new Date().toISOString();
@@ -291,6 +293,17 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
           cost: result.costIncurred,
         });
       } else {
+        // Refused for want of an approval: nothing ran, so nothing failed and nothing is undone.
+        // The workflow waits at this step, as it does for a step marked as needing approval.
+        if (result.errorCode === 'approval_required') {
+          workflow.status = 'awaiting_approval';
+          workflow.currentStepId = step.stepId;
+          workflow.updatedAt = new Date().toISOString();
+          await this.persistWorkflow(workflow);
+          logStep(step.stepId, workflow.workflowId, 'awaiting_approval', { reason: result.error });
+          return;
+        }
+
         // Step failed
         workflow.failedSteps.push(step.stepId);
         workflow.status = 'failed';
@@ -346,15 +359,17 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       };
     }
 
-    // If no executor set, return mock result
+    // With no executor nothing can be run. Say so; a made-up success would be recorded as a real one.
     if (!this.stepExecutor) {
-      logger.warn({ stepId: step.stepId }, 'No step executor configured, using mock');
+      logger.error({ stepId: step.stepId }, 'No step executor configured; the step was not run');
       return {
         stepId: step.stepId,
-        status: 'completed',
-        outputs: { mock: true },
+        status: 'failed',
+        outputs: {},
+        error: EXECUTOR_UNAVAILABLE,
+        errorCode: 'executor_unavailable',
         durationMs: Date.now() - startTime,
-        costIncurred: step.estimatedCost,
+        costIncurred: 0,
       };
     }
 
@@ -420,6 +435,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
     // Execute compensations in reverse order
     const compensations = [...workflow.compensationStack].reverse();
+    const notUndone: string[] = [];
 
     for (const comp of compensations) {
       try {
@@ -452,6 +468,9 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
           };
 
           await this.stepExecutor(compensationStep, context);
+        } else {
+          // Nothing undid this step: it must not be logged as compensated.
+          throw new Error(EXECUTOR_UNAVAILABLE);
         }
 
         logStep(comp.stepId, workflow.workflowId, 'compensation_completed', {});
@@ -464,16 +483,21 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         logStep(comp.stepId, workflow.workflowId, 'compensation_failed', {
           error: error instanceof Error ? error.message : 'Unknown error',
         });
+        notUndone.push(`${comp.stepId} (${error instanceof Error ? error.message : 'unknown error'})`);
 
         // Continue with other compensations even if one fails
       }
     }
 
     workflow.status = 'failed';
+    if (notUndone.length > 0) {
+      // The workflow's own record says what is still in place, not only the log.
+      workflow.error = [workflow.error, `compensation_incomplete: not undone: ${notUndone.join('; ')}`].filter(Boolean).join(' | ');
+    }
     workflow.updatedAt = new Date().toISOString();
     await this.persistWorkflow(workflow);
 
-    logWorkflow(workflow.workflowId, 'compensation_completed', {});
+    logWorkflow(workflow.workflowId, notUndone.length > 0 ? 'compensation_incomplete' : 'compensation_completed', { notUndone: notUndone.length });
   }
 
   /**
@@ -689,8 +713,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       `INSERT OR REPLACE INTO workflows
        (workflow_id, intent_id, plan_id, plan_version, status, current_step_id,
         completed_steps, failed_steps, compensation_stack, checkpoint_data,
-        error, started_at, updated_at, completed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        error, started_at, updated_at, completed_at, tenant_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT tenant_id FROM intents WHERE intent_id = ?))`,
       [
         workflow.workflowId,
         workflow.intentId,
@@ -706,6 +730,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         workflow.startedAt ?? null,
         workflow.updatedAt,
         workflow.completedAt ?? null,
+        workflow.intentId,
       ]
     );
   }
@@ -725,7 +750,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     const completed = result.status === 'completed';
     try {
       await getAuditLedger().record({
-        eventType: completed ? EventType.STEP_COMPLETED : EventType.STEP_FAILED,
+        // A step held for an approval did not fail: nothing ran. It is recorded as the request for one.
+        eventType: completed ? EventType.STEP_COMPLETED : result.errorCode === 'approval_required' ? EventType.APPROVAL_REQUESTED : EventType.STEP_FAILED,
         workflowId: context.workflowId,
         planId: context.planId,
         intentId: context.intentId,
@@ -737,7 +763,12 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         inputs: { parameters: result.inputs ?? {}, dlpFindings: result.dlpFindings ?? [] },
         outputs: result.outputs,
         success: completed,
+        errorCode: result.errorCode,
         errorMessage: result.error,
+        // The decision made on this step just before it ran or was refused.
+        policyDecision: result.policyDecision
+          ? `${result.policyDecision.policyId ?? 'none'}${result.policyDecision.policyRevision ? `@${result.policyDecision.policyRevision}` : ''}/${result.policyDecision.ruleId}/${result.policyDecision.outcome}`
+          : undefined,
         riskLevel: step.riskLevel,
         costIncurred: result.costIncurred,
         durationMs: result.durationMs,
@@ -811,3 +842,7 @@ export async function initializeWorkflowEngine(): Promise<WorkflowEngineAdapter>
   await e.initialize();
   return e;
 }
+
+/** The error a step carries when there is nothing to run it with. */
+export const EXECUTOR_UNAVAILABLE = 'executor_unavailable: no step executor is configured; nothing was run';
+

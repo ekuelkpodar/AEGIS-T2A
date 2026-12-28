@@ -7,10 +7,14 @@
 import {
   PlanStep,
   StepExecutionResult,
+  StepUnavailableCode,
   StepDlpFinding,
 } from '../core/types.js';
+import { getConfig } from '../core/config.js';
 import { componentLogger, logStep } from '../core/logger.js';
 import type { ExecutionContext } from '../workflow/index.js';
+import { parameterProblem } from './manifests.js';
+import { NAMED_OPERATION_PREFIX, listNamedOperations, loadNamedOperationsFile, runNamedOperation, setNamedOperations } from './named-operations.js';
 import { enforceSandboxGuardrails } from './sandbox-guard.js';
 import { egressFetch } from './egress.js';
 import { applyInputDlp } from './input-dlp.js';
@@ -51,6 +55,14 @@ export interface ExecutorOptions {
   sandbox?: boolean;
   dlpEnabled?: boolean;
   timeout?: number;
+}
+
+/** A step that could not be run at all: no handler, or only a stand-in that does nothing. */
+export class StepUnavailableError extends Error {
+  constructor(readonly code: StepUnavailableCode | 'invalid_parameters', message: string) {
+    super(`${code}: ${message}`);
+    this.name = 'StepUnavailableError';
+  }
 }
 
 export type ToolHandler = (
@@ -96,6 +108,12 @@ async function outboundHttp(params: Record<string, unknown>, defaultMethod: stri
     body: body ? JSON.stringify(body) : undefined,
   });
 
+  // An answer outside 2xx is not a completed step, whatever the transport did. Redirects are
+  // not followed (egress guard), so a 3xx is also not the answer that was asked for.
+  if (response.status < 200 || response.status > 299) {
+    throw new Error(`http_status_${response.status}: the ${method} request was answered with HTTP ${response.status}; the step is not complete`);
+  }
+
   let parsedBody: unknown;
   try {
     parsedBody = JSON.parse(response.body);
@@ -113,6 +131,17 @@ async function outboundHttp(params: Record<string, unknown>, defaultMethod: stri
 export class Executor {
   private initialized = false;
   private toolHandlers = new Map<string, ToolHandler>();
+  /** Built-in handlers that do nothing and return a canned result. */
+  private standIns = new Set<string>();
+  /** Adapters whose built-in handler the installation replaced with its own. */
+  private replaced = new Set<string>();
+  private builtInsRegistered = false;
+
+  /** Whether the handler this adapter resolves to is still the built-in one (so its manifest applies). */
+  private isBuiltIn(adapterType: string): boolean {
+    const key = this.toolHandlers.has(adapterType) ? adapterType : (adapterType.split(':')[0] ?? adapterType);
+    return !this.replaced.has(key);
+  }
   private options: ExecutorOptions;
 
   constructor(options: ExecutorOptions = {}) {
@@ -142,6 +171,8 @@ export class Executor {
    */
   registerHandler(adapterType: string, handler: ToolHandler): void {
     this.toolHandlers.set(adapterType, handler);
+    if (this.builtInsRegistered) this.replaced.add(adapterType); // its parameters are the installation's business
+    this.standIns.delete(adapterType); // a handler registered by the installation replaces the stand-in
     logger.info({ adapterType }, 'Tool handler registered');
   }
 
@@ -173,19 +204,30 @@ export class Executor {
       if (!flags.isEnabled('execution_enabled', true)) {
         throw new Error('Execution disabled by feature flag');
       }
-      // Get the handler for this adapter (with fallback support)
-      let adapterToUse = step.toolAdapter;
-      let handler = this.getHandler(adapterToUse);
+      // Get the handler for the adapter the plan names. The plan was authorized with that
+      // adapter, so another one is never put in its place here: a fallback, if one is
+      // configured, is named in the error for whoever rewrites the plan.
+      const adapterToUse = step.toolAdapter;
+      const handler = this.getHandler(adapterToUse);
       if (!handler) {
-        const fallback = getIntegrationCatalog().getFallbackAdapter(adapterToUse);
-        if (fallback) {
-          adapterToUse = fallback;
-          handler = this.getHandler(adapterToUse);
-          logger.warn({ adapter: step.toolAdapter, fallback: adapterToUse }, 'Using fallback adapter');
-        }
+        let fallback: string | null = null;
+        try { fallback = getIntegrationCatalog().getFallbackAdapter(adapterToUse); } catch { /* the catalog is optional here */ }
+        throw new StepUnavailableError('capability_unavailable',
+          `no handler for adapter ${step.toolAdapter}; nothing was run${fallback ? ` (a fallback, ${fallback}, is configured, but the plan was not authorized to use it)` : ''}`);
       }
-      if (!handler) {
-        throw new Error(`No handler for adapter: ${step.toolAdapter}`);
+      // A stand-in does nothing and would report success. Refuse it here, where real work is asked for.
+      const standIn = this.standInFor(adapterToUse);
+      if (standIn) {
+        getMetricsRegistry().inc('aegis_tool_simulation_only_refused_total', 1);
+        throw new StepUnavailableError('simulation_only',
+          `the ${standIn} adapter is a stand-in that performs no action; nothing was run. It can be used in a simulation or a dry run only`);
+      }
+
+      // The parameters must be what the operation takes: checked here, on what is actually about to be
+      // used, and before anything is sent. A parameter the handler would ignore is refused, not dropped.
+      const problem = this.isBuiltIn(adapterToUse) ? parameterProblem(adapterToUse, step.parameters) : null;
+      if (problem) {
+        throw new StepUnavailableError('invalid_parameters', `${problem}; nothing was run`);
       }
 
       // Apply DLP to inputs (F15)
@@ -272,6 +314,7 @@ export class Executor {
         status: 'failed',
         outputs: {},
         error: errorMessage,
+        ...(error instanceof StepUnavailableError ? { errorCode: error.code } : {}),
         durationMs,
         costIncurred: 0,
         inputs: recordParams,
@@ -283,6 +326,13 @@ export class Executor {
   /**
    * Get handler for adapter type
    */
+  /** The stand-in an adapter name resolves to, by the same exact-then-prefix rule as getHandler. */
+  private standInFor(adapterType: string): string | undefined {
+    if (this.toolHandlers.has(adapterType)) return this.standIns.has(adapterType) ? adapterType : undefined;
+    const prefix = adapterType.split(':')[0];
+    return prefix && this.standIns.has(prefix) ? prefix : undefined;
+  }
+
   private getHandler(adapterType: string): ToolHandler | undefined {
     // Try exact match first
     let handler = this.toolHandlers.get(adapterType);
@@ -386,8 +436,26 @@ export class Executor {
         throw new Error('Zapier MCP actionId is required');
       }
       const input = (params['input'] as Record<string, unknown>) ?? params;
-      return zapierClient.execute(actionId, input);
+      const result = await zapierClient.execute(actionId, input);
+      // An answer that says it failed is a failed step, whatever the transport said.
+      if (result['reason'] === 'zapier_mcp_endpoint_not_configured') {
+        throw new StepUnavailableError('capability_unavailable', 'the Zapier MCP endpoint is not configured; nothing was run');
+      }
+      if (result['success'] === false) {
+        throw new Error(`Zapier action failed: ${String(result['error'] ?? `status ${String(result['status'] ?? 'unknown')}`)}`);
+      }
+      return result;
     });
+    for (const name of ['shell', 'file', 'database', 'aws', 'github', 'notification']) this.standIns.add(name);
+
+    // Named operations the installation declares: each is its own adapter, `op:<id>`, with a fixed destination.
+    // A declaration that cannot be read or is not valid stops the executor from starting.
+    const operationsFile = getConfig().connectorOperationsFile;
+    setNamedOperations(operationsFile ? loadNamedOperationsFile(operationsFile) : []);
+    for (const operation of listNamedOperations()) {
+      this.registerHandler(`${NAMED_OPERATION_PREFIX}${operation.id}`, (params) => runNamedOperation(operation, params));
+    }
+    this.builtInsRegistered = true;
   }
 
   /**

@@ -10,6 +10,8 @@ import { z } from 'zod';
 import { exportReleaseEvidence } from '../release/evidence.js';
 import { getReleaseService } from '../release/runtime.js';
 import { TenantRegistry } from '../release/registry.js';
+import { DelegationService } from '../release/delegation.js';
+import { TenantPolicyService } from '../release/tenant-policy.js';
 import { getPrincipal } from '../release/store.js';
 import { OPERATION_STATES, ReleaseError, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
@@ -111,6 +113,45 @@ export function createReleaseRouter(): Router {
     res.json({ evidence: pkg });
   }));
 
+  // ---- Delegation grants (Enterprise M2): pass on, for a while, part of what you may do through an agent. ----
+  const delegation = new DelegationService();
+  router.post('/delegations', requireRole('operator'), handle((req, res) => {
+    getReleaseService();
+    res.status(201).json({ grant: delegation.grant(principalOf(res), req.body) });
+  }));
+  router.get('/delegations', anyRole, handle((_req, res) => {
+    getReleaseService();
+    res.json({ grants: delegation.list(principalOf(res)) });
+  }));
+  router.post('/delegations/:grantId/revoke', anyRole, handle((req, res) => {
+    getReleaseService();
+    res.json({ grant: delegation.revoke(principalOf(res), req.params['grantId']!, req.body) });
+  }));
+
+  // ---- The tenant's own release policy (Enterprise M2): proposed by a policy author, approved by someone else. ----
+  const tenantPolicy = new TenantPolicyService();
+  const member = requireRole('operator', 'approver', 'assessor', 'policy_author');
+  router.get('/tenant/policy', member, handle((_req, res) => {
+    getReleaseService();
+    res.json({ policy: tenantPolicy.current(principalOf(res)) });
+  }));
+  router.get('/tenant/policy/changes', member, handle((_req, res) => {
+    getReleaseService();
+    res.json({ changes: tenantPolicy.list(principalOf(res)) });
+  }));
+  router.post('/tenant/policy/changes', requireRole('policy_author'), handle((req, res) => {
+    getReleaseService();
+    res.status(201).json({ change: tenantPolicy.propose(principalOf(res), req.body) });
+  }));
+  router.post('/tenant/policy/changes/:changeId/approve', requireRole('admin'), handle((req, res) => {
+    getReleaseService();
+    res.json(tenantPolicy.approve(principalOf(res), req.params['changeId']!));
+  }));
+  router.post('/tenant/policy/changes/:changeId/reject', member, handle((req, res) => {
+    getReleaseService();
+    res.json({ change: tenantPolicy.reject(principalOf(res), req.params['changeId']!, req.body) });
+  }));
+
   // ---- Tenant registry (Enterprise M2). The admin role, and only within the caller's own tenant. ----
   const registry = new TenantRegistry();
   const admin = requireRole('admin');
@@ -126,8 +167,8 @@ export function createReleaseRouter(): Router {
   }));
   router.put('/tenant/agents', admin, handle((req, res) => {
     enabled();
-    const { agent, created } = registry.putAgent(principalOf(res), req.body);
-    res.status(created ? 201 : 200).json({ principal: agent, created });
+    const { agent, created, record } = registry.putAgent(principalOf(res), req.body);
+    res.status(created ? 201 : 200).json({ principal: agent, created, record });
   }));
   for (const [action, status] of [['suspend', 'suspended'], ['reactivate', 'active']] as const) {
     router.post(`/tenant/principals/:principalId/${action}`, admin, handle((req, res) => {
@@ -135,6 +176,56 @@ export function createReleaseRouter(): Router {
       res.json({ principal: registry.setStatus(principalOf(res), req.params['principalId']!, status, req.body) });
     }));
   }
+  router.put('/tenant/principals/:principalId/roles', admin, handle((req, res) => {
+    enabled();
+    const { principal, proposal } = registry.setRoles(principalOf(res), req.params['principalId']!, req.body);
+    // 202: recorded, but nothing changes until a second administrator confirms.
+    res.status(proposal ? 202 : 200).json({ principal, proposal });
+  }));
+  router.post('/tenant/principals/:principalId/retire', admin, handle((req, res) => {
+    enabled();
+    const { principal, proposal } = registry.retire(principalOf(res), req.params['principalId']!, req.body);
+    res.status(proposal ? 202 : 200).json({ principal, proposal });
+  }));
+  router.get('/tenant/proposals', admin, handle((_req, res) => {
+    enabled();
+    res.json({ proposals: registry.listProposals(principalOf(res)) });
+  }));
+  router.post('/tenant/proposals/:proposalId/confirm', admin, handle((req, res) => {
+    enabled();
+    res.json(registry.confirmProposal(principalOf(res), req.params['proposalId']!));
+  }));
+  router.post('/tenant/proposals/:proposalId/reject', admin, handle((req, res) => {
+    enabled();
+    res.json({ proposal: registry.rejectProposal(principalOf(res), req.params['proposalId']!, req.body) });
+  }));
+  router.get('/tenant/agents/:agentId', admin, handle((req, res) => {
+    enabled();
+    const { agent, record } = registry.getAgent(principalOf(res), req.params['agentId']!);
+    res.json({ principal: agent, record });
+  }));
+  router.post('/tenant/agents/:agentId/approve', admin, handle((req, res) => {
+    enabled();
+    res.json({ record: registry.approveAgent(principalOf(res), req.params['agentId']!, req.body) });
+  }));
+  router.post('/tenant/agents/:agentId/activate', admin, handle((req, res) => {
+    enabled();
+    res.json({ record: registry.activateAgent(principalOf(res), req.params['agentId']!, req.body) });
+  }));
+  router.post('/tenant/agents/:agentId/credentials', admin, handle((req, res) => {
+    enabled();
+    // The only time the credential is ever sent. Not cached by anything in between.
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json(registry.issueAgentCredential(principalOf(res), req.params['agentId']!, req.body));
+  }));
+  router.get('/tenant/agents/:agentId/credentials', admin, handle((req, res) => {
+    enabled();
+    res.json({ credentials: registry.listAgentCredentials(principalOf(res), req.params['agentId']!) });
+  }));
+  router.post('/tenant/agents/:agentId/credentials/:credentialId/revoke', admin, handle((req, res) => {
+    enabled();
+    res.json({ credential: registry.revokeAgentCredential(principalOf(res), req.params['agentId']!, req.params['credentialId']!, req.body) });
+  }));
   router.get('/tenant/targets', admin, handle((_req, res) => {
     enabled();
     res.json({ targets: registry.listTargets(principalOf(res)) });

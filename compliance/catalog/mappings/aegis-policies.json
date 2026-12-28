@@ -234,7 +234,7 @@
           "framework": "nist-ai-rmf-1.0",
           "control": "MEASURE 2.6",
           "coverage": "partial",
-          "rationale": "An intent that matches no rule is denied, so the gateway fails safe. Evaluating safety risks, also in MEASURE 2.6, is not covered. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+          "rationale": "An intent that matches no rule is denied, so the gateway fails safe. Evaluating safety risks, also in MEASURE 2.6, is not covered. (aegis.gateway decides each intent once, before planning; each step is decided again by aegis.step when it is about to run.)"
         }
       ]
     },
@@ -252,7 +252,7 @@
           "framework": "nist-ai-rmf-1.0",
           "control": "MEASURE 2.6",
           "coverage": "partial",
-          "rationale": "Malformed model output is denied rather than guessed at, so the system fails safe on unexpected output. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+          "rationale": "Malformed model output is denied rather than guessed at, so the system fails safe on unexpected output. (aegis.gateway decides each intent once, before planning; each step is decided again by aegis.step when it is about to run.)"
         }
       ]
     },
@@ -282,7 +282,7 @@
           "framework": "nist-ai-rmf-1.0",
           "control": "MAP 3.5",
           "coverage": "partial",
-          "rationale": "Defines that destructive intents always go to human oversight. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+          "rationale": "Defines that destructive intents always go to human oversight. (aegis.gateway decides each intent once, before planning; each step is decided again by aegis.step when it is about to run.)"
         }
       ]
     },
@@ -300,7 +300,7 @@
           "framework": "nist-ai-rmf-1.0",
           "control": "MAP 3.5",
           "coverage": "partial",
-          "rationale": "Defines that restricted-sensitivity intents always go to human oversight. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+          "rationale": "Defines that restricted-sensitivity intents always go to human oversight. (aegis.gateway decides each intent once, before planning; each step is decided again by aegis.step when it is about to run.)"
         }
       ]
     },
@@ -318,7 +318,7 @@
           "framework": "nist-ai-rmf-1.0",
           "control": "MANAGE 1.2",
           "coverage": "partial",
-          "rationale": "Part of the gateway's risk-tiered treatment: high-risk intents are routed to approval rather than allowed. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+          "rationale": "Part of the gateway's risk-tiered treatment: high-risk intents are routed to approval rather than allowed. (aegis.gateway decides each intent once, before planning; each step is decided again by aegis.step when it is about to run.)"
         },
         {
           "framework": "nist-ai-rmf-1.0",
@@ -336,7 +336,7 @@
           "framework": "nist-800-171-r2",
           "control": "3.4.3",
           "coverage": "partial",
-          "rationale": "Intents with side effects in the production environment wait for a human to approve or disapprove them. Tracking and logging the change are done elsewhere. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+          "rationale": "Intents with side effects in the production environment wait for a human to approve or disapprove them. Tracking and logging the change are done elsewhere. (aegis.gateway decides each intent once, before planning; each step is decided again by aegis.step when it is about to run.)"
         },
         {
           "framework": "nist-800-171-r2",
@@ -360,7 +360,7 @@
           "framework": "nist-ai-rmf-1.0",
           "control": "MANAGE 1.2",
           "coverage": "partial",
-          "rationale": "Part of the gateway's risk-tiered treatment: medium-risk intents with side effects are routed to approval. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+          "rationale": "Part of the gateway's risk-tiered treatment: medium-risk intents with side effects are routed to approval. (aegis.gateway decides each intent once, before planning; each step is decided again by aegis.step when it is about to run.)"
         },
         {
           "framework": "nist-ai-rmf-1.0",
@@ -378,7 +378,7 @@
           "framework": "nist-ai-rmf-1.0",
           "control": "MAP 3.5",
           "coverage": "partial",
-          "rationale": "An intent that asks for human approval gets it, even when policy would allow it. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+          "rationale": "An intent that asks for human approval gets it, even when policy would allow it. (aegis.gateway decides each intent once, before planning; each step is decided again by aegis.step when it is about to run.)"
         }
       ]
     },
@@ -390,7 +390,7 @@
           "framework": "nist-ai-rmf-1.0",
           "control": "MANAGE 1.2",
           "coverage": "partial",
-          "rationale": "Part of the gateway's risk-tiered treatment: low-risk read-only intents proceed without approval. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+          "rationale": "Part of the gateway's risk-tiered treatment: low-risk read-only intents proceed without approval. (aegis.gateway decides each intent once, before planning; each step is decided again by aegis.step when it is about to run.)"
         }
       ]
     },
@@ -402,7 +402,7 @@
           "framework": "nist-ai-rmf-1.0",
           "control": "MANAGE 1.2",
           "coverage": "partial",
-          "rationale": "Part of the gateway's risk-tiered treatment: medium-risk read-only intents proceed without approval. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+          "rationale": "Part of the gateway's risk-tiered treatment: medium-risk read-only intents proceed without approval. (aegis.gateway decides each intent once, before planning; each step is decided again by aegis.step when it is about to run.)"
         }
       ]
     },
@@ -414,7 +414,7 @@
           "framework": "nist-ai-rmf-1.0",
           "control": "MANAGE 1.2",
           "coverage": "partial",
-          "rationale": "Part of the gateway's risk-tiered treatment: low-risk intents with side effects proceed without approval. (aegis.gateway decides each intent once, before planning; steps are not re-checked during execution.)"
+          "rationale": "Part of the gateway's risk-tiered treatment: low-risk intents with side effects proceed without approval. (aegis.gateway decides each intent once, before planning; each step is decided again by aegis.step when it is about to run.)"
         }
       ]
     },
@@ -744,6 +744,42 @@
     },
     {
       "policy_id": "aegis.release",
+      "rule_id": "release-deny-registry-not-current",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.1",
+          "coverage": "partial",
+          "rationale": "Refuses every release action unless the policy engine holds exactly the tenant registry snapshot the release service read from its database, so a decision is never made on a missing or older list of principals and targets. It does not detect a registry that is wrong at its source. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-tenant-suspended",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.1",
+          "coverage": "partial",
+          "rationale": "Denies every release action, reads included, for a tenant whose registry status is not active. The status is looked up in the published registry, not taken from the request. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-tenant-freeze",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.4.5",
+          "coverage": "partial",
+          "rationale": "Denies every new deployment while the tenant has a release freeze in force; recovery of a failed release is still allowed. The freeze is read from the published registry and is set or lifted only by a policy author's proposal that a different administrator approved. It restricts changes during a freeze; it does not decide when a freeze is needed. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
       "rule_id": "release-deny-inactive-principal",
       "controls": [
         {
@@ -756,13 +792,49 @@
     },
     {
       "policy_id": "aegis.release",
+      "rule_id": "release-deny-agent-not-approved",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.1",
+          "coverage": "partial",
+          "rationale": "Denies every release action through an agent that the tenant has not approved and activated, or that is recorded for inventory only. The agent's lifecycle and governance are read from the published registry. It limits which agents can act; whether the approval was sound is a matter for the people who gave it, and an overdue review is checked in the service, not by this rule. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
       "rule_id": "release-deny-cross-tenant",
       "controls": [
         {
           "framework": "nist-800-171-r2",
           "control": "3.1.1",
           "coverage": "partial",
-          "rationale": "Denies a release when the requester, agent or target belongs to a tenant other than the operation's. Tenant values come from the AEGIS registries; other data paths are not covered by this rule. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+          "rationale": "Denies a release unless the requester (as a user), the agent (as an agent) and the target are all found in the operation tenant's published registry; a principal or target of another tenant is not found there. The lookup is by id and the request cannot supply tenant values. Other data paths are not covered by this rule. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-delegation-missing",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "Denies every release action when the requester is neither listed among the users who may act through the agent nor holds a live delegation grant covering the action on the target. Both are read from the published registry, which lists for each grantee only what a grant gives at that moment: narrowed by every grant above it and dropped once any grant in the chain has expired or been revoked. It limits which users can use an agent and for what; it does not judge whether a grant should have been made. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-requester-role-missing",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.1.2",
+          "coverage": "partial",
+          "rationale": "Denies a deploy or restore when the requester does not hold the operator role in the tenant's published registry. The role is read from the registry, so removing it there takes effect at the next decision whatever a token issued earlier says. It covers release changes only, and the reviewer's approver role is checked in the service, not by this rule. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
         }
       ]
     },
@@ -805,6 +877,18 @@
           "control": "3.4.5",
           "coverage": "partial",
           "rationale": "Only artifacts on the target's allowlist of approved immutable artifacts may be deployed or restored. The allowlist is maintained in the AEGIS target registry. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.release",
+      "rule_id": "release-deny-over-tenant-cost-limit",
+      "controls": [
+        {
+          "framework": "nist-800-171-r2",
+          "control": "3.4.5",
+          "coverage": "partial",
+          "rationale": "Denies a release whose cost ceiling is above the limit the tenant has set for itself. The limit is read from the published registry and is changed only by a policy author's proposal that a different administrator approved. It restricts what a release may be allowed to cost; it does not measure what the release actually costs. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
         }
       ]
     },
@@ -871,6 +955,162 @@
           "control": "3.4.3",
           "coverage": "supports",
           "rationale": "A restore is allowed only as part of an approved plan, and it is recorded in the operation timeline. (aegis.release is evaluated by the governed release service, src/release/, when a release is planned and again before each provider write.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
+      "rule_id": "default-deny",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MEASURE 2.6",
+          "coverage": "partial",
+          "rationale": "A step that matches no rule is denied, so the step gate fails safe. Evaluating safety risks, also in MEASURE 2.6, is not covered. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
+      "rule_id": "step-deny-malformed",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM05:2025",
+          "coverage": "partial",
+          "rationale": "A plan's steps come from model output; a step is denied unless its risk level, side-effect flag and tool adapter are present and well typed, whatever approval is on record. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MEASURE 2.6",
+          "coverage": "partial",
+          "rationale": "A malformed step is denied rather than guessed at, so the system fails safe on unexpected output. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
+      "rule_id": "step-approval-destructive",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "A destructive step does not run until an approval for this workflow and plan is on record, which limits what an agent can do on its own. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Human oversight is required for destructive steps: the approval is checked when the step is about to run, not only when the intent was made. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
+      "rule_id": "step-approval-high-risk",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "A high-risk step, read or write, does not run until an approval for this workflow and plan is on record. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 1.2",
+          "coverage": "partial",
+          "rationale": "Treatment follows the step's risk level: high-risk steps are held for a human decision. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Human oversight is required for high-risk steps at the moment they would run. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
+      "rule_id": "step-approval-generic-write",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "A write through a generic adapter (a bare http or webhook call, which can reach any allowed destination) does not run until an approval for this workflow and plan is on record, which limits what an agent can do on its own through an open-ended tool. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Human oversight is required for writes whose destination is not fixed by a named operation. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
+      "rule_id": "step-approval-medium-side-effect",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 1.2",
+          "coverage": "partial",
+          "rationale": "Treatment follows the step's risk level and effect: a medium-risk step that changes something is held for a human decision. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Human oversight is required for medium-risk steps that change something. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
+      "rule_id": "step-allow-compensation",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 2.4",
+          "coverage": "partial",
+          "rationale": "Undoing a step that already ran is decided by policy and recorded, and is not held for an approval, so a failed plan can be backed out; a malformed undo is still denied. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
+      "rule_id": "step-allow-read",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 1.2",
+          "coverage": "partial",
+          "rationale": "Treatment follows the step's risk level: low- and medium-risk steps that change nothing run without a human decision. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
+      "rule_id": "step-allow-low-risk-side-effect",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 1.2",
+          "coverage": "partial",
+          "rationale": "Treatment follows the step's risk level: a low-risk step that changes something runs without a human decision. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
+      "rule_id": "step-allow-approved",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "A step that needs human oversight runs only with an approval that is on record for this workflow and plan, signed, unexpired and from someone other than the requester; the approval never outranks a denial. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
         }
       ]
     }

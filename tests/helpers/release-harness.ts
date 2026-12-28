@@ -14,7 +14,7 @@ import type { FixtureMode } from '../../src/fixtures/release-service/server.js';
 import { ARTIFACTS, startFixture, type RunningFixture } from './release-fixture.js';
 import { stubPdp, type StubDecision } from './stub-pdp.js';
 
-export const POLICY_REVISION = '2026-12-22.1';
+export const POLICY_REVISION = '2026-12-27.3';
 
 export const ALICE: Caller = { sub: 'alice', roles: ['operator'] }; // requester, tenant-a
 export const BOB: Caller = { sub: 'bob', roles: ['approver'] }; // reviewer, tenant-a
@@ -48,6 +48,7 @@ export interface Harness {
   /** Replace what the policy decision point answers. */
   policy: { decide: (path: string, input: any) => StubDecision };
   pdpCalls: { path: string; input: any }[];
+  pdp: ReturnType<typeof stubPdp>;
   clock: { now: Date };
   adapter: { current: ReleaseAdapter };
   request: (overrides?: Partial<ReleaseRequestInput>, caller?: Caller) => ReturnType<GovernedReleaseService['request']>;
@@ -58,7 +59,8 @@ let counter = 0;
 
 export function seedRegistry(at: string): void {
   for (const [id, tenant] of [['alice', 'tenant-a'], ['bob', 'tenant-a'], ['mallory', 'tenant-b']] as const) {
-    upsertPrincipal({ principalId: id, tenantId: tenant, kind: 'user', status: 'active', displayName: `${id} (synthetic)`, scopes: [], delegators: [], synthetic: true }, at);
+    upsertPrincipal({ principalId: id, tenantId: tenant, kind: 'user', status: 'active', displayName: `${id} (synthetic)`, scopes: [], delegators: [],
+      roles: ['operator', 'approver', 'assessor', 'admin'], synthetic: true }, at); // every role here; each test's token narrows it
   }
   upsertPrincipal({
     principalId: 'release-agent', tenantId: 'tenant-a', kind: 'agent', status: 'active', displayName: 'Release agent (synthetic)',
@@ -110,7 +112,7 @@ export async function startHarness(mode: FixtureMode = 'healthy', options: Parti
   });
 
   return {
-    service, running, policy, pdpCalls: pdp.calls, clock, adapter,
+    service, running, policy, pdpCalls: pdp.calls, pdp, clock, adapter,
     request: (overrides = {}, caller = ALICE) => service.request(caller, {
       service: 'billing-api', environment: 'staging', artifact: ARTIFACTS.next, agentId: 'release-agent',
       idempotencyKey: `release-test-${++counter}-${randomUUID().slice(0, 8)}`, ...overrides,

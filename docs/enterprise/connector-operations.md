@@ -1,0 +1,93 @@
+# Named operations: calls with a fixed destination
+
+Maturity: **local integration tested** for the mechanism (a local HTTP
+server in `tests/executor/named-operations.test.ts`). Each operation an
+installation declares is listed at **planned** maturity: nothing here has
+called its real endpoint.
+
+No statement here is a claim of certification or of legal or framework
+compliance.
+
+## Why
+
+A step on the bare `http:request` adapter names its own URL, method, headers
+and body. The egress allowlist limits the hosts, but any plan may reach any
+allowed host in any way. A named operation is declared once by the
+installation; a step calls it as `op:<id>` and supplies only the declared
+parameters.
+
+| | `http:request` / `webhook:invoke` | `op:<id>` |
+|---|---|---|
+| Host, method, path | Chosen by the plan | Fixed by the declaration |
+| Headers | Chosen by the plan | None from the plan |
+| Parameters | `url`, `method`, `headers`, `body` | Only those declared, typed and bounded |
+| What policy is told | A write is a *generic write*: it waits for a recorded approval whatever its risk | A write with a fixed destination: decided on its risk level |
+| A 2xx answer that says the work failed | Not detected | Fails the step when the declaration says what success looks like |
+
+## Declaring operations
+
+Set `AEGIS_CONNECTOR_OPERATIONS_FILE` to a JSON file. An example is in
+[`samples/connector-operations.example.json`](./samples/connector-operations.example.json).
+The file is read once, when the executor starts. If it is configured and
+cannot be read, is not JSON or is not valid, the executor does not start.
+With no file configured there are no named operations and nothing else
+changes.
+
+Each operation:
+
+| Field | Meaning |
+|---|---|
+| `id` | Dotted lower-case identifiers, such as `orders.add_note`. A step's `toolAdapter` is `op:` followed by this |
+| `description`, `owner` | Shown to the planner (description) and kept in the manifest |
+| `origin` | Scheme and host, and a port if needed. `https`; `http` only on loopback. No path, query or credentials |
+| `method` | `GET`, `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE` |
+| `path` | Starts with `/`. A placeholder is a whole segment: `/orders/{orderId}/notes`. No `?`, `#`, `.` or `..` |
+| `effect` | `read` or `write`. A `read` must be `GET` or `HEAD` |
+| `parameters` | By name: `type` (`string`, `integer`, `number`, `boolean`), `in` (`path`, `query`, `body`), `required` (default true), and for strings `pattern` (the whole value must match), `maxLength` (default 2048), `enum`; for numbers `minimum`, `maximum` |
+| `success` | Optional. `field` (a dotted path into the JSON answer) and `equals`. A 2xx answer whose field is not that value fails the step |
+| `dataClasses`, `providerIdempotency`, `timeoutMs` | Recorded in the manifest. Not enforced here |
+
+## What is checked, and when
+
+1. **At start-up**: the shape of the file, each origin and path, that path
+   placeholders and path parameters match, and that ids are unique.
+2. **At planning**: the planner is given each operation's name, description,
+   effect and parameters, never its origin. A plan step that names an
+   undeclared operation, or parameters the operation does not take, gets a
+   warning on the plan.
+3. **At the step gate**: the policy (`aegis.step`) is told the operation's own
+   effect, so a step labelled a read that calls a writing operation is
+   decided as a write.
+4. **Just before the request**: the step's actual parameters against the
+   declaration. Anything undeclared (`url`, `method`, `headers`, ...) is
+   refused with `invalid_parameters` and nothing is sent. The error names
+   the parameter, never its value.
+5. **The request**: a path value fills exactly one URL-encoded segment, so
+   `../admin` or `a?b=1` cannot change the path or add a query. The built
+   URL must have the declared origin. It then goes through the egress guard
+   like any other outbound call: the host must be on
+   `SANDBOX_ALLOWED_DOMAINS` as well. A named operation narrows what a step
+   may reach; it never widens it.
+6. **The answer**: outside 2xx fails the step (`http_status_<n>`). With
+   `success` declared, a 2xx answer without the declared value fails it too
+   (`application_error`). The answer's content is not repeated in the error.
+
+An operation that is not declared has no handler: `op:anything.else` fails
+with `capability_unavailable`.
+
+## Limitations
+
+- No credentials. A named operation sends no `Authorization` header and no
+  secret; an endpoint that needs one cannot be called this way yet.
+- Declared in a file for the whole installation, not per tenant, and read
+  only at start-up. There is no API or review step for changing it.
+- `dataClasses`, `providerIdempotency` and `timeoutMs` are recorded, not
+  enforced. The request uses the egress guard's own timeout.
+- Body parameters are flat: no nested objects or arrays.
+- `success` checks one field for one value. The rest of the answer's shape
+  is not validated.
+- A `pattern` is the installation's own regular expression and is run as
+  written.
+- The bare `http:request` and `webhook:invoke` adapters are still there. A
+  write through them waits for a recorded approval; a read does not.
+- Tested against a local server only. Not run under Temporal.

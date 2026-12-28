@@ -13,6 +13,14 @@ interface Metric {
   help?: string;
   type: MetricType;
   value: number;
+  /** For a labelled series: the family it belongs to and its labels. */
+  family?: string;
+  labels?: Record<string, string>;
+}
+
+/** Prometheus label values: backslash, quote and newline are escaped. */
+function escapeLabel(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
 }
 
 class MetricsRegistry {
@@ -27,6 +35,18 @@ class MetricsRegistry {
     const metric = this.metrics.get(name);
     if (!metric) {
       this.metrics.set(name, { name, type: 'counter', value });
+      return;
+    }
+    metric.value += value;
+  }
+
+  /** Add to one labelled series of a counter family, e.g. per tenant. Keep label values few and bounded. */
+  incLabelled(family: string, labels: Record<string, string>, value: number = 1): void {
+    const names = Object.keys(labels).sort();
+    const key = `${family}{${names.map((n) => `${n}="${escapeLabel(labels[n]!)}"`).join(',')}}`;
+    const metric = this.metrics.get(key);
+    if (!metric) {
+      this.metrics.set(key, { name: key, type: 'counter', value, family, labels });
       return;
     }
     metric.value += value;
@@ -47,7 +67,17 @@ class MetricsRegistry {
 
   renderPrometheus(): string {
     const lines: string[] = [];
+    const typed = new Set<string>();
     for (const metric of this.metrics.values()) {
+      if (metric.family) {
+        // One TYPE line per family, then each series.
+        if (!typed.has(metric.family)) {
+          typed.add(metric.family);
+          lines.push(`# TYPE ${metric.family} ${metric.type}`);
+        }
+        lines.push(`${metric.name} ${metric.value}`);
+        continue;
+      }
       if (metric.help) {
         lines.push(`# HELP ${metric.name} ${metric.help}`);
       }

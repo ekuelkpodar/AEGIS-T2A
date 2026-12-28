@@ -20,6 +20,9 @@ import {
 } from '../core/ids.js';
 import { componentLogger, logPlan } from '../core/logger.js';
 import { computePlanChecksum, signObject } from '../core/crypto.js';
+import { handlerCapability } from '../executor/capabilities.js';
+import { parameterProblem } from '../executor/manifests.js';
+import { isNamedOperationAdapter, listNamedOperations, namedManifest } from '../executor/named-operations.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { selectModelForTask } from '../providers/llm/router.js';
@@ -58,9 +61,44 @@ interface LLMPlanStep {
   };
 }
 
+/**
+ * Why a step on this adapter will not act, or null when the adapter is one that does.
+ * From the executor's own classification, by the same exact-then-prefix rule it uses.
+ */
+export function adapterWarning(toolAdapter: string): string | null {
+  if (isNamedOperationAdapter(toolAdapter)) {
+    return namedManifest(toolAdapter) ? null : `no operation named ${toolAdapter} is declared by this installation; the step will fail with capability_unavailable`;
+  }
+  const capability = handlerCapability(toolAdapter) ?? handlerCapability(toolAdapter.split(':')[0] ?? '');
+  if (!capability) return `no handler is known for adapter ${toolAdapter}; the step will fail with capability_unavailable`;
+  if (capability.mode === 'simulated') {
+    return `adapter ${toolAdapter} is a stand-in that performs no action; the step will fail with simulation_only unless the installation registers its own handler`;
+  }
+  return null;
+}
+
 // =============================================================================
 // Planning Prompt
 // =============================================================================
+
+/**
+ * The named operations this installation declares, for the planner: the name to use as toolAdapter and
+ * the parameters each takes. Empty when none are declared. Origins are not given: a step cannot choose one.
+ */
+export function namedOperationsPrompt(): string {
+  const operations = listNamedOperations();
+  if (operations.length === 0) return '';
+  const lines = operations.map((op) => {
+    const parameters = Object.entries(op.parameters).map(([name, p]) => `${name} (${p.type}${p.required ? '' : ', optional'}${p.enum ? `: ${p.enum.join(' | ')}` : ''})`);
+    return `- op:${op.id} - ${op.description} [${op.effect}]. Parameters: ${parameters.length ? parameters.join(', ') : 'none'}. No other parameters.`;
+  });
+  return `
+
+Named operations of this installation. Each has a fixed destination. Prefer one of
+these over http:request or webhook:invoke whenever one does the work: a write
+through http:request or webhook:invoke waits for a human approval.
+${lines.join('\n')}`;
+}
 
 const PLANNING_PROMPT = `You are a task planner for AEGIS-T2A, a secure automation platform.
 Your job is to decompose user intents into a sequence of executable steps.
@@ -68,7 +106,7 @@ Your job is to decompose user intents into a sequence of executable steps.
 Each step must specify:
 1. action: The operation to perform
 2. description: Human-readable description
-3. toolAdapter: The tool/adapter to use (e.g., "aws:ec2", "github:api", "http:request", "shell:command")
+3. toolAdapter: The tool/adapter to use (e.g., "http:request", "webhook:invoke")
 4. parameters: Parameters for the tool
 5. targetResource: The resource being acted upon (optional)
 6. hasSideEffects: Whether this step modifies state (true/false)
@@ -78,16 +116,15 @@ Each step must specify:
 10. dependencies: Array of step indices this step depends on (0-indexed)
 11. compensationAction: For side-effect steps, how to undo (optional but recommended)
 
-Available tool adapters:
-- http:request - Make HTTP API calls
-- shell:command - Execute shell commands
-- aws:* - AWS services (ec2, s3, lambda, rds, etc.)
-- github:api - GitHub API operations
-- database:query - Database operations
-- file:* - File system operations
-- notification:* - Send notifications (email, slack, etc.)
-- webhook:invoke - Invoke external webhooks
-- zapier:mcp - Execute Zapier MCP actions
+Available tool adapters (these perform real actions):
+- http:request - Make HTTP API calls. Parameters: url (http or https), method (GET, HEAD, POST, PUT, PATCH, DELETE; default GET), headers, body (not with GET or HEAD). Put query strings in the url. No other parameters.
+- webhook:invoke - Invoke external webhooks. Parameters: url, method (POST, PUT, PATCH, DELETE; default POST), headers, body. No other parameters.
+- zapier:mcp - Execute Zapier MCP actions (only when a Zapier MCP endpoint is configured)
+
+Not available unless the installation has registered its own handler. A step
+that uses one of these does not run; it fails. Prefer an available adapter,
+and use one of these only when nothing else can do the work:
+- shell:command, file:*, database:query, aws:*, github:api, notification:*
 
 Guidelines:
 - Break complex tasks into atomic, idempotent steps
@@ -174,6 +211,12 @@ export class PlannerAgent {
 
       const steps: PlanStep[] = llmSteps.map((llmStep, index) => {
         const stepId = generateStepId();
+
+        // Say at planning time, before anything is authorized, when a step cannot act.
+        const unavailable = adapterWarning(llmStep.toolAdapter);
+        if (unavailable) warnings.push(`Step ${index + 1} (${llmStep.action}): ${unavailable}`);
+        const badParameters = parameterProblem(llmStep.toolAdapter, llmStep.parameters ?? {});
+        if (badParameters) warnings.push(`Step ${index + 1} (${llmStep.action}): the step will fail with invalid_parameters (${badParameters})`);
 
         // Validate compensation for side-effect steps
         if (llmStep.hasSideEffects && !llmStep.compensationAction) {
@@ -327,7 +370,7 @@ ${JSON.stringify(intent.metadata ?? {}, null, 2)}
     const messages = [
       {
         role: 'user' as const,
-        content: `${PLANNING_PROMPT}\n\n${intentContext}`,
+        content: `${PLANNING_PROMPT}${namedOperationsPrompt()}\n\n${intentContext}`,
       },
     ];
     const options: LLMCompletionOptions = {
@@ -430,8 +473,8 @@ ${JSON.stringify(intent.metadata ?? {}, null, 2)}
     execute(
       `INSERT INTO plans
        (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration,
-        risk_level, approval_required, checksum, signature, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        risk_level, approval_required, checksum, signature, created_at, updated_at, tenant_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT tenant_id FROM intents WHERE intent_id = ?))`,
       [
         plan.planId,
         plan.intentId,
@@ -445,6 +488,7 @@ ${JSON.stringify(intent.metadata ?? {}, null, 2)}
         plan.signature ?? null,
         plan.createdAt,
         plan.updatedAt,
+        plan.intentId,
       ]
     );
   }

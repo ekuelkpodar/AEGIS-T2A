@@ -9,9 +9,12 @@
  *   refused, so a shared or default secret cannot be used.
  * - development/test: HS256 with JWT_SECRET is allowed, and `aegis token
  *   issue` mints tokens for local use.
+ * - any environment: with OIDC_ISSUER_URL set, tokens are verified against
+ *   the keys that OpenID Connect provider publishes (see oidc.ts), and the
+ *   settings above are not used.
  *
  * Token claims: `sub` (the principal id) and `roles`, a list drawn from
- * operator, approver, assessor and admin. Unknown roles are ignored. `admin`
+ * operator, approver, assessor, policy_author and admin. Unknown roles are ignored. `admin`
  * passes every role check.
  */
 
@@ -22,10 +25,12 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { Config } from '../core/config.js';
 import { PrincipalIdSchema } from '../core/types.js';
 import { componentLogger } from '../core/logger.js';
+import { guardedFetch } from '../core/offline.js';
+import { OidcConfigError, OidcVerifier } from './oidc.js';
 
 const logger = componentLogger('auth');
 
-export const ROLES = ['operator', 'approver', 'assessor', 'admin'] as const;
+export const ROLES = ['operator', 'approver', 'assessor', 'policy_author', 'admin'] as const;
 export type Role = (typeof ROLES)[number];
 
 export type JwtAlgorithm = 'HS256' | 'RS256' | 'ES256';
@@ -39,11 +44,14 @@ export interface Principal {
 }
 
 export interface AuthSettings {
-  algorithm: JwtAlgorithm;
+  /** `OIDC` when tokens are verified against an OpenID Connect provider's published keys. */
+  algorithm: JwtAlgorithm | 'OIDC';
   /** HS256 secret, or the public key for RS256/ES256. */
   key: string | KeyObject;
   issuer: string;
   audience: string;
+  /** Set when `algorithm` is `OIDC`; `key` is then unused. */
+  oidc?: OidcVerifier;
 }
 
 export class AuthConfigError extends Error {
@@ -56,7 +64,7 @@ export class AuthConfigError extends Error {
 type AuthConfigInput = Pick<
   Config,
   'nodeEnv' | 'jwtSecret' | 'jwtAlgorithm' | 'jwtPublicKeyFile' | 'jwtIssuer' | 'jwtAudience'
->;
+> & Partial<Pick<Config, 'oidcIssuerUrl' | 'oidcJwksFile' | 'oidcRolesClaim' | 'oidcSubjectClaim'>>;
 
 /**
  * Build the verification settings from config, refusing unsafe production
@@ -64,6 +72,21 @@ type AuthConfigInput = Pick<
  */
 export function resolveAuthSettings(config: AuthConfigInput): AuthSettings {
   const production = config.nodeEnv === 'production';
+
+  if (config.oidcIssuerUrl) {
+    try {
+      const oidc = new OidcVerifier({
+        issuer: config.oidcIssuerUrl, audience: config.jwtAudience ?? '', jwksFile: config.oidcJwksFile,
+        rolesClaim: config.oidcRolesClaim, subjectClaim: config.oidcSubjectClaim, production, roles: ROLES,
+        fetch: (url, init) => guardedFetch('OIDC sign-in')(url, init),
+      });
+      return { algorithm: 'OIDC', key: '', issuer: oidc.issuer, audience: oidc.audience, oidc };
+    } catch (error) {
+      if (error instanceof OidcConfigError) throw new AuthConfigError(error.message);
+      throw error;
+    }
+  }
+  if (config.oidcJwksFile) throw new AuthConfigError('OIDC_JWKS_FILE needs OIDC_ISSUER_URL: the issuer your provider puts in its tokens');
 
   if (config.jwtAlgorithm === 'HS256') {
     if (production) {
@@ -113,6 +136,7 @@ export function resolveAuthSettings(config: AuthConfigInput): AuthSettings {
 
 /** Verify a token and return its principal, or throw with a client-safe reason. */
 export function verifyToken(token: string, settings: AuthSettings): Principal {
+  if (settings.algorithm === 'OIDC') throw new Error('Tokens are verified against the identity provider');
   const payload = jwt.verify(token, settings.key, {
     algorithms: [settings.algorithm],
     issuer: settings.issuer,
@@ -155,13 +179,23 @@ export function authenticate(settings: AuthSettings): RequestHandler {
       unauthorized(res, 'Missing bearer token');
       return;
     }
+    const reject = (error: unknown): void => {
+      const reason = error instanceof Error ? error.message : 'Invalid token';
+      logger.warn({ path: req.path, reason }, 'Rejected bearer token');
+      unauthorized(res, reason);
+    };
+    if (settings.oidc) {
+      settings.oidc.verify(match[1]!).then((who) => {
+        res.locals['principal'] = { sub: who.sub, roles: who.roles as Role[] } satisfies Principal;
+        next();
+      }, reject);
+      return;
+    }
     try {
       res.locals['principal'] = verifyToken(match[1]!, settings);
       next();
     } catch (error) {
-      const reason = error instanceof Error ? error.message : 'Invalid token';
-      logger.warn({ path: req.path, reason }, 'Rejected bearer token');
-      unauthorized(res, reason);
+      reject(error);
     }
   };
 }

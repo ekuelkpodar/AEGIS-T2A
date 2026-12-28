@@ -75,7 +75,7 @@ Saved output of one run: [`samples/governed-release/`](./samples/governed-releas
 |---|---|---|
 | Caller → API | Bearer token; a strict request body | Only the verified token's subject and roles. Tenant, requester and reviewer are never read from the body; an unknown field is a 400. |
 | API → registry (`governed_principals`, `release_targets`) | Lookups by subject | Tenant, status, agent scopes and who may act through an agent come from here. An unregistered subject has no tenant and can do nothing. |
-| Service → OPA | Input built from registry state | A missing or failed decision is a refusal (`policy_unavailable`); nothing is planned or sent. |
+| Service → OPA | The request carries ids only. The policy looks up status, scopes, delegation, tenant and allowlist in the tenant registry the service publishes as data, and refuses unless it holds exactly the snapshot the service read ([ADR 0001](./adr/0001-registry-facts-as-policy-data.md)) | A missing or failed decision, or a snapshot that cannot be published, is a refusal (`policy_unavailable`); nothing is planned or sent. Forged request fields are ignored. |
 | Service → provider | One idempotent write per logical operation, keyed `aegis-<operationId>-deploy` / `-restore` | The provider's answer is not trusted as success: the release is read back and compared. A timeout or 5xx is an *unknown* outcome, not a failure. |
 | Service → evidence | Events written in the same transaction as each state change | The intent to write is stored before the adapter is called. If it cannot be stored, nothing is sent. |
 | Evidence → reviewer | A redacted JSON package | Keys inside the package are not a trust anchor; the verifier needs keys obtained separately. |
@@ -168,6 +168,16 @@ npm run cli -- release reconcile <operationId>
 npm run cli -- release evidence <operationId> --out evidence.json
 ```
 
+The evidence package also carries the tenant's registry records up to the
+time of export, from the first one: who was registered, with which roles,
+scopes and delegations, every change, who made it, and (for changes that need
+two administrators) who confirmed it. The verifier checks them like the
+timeline: each record against its hash, the sequence from the first record,
+one tenant only, and each signature against the trusted keys. `release
+verify-evidence` prints how many it checked. A principal or target seeded
+before the tenant was created through the registry, as in the demonstration,
+has no registration record there.
+
 The CLI is a client of the API and holds no authority of its own. The web
 console is at `/releases.html` (linked as *Releases* in the sidebar):
 it shares the main console's sidebar and palette. The operations list has
@@ -231,22 +241,185 @@ npm run cli -- tenant suspend-tenant northwind --reason "emergency stop"   # blo
 
 # Administrator, through the API (AEGIS_TOKEN with the admin role)
 curl -sS -X POST "$AEGIS/api/v1/tenant/users" -H "authorization: Bearer $ADMIN_TOKEN" \
-  -H 'content-type: application/json' -d '{"principalId":"rita.requester","displayName":"Rita"}'
+  -H 'content-type: application/json' -d '{"principalId":"rita.requester","displayName":"Rita","roles":["operator"]}'
 curl -sS -X PUT "$AEGIS/api/v1/tenant/agents" -H "authorization: Bearer $ADMIN_TOKEN" \
   -H 'content-type: application/json' \
   -d '{"principalId":"deploy-bot","displayName":"Deploy bot","ownerId":"rita.requester",
        "scopes":["release:deploy:billing-api:staging"],"delegators":["rita.requester"]}'
 npm run cli -- tenant suspend deploy-bot --reason "unexpected activity"
+npm run cli -- tenant set-roles rita.requester --roles operator,approver --reason "now also reviews"
 npm run cli -- tenant principals
+
+# Host: set roles directly, for example to restore an administrator
+npm run cli -- tenant host-set-roles ada.admin --tenant northwind --roles admin --reason "restore access"
 ```
+
+**Roles.** A user's roles (`operator`, `approver`, `assessor`, `admin`) are
+held in the registry. A role counts only when the verified token carries it
+**and** the registry grants it; `admin` stands for every role on either side.
+Removing a role in the registry therefore takes effect on the next call,
+whatever a token issued earlier still says: the requester can no longer
+request or dispatch, a reviewer can no longer decide, and a release approved
+by someone who has since lost the approver role is stopped before any write
+(`role_missing`). The policy also denies a deploy or restore whose requester
+is not an operator in the published registry. A user with no roles can still
+read their tenant's operations. A new user has no roles unless they are given
+at registration; the first administrator has `admin`. After upgrading an
+existing database, users have no roles until they are set (pre-1.0 data is
+not migrated).
 
 Suspending an agent, removing a delegation, removing an artifact from a
 target's allowlist or suspending the tenant stops a release that was already
 approved: the pre-dispatch recheck reads the registry again and nothing is
 sent. An administrator cannot suspend themselves, and cannot see or change
 another tenant (the answer for another tenant's id is the same 404 as for an
-id that does not exist). Not yet available: retiring a principal, a 2-person
-rule, roles held in the registry.
+id that does not exist). An administrator cannot change their own roles.
+
+**Retirement.** `tenant retire <id>` ends a principal for good: it stays
+suspended, cannot be reactivated or given roles, and its id is never
+registered again. An agent is retired at once.
+
+**Two administrators.** Two changes take effect only when a second
+administrator confirms them: taking the `admin` role away from a user, and
+retiring a user. The first administrator's call returns `202` with a
+proposal and changes nothing. A different administrator, who is not the
+person the change is about, confirms it (`tenant confirm <proposalId>`) within
+24 hours; any administrator except that person can reject it, and the
+proposer can withdraw it. What is confirmed is exactly what was proposed: if
+the user's roles changed in between, a new proposal is needed. The registry
+event for the change names both administrators. A tenant with one
+administrator cannot complete these changes through the API; the host command
+`tenant host-set-roles` remains for that case, and is recorded as a host
+action.
+
+**Agent record and lifecycle.** Registering an agent creates its record:
+purpose, accountable team, approved models, data classes, an autonomy ceiling
+(`read_only`, `propose`, `act_with_approval`), an optional budget, and whether
+AEGIS governs it or only lists it (`inventory_only`). A new agent is
+`registered` and cannot act. It becomes `approved` when an administrator who
+is not the agent's owner approves the record (which sets the next review
+date: 180 days by default, at most 366), and `active` when an administrator
+switches it on.
+
+| Situation | What happens to a release through the agent |
+|---|---|
+| Registered or approved, not yet active | Denied, `agent_not_active` |
+| Inventory only | Denied, `agent_not_governed`; it can never be approved |
+| Review date passed | Denied, `agent_review_overdue`, until `tenant approve-agent` is run again |
+| Ceiling `propose` | Simulation allowed; a live request is denied, `autonomy_exceeded` |
+| Ceiling `read_only` | Any release request is denied, `autonomy_exceeded` |
+| Request cost ceiling above the agent's budget | Denied, `over_agent_budget` |
+
+A change that lets the agent do more than was approved (a new scope or
+delegator, more models or data classes, a higher ceiling or budget, dropping
+the credential requirement, or moving from inventory to governed) puts it
+back to `registered`, and a release already approved through it is stopped
+before any write. Narrowing never needs a new approval. The lifecycle is not
+a request field. The policy also denies any agent that is not active and
+governed in the published registry. Approved models and data classes are
+recorded and reviewed; nothing in the release workflow enforces them yet. An
+agent seeded before records were kept (as in the demonstration) has no record
+and carries on as before until its first update.
+
+```bash
+npm run cli -- tenant agent deploy-bot                         # the record
+npm run cli -- tenant approve-agent deploy-bot --reason "reviewed scopes and owner"
+npm run cli -- tenant activate-agent deploy-bot --reason "go live"
+```
+
+**The tenant's own policy, and who may change it.** The installation's
+release policy is the same for every tenant. A tenant can tighten it for
+itself, never loosen it, with two settings: a release freeze (no new
+deployment; recovery of a failed release still works) and a highest cost
+ceiling a release may carry. Changing them is a separate duty:
+
+| Duty | Role | What it may do |
+|---|---|---|
+| Operator | `operator` | Request and run releases; pass on delegation |
+| Approver | `approver` | Approve or reject someone else's release |
+| Auditor | `assessor` | Read operations, evidence, audit events and compliance views; change nothing |
+| Policy author | `policy_author` | Propose a change to the tenant's policy; cannot approve one |
+| Tenant administrator | `admin` | Manage the tenant's registry; approve a policy change someone else proposed |
+| Installation operator | named in `AEGIS_HOST_OPERATORS` | Installation settings; no tenant's data |
+
+```bash
+npm run cli -- policy propose --freeze --reason "year-end change freeze"     # policy author
+npm run cli -- policy approve <changeId>                                     # an administrator who is not the author
+npm run cli -- policy show
+```
+
+A change is proposed against one version of the policy; approving one
+supersedes the others made against the old version, and a proposal lapses
+after 7 days. The approved policy is published to the policy engine with the
+registry and is in force at the next decision, including the check before
+each provider write, so a freeze stops a release that was already approved.
+Who proposed and who approved are in the signed registry records and so in
+every release's evidence. `admin` stands for every role, so an administrator
+can also propose, but never approve their own proposal.
+
+**Delegation grants.** An agent lists the users who may act through it. One
+of them can pass that right on for a while, to another user of the tenant,
+for some of the agent's scopes:
+
+```bash
+npm run cli -- delegation grant --agent deploy-bot --to omar.oncall \
+  --scopes release:deploy:billing-api:staging --reason "on call this week"   # 8 hours by default, 7 days at most
+npm run cli -- delegation list
+npm run cli -- delegation revoke <grantId> --reason "week is over"
+```
+
+The holder of a grant can pass on part of it once more (`--parent <grantId>`;
+two levels at most). A grant can never give more, or last longer, than what
+its grantor holds, and cannot loop back to someone above it. Who grants is
+always the signed-in caller. What a grant gives at any moment is worked out,
+not stored: the agent's scopes intersected with every grant up the chain, and
+nothing at all once any grant in the chain has expired or been revoked, any
+grantor or holder has been suspended, or the first grantor is no longer one
+of the agent's delegators. So revoking a grant ends everything made under it.
+The grantor, anyone above them in the chain, or an administrator can revoke.
+A release requested under a grant records the grant's id, the grant and its
+revocation are in the signed registry records of the evidence package, and a
+grant that ends after approval stops the release before any write
+(`delegation_missing`). The policy sees, per grantee, only what a grant gives
+at that moment.
+
+**Agent credentials.** By default a release request only names its agent.
+An agent registered with `"credentialRequired": true` must also prove it takes
+part: every request through it carries `agentCredential`, a short-lived
+credential signed by this instance and bound to that agent and tenant.
+
+- An administrator issues one with `tenant issue-agent-credential <agent>`
+  (default 60 minutes, at most 24 hours). It is shown once. AEGIS stores its
+  id and validity, never the credential, and it does not appear in events,
+  evidence or API answers after that.
+- The CLI reads it from `AEGIS_AGENT_CREDENTIAL`, not from a flag.
+- A request without it, or with one that is expired, revoked, altered, or
+  issued for another agent or tenant, is refused with
+  `agent_credential_invalid` (403) before anything is planned. All of those
+  get the same answer.
+- The `release_requested` event records which credential was used
+  (`agentProofId`). Revoking it afterwards stops that release before any
+  write (`agent_credential_revoked`). Expiry after the request does not; the
+  approval window governs from there.
+- A suspended or retired agent cannot be given a credential.
+
+The credential shows that whoever made the request held it. It does not
+identify the software that held it, and it is not tied to a workload identity
+(SPIFFE); that remains future work.
+
+```bash
+npm run cli -- tenant issue-agent-credential deploy-bot --ttl-minutes 30
+AEGIS_AGENT_CREDENTIAL=... npm run cli -- release request --agent deploy-bot ...
+npm run cli -- tenant revoke-agent-credential deploy-bot acred_... --reason "rotated"
+```
+
+```bash
+npm run cli -- tenant retire old-bot --reason "replaced"
+npm run cli -- tenant set-roles bea.admin --roles operator --reason "leaving the admin group"   # prints a proposal id
+npm run cli -- tenant proposals
+npm run cli -- tenant confirm prop_...          # as a different administrator
+npm run cli -- tenant reject prop_... --reason "not agreed"
+```
 
 The demonstration still seeds its own synthetic rows
 (`src/release/synthetic.ts`).

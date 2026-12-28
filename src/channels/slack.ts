@@ -10,6 +10,7 @@ import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
 import { getWorkflowEngine } from '../workflow/index.js';
 import { getExecutor } from '../executor/index.js';
+import { authorizedStepExecutor } from '../executor/authorized-step.js';
 import { onlineOnlyFetch } from '../core/offline.js';
 
 const outboundFetch = onlineOnlyFetch('Slack channel');
@@ -390,7 +391,7 @@ export class SlackBot {
     const workflowEngine = getWorkflowEngine();
     const executor = getExecutor();
 
-    workflowEngine.setStepExecutor((step, ctx) => executor.executeStep(step, ctx));
+    workflowEngine.setStepExecutor(authorizedStepExecutor((step, ctx) => executor.executeStep(step, ctx)));
 
     const workflow = await workflowEngine.createWorkflow(plan);
     await workflowEngine.startWorkflow(workflow.workflowId, plan);

@@ -10,6 +10,10 @@
  *                 CALLER trusts. A key that only appears inside the package
  *                 proves nothing about who issued it; without trusted keys
  *                 the result says so.
+ *   registry      when the package carries the tenant's registry records (who
+ *                 was registered, with which roles, scopes and delegations,
+ *                 and every change), they are checked the same way: hashes,
+ *                 sequence from the first record, and signatures.
  *   completeness  not established. Nothing outside the package fixes its
  *                 last record, so truncation at the end is not detectable
  *                 here. Signed checkpoints are PLAN WS1 E1/E2.
@@ -22,6 +26,7 @@ import type { VerificationKey } from '../core/keystore.js';
 import { RELEASE_SERVICE_MANIFEST } from './adapter.js';
 import { describePlan, planDigest } from './plan.js';
 import { redact } from './redact.js';
+import { checkRegistryChain, listRegistryEvents, type RegistryEvent } from './registry.js';
 import * as store from './store.js';
 import type {
   ApprovalRecord, OperationEvent, OperationState, PolicyRecord, ReasonCode, ReceiptRecord, RecoveryRecord,
@@ -58,6 +63,19 @@ export interface ReleaseEvidencePackage {
   recovery: RecoveryRecord | null;
   timeline: OperationEvent[];
   chain: { records: number; firstPrevHash: string; headHash: string };
+  /**
+   * The tenant's registry records up to the export, from the first one, so an
+   * assessor can see who held which role, scope and delegation when the
+   * release was requested, approved and dispatched. The whole chain is
+   * included because a part of it could not be checked for links. Absent in
+   * packages made before the registry was recorded.
+   */
+  registry?: {
+    records: RegistryEvent[];
+    chain: { records: number; headHash: string };
+    /** The principals and target this operation involved, to find their records. */
+    subjects: string[];
+  };
   /** Public keys only, for convenience. Not a trust anchor: compare them with keys obtained separately. */
   publicKeys: VerificationKey[];
   limitations: string[];
@@ -68,8 +86,9 @@ export function exportReleaseEvidence(tenantId: string, operationId: string, exp
   if (!op) return null;
   const timeline = store.listEvents(tenantId, operationId);
   const approval = store.getApproval(tenantId, operationId);
+  const registry = listRegistryEvents(tenantId).filter((e) => e.occurredAt <= exportedAt);
   const used = new Set(
-    [...timeline.map((e) => e.signature), ...(approval ? [approval.signature] : [])]
+    [...timeline.map((e) => e.signature), ...(approval ? [approval.signature] : []), ...registry.map((e) => e.signature)]
       .map((s) => parseSignature(s)?.keyId)
       .filter((id): id is string => !!id),
   );
@@ -106,11 +125,20 @@ export function exportReleaseEvidence(tenantId: string, operationId: string, exp
       firstPrevHash: timeline[0]?.prevHash ?? store.GENESIS_HASH,
       headHash: timeline[timeline.length - 1]?.recordHash ?? store.GENESIS_HASH,
     },
+    registry: {
+      records: registry,
+      chain: { records: registry.length, headHash: registry[registry.length - 1]?.recordHash ?? store.GENESIS_HASH },
+      subjects: [...new Set([
+        op.requesterId, op.agentId, ...(approval ? [approval.reviewerId] : []),
+        `${op.plan.project}/${op.plan.target.service}/${op.plan.target.environment}`,
+      ])],
+    },
     publicKeys: getKeystore().verificationKeys().filter((k) => used.has(k.key_id)),
     limitations: [
       'The provider is a local release-service fixture (local integration tested). No sandbox or production system was involved.',
       'The public keys in this package are not a trust anchor. Verify with keys obtained separately.',
       'Completeness is not established: nothing outside this package fixes its last record.',
+      'Registry records begin when the tenant was created through the registry. A principal or target seeded before that, or by the demonstration, has no record of its registration here.',
       'This is a record of one operation. It is not a statement of compliance with any framework.',
     ],
   };
@@ -129,6 +157,8 @@ export interface EvidenceVerification {
   };
   completeness: 'not_established';
   records: number;
+  /** Registry records checked, or null when the package carries none. */
+  registryRecords: number | null;
   /** True only when integrity holds and every signature verifies against a trusted key. */
   ok: boolean;
 }
@@ -193,6 +223,18 @@ export function verifyReleaseEvidence(pkg: ReleaseEvidencePackage, trustedKeys: 
   if (wrote && !timeline.some((e) => e.type === 'approval_granted')) problems.push('A provider write is recorded without an approval');
   if (pkg.summary?.mode === 'simulated' && (wrote || intent !== -1)) problems.push('A simulated operation records a provider write');
 
+  // Registry records, when present: one tenant, linked from the first record, each matching its hash.
+  const registry = pkg.registry && Array.isArray(pkg.registry.records) ? pkg.registry.records : null;
+  if (pkg.registry && !registry) problems.push('The registry section is malformed');
+  if (registry) {
+    for (const p of checkRegistryChain(registry)) problems.push(`registry ${p}`);
+    if (registry.some((e) => e.tenantId !== pkg.tenantId)) problems.push('A registry record belongs to a different tenant than the package');
+    if (pkg.registry!.chain?.records !== registry.length) problems.push('The registry record count does not match its records');
+    const head = registry[registry.length - 1]?.recordHash ?? store.GENESIS_HASH;
+    if (pkg.registry!.chain?.headHash !== head) problems.push('The registry head hash does not match its last record');
+    if (registry.some((e) => typeof e.occurredAt !== 'string' || e.occurredAt > pkg.exportedAt)) problems.push('A registry record is dated after the export');
+  }
+
   const keys = new Map(trustedKeys.map((k) => [k.key_id, k]));
   const sig = { verified: 0, failed: 0, unknownKey: 0, problems: [] as string[] };
   const tally = (what: string, result: ReturnType<typeof verifyOne>): void => {
@@ -202,6 +244,7 @@ export function verifyReleaseEvidence(pkg: ReleaseEvidencePackage, trustedKeys: 
   };
   if (trustedKeys.length > 0) {
     for (const event of timeline) tally(`record ${event.seq}`, verifyOne(event.recordHash, event.signature, keys));
+    for (const event of registry ?? []) tally(`registry record ${event.seq}`, verifyOne(event.recordHash, event.signature, keys));
     if (pkg.approval) {
       const { signature, ...unsigned } = pkg.approval;
       tally('approval', verifyOne(canonicalJson(store.approvalSigningPayload(unsigned)), signature, keys));
@@ -216,6 +259,7 @@ export function verifyReleaseEvidence(pkg: ReleaseEvidencePackage, trustedKeys: 
     signatures: { status, ...sig },
     completeness: 'not_established',
     records: timeline.length,
+    registryRecords: registry ? registry.length : null,
     ok: problems.length === 0 && status === 'verified_with_trusted_keys',
   };
 }

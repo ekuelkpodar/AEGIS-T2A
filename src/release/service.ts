@@ -21,10 +21,21 @@ import { canonicalJson, sha256, signObject } from '../core/crypto.js';
 import { componentLogger } from '../core/logger.js';
 import type { PdpDecision, PolicyDecisionPoint } from '../core/pdp.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
+
+/** Count a release event in the installation's total and in the tenant's own series. */
+function countRelease(total: string, event: string, tenantId: string): void {
+  const metrics = getMetricsRegistry();
+  metrics.inc(total, 1);
+  metrics.incLabelled('aegis_release_events_by_tenant_total', { tenant: tenantId, event }, 1);
+}
 import { ReleaseAdapterError, type ReleaseAdapter, type ReleaseState } from './adapter.js';
 import { describePlan, planDigest } from './plan.js';
 import { redactText } from './redact.js';
 import { tenantIsActive } from './registry.js';
+import { RegistryBoundPolicy } from './registry-publication.js';
+import { getAgentCredential, verifyAgentCredential } from './agent-credentials.js';
+import { agentStandingProblem, type StandingProblem } from './agent-records.js';
+import { delegationAuthority } from './delegation.js';
 import * as store from './store.js';
 import type { GovernedPrincipal, NewEvent, OperationRow, ReleaseTarget } from './store.js';
 import {
@@ -60,7 +71,14 @@ export interface ReleaseServiceDeps {
   inFlightGraceMs?: number;
 }
 
-const has = (caller: Caller, role: string): boolean => caller.roles.includes(role) || caller.roles.includes('admin');
+/**
+ * A caller holds a role only when two sources agree: the verified token (how
+ * they signed in) and the tenant registry (what the tenant grants them now).
+ * Taking the role away in the registry ends it at once, whatever a token
+ * issued earlier still says.
+ */
+const has = (caller: Caller, principal: GovernedPrincipal, role: store.RegistryRole): boolean =>
+  (caller.roles.includes(role) || caller.roles.includes('admin')) && store.holdsRole(principal, role);
 
 export class GovernedReleaseService {
   private readonly now: () => Date;
@@ -70,8 +88,10 @@ export class GovernedReleaseService {
   private readonly verification: { windowMs: number; intervalMs: number };
   private readonly dependencyFreshHours: number;
   private readonly inFlightGraceMs: number;
+  private readonly policy: RegistryBoundPolicy;
 
   constructor(private readonly deps: ReleaseServiceDeps) {
+    this.policy = new RegistryBoundPolicy(deps.pdp, () => this.now());
     this.now = deps.now ?? (() => new Date());
     this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.planTtlMs = deps.planTtlMs ?? 60 * 60 * 1000;
@@ -97,7 +117,7 @@ export class GovernedReleaseService {
     if (!tenantIsActive(principal.tenantId)) {
       throw new ReleaseError('forbidden', 403, 'The caller\'s tenant is suspended');
     }
-    if (role && !has(caller, role)) {
+    if (role && !has(caller, principal, role)) {
       throw new ReleaseError('forbidden', 403, `The ${role} role is required`);
     }
     return principal;
@@ -115,30 +135,31 @@ export class GovernedReleaseService {
     return found.length === 1 ? found[0]! : null;
   }
 
+  /**
+   * What the policy is told: ids and the plan. Who the requester and agent
+   * are, what the agent may do and what the target allows are looked up by
+   * the policy in the published registry, not stated here.
+   */
   private policyInput(
     action: 'deploy_release' | 'restore_release' | 'read_release',
     plan: ReleasePlan, artifact: { version: string; digest: string },
-    requester: GovernedPrincipal | null, agent: GovernedPrincipal | null, target: ReleaseTarget | null,
   ): Record<string, unknown> {
     return {
       action,
-      tenant_id: plan.tenantId,
-      requester: requester ? { id: requester.principalId, tenant_id: requester.tenantId, status: requester.status } : {},
-      agent: agent ? { id: agent.principalId, tenant_id: agent.tenantId, status: agent.status, scopes: agent.scopes } : {},
-      target: target
-        ? { tenant_id: target.tenantId, service: target.service, environment: target.environment }
-        : {},
-      artifact: {
-        version: artifact.version,
-        digest: artifact.digest,
-        allowlisted: !!target?.allowedArtifacts.some((a) => a.version === artifact.version && a.digest === artifact.digest),
-      },
+      requester_id: plan.requesterId,
+      agent_id: plan.agentId,
+      target: { project: plan.project, service: plan.target.service, environment: plan.target.environment },
+      artifact: { version: artifact.version, digest: artifact.digest },
       plan: {
         estimated_cost_minor: plan.estimatedCost.amountMinor,
         cost_ceiling_minor: plan.costCeiling.amountMinor,
         recovery_authorized: plan.recovery.authorized,
       },
     };
+  }
+
+  private askPolicy(action: 'deploy_release' | 'restore_release' | 'read_release', plan: ReleasePlan, artifact: { version: string; digest: string }): Promise<PdpDecision> {
+    return this.policy.decide(RELEASE_POLICY_PATH, plan.tenantId, this.policyInput(action, plan, artifact));
   }
 
   private policyRecord(decision: PdpDecision): PolicyRecord {
@@ -219,13 +240,25 @@ export class GovernedReleaseService {
   // -------------------------------------------------------------------------
 
   async request(caller: Caller, input: unknown): Promise<{ operation: OperationView; created: boolean }> {
-    const req: ReleaseRequest = ReleaseRequestSchema.parse(input);
+    // The credential is taken out here and goes no further than its check: not into the plan, an event or a hash.
+    const { agentCredential, ...req }: ReleaseRequest = ReleaseRequestSchema.parse(input);
     const requester = this.user(caller, 'operator');
     const tenantId = requester.tenantId;
 
     const agent = store.getPrincipal(req.agentId);
     if (!agent || agent.kind !== 'agent' || agent.tenantId !== tenantId) {
       throw new ReleaseError('unknown_agent', 404, 'No such registered agent in the caller\'s tenant');
+    }
+    // Proof that the agent itself takes part, where the agent requires it. A credential that is offered is always checked.
+    let agentCredentialId: string | null = null;
+    if (agentCredential !== undefined || agent.credentialRequired) {
+      agentCredentialId = verifyAgentCredential(agentCredential, tenantId, agent.principalId, this.now());
+      if (!agentCredentialId) {
+        countRelease('aegis_release_agent_credential_refused_total', 'agent_credential_refused', tenantId);
+        throw new ReleaseError('agent_credential_invalid', 403, agentCredential === undefined
+          ? 'This agent requires its own credential with every request'
+          : 'The agent credential is not valid for this agent');
+      }
     }
     const targets = store.findTargets(tenantId, req.service, req.environment, req.project);
     if (targets.length === 0) {
@@ -308,7 +341,7 @@ export class GovernedReleaseService {
       expiresAt: new Date(at.getTime() + this.planTtlMs).toISOString(),
     };
 
-    const decision = await this.deps.pdp.decide(RELEASE_POLICY_PATH, this.policyInput('deploy_release', plan, plan.artifact, requester, agent, target));
+    const decision = await this.askPolicy('deploy_release', plan, plan.artifact);
     const policy = this.policyRecord(decision);
     if (decision.failure || !policy.revision || !policy.policyId) {
       // No decision, no plan: nothing is stored and nothing can be approved.
@@ -317,9 +350,13 @@ export class GovernedReleaseService {
     plan.policy = { policyId: policy.policyId, revision: policy.revision };
 
     // Checks in code as well as in policy: a policy mistake must not open these.
+    // By what right the requester uses this agent here: as one of its delegators, or under a live grant.
+    const authority = delegationAuthority(agent, requester.principalId, `release:deploy:${target.service}:${target.environment}`, at);
     let denial: { code: ReasonCode; detail: string } | null = null;
+    let standing: StandingProblem | null;
     if (agent.status !== 'active') denial = { code: 'principal_inactive', detail: 'The agent is suspended' };
-    else if (!agent.delegators.includes(requester.principalId)) denial = { code: 'delegation_missing', detail: 'The requester may not act through this agent' };
+    else if (!authority) denial = { code: 'delegation_missing', detail: 'The requester may not act through this agent for this target' };
+    else if ((standing = agentStandingProblem(agent, at, { mode: req.mode, costCeilingMinor: req.costCeilingMinor }))) denial = standing;
     else if (!target.allowedArtifacts.some((a) => a.version === req.artifact.version && a.digest === req.artifact.digest)) {
       denial = { code: 'artifact_not_allowed', detail: 'The artifact is not on the target\'s allowlist' };
     } else if (policy.outcome === 'DENY') denial = { code: 'policy_denied', detail: `${policy.ruleId}: ${policy.reason}` };
@@ -334,6 +371,11 @@ export class GovernedReleaseService {
       { type: 'release_requested', actor, payload: {
         mode: req.mode, service: target.service, environment: target.environment, project: target.project,
         artifact: plan.artifact, agentId: agent.principalId, note: req.note ? redactText(req.note) : null,
+        // The id of the credential that vouched for the agent (never the credential), or null when none was needed.
+        // Named "proof" because the redactor blanks any field whose name contains "credential".
+        agentProofId: agentCredentialId,
+        // The delegation grant relied on, or null when the requester is one of the agent's delegators.
+        delegationGrantId: authority && authority.via !== 'direct' ? authority.via : null,
       } },
       { type: 'plan_built', actor: SYSTEM, payload: { planRevision: plan.revision, planDigest: digest, diff: describePlan(plan) } },
       { type: 'policy_evaluated', actor: SYSTEM, payload: { action: 'deploy_release', ...policy } },
@@ -361,7 +403,7 @@ export class GovernedReleaseService {
       if (raced) throw new ReleaseError('idempotency_conflict', 409, 'This idempotency key was already used for a different request');
       throw error;
     }
-    getMetricsRegistry().inc('aegis_release_operations_requested_total', 1);
+    countRelease('aegis_release_operations_requested_total', 'requested', tenantId);
     return { operation: this.view(this.operationFor(tenantId, operationId)), created: true };
   }
 
@@ -556,7 +598,7 @@ export class GovernedReleaseService {
     const stop = (code: ReasonCode, detail: string): boolean => {
       store.transitionOperation(op.tenantId, op.operationId, ['approved'], { state: 'denied', reasonCode: code, reasonDetail: detail },
         [{ type: 'dispatch_blocked', actor: SYSTEM, payload: { reasonCode: code, detail, providerWrites: 0 } }], atIso);
-      getMetricsRegistry().inc('aegis_release_dispatch_blocked_total', 1);
+      countRelease('aegis_release_dispatch_blocked_total', 'dispatch_blocked', op.tenantId);
       return true;
     };
     const { plan } = op;
@@ -586,7 +628,21 @@ export class GovernedReleaseService {
     if (!requester || requester.status !== 'active' || requester.tenantId !== op.tenantId) return stop('principal_inactive', 'The requester is suspended or no longer registered');
     if (!agent || agent.status !== 'active' || agent.tenantId !== op.tenantId) return stop('principal_inactive', 'The agent is suspended or no longer registered');
     if (!reviewer || reviewer.status !== 'active' || reviewer.tenantId !== op.tenantId) return stop('principal_inactive', 'The reviewer is suspended or no longer registered');
-    if (!agent.delegators.includes(requester.principalId)) return stop('delegation_missing', 'The requester may no longer act through this agent');
+    if (!delegationAuthority(agent, requester.principalId, `release:deploy:${plan.target.service}:${plan.target.environment}`, at)) {
+      return stop('delegation_missing', 'The requester may no longer act through this agent for this target');
+    }
+    // The agent's own standing, as recorded now: still governed, active and within its review date.
+    const standing = agentStandingProblem(agent, at);
+    if (standing) return stop(standing.code, standing.detail);
+    // If the agent vouched for this request with a credential that has since been revoked, the request is no longer trusted.
+    const requested = store.listEvents(op.tenantId, op.operationId).find((e) => e.type === 'release_requested');
+    const credentialId = requested?.payload['agentProofId'];
+    if (typeof credentialId === 'string' && getAgentCredential(op.tenantId, credentialId)?.revokedAt) {
+      return stop('agent_credential_revoked', 'The agent credential this request was made with has been revoked');
+    }
+    // Roles, as the registry holds them now: the approval was given by an approver for an operator.
+    if (!store.holdsRole(requester, 'operator')) return stop('role_missing', 'The requester no longer holds the operator role');
+    if (!store.holdsRole(reviewer, 'approver')) return stop('role_missing', 'The reviewer no longer holds the approver role');
 
     // Target and adapter, as registered now.
     const target = this.targetOf(plan);
@@ -601,7 +657,7 @@ export class GovernedReleaseService {
     if (plan.estimatedCost.amountMinor > plan.costCeiling.amountMinor) return stop('over_cost_ceiling', 'The estimated cost exceeds the ceiling');
 
     // Policy, as it is now. A deny wins over the approval; a different revision needs a new review.
-    const decision = await this.deps.pdp.decide(RELEASE_POLICY_PATH, this.policyInput('deploy_release', plan, plan.artifact, requester, agent, target));
+    const decision = await this.askPolicy('deploy_release', plan, plan.artifact);
     const policy = this.policyRecord(decision);
     if (decision.failure || !policy.revision) {
       store.appendEvents(op.operationId, op.tenantId, [{
@@ -652,7 +708,7 @@ export class GovernedReleaseService {
       store.transitionOperation(op.tenantId, op.operationId, ['running'],
         { state: 'uncertain', reasonCode: 'outcome_unknown', reasonDetail: detail },
         [{ type: 'outcome_unknown', actor: SYSTEM, payload: { providerKey, detail } }], atIso);
-      getMetricsRegistry().inc('aegis_release_unknown_outcomes_total', 1);
+      countRelease('aegis_release_unknown_outcomes_total', 'unknown_outcome', op.tenantId);
       // Ask the provider what happened before anything else. Never a blind retry.
       return this.reconcileInternal(this.reload(op));
     }
@@ -663,7 +719,7 @@ export class GovernedReleaseService {
     const moved = store.transitionOperation(op.tenantId, op.operationId, ['running'],
       { state: 'failed', reasonCode: code, reasonDetail: detail, countOutcome: true },
       [{ type: 'provider_refused', actor: SYSTEM, payload: { providerKey, kind, detail, providerWrites: 0 } }], atIso);
-    if (moved?.counted) getMetricsRegistry().inc('aegis_release_outcomes_failed_total', 1);
+    if (moved?.counted) countRelease('aegis_release_outcomes_failed_total', 'failed', op.tenantId);
     return this.view(this.reload(op));
   }
 
@@ -678,7 +734,7 @@ export class GovernedReleaseService {
       const moved = store.transitionOperation(op.tenantId, op.operationId, ['verifying'],
         { state: 'verified', verification, countOutcome: true },
         [{ type: 'verification_passed', actor: SYSTEM, payload: { verification } }], atIso);
-      if (moved?.counted) getMetricsRegistry().inc('aegis_release_outcomes_verified_total', 1);
+      if (moved?.counted) countRelease('aegis_release_outcomes_verified_total', 'verified', op.tenantId);
       return this.view(this.reload(op));
     }
     if (verification.result === 'unavailable') {
@@ -737,7 +793,7 @@ export class GovernedReleaseService {
     const moved = store.transitionOperation(op.tenantId, op.operationId, from,
       { state: 'manual_review', reasonCode: code, reasonDetail: detail, ...extra, countOutcome: true },
       [{ type: 'escalated_to_manual_review', actor: SYSTEM, payload: { reasonCode: code, detail } }], this.now().toISOString());
-    if (moved?.counted) getMetricsRegistry().inc('aegis_release_outcomes_manual_review_total', 1);
+    if (moved?.counted) countRelease('aegis_release_outcomes_manual_review_total', 'manual_review', op.tenantId);
     return this.view(this.reload(op));
   }
 
@@ -756,14 +812,12 @@ export class GovernedReleaseService {
       const moved = store.transitionOperation(op.tenantId, op.operationId, ['verifying'],
         { state: 'failed', reasonCode: 'unhealthy_recovery_not_authorized', reasonDetail: detail, verification, recovery: none('not_authorized', detail), countOutcome: true },
         [{ type: 'release_failed', actor: SYSTEM, payload: { detail, runningVersion: verification.observedVersion } }], atIso);
-      if (moved?.counted) getMetricsRegistry().inc('aegis_release_outcomes_failed_total', 1);
+      if (moved?.counted) countRelease('aegis_release_outcomes_failed_total', 'failed', op.tenantId);
       return this.view(this.reload(op));
     }
 
     // Authority for the restore, as it is now.
-    const requester = store.getPrincipal(op.requesterId);
-    const agent = store.getPrincipal(op.agentId);
-    const decision = await this.deps.pdp.decide(RELEASE_POLICY_PATH, this.policyInput('restore_release', plan, plan.recovery.restoreArtifact, requester, agent, this.targetOf(plan)));
+    const decision = await this.askPolicy('restore_release', plan, plan.recovery.restoreArtifact);
     if (decision.outcome !== 'ALLOW') {
       const detail = decision.failure
         ? 'The release is unhealthy, and the policy for restoring it could not be evaluated'
@@ -847,7 +901,7 @@ export class GovernedReleaseService {
     const moved = store.transitionOperation(op.tenantId, op.operationId, ['recovering'],
       { state: 'recovered', reasonCode: null, reasonDetail: recovery.detail, recovery, countOutcome: true },
       [{ type: 'recovery_verified', actor: SYSTEM, payload: { recovery } }], this.now().toISOString());
-    if (moved?.counted) getMetricsRegistry().inc('aegis_release_outcomes_recovered_total', 1);
+    if (moved?.counted) countRelease('aegis_release_outcomes_recovered_total', 'recovered', op.tenantId);
     return this.view(this.reload(op));
   }
 
@@ -859,7 +913,7 @@ export class GovernedReleaseService {
   async reconcile(caller: Caller, operationId: string): Promise<OperationView> {
     const user = this.user(caller, 'operator');
     const op = this.operationFor(user.tenantId, operationId);
-    if (user.principalId !== op.requesterId && !caller.roles.includes('admin')) {
+    if (user.principalId !== op.requesterId && !has(caller, user, 'admin')) {
       throw new ReleaseError('forbidden', 403, 'Only the requester or an administrator may reconcile this operation');
     }
     if (TERMINAL_STATES.includes(op.state) || op.state === 'pending_review' || op.state === 'approved') return this.view(op);

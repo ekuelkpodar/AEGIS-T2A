@@ -1,0 +1,206 @@
+/**
+ * A tenant's own release policy, and who may change it (Enterprise M2).
+ *
+ * The installation's policy (aegis.release) is the same for every tenant. A
+ * tenant can tighten it for itself, never loosen it:
+ *
+ *   releaseFreeze         no new release is deployed; recovery of a failed
+ *                         release still works
+ *   maxCostCeilingMinor   the highest cost ceiling a release may carry
+ *
+ * Changing these is a separate duty. Only a policy author may propose a
+ * change, and it takes effect only when an administrator who is not its
+ * author approves it. A proposal is made against one version of the policy
+ * and cannot be approved once the policy has moved on.
+ */
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { execute, queryAll, queryOne, transaction } from '../core/database.js';
+import { recordRegistryEvent, tenantIsActive } from './registry.js';
+import { getPrincipal, holdsRole, type GovernedPrincipal } from './store.js';
+import { ReleaseError } from './types.js';
+
+export const POLICY_CHANGE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+const ChangeSchema = z.object({
+  releaseFreeze: z.boolean().optional(),
+  maxCostCeilingMinor: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  reason: z.string().min(3).max(300),
+}).strict().refine((c) => c.releaseFreeze !== undefined || c.maxCostCeilingMinor !== undefined, { message: 'Name at least one setting to change' });
+const ReasonSchema = z.object({ reason: z.string().min(3).max(300) }).strict();
+
+export interface TenantPolicy {
+  tenantId: string;
+  /** 0 until the tenant first changes anything. */
+  version: number;
+  releaseFreeze: boolean;
+  maxCostCeilingMinor: number | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+export interface PolicyChange {
+  changeId: string;
+  tenantId: string;
+  baseVersion: number;
+  changes: { releaseFreeze?: boolean; maxCostCeilingMinor?: number | null };
+  reason: string;
+  proposedBy: string;
+  proposedAt: string;
+  expiresAt: string;
+  status: 'pending' | 'approved' | 'rejected' | 'expired' | 'superseded';
+  decidedBy: string | null;
+  decidedAt: string | null;
+}
+
+export interface PolicyCaller { sub: string; roles: readonly string[] }
+
+export function getTenantPolicy(tenantId: string): TenantPolicy {
+  const row = queryOne<Record<string, unknown>>('SELECT * FROM tenant_policy WHERE tenant_id = ?', [tenantId]);
+  if (!row) return { tenantId, version: 0, releaseFreeze: false, maxCostCeilingMinor: null, updatedAt: null, updatedBy: null };
+  return {
+    tenantId, version: row['version'] as number, releaseFreeze: row['release_freeze'] === 1,
+    maxCostCeilingMinor: (row['max_cost_ceiling_minor'] as number | null) ?? null,
+    updatedAt: row['updated_at'] as string, updatedBy: row['updated_by'] as string,
+  };
+}
+
+/** What the policy engine is told. */
+export function publishedTenantPolicy(tenantId: string): { version: number; release_freeze: boolean; max_cost_ceiling_minor: number | null } {
+  const p = getTenantPolicy(tenantId);
+  return { version: p.version, release_freeze: p.releaseFreeze, max_cost_ceiling_minor: p.maxCostCeilingMinor };
+}
+
+function toChange(row: Record<string, unknown>): PolicyChange {
+  return {
+    changeId: row['change_id'] as string, tenantId: row['tenant_id'] as string, baseVersion: row['base_version'] as number,
+    changes: JSON.parse(row['changes'] as string) as PolicyChange['changes'], reason: row['reason'] as string,
+    proposedBy: row['proposed_by'] as string, proposedAt: row['proposed_at'] as string, expiresAt: row['expires_at'] as string,
+    status: row['status'] as PolicyChange['status'], decidedBy: (row['decided_by'] as string | null) ?? null, decidedAt: (row['decided_at'] as string | null) ?? null,
+  };
+}
+
+export class TenantPolicyService {
+  constructor(private readonly now: () => Date = () => new Date()) {}
+
+  private member(caller: PolicyCaller): GovernedPrincipal {
+    const me = getPrincipal(caller.sub);
+    if (!me || me.kind !== 'user') throw new ReleaseError('unknown_principal', 403, 'The caller is not a registered principal of any tenant');
+    if (me.status !== 'active' || !tenantIsActive(me.tenantId)) throw new ReleaseError('forbidden', 403, 'The caller or their tenant is suspended');
+    return me;
+  }
+
+  /** The token and the registry must both give the role. */
+  private withRole(caller: PolicyCaller, role: 'policy_author' | 'admin'): GovernedPrincipal {
+    const me = this.member(caller);
+    if (!(caller.roles.includes(role) || caller.roles.includes('admin')) || !holdsRole(me, role)) {
+      throw new ReleaseError('forbidden', 403, `The ${role === 'admin' ? 'admin' : 'policy author'} role is required`);
+    }
+    return me;
+  }
+
+  /** Pending changes that are out of date stop being pending. Runs inside the caller's transaction. */
+  private settle(tenantId: string, at: string): void {
+    const current = getTenantPolicy(tenantId).version;
+    for (const row of queryAll<Record<string, unknown>>("SELECT * FROM policy_changes WHERE tenant_id = ? AND status = 'pending' ORDER BY proposed_at, rowid", [tenantId])) {
+      const change = toChange(row);
+      const status = change.baseVersion !== current ? 'superseded' : Date.parse(change.expiresAt) <= Date.parse(at) ? 'expired' : null;
+      if (!status) continue;
+      execute("UPDATE policy_changes SET status = ?, decided_at = ? WHERE change_id = ? AND status = 'pending'", [status, at, change.changeId]);
+      recordRegistryEvent(tenantId, `policy_change_${status}`, { id: 'aegis-registry', type: 'host' }, change.changeId, { baseVersion: change.baseVersion }, at);
+    }
+  }
+
+  current(caller: PolicyCaller): TenantPolicy {
+    return getTenantPolicy(this.member(caller).tenantId);
+  }
+
+  list(caller: PolicyCaller): PolicyChange[] {
+    const me = this.member(caller);
+    const at = this.now().toISOString();
+    return transaction(() => {
+      this.settle(me.tenantId, at);
+      return queryAll<Record<string, unknown>>('SELECT * FROM policy_changes WHERE tenant_id = ? ORDER BY proposed_at, rowid', [me.tenantId]).map(toChange);
+    });
+  }
+
+  propose(caller: PolicyCaller, input: unknown): PolicyChange {
+    const me = this.withRole(caller, 'policy_author');
+    const { reason, ...changes } = ChangeSchema.parse(input);
+    const now = this.now();
+    const at = now.toISOString();
+    return transaction(() => {
+      this.settle(me.tenantId, at);
+      const policy = getTenantPolicy(me.tenantId);
+      const same = (changes.releaseFreeze === undefined || changes.releaseFreeze === policy.releaseFreeze)
+        && (changes.maxCostCeilingMinor === undefined || changes.maxCostCeilingMinor === policy.maxCostCeilingMinor);
+      if (same) throw new ReleaseError('invalid_request', 400, 'The policy already says that');
+      const change: PolicyChange = {
+        changeId: `pchg_${randomUUID()}`, tenantId: me.tenantId, baseVersion: policy.version, changes, reason, proposedBy: me.principalId,
+        proposedAt: at, expiresAt: new Date(now.getTime() + POLICY_CHANGE_TTL_MS).toISOString(), status: 'pending', decidedBy: null, decidedAt: null,
+      };
+      execute(
+        `INSERT INTO policy_changes (change_id, tenant_id, base_version, changes, reason, proposed_by, proposed_at, expires_at, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+        [change.changeId, change.tenantId, change.baseVersion, JSON.stringify(changes), reason, change.proposedBy, at, change.expiresAt],
+      );
+      recordRegistryEvent(me.tenantId, 'policy_change_proposed', { id: me.principalId, type: 'user' }, change.changeId, { baseVersion: policy.version, changes, reason }, at);
+      return change;
+    });
+  }
+
+  /** By an administrator who did not propose it. The change then takes effect at once. */
+  approve(caller: PolicyCaller, changeId: string): { policy: TenantPolicy; change: PolicyChange } {
+    const me = this.withRole(caller, 'admin');
+    const at = this.now().toISOString();
+    return transaction(() => {
+      this.settle(me.tenantId, at);
+      const change = this.find(me.tenantId, changeId);
+      if (change.status !== 'pending') throw new ReleaseError('conflict', 409, `This change is ${change.status}`);
+      if (change.proposedBy === me.principalId) throw new ReleaseError('forbidden', 403, 'A policy change cannot be approved by the person who proposed it');
+      const before = getTenantPolicy(me.tenantId);
+      const next: TenantPolicy = {
+        tenantId: me.tenantId, version: before.version + 1,
+        releaseFreeze: change.changes.releaseFreeze ?? before.releaseFreeze,
+        maxCostCeilingMinor: change.changes.maxCostCeilingMinor !== undefined ? change.changes.maxCostCeilingMinor : before.maxCostCeilingMinor,
+        updatedAt: at, updatedBy: me.principalId,
+      };
+      execute(
+        `INSERT INTO tenant_policy (tenant_id, version, release_freeze, max_cost_ceiling_minor, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(tenant_id) DO UPDATE SET version = excluded.version, release_freeze = excluded.release_freeze,
+           max_cost_ceiling_minor = excluded.max_cost_ceiling_minor, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+        [next.tenantId, next.version, next.releaseFreeze ? 1 : 0, next.maxCostCeilingMinor, at, me.principalId],
+      );
+      execute("UPDATE policy_changes SET status = 'approved', decided_by = ?, decided_at = ? WHERE change_id = ?", [me.principalId, at, changeId]);
+      recordRegistryEvent(me.tenantId, 'policy_changed', { id: me.principalId, type: 'user' }, changeId, {
+        version: next.version, proposedBy: change.proposedBy, approvedBy: me.principalId, changes: change.changes,
+        before: { releaseFreeze: before.releaseFreeze, maxCostCeilingMinor: before.maxCostCeilingMinor },
+      }, at);
+      this.settle(me.tenantId, at); // other pending changes were made against the old version
+      return { policy: next, change: this.find(me.tenantId, changeId) };
+    });
+  }
+
+  /** By an administrator, or withdrawn by its author. */
+  reject(caller: PolicyCaller, changeId: string, input: unknown): PolicyChange {
+    const me = this.member(caller);
+    const { reason } = ReasonSchema.parse(input);
+    const at = this.now().toISOString();
+    return transaction(() => {
+      this.settle(me.tenantId, at);
+      const change = this.find(me.tenantId, changeId);
+      const isAdmin = caller.roles.includes('admin') && holdsRole(me, 'admin');
+      if (!isAdmin && change.proposedBy !== me.principalId) throw new ReleaseError('forbidden', 403, 'Only an administrator or the author can turn a policy change down');
+      if (change.status !== 'pending') throw new ReleaseError('conflict', 409, `This change is ${change.status}`);
+      execute("UPDATE policy_changes SET status = 'rejected', decided_by = ?, decided_at = ? WHERE change_id = ?", [me.principalId, at, changeId]);
+      recordRegistryEvent(me.tenantId, 'policy_change_rejected', { id: me.principalId, type: 'user' }, changeId, { reason }, at);
+      return this.find(me.tenantId, changeId);
+    });
+  }
+
+  private find(tenantId: string, changeId: string): PolicyChange {
+    const row = queryOne<Record<string, unknown>>('SELECT * FROM policy_changes WHERE change_id = ? AND tenant_id = ?', [changeId, tenantId]);
+    if (!row) throw new ReleaseError('not_found', 404, 'No such policy change in your tenant');
+    return toChange(row);
+  }
+}

@@ -71,12 +71,13 @@ With `GOVERNED_RELEASE_ENABLED=true`, the web console at `/releases.html` (linke
 
 ### Tenant registry
 
-Users, agents and release targets are managed per tenant. A host operator creates the tenant and its first administrator; after that, administrators work through the API inside their own tenant, and every change is recorded as a signed, hash-linked event. Suspending an agent or a tenant stops a release that was already approved.
+Users, agents and release targets are managed per tenant. A host operator creates the tenant and its first administrator; after that, administrators work through the API inside their own tenant, and every change is recorded as a signed, hash-linked event. Suspending an agent or a tenant stops a release that was already approved. Roles are held in the registry too: a role in a token counts only if the tenant also grants it, so removing it takes effect at once. A new agent cannot act until an administrator other than its owner approves its record and it is activated, and it stops again when its review date passes. Retiring a principal is final, and taking the admin role away or retiring a user needs a second administrator to confirm.
 
 ```bash
 npm run cli -- tenant bootstrap --tenant northwind --name "Northwind" --admin ada.admin --admin-name "Ada Admin"
 npm run cli -- tenant principals          # as an administrator, with AEGIS_TOKEN set
 npm run cli -- tenant suspend deploy-bot --reason "unexpected activity"
+npm run cli -- tenant set-roles rita.requester --roles operator --reason "joined the release team"
 ```
 
 Details are in [docs/enterprise/governed-release.md](./docs/enterprise/governed-release.md#tenant-registry).
@@ -175,6 +176,8 @@ Capabilities are grouped by how they are actually delivered today — **in the a
 ### 📋 Specified, not yet wired
 
 Documented in the roadmap but not current capability:
+
+- **Most tool adapters** — a workflow step really acts only through `http`, `webhook`, a named operation your installation declares (`op:<id>`: fixed host, method and path, typed parameters; see [connector operations](docs/enterprise/connector-operations.md)), a configured `zapier` endpoint, a handler your installation registers, or the governed release adapter. The built-in `shell`, `file`, `database`, `aws`, `github` and `notification` handlers are stand-ins that perform no action: a step that uses one fails with `simulation_only` (they used to report success). An adapter with no handler fails with `capability_unavailable`, and the executor never runs a different adapter in place of the one the plan was authorized for. A workflow with no step executor fails with `executor_unavailable`. An `http` or `webhook` step answered outside 2xx fails rather than completing with the status inside its output.
 
 - **Real SPIRE-issued SVIDs** — the app generates SPIFFE-format IDs locally; X.509/JWT-SVID issuance from a live SPIRE server is planned.
 - **In-app Vault client** — the app uses its own encrypted SQLite-backed secrets vault; HashiCorp Vault integration for the main runtime is planned.
@@ -337,7 +340,7 @@ Compliance features with an append-only, hash-chained audit log and policy enfor
 | **Queryable Audit Index** | Fast forensic search + evidence export | CC7.2 |
 | **Policy Engine** | OPA-decided Rego policies, fail closed (no fallback when OPA is unreachable) | CC6.1, CC8.1 |
 | **SOC 2 Reporter** | Compliance report generator for 5 TSC criteria (mappings — not a certification) | All TSC |
-| **Chain Verification** | Checks hash-chain links only; signatures and content are not re-verified yet (WS1 E1) | CC7.3 (partial) |
+| **Chain Verification** | Checks hash-chain links and each event's signature over its stored fields, so an event edited in place is reported. Inputs and outputs are kept as hashes, so their content is not re-checked | CC7.3 (partial) |
 | **S3 Archival** | Long-term storage with Object Lock | ⚠️ Deprecated control-plane event-store service (F11); it does not start and is not maintained |
 
 ---
@@ -350,9 +353,9 @@ AEGIS-T2A implements defense-in-depth security across every layer:
 
 | Feature | Protection | Implementation |
 |---------|------------|----------------|
-| **Hash-Chained Audit** | Tamper-evident logging (chain links only; see Chain Verification) | SHA-256 chain; each event Ed25519-signed, signatures not yet re-verified |
+| **Hash-Chained Audit** | Tamper-evident logging (see Chain Verification) | SHA-256 chain; each event Ed25519-signed, signatures re-verified by `GET /audit/verify` |
 | **Memory Isolation** | Cross-tenant data separation | HKDF-SHA256 cryptographic namespaces |
-| **Runtime Policy Enforcement** | Policy decision per intent at the gateway | Fails closed when OPA is unavailable; not re-checked per execution step (runtime interceptor not wired) |
+| **Runtime Policy Enforcement** | Policy decision per intent at the gateway (`aegis.gateway`) and per workflow step just before it runs (`aegis.step`) | Fails closed when OPA is unavailable. Covers workflow steps; other outbound paths are listed in `docs/enterprise/execution-paths.md` |
 | **Compensation Validation** | Safe rollback verification | Semantic matching before execution |
 | **Blast Radius Analysis** | Quantitative impact assessment | 15+ risk metrics per operation |
 | **Deterministic Replay** | SOC 2 CC7.2 compliance | Prompt/response capture + replay engine |
@@ -938,7 +941,8 @@ The token's `sub` is the caller's identity (the API ignores `X-User-Id` and any
 | `operator` | create intents, plan, simulate, execute, cancel; read intents/plans/workflows, registry and integrations |
 | `approver` | approve or reject workflows (never their own request); read intents/plans/workflows, registry and integrations |
 | `assessor` | read audit events, chain verification, compliance controls, RoPA and DPIA; read intents/plans/workflows |
-| `admin` | everything, including settings, feature flags, metrics, cloud, channels and builds |
+| `policy_author` | propose a change to the tenant's own release policy (governed release); cannot approve one |
+| `admin` | everything, including settings, feature flags, metrics, cloud, channels and builds (once the tenant registry is in use, installation settings need `AEGIS_HOST_OPERATORS`) |
 
 Missing or invalid tokens get `401`; a token without a needed role gets `403`.
 In production AEGIS accepts only RS256 or ES256 tokens verified against
@@ -947,6 +951,31 @@ to start with HS256. EdDSA tokens are not supported yet: the JWT library in use
 (jsonwebtoken 9) cannot verify them. In development, mint an HS256 token with
 `npm run cli -- token issue --sub you --role operator` and paste it into
 Settings → Advanced → API Access Token in the dashboard.
+
+**Sign-in through an OpenID Connect provider.** Set `OIDC_ISSUER_URL` and
+`JWT_AUDIENCE` and AEGIS verifies RS256 or ES256 tokens against the keys the
+provider publishes, chosen by the token's key id, so the provider can rotate
+keys without a restart. It checks issuer, audience and expiry, reads only the
+provider's public discovery document and key set (through the host
+allowlist), and never holds a signing key. `OIDC_ROLES_CLAIM` and
+`OIDC_SUBJECT_CLAIM` say where your provider puts roles and the principal id.
+For an air-gapped installation, `OIDC_JWKS_FILE` names a copy of the key set
+and nothing is fetched. To try it without a provider:
+`npm run cli -- token local-issuer --sub you --role operator` runs a local
+test issuer and prints a token and the two settings to start AEGIS with.
+This has been tested against that local issuer only, not against a real
+provider.
+
+**Tenants.** Once the tenant registry holds anyone, every caller must be a
+registered user of a tenant, sees only that tenant's intents, plans,
+workflows, audit events and records of processing, and needs each role from
+the registry as well as the token. Installation-wide routes (settings,
+feature flags, cloud and channel connections, builds, metrics) are then only
+for the principals named in `AEGIS_HOST_OPERATORS`. A tenant can tighten the release policy for itself (a release
+freeze, a cost limit): a policy author proposes the change and a different
+administrator approves it. Tenant isolation is not
+complete; `docs/enterprise/tenant-isolation.md` lists what is scoped, with
+the test for each, and what is not.
 
 ### Core Endpoints
 

@@ -685,6 +685,209 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       BEGIN SELECT RAISE(ABORT, 'registry_events is append-only'); END;
     `,
   },
+  {
+    // Rollback: none needed for version 10 code, which ignores the column; on
+    // SQLite 3.35+ it can be removed with ALTER TABLE governed_principals DROP
+    // COLUMN roles. Then delete schema_version row 11.
+    // Upgrade note: existing users start with no roles. Give them back with
+    // `aegis tenant host-set-roles` on the host (pre-1.0 data is not migrated).
+    version: 11,
+    name: 'registry_roles',
+    sql: `
+      -- Users: the roles this tenant grants. A token role counts only if it is also here.
+      ALTER TABLE governed_principals ADD COLUMN roles TEXT NOT NULL DEFAULT '[]';
+    `,
+  },
+  {
+    // Rollback: drop table registry_proposals and delete schema_version row 12.
+    // The retired_at column can stay (nullable, unused by version 11 code); on
+    // SQLite 3.35+ it can be removed with ALTER TABLE ... DROP COLUMN. A
+    // retired principal is also stored as suspended, so older code still
+    // refuses it.
+    version: 12,
+    name: 'registry_retirement_and_proposals',
+    sql: `
+      -- Set once, never cleared: a retired principal cannot be reactivated and its id is never reused.
+      ALTER TABLE governed_principals ADD COLUMN retired_at TEXT;
+
+      -- Changes that need a second administrator before they take effect.
+      CREATE TABLE IF NOT EXISTS registry_proposals (
+        proposal_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        type TEXT NOT NULL CHECK (type IN ('remove_admin_role', 'retire_user')),
+        subject TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        proposed_by TEXT NOT NULL,
+        proposed_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'confirmed', 'rejected', 'expired')),
+        decided_by TEXT,
+        decided_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_registry_proposals_tenant ON registry_proposals(tenant_id, status);
+    `,
+  },
+  {
+    // Rollback: drop table agent_credentials and delete schema_version row 13.
+    // The credential_required column can stay (default 0, unused by version 12
+    // code); on SQLite 3.35+ it can be removed with ALTER TABLE ... DROP COLUMN.
+    version: 13,
+    name: 'agent_credentials',
+    sql: `
+      -- Agents: whether a release request through this agent must carry the agent's own credential.
+      ALTER TABLE governed_principals ADD COLUMN credential_required INTEGER NOT NULL DEFAULT 0;
+
+      -- One row per credential issued. The credential itself is never stored: it is
+      -- verified by its signature, and this row says whether it is still accepted.
+      CREATE TABLE IF NOT EXISTS agent_credentials (
+        credential_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        issued_by TEXT NOT NULL,
+        issued_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        revoked_by TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_agent_credentials_agent ON agent_credentials(tenant_id, agent_id);
+    `,
+  },
+  {
+    // Rollback: drop table agent_records and delete schema_version row 14.
+    // Version 13 code does not read it; agents then act as before.
+    version: 14,
+    name: 'agent_records',
+    sql: `
+      -- What the tenant has recorded and decided about an agent. An agent with no row
+      -- predates this table (seed data) and is treated as governed and active.
+      CREATE TABLE IF NOT EXISTS agent_records (
+        tenant_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        purpose TEXT NOT NULL DEFAULT '',
+        accountable_team TEXT NOT NULL DEFAULT '',
+        approved_models TEXT NOT NULL DEFAULT '[]',
+        data_classes TEXT NOT NULL DEFAULT '[]',
+        autonomy_ceiling TEXT NOT NULL CHECK (autonomy_ceiling IN ('read_only', 'propose', 'act_with_approval')),
+        budget_minor INTEGER,
+        governance TEXT NOT NULL CHECK (governance IN ('governed', 'inventory_only')),
+        lifecycle TEXT NOT NULL CHECK (lifecycle IN ('registered', 'approved', 'active')),
+        registered_by TEXT NOT NULL,
+        approved_by TEXT,
+        approved_at TEXT,
+        last_review_at TEXT,
+        next_review_at TEXT,
+        version INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, agent_id)
+      );
+    `,
+  },
+  {
+    // Rollback: drop table delegation_grants and delete schema_version row 15.
+    // Version 14 code does not read it; only an agent's listed delegators can then act through it.
+    version: 15,
+    name: 'delegation_grants',
+    sql: `
+      -- A temporary, narrower right to act through an agent, passed on by someone who holds that right.
+      CREATE TABLE IF NOT EXISTS delegation_grants (
+        grant_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        grantor_id TEXT NOT NULL,
+        grantee_id TEXT NOT NULL,
+        scopes TEXT NOT NULL,
+        parent_grant_id TEXT,
+        depth INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        revoked_by TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_delegation_grants_grantee ON delegation_grants(tenant_id, agent_id, grantee_id);
+    `,
+  },
+  {
+    // Rollback: the two columns can stay (version 15 code ignores them) or be dropped with
+    // ALTER TABLE ... DROP COLUMN after dropping the two indexes; then delete schema_version row 16.
+    version: 16,
+    name: 'tenant_on_intents_and_audit_events',
+    sql: `
+      -- The tenant a record belongs to, written when the record is made. Empty for records made
+      -- before this version and in a single-tenant installation.
+      ALTER TABLE intents ADD COLUMN tenant_id TEXT;
+      ALTER TABLE audit_events ADD COLUMN tenant_id TEXT;
+      CREATE INDEX IF NOT EXISTS idx_intents_tenant ON intents(tenant_id);
+      CREATE INDEX IF NOT EXISTS idx_audit_events_tenant ON audit_events(tenant_id, timestamp);
+    `,
+  },
+  {
+    // Rollback: drop tables policy_changes and tenant_policy and delete schema_version row 17.
+    // Version 16 code does not read them; every tenant is then back on the installation's defaults.
+    version: 17,
+    name: 'tenant_policy',
+    sql: `
+      -- A tenant's own limits on releases. They can only tighten what the installation's policy allows.
+      CREATE TABLE IF NOT EXISTS tenant_policy (
+        tenant_id TEXT PRIMARY KEY,
+        version INTEGER NOT NULL,
+        release_freeze INTEGER NOT NULL DEFAULT 0,
+        max_cost_ceiling_minor INTEGER,
+        updated_at TEXT NOT NULL,
+        updated_by TEXT NOT NULL
+      );
+      -- A change to those limits, proposed by a policy author and approved by someone else.
+      CREATE TABLE IF NOT EXISTS policy_changes (
+        change_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        base_version INTEGER NOT NULL,
+        changes TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        proposed_by TEXT NOT NULL,
+        proposed_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'expired', 'superseded')),
+        decided_by TEXT,
+        decided_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_policy_changes_tenant ON policy_changes(tenant_id, status);
+    `,
+  },
+  {
+    // Rollback: the two columns can stay (version 17 code ignores them) or be dropped with
+    // ALTER TABLE ... DROP COLUMN after dropping the two indexes; then delete schema_version row 18.
+    version: 18,
+    name: 'tenant_on_plans_and_workflows',
+    sql: `
+      -- The tenant of the intent a plan or workflow belongs to, written when it is stored.
+      ALTER TABLE plans ADD COLUMN tenant_id TEXT;
+      ALTER TABLE workflows ADD COLUMN tenant_id TEXT;
+      CREATE INDEX IF NOT EXISTS idx_plans_tenant ON plans(tenant_id);
+      CREATE INDEX IF NOT EXISTS idx_workflows_tenant ON workflows(tenant_id);
+    `,
+  },
+  {
+    // Rollback: the column can stay (version 18 code ignores it) or be dropped with
+    // ALTER TABLE approvals DROP COLUMN plan_checksum; then delete schema_version row 19.
+    version: 19,
+    name: 'plan_checksum_on_approvals',
+    sql: `
+      -- What a workflow approval was given for: the checksum of the plan as it stood.
+      ALTER TABLE approvals ADD COLUMN plan_checksum TEXT;
+    `,
+  },
+  {
+    // Rollback: the column can stay (version 19 code ignores it) or be dropped with
+    // ALTER TABLE audit_events DROP COLUMN policy_decision; then delete schema_version row 20.
+    // Events written with it are signed over it and no longer verify under code that does not read it.
+    version: 20,
+    name: 'policy_decision_on_audit_events',
+    sql: `
+      -- The policy decision an event records, as "policy/rule/outcome". Signed with the event.
+      ALTER TABLE audit_events ADD COLUMN policy_decision TEXT;
+    `,
+  },
 ];
 
 /**

@@ -283,6 +283,10 @@ export const AuditEventSchema = z.object({
   eventId: prefixedId('evt'),
   timestamp: z.string().datetime(),
   eventType: z.string(),
+  /** The tenant the event belongs to, when known. Signed with the event. */
+  tenantId: z.string().optional(),
+  /** The policy decision this event records, as "policy[@revision]/rule/outcome". Signed with the event. */
+  policyDecision: z.string().optional(),
   intentId: prefixedId('int').optional(),
   planId: prefixedId('pln').optional(),
   planVersion: z.number().int().optional(),
@@ -405,11 +409,20 @@ export interface StepDlpFinding {
   action: 'redacted' | 'passed_to_tool' | 'blocked' | 'recorded_only';
 }
 
+/** Why a step could not be run at all, as opposed to having run and failed. */
+export type StepUnavailableCode = 'executor_unavailable' | 'simulation_only' | 'capability_unavailable';
+/** Why a step was refused before anything ran: unavailable, or not what was stored and decided. */
+export type StepErrorCode = StepUnavailableCode | 'invalid_parameters' | 'plan_mismatch' | 'policy_denied' | 'policy_unavailable' | 'tenant_not_active' | 'approval_required';
+
 export interface StepExecutionResult {
   stepId: string;
   status: StepStatus;
   outputs: Record<string, unknown>;
   error?: string;
+  /** Set when nothing was run. A step is never reported as completed in that case. */
+  errorCode?: StepErrorCode;
+  /** The policy decision made on this step just before it ran or was refused (aegis.step). */
+  policyDecision?: { policyId: string | null; policyRevision?: string; ruleId: string; outcome: 'ALLOW' | 'DENY' | 'AWAIT_APPROVAL' };
   durationMs: number;
   costIncurred: number;
   /** The step's parameters as recorded: redacted unless DLP is off or in shadow mode (F15). */

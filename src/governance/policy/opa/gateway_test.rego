@@ -194,3 +194,11 @@ test_catalog_matches_rules if {
 	fired == catalog_set
 	count({e.priority | some e in gateway.catalog}) == count(gateway.catalog)
 }
+
+test_decisions_name_the_policy_revision if {
+	r := d(intent("low", false))
+	r.policy_revision == gateway.policy_revision
+	fallback := gateway.decision with gateway.tier as {"decision": "ALLOW", "rules": set()}
+	fallback.rule_id == "default-deny"
+	fallback.policy_revision == gateway.policy_revision
+}

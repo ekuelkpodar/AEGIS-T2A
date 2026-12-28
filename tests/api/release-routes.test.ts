@@ -13,7 +13,12 @@ import { join } from 'node:path';
 import { createServer } from '../../src/api/server.js';
 import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from '../../src/api/auth.js';
 import { resetConfig } from '../../src/core/config.js';
-import { closeDatabase, runMigrations } from '../../src/core/database.js';
+import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
+import { generateIntentId, generatePlanId } from '../../src/core/ids.js';
+import type { PlanManifest } from '../../src/core/types.js';
+import { getWorkflowEngine } from '../../src/workflow/index.js';
+import { getAuditLedger } from '../../src/audit/index.js';
+import { ActorType, EventType } from '../../src/core/types.js';
 import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
 import { resetReleaseService } from '../../src/release/runtime.js';
 import { ARTIFACTS, startFixture, type RunningFixture } from '../helpers/release-fixture.js';
@@ -23,7 +28,7 @@ import { Command } from 'commander';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { getKeystore } from '../../src/core/crypto.js';
 import { registerReleaseCommands } from '../../src/cli/release.js';
-import { bootstrapTenant, checkRegistryChain } from '../../src/release/index.js';
+import { bootstrapTenant, checkRegistryChain, setPrincipalRoles } from '../../src/release/index.js';
 
 const SECRET = 'release-route-test-secret-at-least-32-chars!';
 const saved: Record<string, string | undefined> = {};
@@ -64,6 +69,7 @@ async function start(enabled: boolean): Promise<void> {
   setEnv('RELEASE_SERVICE_URL', running.url);
   setEnv('RELEASE_SERVICE_TOKEN', running.token);
   setEnv('RELEASE_VERIFY_WINDOW_MS', '500');
+  setEnv('AEGIS_HOST_OPERATORS', 'root.operator');
   resetConfig();
   resetReleaseService();
   runMigrations();
@@ -196,12 +202,162 @@ describe('governed release API, enabled', () => {
     expect((await call('mallory', roles, 'GET', '/approvals/inbox')).json).toEqual({ reviewable: [], ownRequests: [] });
   });
 
+  it('records of processing are kept per tenant, and the tenant is the caller\'s, not a field', async () => {
+    const ropa = (extra: Record<string, unknown> = {}) => ({
+      systemName: 'Billing', purpose: 'Invoicing', dataCategories: ['contact'], dataSubjects: ['customers'], recipients: ['finance'], ...extra,
+    });
+    const mine = await call('alice', ['admin'], 'POST', '/compliance/ropa', ropa());
+    expect([mine.status, mine.json.record.tenantId]).toEqual([201, 'tenant-a']);
+    const named = await call('alice', ['admin'], 'POST', '/compliance/ropa', ropa({ tenantId: 'tenant-a' }));
+    expect(named.status).toBe(201);
+    const forged = await call('alice', ['admin'], 'POST', '/compliance/ropa', ropa({ tenantId: 'tenant-b' }));
+    expect([forged.status, forged.json.code]).toEqual([403, 'tenant_mismatch']);
+    const theirs = await call('mallory', ['admin'], 'POST', '/compliance/ropa', ropa({ systemName: 'Mallory CRM' }));
+    expect(theirs.json.record.tenantId).toBe('tenant-b');
+
+    const ids = (r: { json: { records: { ropaId: string }[] } }) => r.json.records.map((x) => x.ropaId).sort();
+    expect(ids(await call('bob', ['assessor'], 'GET', '/compliance/ropa'))).toEqual([mine.json.record.ropaId, named.json.record.ropaId].sort());
+    expect(ids(await call('mallory', ['assessor'], 'GET', '/compliance/ropa'))).toEqual([theirs.json.record.ropaId]);
+    expect((await call('mallory', ['assessor'], 'GET', '/compliance/ropa?tenantId=tenant-a')).status).toBe(403);
+
+    const other = await call('mallory', ['assessor'], 'GET', `/compliance/ropa/${mine.json.record.ropaId}`);
+    const missing = await call('mallory', ['assessor'], 'GET', '/compliance/ropa/no-such-record');
+    expect([other.status, other.json.error]).toEqual([missing.status, missing.json.error]);
+    expect(other.status).toBe(404);
+    expect((await call('bob', ['assessor'], 'GET', `/compliance/ropa/${mine.json.record.ropaId}`)).status).toBe(200);
+
+    // Once the registry is in use, a caller it does not know gets nothing.
+    for (const [method, path, body] of [['GET', '/compliance/ropa', undefined], ['GET', `/compliance/ropa/${mine.json.record.ropaId}`, undefined], ['POST', '/compliance/ropa', ropa({ tenantId: 'tenant-a' })]] as const) {
+      const res = await call('carol-not-registered', ['admin'], method, path, body);
+      expect([res.status, res.json.code], `${method} ${path}`).toEqual([403, 'unknown_principal']);
+    }
+  });
+
+  it('intents, plans, simulations and workflows are visible only to the tenant of the user who made the intent', async () => {
+    const now = new Date().toISOString();
+    const intentId = generateIntentId();
+    const plan: PlanManifest = {
+      planId: generatePlanId(), intentId, version: 1, createdAt: now, updatedAt: now, steps: [], totalEstimatedCost: 0,
+      totalEstimatedDuration: 0, riskLevel: 'high', approvalRequired: true, checksum: 'test-checksum',
+    };
+    execute(
+      `INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, confidence, created_at, updated_at)
+       VALUES (?, 'alice', 'test', ?, 'high', 'internal', '{}', 0.9, ?, ?)`,
+      [intentId, JSON.stringify({ intentId, userId: 'alice' }), now, now],
+    );
+    execute(
+      `INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at)
+       VALUES (?, ?, 1, '[]', 0, 0, 'high', 1, 'test-checksum', ?, ?)`,
+      [plan.planId, intentId, now, now],
+    );
+    const simulationId = `sim_${randomUUID()}`;
+    execute(
+      `INSERT INTO simulations (simulation_id, plan_id, status, blast_radius, risk_score, estimated_cost, anomalies, step_results, human_review_required, recommendations, created_at)
+       VALUES (?, ?, 'completed', '{}', 0.1, 0, '[]', '[]', 0, '[]', ?)`,
+      [simulationId, plan.planId, now],
+    );
+    const workflowId = (await getWorkflowEngine().createWorkflow(plan)).workflowId;
+    const all: Role[] = ['operator', 'approver', 'assessor'];
+    const routes: [string, string, unknown?][] = [
+      ['GET', `/intents/${intentId}`], ['POST', `/intents/${intentId}/plan`, {}],
+      ['GET', `/plans/${plan.planId}`], ['POST', `/plans/${plan.planId}/simulate`, {}], ['POST', `/plans/${plan.planId}/execute`, {}],
+      ['GET', `/simulations/${simulationId}`],
+      ['GET', `/workflows/${workflowId}`], ['POST', `/workflows/${workflowId}/approve`, { decision: 'approved' }], ['POST', `/workflows/${workflowId}/cancel`, {}],
+    ];
+    // Another tenant: 404 on every one. A caller the registry does not know: 403 on every one. Nothing changes.
+    for (const [method, path, body] of routes) {
+      expect((await call('mallory', all, method, path, body)).status, `mallory ${method} ${path}`).toBe(404);
+      const unknown = await call('carol-not-registered', ['admin'], method, path, body);
+      expect([unknown.status, unknown.json.code], `unregistered ${method} ${path}`).toEqual([403, 'unknown_principal']);
+    }
+    expect((await call('carol-not-registered', ['operator'], 'POST', '/intents', { text: 'list all S3 buckets' })).status).toBe(403);
+    // The owner's tenant still sees them, and the workflow was not touched by the refused calls.
+    for (const path of [`/intents/${intentId}`, `/plans/${plan.planId}`, `/simulations/${simulationId}`, `/workflows/${workflowId}`]) {
+      expect((await call('bob', all, 'GET', path)).status, `bob GET ${path}`).toBe(200);
+    }
+    // Audit events: each tenant's assessor sees its own tenant's, by actor or by the intent they belong to.
+    const events = async (sub: string, query = '') => (await call(sub, ['assessor'], 'GET', `/audit/events?limit=1000${query}`)).json.events as { actorId: string; intentId?: string }[];
+    const ledger = getAuditLedger();
+    await ledger.record({ eventType: EventType.INTENT_CREATED, intentId, actorId: 'alice', actorType: ActorType.USER, action: 'create_intent', inputs: {}, success: true });
+    await ledger.record({ eventType: EventType.PLAN_GENERATED, intentId, actorId: 'system', actorType: ActorType.SYSTEM, action: 'generate_plan', inputs: {}, success: true });
+    await ledger.record({ eventType: EventType.INTENT_CREATED, actorId: 'mallory', actorType: ActorType.USER, action: 'create_intent', inputs: {}, success: true });
+    await ledger.record({ eventType: EventType.PLAN_GENERATED, actorId: 'system', actorType: ActorType.SYSTEM, action: 'housekeeping', inputs: {}, success: true });
+    const mine = await events('bob');
+    const theirs = await events('mallory');
+    expect(mine).toHaveLength(2); // alice's event and the system event on her intent
+    expect(theirs).toHaveLength(1); // the system event tied to nobody is in neither list
+    // The tenant is written on each event when it is recorded, and signed with it.
+    expect((mine as { tenantId?: string }[]).map((e) => e.tenantId).sort()).toEqual(['tenant-a', undefined]); // the seeded intent predates the column
+    expect((theirs as { tenantId?: string }[])[0]!.tenantId).toBe('tenant-b');
+    // Below the API: the ledger itself answers for one tenant only.
+    expect((await ledger.query({ tenantId: 'tenant-a', limit: 1000 })).every((e) => e.actorId !== 'mallory')).toBe(true);
+    expect(await ledger.query({ tenantId: 'no-such-tenant' })).toEqual([]);
+    // An intent made now carries its tenant, and a system event on it is that tenant's.
+    execute("UPDATE intents SET tenant_id = 'tenant-a' WHERE intent_id = ?", [intentId]);
+    const system = await ledger.record({ eventType: EventType.PLAN_GENERATED, intentId, actorId: 'system', actorType: ActorType.SYSTEM, action: 'generate_plan', inputs: {}, success: true });
+    expect(system.tenantId).toBe('tenant-a');
+    // Checking the chain: each tenant learns whether it holds and how many of its own events are in it.
+    const total = (await ledger.verifyChain()).eventsChecked;
+    const verifyA = await call('bob', ['assessor'], 'GET', '/audit/verify');
+    const verifyB = await call('mallory', ['assessor'], 'GET', '/audit/verify');
+    expect(verifyA.json).toEqual({ valid: true, errors: [], eventsChecked: 2 }); // the two events that carry tenant-a
+    expect(verifyB.json).toEqual({ valid: true, errors: [], eventsChecked: 1 });
+    expect(total).toBeGreaterThan(3);
+    expect((await call('carol-not-registered', ['assessor'], 'GET', '/audit/verify')).status).toBe(403);
+    expect(mine.every((e) => ['alice', 'bob'].includes(e.actorId) || e.intentId === intentId)).toBe(true);
+    expect(theirs.every((e) => e.actorId === 'mallory')).toBe(true); // nothing of tenant-a
+    expect(theirs.some((e) => e.intentId === intentId)).toBe(false);
+    expect(await events('mallory', `&intentId=${intentId}`)).toEqual([]);
+    expect((await call('carol-not-registered', ['assessor'], 'GET', '/audit/events')).status).toBe(403);
+
+    const workflow = (await call('bob', all, 'GET', `/workflows/${workflowId}`)).json.workflow;
+    expect(workflow.status).not.toBe('cancelled');
+    expect((await call('alice', ['operator'], 'POST', `/workflows/${workflowId}/cancel`, {})).status).toBe(200);
+  });
+
+  it('installation settings are for the installation\'s operators, not for a tenant\'s administrator', async () => {
+    const installation: [string, string, unknown?][] = [
+      ['GET', '/settings'], ['GET', '/feature-flags'], ['POST', '/feature-flags', { flag: 'x', enabled: true }], ['GET', '/metrics'],
+      ['GET', '/health/identity'], ['GET', '/cloud/status'], ['GET', '/channels/status'], ['GET', '/settings/models'], ['GET', '/builds'],
+    ];
+    for (const [method, path, body] of installation) {
+      const tenantAdmin = await call('alice', ['admin'], method, path, body);
+      expect([tenantAdmin.status, tenantAdmin.json.code], `alice ${method} ${path}`).toEqual([403, 'installation_operator_required']);
+    }
+    // The operator is named in configuration and belongs to no tenant.
+    for (const path of ['/settings', '/feature-flags']) {
+      expect((await call('root.operator', ['admin'], 'GET', path)).status, `root.operator GET ${path}`).toBe(200);
+    }
+    // Being named there gives no role the token lacks, and no tenant's data.
+    expect((await call('root.operator', ['operator'], 'GET', '/settings')).status).toBe(403);
+    expect((await call('root.operator', ['admin'], 'GET', '/compliance/ropa')).status).toBe(403);
+    expect((await call('root.operator', ['admin'], 'GET', '/operations')).status).toBe(403);
+  });
+
+  it('on the older routes a role must be given by the registry as well as the token', async () => {
+    expect((await call('alice', ['operator'], 'GET', '/registry/adapters')).status).toBe(200);
+    setPrincipalRoles('tenant-a', 'alice', ['approver'], 'no longer an operator', new Date().toISOString());
+    // The same token, a moment later.
+    const rules = await call('alice', ['operator'], 'GET', '/registry/adapters');
+    expect([rules.status, rules.json.code]).toEqual([403, 'role_missing']);
+    const intent = await call('alice', ['operator'], 'POST', '/intents', { text: 'list all S3 buckets' });
+    expect([intent.status, intent.json.code]).toEqual([403, 'role_missing']);
+    // A token claiming admin does not make up for it; a role she does hold still works.
+    expect((await call('alice', ['admin'], 'POST', '/intents', { text: 'list all S3 buckets' })).status).toBe(403);
+    expect((await call('alice', ['approver'], 'GET', '/registry/adapters')).status).toBe(200);
+    // Someone the registry does not know reaches nothing, shared reference data included.
+    for (const path of ['/policy/rules', '/compliance/controls', '/integrations/tools', '/registry/adapters']) {
+      const res = await call('carol-not-registered', ['admin'], 'GET', path);
+      expect([res.status, res.json.code], path).toEqual([403, 'unknown_principal']);
+    }
+  });
+
   it('the legacy plan-execute route refuses a governed plan, approved or not', async () => {
     const op = (await call('alice', ['operator'], 'POST', '/operations/releases', release())).json.operation;
     const before = await call('alice', ['operator'], 'POST', `/plans/${op.planId}/execute`, {});
     expect([before.status, before.json.code]).toEqual([409, 'governed_plan']);
     await call('bob', ['approver'], 'POST', `/operations/${op.operationId}/decision`, { decision: 'approved', planDigest: op.planDigest });
-    const after = await call('admin-user', ['admin'], 'POST', `/plans/${op.planId}/execute`, {});
+    const after = await call('bob', ['admin'], 'POST', `/plans/${op.planId}/execute`, {});
     expect([after.status, after.json.code]).toEqual([409, 'governed_plan']);
     expect(running.fixture.stats().writeRequests).toBe(0);
   });
@@ -225,24 +381,172 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect(theirs.status).toBe(404);
   });
 
+  it('changes a user\'s roles, and a removed role stops the same token at once', async () => {
+    const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] });
+    await admin('PUT', '/tenant/agents', { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'] });
+    await admin('POST', '/tenant/agents/deploy-bot/approve', { reason: 'reviewed' });
+    await admin('POST', '/tenant/agents/deploy-bot/activate', { reason: 'go live' });
+    await admin('PUT', '/tenant/targets', { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform', allowedArtifacts: [ARTIFACTS.current, ARTIFACTS.next] });
+    const ask = (key: string) => call('rita.requester', ['operator'], 'POST', '/operations/releases', release({ agentId: 'deploy-bot', idempotencyKey: key }));
+    expect((await ask('m2-roles-route-1')).json.operation.state).toBe('pending_review');
+
+    const removed = await admin('PUT', '/tenant/principals/rita.requester/roles', { roles: ['assessor'], reason: 'moved to audit' });
+    expect([removed.status, removed.json.principal.roles]).toEqual([200, ['assessor']]);
+    expect((await ask('m2-roles-route-2')).status).toBe(403);
+    expect((await call('rita.requester', ['operator', 'admin'], 'GET', '/tenant/principals')).status).toBe(403); // a token cannot grant itself admin
+
+    expect((await admin('PUT', '/tenant/principals/rita.requester/roles', { roles: ['root'], reason: 'not a role' })).status).toBe(400);
+    expect((await admin('PUT', '/tenant/principals/rita.requester/roles', { roles: ['operator'] })).status).toBe(400);
+    expect((await admin('PUT', '/tenant/principals/ada.admin/roles', { roles: [], reason: 'self' })).status).toBe(403);
+    expect((await admin('PUT', '/tenant/principals/alice/roles', { roles: ['admin'], reason: 'other tenant' })).status).toBe(404);
+    expect((await call('rita.requester', ['operator'], 'PUT', '/tenant/principals/rita.requester/roles', { roles: ['operator'], reason: 'self service' })).status).toBe(403);
+
+    expect((await admin('PUT', '/tenant/principals/rita.requester/roles', { roles: ['operator'], reason: 'back on the team' })).status).toBe(200);
+    expect((await ask('m2-roles-route-3')).status).toBe(201);
+    const listed = (await admin('GET', '/tenant/principals')).json.principals.find((p: any) => p.principalId === 'rita.requester');
+    expect(listed.roles).toEqual(['operator']);
+    expect(running.fixture.stats().writeRequests).toBe(0);
+  });
+
+  it('an agent that requires its credential: issued once over the API, needed on the request, revocable', async () => {
+    const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] });
+    const agent = { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'], credentialRequired: true };
+    expect((await admin('PUT', '/tenant/agents', agent)).json.principal.credentialRequired).toBe(true);
+    await admin('POST', '/tenant/agents/deploy-bot/approve', { reason: 'reviewed' });
+    await admin('POST', '/tenant/agents/deploy-bot/activate', { reason: 'go live' });
+    await admin('PUT', '/tenant/targets', { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform', allowedArtifacts: [ARTIFACTS.current, ARTIFACTS.next] });
+    const ask = (key: string, extra: Record<string, unknown> = {}) => call('rita.requester', ['operator'], 'POST', '/operations/releases', release({ agentId: 'deploy-bot', idempotencyKey: key, ...extra }));
+
+    const refused = await ask('m2-agent-cred-1');
+    expect([refused.status, refused.json.code]).toEqual([403, 'agent_credential_invalid']);
+
+    expect((await call('rita.requester', ['operator'], 'POST', '/tenant/agents/deploy-bot/credentials', {})).status).toBe(403);
+    expect((await admin('POST', '/tenant/agents/deploy-bot/credentials', { ttlMinutes: 100000 })).status).toBe(400);
+    expect((await call('alice', ['admin'], 'POST', '/tenant/agents/deploy-bot/credentials', {})).status).toBe(404); // another tenant
+    const issued = await admin('POST', '/tenant/agents/deploy-bot/credentials', { ttlMinutes: 30 });
+    expect(issued.status).toBe(201);
+    const { credential, record } = issued.json;
+
+    const accepted = await ask('m2-agent-cred-2', { agentCredential: credential });
+    expect([accepted.status, accepted.json.operation.state]).toEqual([201, 'pending_review']);
+    expect(JSON.stringify(accepted.json)).not.toContain(credential);
+    const listed = await admin('GET', '/tenant/agents/deploy-bot/credentials');
+    expect(listed.json.credentials).toEqual([record]);
+    expect(JSON.stringify(listed.json)).not.toContain(credential);
+
+    const revoked = await admin('POST', `/tenant/agents/deploy-bot/credentials/${record.credentialId}/revoke`, { reason: 'rotated' });
+    expect([revoked.status, revoked.json.credential.revokedBy]).toEqual([200, 'ada.admin']);
+    expect((await ask('m2-agent-cred-3', { agentCredential: credential })).status).toBe(403);
+    expect(running.fixture.stats().writeRequests).toBe(0);
+  });
+
+  it('a delegator grants a colleague the agent for a while over the API, and revoking ends it', async () => {
+    const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    const rita = (method: string, path: string, body?: unknown) => call('rita.requester', ['operator'], method, path, body);
+    const omar = (method: string, path: string, body?: unknown) => call('omar.oncall', ['operator'], method, path, body);
+    for (const id of ['rita.requester', 'omar.oncall']) await admin('POST', '/tenant/users', { principalId: id, displayName: id, roles: ['operator'] });
+    await admin('PUT', '/tenant/agents', { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'] });
+    await admin('POST', '/tenant/agents/deploy-bot/approve', { reason: 'reviewed' });
+    await admin('POST', '/tenant/agents/deploy-bot/activate', { reason: 'go live' });
+    await admin('PUT', '/tenant/targets', { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform', allowedArtifacts: [ARTIFACTS.current, ARTIFACTS.next] });
+    const ask = (key: string) => omar('POST', '/operations/releases', release({ agentId: 'deploy-bot', idempotencyKey: key }));
+
+    expect((await ask('m2-delegation-route-0')).json.operation).toMatchObject({ state: 'denied', reasonCode: 'delegation_missing' });
+    const body = { agentId: 'deploy-bot', granteeId: 'omar.oncall', scopes: ['release:deploy:billing-api:staging'], reason: 'on call this week' };
+    expect((await omar('POST', '/delegations', { ...body, granteeId: 'rita.requester' })).status).toBe(403); // holds nothing to give
+    expect((await rita('POST', '/delegations', { ...body, grantorId: 'ada.admin' })).status).toBe(400); // who grants is the caller, never a field
+    const granted = await rita('POST', '/delegations', body);
+    expect([granted.status, granted.json.grant.grantorId, granted.json.grant.depth]).toEqual([201, 'rita.requester', 1]);
+    expect((await ask('m2-delegation-route-1')).json.operation.state).toBe('pending_review');
+    expect((await omar('GET', '/delegations')).json.grants.map((g: { effective: string[] }) => g.effective)).toEqual([['release:deploy:billing-api:staging']]);
+
+    const id = granted.json.grant.grantId;
+    expect((await omar('POST', `/delegations/${id}/revoke`, { reason: 'not mine to revoke' })).status).toBe(404);
+    expect((await call('alice', ['admin'], 'POST', `/delegations/${id}/revoke`, { reason: 'other tenant' })).status).toBe(404);
+    expect((await rita('POST', `/delegations/${id}/revoke`, { reason: 'week is over' })).json.grant.revokedBy).toBe('rita.requester');
+    expect((await ask('m2-delegation-route-2')).json.operation).toMatchObject({ state: 'denied', reasonCode: 'delegation_missing' });
+  });
+
+  it('a policy author proposes a release freeze over the API and a different administrator approves it', async () => {
+    const ada = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    await ada('POST', '/tenant/users', { principalId: 'pat.policy', displayName: 'Pat', roles: ['policy_author'] });
+    await ada('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] });
+    const pat = (method: string, path: string, body?: unknown) => call('pat.policy', ['policy_author'], method, path, body);
+
+    const refused = await call('rita.requester', ['operator'], 'POST', '/tenant/policy/changes', { releaseFreeze: true, reason: 'not my duty' });
+    expect(refused.status).toBe(403);
+    expect((await pat('POST', '/tenant/policy/changes', { releaseFreeze: true, reason: 'x', approvedBy: 'ada.admin' })).status).toBe(400);
+    const proposed = await pat('POST', '/tenant/policy/changes', { releaseFreeze: true, reason: 'year-end freeze' });
+    expect([proposed.status, proposed.json.change.status, proposed.json.change.proposedBy]).toEqual([201, 'pending', 'pat.policy']);
+    const id = proposed.json.change.changeId;
+    expect((await pat('POST', `/tenant/policy/changes/${id}/approve`, {})).status).toBe(403);
+    expect((await call('alice', ['admin'], 'POST', `/tenant/policy/changes/${id}/approve`, {})).status).toBe(404); // another tenant
+    expect((await pat('GET', '/tenant/policy')).json.policy).toMatchObject({ version: 0, releaseFreeze: false });
+
+    const approved = await ada('POST', `/tenant/policy/changes/${id}/approve`, {});
+    expect([approved.status, approved.json.policy.version, approved.json.policy.releaseFreeze]).toEqual([200, 1, true]);
+    expect((await call('rita.requester', ['operator'], 'GET', '/tenant/policy')).json.policy.releaseFreeze).toBe(true);
+    expect((await pat('GET', '/tenant/policy/changes')).json.changes.map((c: { status: string }) => c.status)).toEqual(['approved']);
+    expect((await call('alice', ['admin'], 'GET', '/tenant/policy')).json.policy).toMatchObject({ version: 0, releaseFreeze: false });
+  });
+
+  it('removing the admin role and retiring a user wait for a second administrator', async () => {
+    const ada = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    const cy = (method: string, path: string, body?: unknown) => call('cy.admin', ['admin'], method, path, body);
+    for (const id of ['bea.admin', 'cy.admin']) await ada('POST', '/tenant/users', { principalId: id, displayName: id, roles: ['admin'] });
+    await ada('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] });
+
+    const proposed = await ada('PUT', '/tenant/principals/bea.admin/roles', { roles: ['operator'], reason: 'leaving the admin group' });
+    expect([proposed.status, proposed.json.proposal.status, proposed.json.principal.roles]).toEqual([202, 'pending', ['admin']]);
+    const id = proposed.json.proposal.proposalId;
+    expect((await ada('POST', `/tenant/proposals/${id}/confirm`, {})).status).toBe(403); // the proposer
+    expect((await call('bea.admin', ['admin'], 'POST', `/tenant/proposals/${id}/confirm`, {})).status).toBe(403); // the subject
+    expect((await call('rita.requester', ['operator'], 'POST', `/tenant/proposals/${id}/confirm`, {})).status).toBe(403);
+    expect((await call('alice', ['admin'], 'POST', `/tenant/proposals/${id}/confirm`, {})).status).toBe(404); // another tenant
+    expect((await call('bea.admin', ['admin'], 'GET', '/tenant/principals')).status).toBe(200); // still an administrator
+    const confirmed = await cy('POST', `/tenant/proposals/${id}/confirm`, {});
+    expect([confirmed.status, confirmed.json.principal.roles, confirmed.json.proposal.status]).toEqual([200, ['operator'], 'confirmed']);
+    expect((await call('bea.admin', ['admin'], 'GET', '/tenant/principals')).status).toBe(403);
+    expect((await cy('POST', `/tenant/proposals/${id}/confirm`, {})).status).toBe(409);
+
+    const retire = await ada('POST', '/tenant/principals/rita.requester/retire', { reason: 'left the company' });
+    expect([retire.status, retire.json.proposal.type, retire.json.principal.retiredAt]).toEqual([202, 'retire_user', null]);
+    const rejected = await cy('POST', `/tenant/proposals/${retire.json.proposal.proposalId}/reject`, { reason: 'still here until Friday' });
+    expect([rejected.status, rejected.json.proposal.status]).toEqual([200, 'rejected']);
+    const again = await ada('POST', '/tenant/principals/rita.requester/retire', { reason: 'left the company' });
+    expect((await cy('POST', `/tenant/proposals/${again.json.proposal.proposalId}/confirm`, {})).json.principal.status).toBe('suspended');
+    expect((await ada('POST', '/tenant/principals/rita.requester/reactivate', { reason: 'rehired' })).status).toBe(409);
+    expect((await ada('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Another Rita' })).status).toBe(409);
+    expect((await ada('POST', '/tenant/principals/ada.admin/retire', { reason: 'self' })).status).toBe(403);
+    expect((await ada('GET', '/tenant/proposals')).json.proposals.map((p: any) => p.status)).toEqual(['confirmed', 'rejected', 'confirmed']);
+  });
+
   it('registers a user, an agent and a target, then releases with them, and suspension stops the next one', async () => {
     const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
-    expect((await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita' })).status).toBe(201);
-    expect((await admin('POST', '/tenant/users', { principalId: 'rex.reviewer', displayName: 'Rex' })).status).toBe(201);
+    expect((await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] })).status).toBe(201);
+    expect((await admin('POST', '/tenant/users', { principalId: 'rex.reviewer', displayName: 'Rex', roles: ['approver'] })).status).toBe(201);
     expect((await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Again' })).status).toBe(409);
     expect((await admin('POST', '/tenant/users', { principalId: 'x', displayName: 'Too short', tenantId: 'tenant-a' })).status).toBe(400);
-    const agentBody = { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'] };
-    expect((await admin('PUT', '/tenant/agents', agentBody)).status).toBe(201);
-    expect((await admin('PUT', '/tenant/agents', agentBody)).status).toBe(200);
     const target = await admin('PUT', '/tenant/targets', { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform', allowedArtifacts: [ARTIFACTS.current, ARTIFACTS.next] });
     expect([target.status, target.json.target.tenantId, target.json.target.adapterId]).toEqual([200, 'northwind', 'release-service']);
-
     const run = async (key: string) => {
       const op = (await call('rita.requester', ['operator'], 'POST', '/operations/releases', release({ agentId: 'deploy-bot', idempotencyKey: key }))).json.operation;
       if (op.state !== 'pending_review') return op;
       await call('rex.reviewer', ['approver'], 'POST', `/operations/${op.operationId}/decision`, { decision: 'approved', planDigest: op.planDigest });
       return op;
     };
+    const agentBody = { principalId: 'deploy-bot', displayName: 'Deploy bot', ownerId: 'rita.requester', scopes: ['release:deploy:billing-api:staging'], delegators: ['rita.requester'] };
+    expect((await admin('PUT', '/tenant/agents', agentBody)).status).toBe(201);
+    expect((await admin('PUT', '/tenant/agents', agentBody)).status).toBe(200);
+    // Registered is not enough: the agent cannot act until it is approved and activated.
+    expect(await run('m2-route-release-0')).toMatchObject({ state: 'denied', reasonCode: 'agent_not_active' });
+    expect((await call('rita.requester', ['admin'], 'POST', '/tenant/agents/deploy-bot/approve', { reason: 'my own agent' })).status).toBe(403);
+    expect((await admin('POST', '/tenant/agents/deploy-bot/activate', { reason: 'too early' })).status).toBe(409);
+    expect((await admin('POST', '/tenant/agents/deploy-bot/approve', { reason: 'reviewed scopes and owner' })).json.record.lifecycle).toBe('approved');
+    expect((await admin('POST', '/tenant/agents/deploy-bot/activate', { reason: 'go live' })).json.record.lifecycle).toBe('active');
+
     const first = await run('m2-route-release-1');
     expect(first.tenantId).toBe('northwind');
     const done = await call('rita.requester', ['operator'], 'POST', `/operations/${first.operationId}/execute`, {});
@@ -257,8 +561,8 @@ describe('tenant registry API (Enterprise M2)', () => {
 
     const events = (await admin('GET', '/tenant/registry-events')).json.events;
     expect(events.map((e: any) => e.type)).toEqual([
-      'tenant_created', 'user_registered', 'user_registered', 'user_registered', 'agent_registered', 'agent_updated',
-      'target_registered', 'principal_suspended',
+      'tenant_created', 'user_registered', 'user_registered', 'user_registered', 'target_registered', 'agent_registered', 'agent_updated',
+      'agent_approved', 'agent_activated', 'principal_suspended',
     ]);
     expect(checkRegistryChain(events)).toEqual([]);
   });
