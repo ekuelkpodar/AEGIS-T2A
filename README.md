@@ -132,9 +132,9 @@ The test suite fails any test that opens a non-loopback connection. An end-to-en
 | **Web Dashboard** | Full | Primary interface with real-time monitoring |
 | **REST API** | Full | Programmatic automation |
 | **Terminal CLI** | Full | DevOps and scripting |
-| **Telegram** | Full | Mobile notifications and commands |
-| **Slack** | Full | Team collaboration |
-| **WhatsApp** | Full | Business communications |
+| **Telegram** | Planned: code present, not started by the application | Mobile notifications and commands |
+| **Slack** | Planned: code present, not started by the application | Team collaboration |
+| **WhatsApp** | Planned: code present, not started by the application | Business communications |
 
 ---
 
@@ -165,7 +165,7 @@ Capabilities are grouped by how they are actually delivered today — **in the a
 - **Resilience** — Idempotency, per-resource circuit breakers, exponential backoff with jitter, rate limiting.
 - **Observability** — OpenTelemetry tracing and a Prometheus-format `/metrics` endpoint.
 - **Compliance tooling** — SOC 2 report generator, RoPA records, DPIA templates, and a control catalog (NIST SP 800-171 / CMMC L2, NIST AI RMF, OWASP LLM and Agentic Top 10) with AEGIS rule mappings and a gap report.
-- **DevEx** — CLI, web dashboard, evaluation harness, feature flags, model routing, prompt cache, Telegram/Slack/WhatsApp channels.
+- **DevEx** — CLI, web dashboard, evaluation harness, feature flags, model routing, prompt cache. Telegram/Slack/WhatsApp channel code is in the source and is not started by the application.
 - **Cost attribution** — Measured per-agent LLM token usage with per-model pricing, wired into the completion path (`TokenUsageTracker`; forwards to budget recording when attached).
 - **Supply chain** — SPDX SBOM generated on every push/schedule and uploaded as a CI artifact; weekly Dependabot for npm + GitHub Actions; advisory `npm audit` (high/critical) scan.
 

@@ -1,31 +1,32 @@
 # Enterprise upgrade status
 
-Last updated: 2026-12-27. Branch `claude/vigilant-darwin-d5zzj3`, based on
+Last updated: 2026-12-28. Branch `claude/vigilant-darwin-d5zzj3`, based on
 `main` at `1522f54`. The HEAD this file describes is the commit that adds it;
 see `git log` for the hash.
 
 **Milestone:** M0 complete. M1 complete at *local integration tested*
 maturity (merged as PR #23). M2 in progress: the managed tenant registry
 (PR #24), registry facts as policy data, roles held in the registry, retirement, the two-administrator rule, agent credentials, registry records in evidence, the agent record and lifecycle and delegation grants are done; the rest of M2 and
-M3 in progress (slices 1–14, see the table below). M4–M10 not started.
+M3 in progress (see the table below). M7 has a first part: approved models and a daily token limit per tenant, and measured usage. M4–M6 and M8–M10 not started.
 
 No statement here is a claim of certification or of legal or framework
 compliance.
 
 ## Exactly one next action
 
-**M3, the message channels.** With their feature flags on, Telegram,
-WhatsApp and Slack messages reach the gateway. Write a static test that
-lists what an inbound channel message can cause (model calls, replies sent
-out, steps run), record in `execution-paths.md` which of it passes the
-model call gate and the step gate, and put any outbound reply that does not
-behind a recorded event. No channel is contacted: stand-ins only.
+**M4, step attempts in existing storage.** For the native engine, persist
+each attempt at a workflow step in SQLite (workflow, step, a stable
+operation id, attempt number, state, started and ended times, the
+provider's receipt when there is one) with a unique constraint on the
+logical operation, so a second attempt at a write that was already accepted
+is refused instead of repeated. Start with a characterization test of what
+executing the same step of the same plan twice does today.
 
 Blocked, needs the owner: the Temporal row in `tenant-isolation.md`. No
 Temporal server can be started in this environment (`which temporal` finds
 nothing; `@temporalio/testing` is not a dependency, and adding it needs
 approval and a download). Until it is run, M2 stays "in progress" and
-enterprise isolation is not claimed. Also open in M3: declarations a tenant writes itself; channels (flags off, not examined further).
+enterprise isolation is not claimed. Also open in M3: declarations a tenant writes itself. The message channels are not started by anything; wiring one in needs a two-person approval path and audit events for what it sends first.
 
 ## What works now (and how to see it)
 
@@ -125,6 +126,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After measured model usage per tenant | 85 | 1128 | 0 | 2 |
 | After the tenant daily token limit | 85 | 1131 | 0 | 2 |
 | After the builder's file and command trail | 85 | 1133 | 0 | 2 |
+| After the channel review | 85 | 1135 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
