@@ -14,19 +14,20 @@ compliance.
 
 ## Exactly one next action
 
-**M3, the attestors and the setup wizard.** They are the two rows left under
-"Not behind the step gate" in `execution-paths.md` that still make outbound
-calls or change configuration with no policy decision and no audit event.
-Characterize what each does today with tests against loopback stand-ins,
-then put the smaller of the two behind a decision and an audit event.
+**M3, a policy decision for the app builder.** `POST /build` writes
+model-generated files and runs `docker` on them behind a role, a feature
+flag and an audit event, but no policy decides it. Describe the build on the
+server (type, whether it runs a container, the caller) and decide it before
+the build is recorded as started, in the way `POST /cloud/test` is decided
+by `aegis.connect`, with 403 and 503 answers and the decision in the
+`build_requested` event.
 
 Blocked, needs the owner: the Temporal row in `tenant-isolation.md`. No
 Temporal server can be started in this environment (`which temporal` finds
 nothing; `@temporalio/testing` is not a dependency, and adding it needs
 approval and a download). Until it is run, M2 stays "in progress" and
-enterprise isolation is not claimed. Also open in M3: attestors and the
-setup wizard under "Not behind the step gate"; a policy decision for the
-builder; declarations per tenant with a review step.
+enterprise isolation is not claimed. Also open in M3: declarations per tenant with a review step; approved
+models per tenant; channels (flags off, not examined further).
 
 ## What works now (and how to see it)
 
@@ -118,6 +119,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After builder audit and zapier contract test | 82 | 1085 | 0 | 2 |
 | After the model call gate | 83 | 1098 | 0 | 2 |
 | After cache and guardrails moved into the gate | 83 | 1104 | 0 | 2 |
+| After the attestor, wizard and control-plane reviews | 85 | 1111 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
