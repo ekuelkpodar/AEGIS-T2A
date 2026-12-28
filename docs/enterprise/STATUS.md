@@ -41,6 +41,11 @@ enterprise isolation is not claimed. Also open in M3: declarations a tenant writ
 | Evidence export and offline verifier (integrity and signatures; completeness reported as not established) | local integration tested | `src/release/evidence.ts`, `tests/release/evidence.test.ts`, `aegis release verify-evidence` |
 | API, CLI, console for the workflow | local integration tested | `src/api/release-routes.ts`, `src/cli/release.ts`, `frontend/releases.html` (driven in Chromium by hand-run script; no automated browser test in the suite) |
 | Tenant registry: bootstrap a tenant (host CLI); register users and agents (owner, scopes, delegators), suspend and reactivate, manage release targets; tenant suspension; every change a hash-linked signed event | local integration tested | `src/release/registry.ts`, `tests/release/registry.test.ts`, registry tests in `tests/api/release-routes.test.ts` |
+| Model call gate (`aegis.model`, 7 rules and a default deny): approved models per installation and per tenant, a daily token limit per tenant, guardrails on the answer, one audit event per call | Local integration tested (real OPA; stand-in providers only, no real model contacted) | `src/providers/llm/governed.ts`, `tests/providers/governed-model-calls.test.ts` |
+| Measured model usage per tenant and day (tokens as reported; no cost) | Local integration tested | `src/providers/llm/usage.ts`, `GET /tenant/model-usage` |
+| Step attempts; a write is sent once; a workflow whose write has an unknown outcome is held for a second person's recorded resolution; undo results are checked (native engine) | Local integration tested (loopback stand-ins) | `tests/workflow/step-attempts.test.ts`, `tests/executor/lost-answer.test.ts` |
+| The same rules for writes and undos in the Temporal workflow function | Simulated (stand-ins for Temporal; not run against a Temporal service) | `tests/workflow/temporal-workflow-steps.test.ts` |
+| Builder trail: each file written and each `docker` command run is an audit event | Local integration tested (stand-in model, no Docker) | `tests/api/builder-audit.test.ts` |
 | Handler capability classification | n/a | `src/executor/capabilities.ts`, `tests/executor/handler-capabilities.test.ts` |
 
 Guide: [`governed-release.md`](./governed-release.md) (architecture, trust
