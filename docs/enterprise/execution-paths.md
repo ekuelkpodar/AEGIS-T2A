@@ -160,7 +160,11 @@ later step that needs the resolved step's outputs gets none. Only the request fu
 handlers share tells a lost answer from a request that never left; an
 integration with its own client (Zapier, the cloud SDK stand-ins) reports a
 lost answer as an ordinary failure unless the step's own timeout passes
-first. An answer that arrived whole and says the write failed is believed. Outside that hold, two workflows of the same
+first. An answer that arrived whole and says the write failed is believed. Two engines started on the same workflow at once send a write once: the
+one that comes second sees the open attempt and sends nothing
+(`tests/workflow/step-attempts.test.ts`). There is no lease, so it cannot
+tell that the other engine is alive; it reports the workflow as held, and
+which engine's state is stored last decides what the record says. Outside that hold, two workflows of the same
 plan are separate runs: a plan whose workflow completed or failed can be
 run again and its writes are sent again, and only the shared operation id
 shows the repeat. The CLI's local `workflow` commands do not make the
