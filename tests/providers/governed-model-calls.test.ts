@@ -14,7 +14,7 @@ import { hashObject } from '../../src/core/crypto.js';
 import { OpaPdp } from '../../src/core/pdp.js';
 import { LLMSafetyError, setUsageReporter, type LLMCompletionOptions, type LLMProvider } from '../../src/providers/llm/index.js';
 import { setCachedCompletion } from '../../src/providers/llm/prompt-cache.js';
-import { readModelUsage } from '../../src/providers/llm/usage.js';
+import { readModelUsage, recordModelUsage, tokensUsedOn } from '../../src/providers/llm/usage.js';
 import { getLLMGuardrails } from '../../src/security/llm-guardrails.js';
 import { MODEL_POLICY_PATH, ModelCallRefusedError, governedComplete } from '../../src/providers/llm/governed.js';
 import { closedPort } from '../helpers/fake-opa.js';
@@ -209,6 +209,23 @@ describe('the gate in front of a model call', () => {
       expect(readModelUsage('tenant-u5')).toEqual([{ day: today, provider: 'ollama', model: 'm5', purpose: 'intent', calls: 1, unreportedCalls: 0, inputTokens: 7, outputTokens: 3 }]);
     });
 
+    it('the policy is told the day\'s measured total and the tenant\'s limit, for a tenant\'s call only', async () => {
+      execute("INSERT OR REPLACE INTO governed_principals (principal_id, tenant_id, kind, status, created_at, updated_at) VALUES ('yan', 'tenant-u6', 'user', 'active', ?, ?)", [at, at]);
+      execute("INSERT INTO tenant_policy (tenant_id, version, release_freeze, daily_token_limit, updated_at, updated_by) VALUES ('tenant-u6', 1, 0, 25, ?, 'test')", [at]);
+      const yan = { purpose: 'intent' as const, actorId: 'yan' };
+      const asked = async (context: typeof yan | { purpose: 'build'; actorId: string }) => {
+        const pdp = allow();
+        await governedComplete(provider(), options('m6'), context, pdp);
+        return pdp.calls[0]!.input.call.tenant_usage;
+      };
+      expect(await asked(yan)).toEqual({ tokens_today: 0, daily_limit: 25 });
+      expect(await asked(yan)).toEqual({ tokens_today: 10, daily_limit: 25 }); // 7 in and 3 out were reported for the first call
+      expect(await asked({ purpose: 'build', actorId: 'root' })).toBeUndefined();
+      // Yesterday's usage is not today's.
+      recordModelUsage({ tenantId: 'tenant-u6', provider: 'ollama', model: 'm6', purpose: 'intent', usage: { inputTokens: 5000, outputTokens: 5000 }, at: new Date(Date.now() - 36 * 3600 * 1000) });
+      expect(tokensUsedOn('tenant-u6')).toBe(20);
+    });
+
     it('a call for no tenant is counted under no tenant', async () => {
       const before = readModelUsage(null).filter((u) => u.model === 'm-none');
       await governedComplete(provider(), options('m-none'), { purpose: 'build', actorId: 'root' }, allow());
@@ -366,5 +383,22 @@ describe.skipIf(!haveOpa)('with the repository\'s aegis.model policy in a real O
     // Someone outside that tenant is not held to its list.
     await governedComplete(p, options('mistral'), who, pdp);
     expect(p.asked.map((o) => o.model)).toEqual(['llama3', 'mistral']);
+  });
+
+  it('a tenant at its daily token limit gets no further model calls; the call that crossed it was not stopped', async () => {
+    const at = new Date().toISOString();
+    execute("INSERT OR REPLACE INTO governed_principals (principal_id, tenant_id, kind, status, created_at, updated_at) VALUES ('zed', 'tenant-real-z', 'user', 'active', ?, ?)", [at, at]);
+    execute("INSERT INTO tenant_policy (tenant_id, version, release_freeze, daily_token_limit, updated_at, updated_by) VALUES ('tenant-real-z', 1, 0, 15, ?, 'test')", [at]);
+    const zed = { purpose: 'intent' as const, actorId: 'zed' };
+    const p = provider();
+    await governedComplete(p, options('llama3'), zed, pdp); // 10 tokens reported: under 15
+    await governedComplete(p, options('llama3'), zed, pdp); // 20 now: this call crossed the limit and was not stopped
+    await expect(governedComplete(p, options('llama3'), zed, pdp)).rejects.toMatchObject({ code: 'policy_denied', ruleId: 'model-deny-tenant-token-limit' });
+    expect(p.asked).toHaveLength(2);
+    expect(last()).toMatchObject({ actor_id: 'zed', success: 0, error_code: 'policy_denied' });
+    expect(tokensUsedOn('tenant-real-z')).toBe(20);
+    // Another caller, of no tenant, is not held to it.
+    await governedComplete(p, options('llama3'), who, pdp);
+    expect(p.asked).toHaveLength(3);
   });
 });

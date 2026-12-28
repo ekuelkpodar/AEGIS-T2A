@@ -244,4 +244,25 @@ describe('operations the tenant trusts to write with a credential (Enterprise M3
     policy.approve(ADMIN, policy.propose(PAT, { approvedModels: [], reason: 'back to the installation list' }).changeId);
     expect(getTenantPolicy('tenant-a').approvedModels).toEqual([]);
   });
+
+  it('a tenant sets and removes its daily token limit by the same two-person change', async () => {
+    expect(getTenantPolicy('tenant-a').dailyTokenLimit).toBeNull();
+    const change = policy.propose(PAT, { dailyTokenLimit: 500_000, reason: 'budget for the quarter' });
+    expect(change.changes).toEqual({ dailyTokenLimit: 500_000 });
+    expect(getTenantPolicy('tenant-a').dailyTokenLimit).toBeNull();
+    policy.approve(ADMIN, change.changeId);
+    expect(getTenantPolicy('tenant-a')).toMatchObject({ dailyTokenLimit: 500_000, maxCostCeilingMinor: null, approvedModels: [] });
+    expect(getTenantPolicy('tenant-b').dailyTokenLimit).toBeNull();
+    expect(await code(() => policy.propose(PAT, { dailyTokenLimit: 500_000, reason: 'again' }))).toBe('invalid_request');
+    for (const bad of [-1, 1.5, '500000', 2_000_000_000_000]) {
+      expect(() => policy.propose(PAT, { dailyTokenLimit: bad, reason: 'bad limit' }), String(bad)).toThrow();
+    }
+    // Another setting changes; the limit stays. Then it is removed.
+    policy.approve(ADMIN, policy.propose(PAT, FREEZE).changeId);
+    expect(getTenantPolicy('tenant-a').dailyTokenLimit).toBe(500_000);
+    policy.approve(ADMIN, policy.propose(PAT, { dailyTokenLimit: null, reason: 'limit lifted' }).changeId);
+    expect(getTenantPolicy('tenant-a').dailyTokenLimit).toBeNull();
+    policy.approve(ADMIN, policy.propose(PAT, { dailyTokenLimit: 0, reason: 'no model calls for now' }).changeId);
+    expect(getTenantPolicy('tenant-a').dailyTokenLimit).toBe(0);
+  });
 });

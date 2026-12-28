@@ -26,6 +26,8 @@ export const POLICY_CHANGE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const ChangeSchema = z.object({
   releaseFreeze: z.boolean().optional(),
   maxCostCeilingMinor: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  /** The most tokens, input and output together, that model calls made for this tenant may use in one UTC day. null: no limit. */
+  dailyTokenLimit: z.number().int().min(0).max(1_000_000_000_000).nullable().optional(),
   /**
    * The whole list of named operations (ids, without the `op:` prefix) whose credentialed writes this tenant
    * lets run without a recorded approval. Replaces the list in force. Not checked against what is declared.
@@ -42,7 +44,7 @@ const ChangeSchema = z.object({
    */
   approvedModels: z.array(z.string().regex(/^[a-z0-9_-]+:(\*|[A-Za-z0-9._:/-]+)$/, 'must be <provider>:<model> or <provider>:*')).max(100).optional(),
   reason: z.string().min(3).max(300),
-}).strict().refine((c) => c.releaseFreeze !== undefined || c.maxCostCeilingMinor !== undefined || c.trustedOperations !== undefined || c.enabledOperations !== undefined || c.approvedModels !== undefined, { message: 'Name at least one setting to change' });
+}).strict().refine((c) => c.releaseFreeze !== undefined || c.maxCostCeilingMinor !== undefined || c.trustedOperations !== undefined || c.enabledOperations !== undefined || c.approvedModels !== undefined || c.dailyTokenLimit !== undefined, { message: 'Name at least one setting to change' });
 
 const sortedUnique = (ids: readonly string[]) => [...new Set(ids)].sort();
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -54,6 +56,8 @@ export interface TenantPolicy {
   version: number;
   releaseFreeze: boolean;
   maxCostCeilingMinor: number | null;
+  /** Tokens per UTC day for this tenant's model calls, or null for no limit. */
+  dailyTokenLimit: number | null;
   /** Named operations whose credentialed writes need no recorded approval in this tenant. Sorted, no repeats. */
   trustedOperations: string[];
   /** Named operations this tenant's plans may use. Sorted, no repeats. Empty until the tenant enables some. */
@@ -70,7 +74,7 @@ export interface PolicyChange {
   changeId: string;
   tenantId: string;
   baseVersion: number;
-  changes: { releaseFreeze?: boolean; maxCostCeilingMinor?: number | null; trustedOperations?: string[]; enabledOperations?: string[]; approvedModels?: string[]; /** Set by the server when enabledOperations is proposed; not accepted from the caller. */ enabledOperationDigests?: Record<string, string> };
+  changes: { releaseFreeze?: boolean; maxCostCeilingMinor?: number | null; dailyTokenLimit?: number | null; trustedOperations?: string[]; enabledOperations?: string[]; approvedModels?: string[]; /** Set by the server when enabledOperations is proposed; not accepted from the caller. */ enabledOperationDigests?: Record<string, string> };
   reason: string;
   proposedBy: string;
   proposedAt: string;
@@ -94,7 +98,7 @@ const sameDigests = (ids: readonly string[], a: Record<string, string>, b: Recor
 
 export function getTenantPolicy(tenantId: string): TenantPolicy {
   const row = queryOne<Record<string, unknown>>('SELECT * FROM tenant_policy WHERE tenant_id = ?', [tenantId]);
-  if (!row) return { tenantId, version: 0, releaseFreeze: false, maxCostCeilingMinor: null, trustedOperations: [], enabledOperations: [], enabledOperationDigests: {}, approvedModels: [], updatedAt: null, updatedBy: null };
+  if (!row) return { tenantId, version: 0, releaseFreeze: false, maxCostCeilingMinor: null, dailyTokenLimit: null, trustedOperations: [], enabledOperations: [], enabledOperationDigests: {}, approvedModels: [], updatedAt: null, updatedBy: null };
   // A stored list that cannot be read trusts nothing and enables nothing.
   const list = (column: string): string[] => {
     try { const parsed: unknown = JSON.parse((row[column] as string | null) ?? '[]'); return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []; } catch { return []; }
@@ -103,6 +107,7 @@ export function getTenantPolicy(tenantId: string): TenantPolicy {
   return {
     tenantId, version: row['version'] as number, releaseFreeze: row['release_freeze'] === 1,
     maxCostCeilingMinor: (row['max_cost_ceiling_minor'] as number | null) ?? null,
+    dailyTokenLimit: typeof row['daily_token_limit'] === 'number' ? row['daily_token_limit'] : null,
     trustedOperations: sortedUnique(trusted),
     enabledOperations: sortedUnique(list('enabled_operations')),
     enabledOperationDigests: digests(row['enabled_operation_digests']),
@@ -195,6 +200,7 @@ export class TenantPolicyService {
       const policy = getTenantPolicy(me.tenantId);
       const same = (changes.releaseFreeze === undefined || changes.releaseFreeze === policy.releaseFreeze)
         && (changes.maxCostCeilingMinor === undefined || changes.maxCostCeilingMinor === policy.maxCostCeilingMinor)
+        && (changes.dailyTokenLimit === undefined || changes.dailyTokenLimit === policy.dailyTokenLimit)
         && (changes.trustedOperations === undefined || sameList(changes.trustedOperations, policy.trustedOperations))
         && (changes.approvedModels === undefined || sameList(changes.approvedModels, policy.approvedModels))
         && (changes.enabledOperations === undefined || (sameList(changes.enabledOperations, policy.enabledOperations)
@@ -234,6 +240,7 @@ export class TenantPolicyService {
         tenantId: me.tenantId, version: before.version + 1,
         releaseFreeze: change.changes.releaseFreeze ?? before.releaseFreeze,
         maxCostCeilingMinor: change.changes.maxCostCeilingMinor !== undefined ? change.changes.maxCostCeilingMinor : before.maxCostCeilingMinor,
+        dailyTokenLimit: change.changes.dailyTokenLimit !== undefined ? change.changes.dailyTokenLimit : before.dailyTokenLimit,
         trustedOperations: change.changes.trustedOperations ?? before.trustedOperations,
         enabledOperations: change.changes.enabledOperations ?? before.enabledOperations,
         enabledOperationDigests: change.changes.enabledOperations ? (change.changes.enabledOperationDigests ?? {}) : before.enabledOperationDigests,
@@ -241,16 +248,16 @@ export class TenantPolicyService {
         updatedAt: at, updatedBy: me.principalId,
       };
       execute(
-        `INSERT INTO tenant_policy (tenant_id, version, release_freeze, max_cost_ceiling_minor, trusted_operations, enabled_operations, enabled_operation_digests, approved_models, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO tenant_policy (tenant_id, version, release_freeze, max_cost_ceiling_minor, trusted_operations, enabled_operations, enabled_operation_digests, approved_models, daily_token_limit, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(tenant_id) DO UPDATE SET version = excluded.version, release_freeze = excluded.release_freeze,
-           max_cost_ceiling_minor = excluded.max_cost_ceiling_minor, trusted_operations = excluded.trusted_operations, enabled_operations = excluded.enabled_operations, enabled_operation_digests = excluded.enabled_operation_digests, approved_models = excluded.approved_models,
+           max_cost_ceiling_minor = excluded.max_cost_ceiling_minor, trusted_operations = excluded.trusted_operations, enabled_operations = excluded.enabled_operations, enabled_operation_digests = excluded.enabled_operation_digests, approved_models = excluded.approved_models, daily_token_limit = excluded.daily_token_limit,
            updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-        [next.tenantId, next.version, next.releaseFreeze ? 1 : 0, next.maxCostCeilingMinor, JSON.stringify(next.trustedOperations), JSON.stringify(next.enabledOperations), JSON.stringify(next.enabledOperationDigests), JSON.stringify(next.approvedModels), at, me.principalId],
+        [next.tenantId, next.version, next.releaseFreeze ? 1 : 0, next.maxCostCeilingMinor, JSON.stringify(next.trustedOperations), JSON.stringify(next.enabledOperations), JSON.stringify(next.enabledOperationDigests), JSON.stringify(next.approvedModels), next.dailyTokenLimit, at, me.principalId],
       );
       execute("UPDATE policy_changes SET status = 'approved', decided_by = ?, decided_at = ? WHERE change_id = ?", [me.principalId, at, changeId]);
       recordRegistryEvent(me.tenantId, 'policy_changed', { id: me.principalId, type: 'user' }, changeId, {
         version: next.version, proposedBy: change.proposedBy, approvedBy: me.principalId, changes: change.changes,
-        before: { releaseFreeze: before.releaseFreeze, maxCostCeilingMinor: before.maxCostCeilingMinor, trustedOperations: before.trustedOperations, enabledOperations: before.enabledOperations, approvedModels: before.approvedModels },
+        before: { releaseFreeze: before.releaseFreeze, maxCostCeilingMinor: before.maxCostCeilingMinor, dailyTokenLimit: before.dailyTokenLimit, trustedOperations: before.trustedOperations, enabledOperations: before.enabledOperations, approvedModels: before.approvedModels },
       }, at);
       this.settle(me.tenantId, at); // other pending changes were made against the old version
       return { policy: next, change: this.find(me.tenantId, changeId) };

@@ -41,6 +41,14 @@ export function recordModelUsage(entry: {
   );
 }
 
+/** The tokens providers have reported for one tenant's calls on the UTC day of `at`, input and output together. */
+export function tokensUsedOn(tenantId: string, at: Date = new Date()): number {
+  const row = queryAll<{ total: number | null }>(
+    'SELECT SUM(input_tokens + output_tokens) AS total FROM model_usage WHERE tenant_id = ? AND day = ?', [tenantId, at.toISOString().slice(0, 10)],
+  )[0];
+  return row?.total ?? 0;
+}
+
 /** One tenant's rows (or, for null, the rows that belong to no tenant), oldest day first. Never another tenant's. */
 export function readModelUsage(tenantId: string | null): ModelUsageRow[] {
   return queryAll<Record<string, unknown>>(

@@ -171,6 +171,7 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
     const { policy: p } = await api('GET', '/tenant/policy') as { policy: { version: number; releaseFreeze: boolean; maxCostCeilingMinor: number | null; trustedOperations?: string[]; enabledOperations?: string[]; approvedModels?: string[] } };
     print(`Version ${p.version}: releases ${p.releaseFreeze ? 'FROZEN (recovery still works)' : 'not frozen'}; highest cost ceiling ${p.maxCostCeilingMinor ?? 'not limited by the tenant'}.`);
     print(`Named operations this tenant's plans may use: ${p.enabledOperations?.length ? p.enabledOperations.join(', ') : 'none'}.`);
+    print(`Daily token limit for model calls: ${(p as { dailyTokenLimit?: number | null }).dailyTokenLimit ?? 'none'}.`);
     print(`Models this tenant approves: ${p.approvedModels?.length ? p.approvedModels.join(', ') : 'no list of its own (the installation\'s applies)'}.`);
     print(`Operations trusted to write with a credential without an approval: ${p.trustedOperations?.length ? p.trustedOperations.join(', ') : 'none'}.`);
     const { changes } = await api('GET', '/tenant/policy/changes') as { changes: { changeId: string; status: string; proposedBy: string; changes: Record<string, unknown>; reason: string }[] };
@@ -196,15 +197,18 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
     .requiredOption('--reason <text>').option('--freeze', 'stop new releases').option('--unfreeze', 'allow releases again')
     .option('--max-cost-ceiling <minor units>', 'highest cost ceiling a release may carry').option('--no-max-cost-ceiling', 'remove the tenant\'s cost limit')
     .option('--trusted-operations <ids>', 'the whole list of named operations (comma-separated ids, or "none") whose credentialed writes need no approval')
+    .option('--daily-token-limit <tokens>', 'the most tokens model calls made for this tenant may use in one UTC day').option('--no-daily-token-limit', 'remove the tenant\'s token limit')
     .option('--approved-models <list>', 'the whole list of models this tenant approves (comma-separated <provider>:<model> or <provider>:*, or "none" for no list of its own)')
     .option('--enabled-operations <ids>', 'the whole list of named operations (comma-separated ids, or "none") this tenant\'s plans may use')
-    .action(async (o: { reason: string; freeze?: boolean; unfreeze?: boolean; maxCostCeiling?: string | false; trustedOperations?: string; enabledOperations?: string; approvedModels?: string }) => {
+    .action(async (o: { reason: string; freeze?: boolean; unfreeze?: boolean; maxCostCeiling?: string | false; trustedOperations?: string; enabledOperations?: string; approvedModels?: string; dailyTokenLimit?: string | false }) => {
       const body: Record<string, unknown> = { reason: o.reason };
       if (o.freeze) body['releaseFreeze'] = true;
       if (o.unfreeze) body['releaseFreeze'] = false;
       if (o.maxCostCeiling === false) body['maxCostCeilingMinor'] = null;
       else if (typeof o.maxCostCeiling === 'string') body['maxCostCeilingMinor'] = Number(o.maxCostCeiling);
       if (o.trustedOperations !== undefined) body['trustedOperations'] = o.trustedOperations === 'none' ? [] : o.trustedOperations.split(',').map((s) => s.trim()).filter(Boolean);
+      if (o.dailyTokenLimit === false) body['dailyTokenLimit'] = null;
+      else if (typeof o.dailyTokenLimit === 'string') body['dailyTokenLimit'] = Number(o.dailyTokenLimit);
       if (o.approvedModels !== undefined) body['approvedModels'] = o.approvedModels === 'none' ? [] : o.approvedModels.split(',').map((s) => s.trim()).filter(Boolean);
       if (o.enabledOperations !== undefined) body['enabledOperations'] = o.enabledOperations === 'none' ? [] : o.enabledOperations.split(',').map((s) => s.trim()).filter(Boolean);
       const { change } = await api('POST', '/tenant/policy/changes', body) as { change: { changeId: string; expiresAt: string } };

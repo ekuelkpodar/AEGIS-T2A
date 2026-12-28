@@ -20,7 +20,7 @@ import { LLMSafetyError, applyOutputGuardrails, reportUsage, type LLMCompletionO
 import { getCachedCompletion } from './prompt-cache.js';
 import { queryOne } from '../../core/database.js';
 import { logger } from '../../core/logger.js';
-import { recordModelUsage } from './usage.js';
+import { recordModelUsage, tokensUsedOn } from './usage.js';
 import { getPrincipal } from '../../release/store.js';
 import { getTenantPolicy } from '../../release/tenant-policy.js';
 
@@ -70,12 +70,15 @@ export async function governedComplete(
   pdp: PolicyDecisionPoint = getPolicyDecisionPoint(),
 ): Promise<GovernedCompletion> {
   const tenantId = tenantOfCall(context);
+  const tenantPolicy = tenantId ? getTenantPolicy(tenantId) : null;
   const call = {
     provider: provider.name,
     model: options.model ?? 'provider-default',
     purpose: context.purpose,
     approved_models: getConfig().approvedModels,
-    tenant_approved_models: tenantId ? getTenantPolicy(tenantId).approvedModels : [],
+    tenant_approved_models: tenantPolicy?.approvedModels ?? [],
+    // The day's measured total and the tenant's own limit. Left out for a call made for no tenant.
+    ...(tenantId && tenantPolicy ? { tenant_usage: { tokens_today: tokensUsedOn(tenantId), daily_limit: tenantPolicy.dailyTokenLimit } } : {}),
   };
   const decision = await pdp.decide(MODEL_POLICY_PATH, { call });
   const allowed = decision.outcome === 'ALLOW' && !decision.failure;

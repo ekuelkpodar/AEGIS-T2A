@@ -958,6 +958,18 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       );
     `,
   },
+  {
+    // Rollback: the column can stay (version 25 code ignores it) or be dropped with
+    // ALTER TABLE tenant_policy DROP COLUMN daily_token_limit; then delete schema_version row 26.
+    // Under version 25 code no tenant has a token limit.
+    version: 26,
+    name: 'daily_token_limit_on_tenant_policy',
+    sql: `
+      -- Tokens per UTC day for model calls made for this tenant. NULL means no limit.
+      -- Changed only through a two-person policy change.
+      ALTER TABLE tenant_policy ADD COLUMN daily_token_limit INTEGER;
+    `,
+  },
 ];
 
 /**
