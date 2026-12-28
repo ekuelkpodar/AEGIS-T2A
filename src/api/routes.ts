@@ -32,7 +32,7 @@ import {
 import { getIdentitySystemHealth } from '../identity/initialization.js';
 import { PdpError, getPolicyDecisionPoint } from '../core/pdp.js';
 import { getConfig } from '../core/config.js';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import {
   builderImageName,
   CONTAINER_ID_PATTERN,
@@ -1640,7 +1640,66 @@ export function createRouter(auth: AuthSettings): Router {
     error?: string;
     startTime: Date;
     containerId?: string;
+    /** What the build wrote under its directory: the path, and the SHA-256 and size of the content. */
+    files: { path: string; sha256: string; bytes: number; source: 'model' | 'template' }[];
   }>();
+
+  /**
+   * Writes one file of a build and records it: the path and the SHA-256 of the content, not the content.
+   * A write that cannot be recorded stops the build.
+   */
+  async function writeBuildFile(buildId: string, actorId: string, filePath: string, relPath: string, content: string, source: 'model' | 'template'): Promise<void> {
+    const fs = await import('fs/promises');
+    const entry = { path: relPath, sha256: createHash('sha256').update(content).digest('hex'), bytes: Buffer.byteLength(content), source };
+    let failure: unknown = null;
+    try {
+      await fs.writeFile(filePath, content);
+    } catch (error) {
+      failure = error;
+    }
+    await getAuditLedger().record({
+      eventType: EventType.BUILD_FILE_WRITTEN,
+      actorId,
+      actorType: ActorType.USER,
+      action: 'build_write',
+      targetResource: `${buildId}/${relPath}`,
+      inputs: { buildId, ...entry },
+      outputs: { written: failure === null },
+      success: failure === null,
+      ...(failure === null ? {} : { errorCode: 'write_failed' }),
+    });
+    if (failure !== null) throw failure;
+    activeBuilds.get(buildId)?.files.push(entry);
+  }
+
+  /**
+   * Runs one command of a build and records it: the program, its arguments and how it ended. The output is
+   * not recorded. The result or the failure is handed back unchanged.
+   */
+  async function runBuildCommand(buildId: string, actorId: string, args: string[], options?: { maxBuffer?: number }): Promise<{ stdout: string; stderr: string }> {
+    let result: { stdout: string; stderr: string } | null = null;
+    let failure: unknown = null;
+    try {
+      result = await runFile('docker', args, options);
+    } catch (error) {
+      failure = error;
+    }
+    const code = (failure as { code?: unknown } | null)?.code;
+    await getAuditLedger().record({
+      eventType: EventType.BUILD_COMMAND_RUN,
+      actorId,
+      actorType: ActorType.USER,
+      action: `docker ${args[0]}`,
+      targetResource: buildId,
+      inputs: { buildId, program: 'docker', args },
+      outputs: { ended: failure === null ? 'exit_0' : 'failed' },
+      success: failure === null,
+      // The exit code, or that the program could not be started at all.
+      ...(failure === null ? {} : { errorCode: typeof code === 'number' ? `exit_${code}` : 'not_started' }),
+    });
+    if (failure !== null || result === null) throw failure;
+    return result;
+  }
 
   router.post('/build', requireRole('admin'), installationOnly, requireBuilderEnabled, async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -1657,6 +1716,7 @@ export function createRouter(auth: AuthSettings): Router {
         progress: 0,
         logs: ['Build request received'],
         startTime: new Date(),
+        files: [],
       };
 
       // Decided by the aegis.build policy from what the server knows, not from the name or description.
@@ -1757,8 +1817,8 @@ export function createRouter(auth: AuthSettings): Router {
           if (!CONTAINER_ID_PATTERN.test(build.containerId)) {
             throw new Error('Unexpected container id');
           }
-          await runFile('docker', ['stop', build.containerId]);
-          await runFile('docker', ['rm', build.containerId]);
+          await runBuildCommand(build.id, principalOf(res).sub, ['stop', build.containerId]);
+          await runBuildCommand(build.id, principalOf(res).sub, ['rm', build.containerId]);
           build.logs.push('Container stopped and removed');
         } catch {
           build.logs.push('Failed to stop container (may already be stopped)');
@@ -1823,14 +1883,14 @@ export function createRouter(auth: AuthSettings): Router {
         }
         const dir = path.dirname(filePath);
         await fs.mkdir(dir, { recursive: true });
-        await fs.writeFile(filePath, content);
+        await writeBuildFile(buildId, actorId, filePath, path.relative(projectDir, filePath), content, 'model');
         build.logs.push(`Created: ${filename}`);
       }
 
       // Step 4: Generate Dockerfile if not present
       if (!files['Dockerfile']) {
         const dockerfile = generateDockerfile(config);
-        await fs.writeFile(path.join(projectDir, 'Dockerfile'), dockerfile);
+        await writeBuildFile(buildId, actorId, path.join(projectDir, 'Dockerfile'), 'Dockerfile', dockerfile, 'template');
         build.logs.push('Created: Dockerfile');
       }
 
@@ -1842,8 +1902,8 @@ export function createRouter(auth: AuthSettings): Router {
       const imageName = builderImageName(config.name);
 
       try {
-        const { stdout: buildOutput } = await runFile(
-          'docker',
+        const { stdout: buildOutput } = await runBuildCommand(
+          buildId, actorId,
           ['build', '-t', imageName, projectDir],
           { maxBuffer: 10 * 1024 * 1024 }
         );
@@ -1865,8 +1925,8 @@ export function createRouter(auth: AuthSettings): Router {
       const port = 8080 + Math.floor(Math.random() * 1000);
 
       try {
-        const { stdout: containerId } = await runFile(
-          'docker',
+        const { stdout: containerId } = await runBuildCommand(
+          buildId, actorId,
           ['run', '-d', '-p', `127.0.0.1:${port}:3000`, '--name', buildId, imageName]
         );
         if (!CONTAINER_ID_PATTERN.test(containerId.trim())) {
@@ -1882,7 +1942,7 @@ export function createRouter(auth: AuthSettings): Router {
 
         // Create a simple HTML file to serve
         const indexHtml = generateFallbackHtml(config);
-        await fs.writeFile(path.join(projectDir, 'index.html'), indexHtml);
+        await writeBuildFile(buildId, actorId, path.join(projectDir, 'index.html'), 'index.html', indexHtml, 'template');
 
         build.port = port;
         build.url = `file://${projectDir}/index.html`;

@@ -130,6 +130,9 @@ export const EventType = {
   /** The app builder was asked to generate and run an application, or to stop one (Enterprise M3). */
   BUILD_REQUESTED: 'build_requested',
   BUILD_STOPPED: 'build_stopped',
+  /** One file a build wrote, and one command a build ran (Enterprise M3). */
+  BUILD_FILE_WRITTEN: 'build_file_written',
+  BUILD_COMMAND_RUN: 'build_command_run',
   /** A request to a language model, sent or refused (Enterprise M3, M7). */
   MODEL_CALLED: 'model_called',
 } as const;

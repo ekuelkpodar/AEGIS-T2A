@@ -3,7 +3,10 @@
  * No model and no Docker are reached: the installation is offline and the model address is a closed loopback port.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { hashObject } from '../../src/core/crypto.js';
+import { getLLMProvider, setActiveProvider, type LLMProvider } from '../../src/providers/llm/index.js';
 import type { Server } from 'http';
 import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
@@ -94,6 +97,102 @@ describe('the app builder leaves an audit trail', () => {
     expect((await call('POST', '/build/build-0-nope/stop')).status).toBe(404);
     expect(events()).toHaveLength(2);
   });
+
+  it('each file a build writes and each command it runs is recorded: path and digest, program and arguments, never content or output', async () => {
+    getFeatureFlags().setFlag('builder', true);
+    setPolicyDecisionPoint(stubPdp(() => ({ outcome: 'ALLOW', policyId: 'stub' })));
+    const PAGE = '<h1>synthetic page</h1>';
+    const original = getLLMProvider();
+    setActiveProvider({
+      name: 'stub',
+      complete: async () => ({ content: ['=== site/page.html ===', PAGE, '=== end ===', '=== ../outside.txt ===', 'no', '=== end ==='].join('\n'), model: 'stub-model' }),
+    } as unknown as LLMProvider);
+    // No Docker for this test, whatever the machine has: the program cannot be found.
+    const path = process.env['PATH'];
+    const empty = mkdtempSync(join(tmpdir(), 'aegis-no-docker-'));
+    process.env['PATH'] = empty;
+    const trail = () => queryAll<{ event_type: string; actor_id: string; action: string; target_resource: string; success: number; error_code: string | null; inputs_hash: string }>(
+      "SELECT event_type, actor_id, action, target_resource, success, error_code, inputs_hash FROM audit_events WHERE event_type IN ('build_file_written', 'build_command_run') ORDER BY rowid");
+    const before = trail().length;
+    let buildId = '';
+    try {
+      buildId = (await call('POST', '/build', REQUEST)).json['buildId'] as string;
+      let build: Record<string, any> = {};
+      for (let i = 0; i < 100 && !['completed', 'failed'].includes(build['status']); i += 1) {
+        await new Promise((r) => setTimeout(r, 50));
+        build = (await call('GET', `/build/${buildId}`)).json['build'];
+      }
+      expect(build['status']).toBe('completed');
+
+      const mine = trail().slice(before);
+      expect(mine.map((e) => [e.event_type, e.action, e.target_resource, e.success, e.error_code])).toEqual([
+        ['build_file_written', 'build_write', `${buildId}/site/page.html`, 1, null],
+        ['build_file_written', 'build_write', `${buildId}/Dockerfile`, 1, null],
+        ['build_command_run', 'docker build', buildId, 0, 'not_started'],
+        ['build_command_run', 'docker run', buildId, 0, 'not_started'],
+        ['build_file_written', 'build_write', `${buildId}/index.html`, 1, null],
+      ]);
+      expect(new Set(mine.map((e) => e.actor_id))).toEqual(new Set(['root']));
+
+      // The build lists what it wrote, and each entry is the file on disk and the event's hashed input.
+      const dir = join(process.cwd(), 'builds', buildId);
+      expect(build['files'].map((f: { path: string; source: string }) => [f.path, f.source])).toEqual([['site/page.html', 'model'], ['Dockerfile', 'template'], ['index.html', 'template']]);
+      const files = mine.filter((e) => e.event_type === 'build_file_written');
+      build['files'].forEach((f: { path: string; sha256: string; bytes: number }, i: number) => {
+        const onDisk = readFileSync(join(dir, f.path));
+        expect(f).toMatchObject({ sha256: createHash('sha256').update(onDisk).digest('hex'), bytes: onDisk.length });
+        expect(files[i]!.inputs_hash).toBe(hashObject({ buildId, ...f }));
+      });
+      expect(build['files'][0].sha256).toBe(createHash('sha256').update(PAGE).digest('hex'));
+      // A command's arguments are in its hashed input, in order.
+      const image = 'aegis-synthetic-page:latest';
+      expect(mine[2]!.inputs_hash).toBe(hashObject({ buildId, program: 'docker', args: ['build', '-t', image, dir] }));
+      // The refused path was not written and left no event.
+      expect(build['logs'].filter((l: string) => l.startsWith('Skipped: Refused'))).toHaveLength(1);
+    } finally {
+      process.env['PATH'] = path;
+      setActiveProvider(original);
+      rmSync(empty, { recursive: true, force: true });
+      if (buildId) rmSync(join(process.cwd(), 'builds', buildId), { recursive: true, force: true });
+    }
+  }, 20_000);
+
+  it('a command that ran is recorded with how it ended, and so is stopping the container', async () => {
+    getFeatureFlags().setFlag('builder', true);
+    setPolicyDecisionPoint(stubPdp(() => ({ outcome: 'ALLOW', policyId: 'stub' })));
+    const original = getLLMProvider();
+    setActiveProvider({ name: 'stub', complete: async () => ({ content: '=== index.html ===\n<p>x</p>\n=== end ===', model: 'stub-model' }) } as unknown as LLMProvider);
+    // A stand-in for the docker program: it starts nothing. It "builds", prints a container id for "run", and fails "stop" with 4.
+    const path = process.env['PATH'];
+    const bin = mkdtempSync(join(tmpdir(), 'aegis-fake-docker-'));
+    writeFileSync(join(bin, 'docker'), '#!/bin/sh\ncase "$1" in\n  build) echo built ;;\n  run) echo abcdef123456 ;;\n  stop) exit 4 ;;\n  *) exit 0 ;;\nesac\n');
+    chmodSync(join(bin, 'docker'), 0o755);
+    process.env['PATH'] = bin;
+    const commands = () => queryAll<{ action: string; target_resource: string; success: number; error_code: string | null }>(
+      "SELECT action, target_resource, success, error_code FROM audit_events WHERE event_type = 'build_command_run' ORDER BY rowid");
+    const before = commands().length;
+    let buildId = '';
+    try {
+      buildId = (await call('POST', '/build', REQUEST)).json['buildId'] as string;
+      let build: Record<string, any> = {};
+      for (let i = 0; i < 100 && !['completed', 'failed'].includes(build['status']); i += 1) {
+        await new Promise((r) => setTimeout(r, 50));
+        build = (await call('GET', `/build/${buildId}`)).json['build'];
+      }
+      expect(build).toMatchObject({ status: 'completed', containerId: 'abcdef123456' });
+      expect((await call('POST', `/build/${buildId}/stop`)).status).toBe(200);
+      expect(commands().slice(before)).toEqual([
+        { action: 'docker build', target_resource: buildId, success: 1, error_code: null },
+        { action: 'docker run', target_resource: buildId, success: 1, error_code: null },
+        { action: 'docker stop', target_resource: buildId, success: 0, error_code: 'exit_4' },
+      ]);
+    } finally {
+      process.env['PATH'] = path;
+      setActiveProvider(original);
+      rmSync(bin, { recursive: true, force: true });
+      if (buildId) rmSync(join(process.cwd(), 'builds', buildId), { recursive: true, force: true });
+    }
+  }, 20_000);
 
   it('the policy is told the type and the environment, not the name or the description', async () => {
     const pdp = stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.build' }));
