@@ -32,7 +32,7 @@ import { getMetricsRegistry } from '../observability/metrics.js';
 import { usableWorkflowApproval } from '../workflow/approval-records.js';
 import { getExecutor } from './index.js';
 import { isGenericWrite, operationFor } from './manifests.js';
-import { isNamedOperationAdapter, namedManifest } from './named-operations.js';
+import { isNamedOperationAdapter, namedManifest, namedOperation, operationDigest } from './named-operations.js';
 import { getTenantPolicy } from '../release/tenant-policy.js';
 
 const logger = componentLogger('authorized-step');
@@ -163,13 +163,19 @@ function meetObligations(result: StepExecutionResult, obligations: StepObligatio
  */
 function operationFacts(toolAdapter: string, tenantId: string | null): Record<string, unknown> {
   const manifest = isNamedOperationAdapter(toolAdapter) ? namedManifest(toolAdapter) : undefined;
+  const declaration = namedOperation(toolAdapter);
   if (!manifest) return {};
+  const policy = tenantId ? getTenantPolicy(tenantId) : null;
   return {
-    operation: { id: manifest.operations[0]!.operationId, uses_credential: manifest.credential !== undefined, data_classes: manifest.dataClasses, owner: manifest.owner },
+    operation: {
+      id: manifest.operations[0]!.operationId, uses_credential: manifest.credential !== undefined, data_classes: manifest.dataClasses, owner: manifest.owner,
+      digest: declaration ? operationDigest(declaration) : null,
+    },
     tenant_policy: {
       scoped: tenantId !== null,
-      enabled_operations: tenantId ? getTenantPolicy(tenantId).enabledOperations : [],
-      trusted_operations: tenantId ? getTenantPolicy(tenantId).trustedOperations : [],
+      enabled_operations: policy?.enabledOperations ?? [],
+      enabled_digests: policy?.enabledOperationDigests ?? {},
+      trusted_operations: policy?.trustedOperations ?? [],
     },
   };
 }

@@ -14,6 +14,7 @@
 import { readFileSync, statSync } from 'fs';
 import { join } from 'path';
 import { getConfig } from '../core/config.js';
+import { canonicalJson, sha256 } from '../core/crypto.js';
 import { z } from 'zod';
 import { egressFetch } from './egress.js';
 import type { StepConnectorManifest } from './manifests.js';
@@ -236,6 +237,41 @@ export function setNamedOperations(operations: NamedOperation[]): void {
 }
 export function listNamedOperations(): NamedOperation[] {
   return [...declared.values()].map((d) => d.operation);
+}
+/**
+ * One value for what an operation sends and where: its whole declaration except the description and the
+ * owner. A tenant that enables an operation enables this value; when the declaration changes, so does it.
+ */
+export function operationDigest(op: NamedOperation): string {
+  const { description: _description, owner: _owner, ...sent } = op;
+  return sha256(canonicalJson(sent));
+}
+/** The digest of each operation declared now, by id: from this process, or else from the configured file. */
+export function declaredOperationDigests(): Record<string, string> {
+  return Object.fromEntries(declaredNow().map((op) => [op.id, operationDigest(op)]));
+}
+function declaredNow(): NamedOperation[] {
+  const operations = listNamedOperations();
+  if (operations.length > 0) return operations;
+  const file = getConfig().connectorOperationsFile;
+  return file ? loadNamedOperationsFile(file) : [];
+}
+/**
+ * What a person deciding whether to enable an operation needs to see: what it does, where it sends, whether it
+ * carries a credential (not which), and the digest that stands for all of that.
+ */
+export function describeDeclaredOperations(): Array<{
+  id: string; description: string; owner: string; effect: 'read' | 'write'; method: string; origin: string; path: string;
+  usesCredential: boolean; dataClasses: string[]; parameters: string[]; digest: string;
+}> {
+  return declaredNow().map((op) => ({
+    id: op.id, description: op.description, owner: op.owner, effect: op.effect, method: op.method, origin: op.origin, path: op.path,
+    usesCredential: op.credential !== undefined, dataClasses: op.dataClasses, parameters: Object.keys(op.parameters).sort(), digest: operationDigest(op),
+  })).sort((a, b) => a.id.localeCompare(b.id));
+}
+/** The declaration behind `op:<id>`, exact name only. */
+export function namedOperation(toolAdapter: string): NamedOperation | undefined {
+  return declared.get(toolAdapter)?.operation;
 }
 /** The manifest for `op:<id>`, exact name only. */
 export function namedManifest(toolAdapter: string): StepConnectorManifest | undefined {

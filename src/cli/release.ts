@@ -175,6 +175,15 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
     const { changes } = await api('GET', '/tenant/policy/changes') as { changes: { changeId: string; status: string; proposedBy: string; changes: Record<string, unknown>; reason: string }[] };
     for (const c of changes.filter((x) => x.status === 'pending')) print(`  pending ${c.changeId} by ${c.proposedBy}: ${JSON.stringify(c.changes)} (${c.reason})`);
   });
+  policy.command('operations').description('The named operations this installation declares, and which of them your tenant has enabled').action(async () => {
+    const { operations } = await api('GET', '/tenant/operations') as unknown as { operations: { id: string; description: string; effect: string; method: string; origin: string; path: string; usesCredential: boolean; digest: string; enabled: boolean; reviewed: boolean }[] };
+    if (operations.length === 0) print('This installation declares no named operations.');
+    for (const op of operations) {
+      const state = !op.enabled ? 'not enabled' : op.reviewed ? 'enabled' : 'enabled, but CHANGED since it was reviewed: not usable until enabled again';
+      print(`${op.id} [${op.effect}${op.usesCredential ? ', with a credential' : ''}] ${op.method} ${op.origin}${op.path} - ${op.description}`);
+      print(`  ${state}; digest ${op.digest.slice(0, 16)}`);
+    }
+  });
   policy.command('propose').description('Propose a change (policy author); someone else must approve it')
     .requiredOption('--reason <text>').option('--freeze', 'stop new releases').option('--unfreeze', 'allow releases again')
     .option('--max-cost-ceiling <minor units>', 'highest cost ceiling a release may carry').option('--no-max-cost-ceiling', 'remove the tenant\'s cost limit')

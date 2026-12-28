@@ -373,7 +373,7 @@ describe('the policy decision on the step', () => {
       recordWorkflowApproval({ workflowId: workflow.workflowId, planId: plan.planId, approverId: 'approver-1' });
       const approved = await attempt(plan, plan.steps[0]!, context, pdp);
       expect(approved.called).toBe(1);
-      expect(approved.result.policyDecision).toEqual({ policyId: 'aegis.step', policyRevision: '2026-12-28.3', ruleId: 'step-allow-approved', outcome: 'ALLOW' });
+      expect(approved.result.policyDecision).toEqual({ policyId: 'aegis.step', policyRevision: '2026-12-28.4', ruleId: 'step-allow-approved', outcome: 'ALLOW' });
 
       // Undoing a high-risk step is allowed by the shipped policy without an approval, and says by which rule.
       const undoable = store({ compensation: true });
@@ -392,7 +392,7 @@ describe('the policy decision on the step', () => {
       const held = await engine.createWorkflow(fresh);
       await engine.startWorkflow(held.workflowId, fresh);
       expect(queryAll<{ policy_decision: string | null }>("SELECT event_type, error_code, success, policy_decision FROM audit_events WHERE workflow_id = ? ORDER BY rowid", [held.workflowId]).filter((e) => e.policy_decision))
-        .toEqual([{ event_type: 'approval_requested', error_code: 'approval_required', success: 0, policy_decision: 'aegis.step@2026-12-28.3/step-approval-high-risk/AWAIT_APPROVAL' }]);
+        .toEqual([{ event_type: 'approval_requested', error_code: 'approval_required', success: 0, policy_decision: 'aegis.step@2026-12-28.4/step-approval-high-risk/AWAIT_APPROVAL' }]);
       // Held, not failed: no step_failed event is written for it.
       expect(queryAll("SELECT 1 FROM audit_events WHERE workflow_id = ? AND event_type = 'step_failed'", [held.workflowId])).toEqual([]);
     });

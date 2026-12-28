@@ -3,6 +3,7 @@
  * guards, against the release-service fixture. Policy answers come from a
  * stub here; tests/e2e/governed-release.test.ts uses real OPA.
  */
+import { parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { existsSync, unlinkSync } from 'node:fs';
@@ -490,6 +491,39 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect((await call('rita.requester', ['operator'], 'GET', '/tenant/policy')).json.policy.releaseFreeze).toBe(true);
     expect((await pat('GET', '/tenant/policy/changes')).json.changes.map((c: { status: string }) => c.status)).toEqual(['approved']);
     expect((await call('alice', ['admin'], 'GET', '/tenant/policy')).json.policy).toMatchObject({ version: 0, releaseFreeze: false });
+  });
+
+  it('a tenant sees what the installation declares, enables an operation by a two-person change, and is told when the declaration has changed', async () => {
+    const ada = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    await ada('POST', '/tenant/users', { principalId: 'pat.policy', displayName: 'Pat', roles: ['policy_author'] });
+    const pat = (method: string, path: string, body?: unknown) => call('pat.policy', ['policy_author'], method, path, body);
+    const declare = (path: string) => setNamedOperations(parseNamedOperations({ operations: [
+      { id: 'orders.add_note', description: 'Add a note to an order', owner: 'ops', origin: 'https://orders.example.com', method: 'POST', path, effect: 'write',
+        parameters: { text: { type: 'string', in: 'body' } }, credential: { secret: 'orders_api_token' } },
+    ] }));
+    try {
+      declare('/notes');
+      const listed = (await pat('GET', '/tenant/operations')).json.operations;
+      expect(listed).toEqual([{
+        id: 'orders.add_note', description: 'Add a note to an order', owner: 'ops', effect: 'write', method: 'POST', origin: 'https://orders.example.com', path: '/notes',
+        usesCredential: true, dataClasses: [], parameters: ['text'], digest: expect.stringMatching(/^[0-9a-f]{64}$/), enabled: false, reviewed: false,
+      }]);
+      expect(JSON.stringify(listed)).not.toContain('orders_api_token'); // which secret it carries is not shown
+
+      expect((await pat('POST', '/tenant/policy/changes', { enabledOperations: ['orders.cancel'], reason: 'not declared' })).status).toBe(400);
+      const proposed = await pat('POST', '/tenant/policy/changes', { enabledOperations: ['orders.add_note'], reason: 'order desk' });
+      expect(proposed.json.change.changes.enabledOperationDigests).toEqual({ 'orders.add_note': listed[0].digest });
+      expect((await ada('POST', `/tenant/policy/changes/${proposed.json.change.changeId}/approve`, {})).status).toBe(200);
+      expect((await pat('GET', '/tenant/operations')).json.operations[0]).toMatchObject({ enabled: true, reviewed: true });
+      expect((await call('alice', ['admin'], 'GET', '/tenant/operations')).json.operations[0]).toMatchObject({ enabled: false, reviewed: false }); // another tenant
+
+      declare('/v2/notes'); // the installation changes where the operation sends
+      const after = (await pat('GET', '/tenant/operations')).json.operations[0];
+      expect(after).toMatchObject({ path: '/v2/notes', enabled: true, reviewed: false });
+      expect(after.digest).not.toBe(listed[0].digest);
+    } finally {
+      setNamedOperations([]);
+    }
   });
 
   it('removing the admin role and retiring a user wait for a second administrator', async () => {

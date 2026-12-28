@@ -19,6 +19,7 @@ import { execute, queryAll, queryOne, transaction } from '../core/database.js';
 import { recordRegistryEvent, tenantIsActive } from './registry.js';
 import { getPrincipal, holdsRole, type GovernedPrincipal } from './store.js';
 import { ReleaseError } from './types.js';
+import { declaredOperationDigests } from '../executor/named-operations.js';
 
 export const POLICY_CHANGE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -52,6 +53,8 @@ export interface TenantPolicy {
   trustedOperations: string[];
   /** Named operations this tenant's plans may use. Sorted, no repeats. Empty until the tenant enables some. */
   enabledOperations: string[];
+  /** For each enabled operation, the digest of the declaration that was in force when enabling it was proposed and approved. */
+  enabledOperationDigests: Record<string, string>;
   updatedAt: string | null;
   updatedBy: string | null;
 }
@@ -60,7 +63,7 @@ export interface PolicyChange {
   changeId: string;
   tenantId: string;
   baseVersion: number;
-  changes: { releaseFreeze?: boolean; maxCostCeilingMinor?: number | null; trustedOperations?: string[]; enabledOperations?: string[] };
+  changes: { releaseFreeze?: boolean; maxCostCeilingMinor?: number | null; trustedOperations?: string[]; enabledOperations?: string[]; /** Set by the server when enabledOperations is proposed; not accepted from the caller. */ enabledOperationDigests?: Record<string, string> };
   reason: string;
   proposedBy: string;
   proposedAt: string;
@@ -72,9 +75,19 @@ export interface PolicyChange {
 
 export interface PolicyCaller { sub: string; roles: readonly string[] }
 
+/** A stored digest map that cannot be read holds no digest, so nothing enabled passes the step gate. */
+function digests(stored: unknown): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse((stored as string | null) ?? '{}');
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === 'string'));
+  } catch { return {}; }
+}
+const sameDigests = (ids: readonly string[], a: Record<string, string>, b: Record<string, string>) => ids.every((id) => a[id] !== undefined && a[id] === b[id]);
+
 export function getTenantPolicy(tenantId: string): TenantPolicy {
   const row = queryOne<Record<string, unknown>>('SELECT * FROM tenant_policy WHERE tenant_id = ?', [tenantId]);
-  if (!row) return { tenantId, version: 0, releaseFreeze: false, maxCostCeilingMinor: null, trustedOperations: [], enabledOperations: [], updatedAt: null, updatedBy: null };
+  if (!row) return { tenantId, version: 0, releaseFreeze: false, maxCostCeilingMinor: null, trustedOperations: [], enabledOperations: [], enabledOperationDigests: {}, updatedAt: null, updatedBy: null };
   // A stored list that cannot be read trusts nothing and enables nothing.
   const list = (column: string): string[] => {
     try { const parsed: unknown = JSON.parse((row[column] as string | null) ?? '[]'); return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []; } catch { return []; }
@@ -85,6 +98,7 @@ export function getTenantPolicy(tenantId: string): TenantPolicy {
     maxCostCeilingMinor: (row['max_cost_ceiling_minor'] as number | null) ?? null,
     trustedOperations: sortedUnique(trusted),
     enabledOperations: sortedUnique(list('enabled_operations')),
+    enabledOperationDigests: digests(row['enabled_operation_digests']),
     updatedAt: row['updated_at'] as string, updatedBy: row['updated_by'] as string,
   };
 }
@@ -105,7 +119,11 @@ function toChange(row: Record<string, unknown>): PolicyChange {
 }
 
 export class TenantPolicyService {
-  constructor(private readonly now: () => Date = () => new Date()) {}
+  constructor(
+    private readonly now: () => Date = () => new Date(),
+    /** The digest of each named operation declared now. */
+    private readonly declaredDigests: () => Record<string, string> = declaredOperationDigests,
+  ) {}
 
   private member(caller: PolicyCaller): GovernedPrincipal {
     const me = getPrincipal(caller.sub);
@@ -150,9 +168,17 @@ export class TenantPolicyService {
 
   propose(caller: PolicyCaller, input: unknown): PolicyChange {
     const me = this.withRole(caller, 'policy_author');
-    const { reason, ...changes } = ChangeSchema.parse(input);
+    const { reason, ...requested } = ChangeSchema.parse(input);
+    const changes: PolicyChange['changes'] = requested;
     if (changes.trustedOperations) changes.trustedOperations = sortedUnique(changes.trustedOperations);
-    if (changes.enabledOperations) changes.enabledOperations = sortedUnique(changes.enabledOperations);
+    if (changes.enabledOperations) {
+      // What is enabled is the declaration as it stands now, by digest. An id that is not declared cannot be enabled.
+      changes.enabledOperations = sortedUnique(changes.enabledOperations);
+      const declared = this.declaredDigests();
+      const missing = changes.enabledOperations.filter((id) => declared[id] === undefined);
+      if (missing.length) throw new ReleaseError('invalid_request', 400, `Not declared by this installation: ${missing.join(', ')}`);
+      changes.enabledOperationDigests = Object.fromEntries(changes.enabledOperations.map((id) => [id, declared[id]!]));
+    }
     const now = this.now();
     const at = now.toISOString();
     return transaction(() => {
@@ -161,7 +187,8 @@ export class TenantPolicyService {
       const same = (changes.releaseFreeze === undefined || changes.releaseFreeze === policy.releaseFreeze)
         && (changes.maxCostCeilingMinor === undefined || changes.maxCostCeilingMinor === policy.maxCostCeilingMinor)
         && (changes.trustedOperations === undefined || sameList(changes.trustedOperations, policy.trustedOperations))
-        && (changes.enabledOperations === undefined || sameList(changes.enabledOperations, policy.enabledOperations));
+        && (changes.enabledOperations === undefined || (sameList(changes.enabledOperations, policy.enabledOperations)
+          && sameDigests(changes.enabledOperations, changes.enabledOperationDigests ?? {}, policy.enabledOperationDigests)));
       if (same) throw new ReleaseError('invalid_request', 400, 'The policy already says that');
       const change: PolicyChange = {
         changeId: `pchg_${randomUUID()}`, tenantId: me.tenantId, baseVersion: policy.version, changes, reason, proposedBy: me.principalId,
@@ -187,20 +214,27 @@ export class TenantPolicyService {
       if (change.status !== 'pending') throw new ReleaseError('conflict', 409, `This change is ${change.status}`);
       if (change.proposedBy === me.principalId) throw new ReleaseError('forbidden', 403, 'A policy change cannot be approved by the person who proposed it');
       const before = getTenantPolicy(me.tenantId);
+      if (change.changes.enabledOperations) {
+        // The approver approves the declarations the author saw. If one has changed since, it is proposed again.
+        const declared = this.declaredDigests();
+        const changed = change.changes.enabledOperations.filter((id) => declared[id] === undefined || declared[id] !== change.changes.enabledOperationDigests?.[id]);
+        if (changed.length) throw new ReleaseError('conflict', 409, `The declaration changed since this was proposed: ${changed.join(', ')}. Propose the change again`);
+      }
       const next: TenantPolicy = {
         tenantId: me.tenantId, version: before.version + 1,
         releaseFreeze: change.changes.releaseFreeze ?? before.releaseFreeze,
         maxCostCeilingMinor: change.changes.maxCostCeilingMinor !== undefined ? change.changes.maxCostCeilingMinor : before.maxCostCeilingMinor,
         trustedOperations: change.changes.trustedOperations ?? before.trustedOperations,
         enabledOperations: change.changes.enabledOperations ?? before.enabledOperations,
+        enabledOperationDigests: change.changes.enabledOperations ? (change.changes.enabledOperationDigests ?? {}) : before.enabledOperationDigests,
         updatedAt: at, updatedBy: me.principalId,
       };
       execute(
-        `INSERT INTO tenant_policy (tenant_id, version, release_freeze, max_cost_ceiling_minor, trusted_operations, enabled_operations, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO tenant_policy (tenant_id, version, release_freeze, max_cost_ceiling_minor, trusted_operations, enabled_operations, enabled_operation_digests, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(tenant_id) DO UPDATE SET version = excluded.version, release_freeze = excluded.release_freeze,
-           max_cost_ceiling_minor = excluded.max_cost_ceiling_minor, trusted_operations = excluded.trusted_operations, enabled_operations = excluded.enabled_operations,
+           max_cost_ceiling_minor = excluded.max_cost_ceiling_minor, trusted_operations = excluded.trusted_operations, enabled_operations = excluded.enabled_operations, enabled_operation_digests = excluded.enabled_operation_digests,
            updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
-        [next.tenantId, next.version, next.releaseFreeze ? 1 : 0, next.maxCostCeilingMinor, JSON.stringify(next.trustedOperations), JSON.stringify(next.enabledOperations), at, me.principalId],
+        [next.tenantId, next.version, next.releaseFreeze ? 1 : 0, next.maxCostCeilingMinor, JSON.stringify(next.trustedOperations), JSON.stringify(next.enabledOperations), JSON.stringify(next.enabledOperationDigests), at, me.principalId],
       );
       execute("UPDATE policy_changes SET status = 'approved', decided_by = ?, decided_at = ? WHERE change_id = ?", [me.principalId, at, changeId]);
       recordRegistryEvent(me.tenantId, 'policy_changed', { id: me.principalId, type: 'user' }, changeId, {

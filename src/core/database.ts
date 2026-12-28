@@ -912,6 +912,18 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE tenant_policy ADD COLUMN enabled_operations TEXT;
     `,
   },
+  {
+    // Rollback: the column can stay (version 22 code ignores it) or be dropped with
+    // ALTER TABLE tenant_policy DROP COLUMN enabled_operation_digests; then delete schema_version row 23.
+    // Under version 22 code an enabled operation stays usable after its declaration changes.
+    version: 23,
+    name: 'enabled_operation_digests_on_tenant_policy',
+    sql: `
+      -- For each enabled operation, the digest of the declaration the tenant reviewed (a JSON object, id to
+      -- digest). An enabled operation with no digest here, or a different one, is denied at the step gate.
+      ALTER TABLE tenant_policy ADD COLUMN enabled_operation_digests TEXT;
+    `,
+  },
 ];
 
 /**

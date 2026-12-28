@@ -13,6 +13,7 @@ import { TenantRegistry } from '../release/registry.js';
 import { DelegationService } from '../release/delegation.js';
 import { TenantPolicyService } from '../release/tenant-policy.js';
 import { getPrincipal } from '../release/store.js';
+import { describeDeclaredOperations } from '../executor/named-operations.js';
 import { OPERATION_STATES, ReleaseError, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
 
@@ -134,6 +135,19 @@ export function createReleaseRouter(): Router {
   router.get('/tenant/policy', member, handle((_req, res) => {
     getReleaseService();
     res.json({ policy: tenantPolicy.current(principalOf(res)) });
+  }));
+  // What the installation declares, for the people who decide what their tenant enables.
+  router.get('/tenant/operations', member, handle((_req, res) => {
+    getReleaseService();
+    const policy = tenantPolicy.current(principalOf(res));
+    res.json({
+      operations: describeDeclaredOperations().map((op) => ({
+        ...op,
+        enabled: policy.enabledOperations.includes(op.id),
+        // False when the declaration is not the one this tenant reviewed: its plans cannot use it until it is enabled again.
+        reviewed: policy.enabledOperationDigests[op.id] === op.digest,
+      })),
+    });
   }));
   router.get('/tenant/policy/changes', member, handle((_req, res) => {
     getReleaseService();
