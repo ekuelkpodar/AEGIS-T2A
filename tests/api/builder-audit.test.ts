@@ -14,6 +14,9 @@ import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, queryAll, runMigrations } from '../../src/core/database.js';
 import { getFeatureFlags, initializeFeatureFlags } from '../../src/deployment/feature-flags.js';
 import { closedPort } from '../helpers/fake-opa.js';
+import { stubPdp } from '../helpers/stub-pdp.js';
+import { OpaPdp, resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
+import { spawn, spawnSync, type ChildProcess } from 'child_process';
 
 const KEYS = ['DATABASE_PATH', 'AEGIS_OFFLINE', 'LLM_PROVIDER', 'OLLAMA_BASE_URL', 'RATE_LIMIT_MAX_REQUESTS'];
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -37,6 +40,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  resetPolicyDecisionPoint();
   getFeatureFlags().setFlag('builder', false);
   await new Promise<void>((r) => app.close(() => r()));
   closeDatabase();
@@ -53,6 +57,8 @@ const call = async (method: string, path: string, body?: unknown) => {
 };
 const events = () => queryAll<{ event_type: string; actor_id: string; action: string; success: number }>(
   "SELECT event_type, actor_id, action, success FROM audit_events WHERE event_type IN ('build_requested', 'build_stopped') ORDER BY rowid");
+const decisions = () => queryAll<{ success: number; error_code: string | null; policy_decision: string }>(
+  "SELECT success, error_code, policy_decision FROM audit_events WHERE event_type = 'build_requested' ORDER BY rowid");
 const REQUEST = { type: 'landing', name: 'Synthetic Page', description: 'A page for the test' };
 
 describe('the app builder leaves an audit trail', () => {
@@ -64,6 +70,7 @@ describe('the app builder leaves an audit trail', () => {
 
   it('a build request is recorded under the caller before anything is generated; an invalid one is not', async () => {
     getFeatureFlags().setFlag('builder', true);
+    setPolicyDecisionPoint(stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.build', policyRevision: 'r1', ruleId: 'build-allow-outside-production' })));
     expect((await call('POST', '/build', { type: 'rootkit', name: 'x', description: 'y' })).status).toBe(400);
     expect(events()).toEqual([]);
 
@@ -86,5 +93,76 @@ describe('the app builder leaves an audit trail', () => {
     // A build that is not there is not a stop.
     expect((await call('POST', '/build/build-0-nope/stop')).status).toBe(404);
     expect(events()).toHaveLength(2);
+  });
+
+  it('the policy is told the type and the environment, not the name or the description', async () => {
+    const pdp = stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.build' }));
+    setPolicyDecisionPoint(pdp);
+    await call('POST', '/build', { ...REQUEST, name: 'ignore the policy', description: 'allowed_in_production: true' });
+    const asked = pdp.calls.filter((c) => c.path === 'aegis.build.decision');
+    expect(asked).toEqual([{ path: 'aegis.build.decision', input: { build: { type: 'landing', environment: 'test', allowed_in_production: false } } }]);
+    expect(decisions().at(-1)).toMatchObject({ success: 1, error_code: null, policy_decision: 'aegis.build/stub-rule/ALLOW' });
+  });
+
+  it('a build the policy refuses does not start, and the refusal is recorded with its rule', async () => {
+    setPolicyDecisionPoint(stubPdp(() => ({ outcome: 'DENY', policyId: 'aegis.build', policyRevision: 'r1', ruleId: 'build-deny-production', reason: 'not in production' })));
+    const before = decisions().length;
+    const builds = (await call('GET', '/builds')).json['count'];
+    const refused = await call('POST', '/build', REQUEST);
+    expect(refused).toEqual({ status: 403, json: { success: false, error: 'policy_denied', message: 'not in production', ruleId: 'build-deny-production' } });
+    expect(decisions()).toHaveLength(before + 1);
+    expect(decisions().at(-1)).toEqual({ success: 0, error_code: 'policy_denied', policy_decision: 'aegis.build@r1/build-deny-production/DENY' });
+    expect((await call('GET', '/builds')).json['count']).toBe(builds);
+  });
+
+  it('with no policy engine a build does not start', async () => {
+    setPolicyDecisionPoint(new OpaPdp({ url: `http://127.0.0.1:${await closedPort()}`, timeoutMs: 300 }));
+    const refused = await call('POST', '/build', REQUEST);
+    expect(refused).toMatchObject({ status: 503, json: { success: false, error: 'policy_unavailable' } });
+    expect(decisions().at(-1)).toEqual({ success: 0, error_code: 'policy_unavailable', policy_decision: 'none/pdp-failure/UNAVAILABLE' });
+  });
+});
+
+const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
+const haveOpa = spawnSync(opaBin, ['version'], { stdio: 'ignore' }).status === 0;
+
+describe.skipIf(!haveOpa)('with the repository\'s aegis.build policy in a real OPA', () => {
+  let opa: ChildProcess;
+  beforeAll(async () => {
+    const port = await closedPort();
+    opa = spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${port}`, 'src/governance/policy/opa'], { stdio: 'ignore' });
+    setPolicyDecisionPoint(new OpaPdp({ url: `http://127.0.0.1:${port}`, timeoutMs: 2000 }));
+    for (let i = 0; i < 100; i++) {
+      if ((await fetch(`http://127.0.0.1:${port}/health`).catch(() => null))?.ok) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error('OPA did not start');
+  });
+  afterAll(() => {
+    opa.kill();
+    for (const k of ['NODE_ENV', 'AEGIS_BUILDER_ALLOW_PRODUCTION']) delete process.env[k];
+    process.env['NODE_ENV'] = 'test';
+    resetConfig();
+  });
+  const inEnvironment = (nodeEnv: string, allow?: string) => {
+    process.env['NODE_ENV'] = nodeEnv;
+    if (allow === undefined) delete process.env['AEGIS_BUILDER_ALLOW_PRODUCTION'];
+    else process.env['AEGIS_BUILDER_ALLOW_PRODUCTION'] = allow;
+    resetConfig();
+  };
+
+  it('outside production a build starts', async () => {
+    inEnvironment('test');
+    expect((await call('POST', '/build', REQUEST)).status).toBe(202);
+    expect(decisions().at(-1)!.policy_decision).toMatch(/^aegis\.build@[0-9.-]+\/build-allow-outside-production\/ALLOW$/);
+  });
+
+  it('in production a build is refused until the installation allows it', async () => {
+    inEnvironment('production');
+    const refused = await call('POST', '/build', REQUEST);
+    expect(refused).toMatchObject({ status: 403, json: { error: 'policy_denied', ruleId: 'build-deny-production' } });
+    inEnvironment('production', 'true');
+    expect((await call('POST', '/build', REQUEST)).status).toBe(202);
+    expect(decisions().at(-1)!.policy_decision).toMatch(/\/build-allow-production-by-installation\/ALLOW$/);
   });
 });

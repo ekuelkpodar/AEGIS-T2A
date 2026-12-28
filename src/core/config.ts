@@ -88,6 +88,8 @@ const ConfigSchema = z.object({
   promptCacheEnabled: envBool(false),
   promptCacheTtlSeconds: z.coerce.number().int().positive().default(86400),
   llmGuardrailsEnabled: envBool(true),
+  /** Whether the app builder may build and run model-generated code when NODE_ENV is production. */
+  builderAllowProduction: envBool(false),
   featureFlagsJson: z.string().optional(),
 
   // Governed release (Enterprise M1). Off by default. The only adapter is the
@@ -229,6 +231,7 @@ function loadConfig(): Config {
     promptCacheEnabled: process.env['PROMPT_CACHE_ENABLED'],
     promptCacheTtlSeconds: process.env['PROMPT_CACHE_TTL_SECONDS'],
     llmGuardrailsEnabled: process.env['LLM_GUARDRAILS_ENABLED'],
+    builderAllowProduction: process.env['AEGIS_BUILDER_ALLOW_PRODUCTION'],
     featureFlagsJson: process.env['FEATURE_FLAGS_JSON'],
     governedReleaseEnabled: process.env['GOVERNED_RELEASE_ENABLED'],
     releaseServiceUrl: process.env['RELEASE_SERVICE_URL'],

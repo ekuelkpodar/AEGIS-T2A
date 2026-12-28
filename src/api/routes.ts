@@ -1613,6 +1613,8 @@ export function createRouter(auth: AuthSettings): Router {
     }).optional(),
   });
 
+  const BUILD_POLICY_PATH = 'aegis.build.decision';
+
   // Store active builds
   const activeBuilds = new Map<string, {
     id: string;
@@ -1646,6 +1648,11 @@ export function createRouter(auth: AuthSettings): Router {
         startTime: new Date(),
       };
 
+      // Decided by the aegis.build policy from what the server knows, not from the name or description.
+      const decision = await getPolicyDecisionPoint().decide(BUILD_POLICY_PATH, {
+        build: { type: body.type, environment: getConfig().nodeEnv, allowed_in_production: getConfig().builderAllowProduction },
+      });
+      const allowed = decision.outcome === 'ALLOW' && !decision.failure;
       // Recorded before anything is generated or run: a build that cannot be recorded does not start.
       await getAuditLedger().record({
         eventType: EventType.BUILD_REQUESTED,
@@ -1653,9 +1660,19 @@ export function createRouter(auth: AuthSettings): Router {
         actorType: ActorType.USER,
         action: 'build_request',
         inputs: { buildId, type: body.type, name: body.name, description: body.description, options: body.options ?? null },
-        outputs: { accepted: true },
-        success: true,
+        outputs: { accepted: allowed },
+        success: allowed,
+        ...(allowed ? {} : { errorCode: decision.failure ? 'policy_unavailable' : 'policy_denied' }),
+        policyDecision: `${decision.policyId ?? 'none'}${decision.policyRevision ? `@${decision.policyRevision}` : ''}/${decision.ruleId}/${decision.failure ? 'UNAVAILABLE' : decision.outcome}`,
       });
+      if (decision.failure) {
+        res.status(503).json({ success: false, error: 'policy_unavailable', message: 'The policy engine gave no decision, so the build was not started' });
+        return;
+      }
+      if (!allowed) {
+        res.status(403).json({ success: false, error: 'policy_denied', message: decision.reason, ruleId: decision.ruleId });
+        return;
+      }
       activeBuilds.set(buildId, build);
 
       // Start the build process asynchronously
