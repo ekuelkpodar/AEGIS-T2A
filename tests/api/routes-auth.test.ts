@@ -407,6 +407,17 @@ describe('resolving a write whose outcome is not known', () => {
       expect(rejected.status, who).toBe(409);
       expect(rejected.json.code).toBe('not_rejectable');
     }
+    // The metrics page says how many are held, read from the stored state.
+    const heldGauge = async () => {
+      const page = await fetch(`${base}/api/v1/metrics`, { headers: { authorization: `Bearer ${token('root', ['admin'])}` } });
+      expect(page.status).toBe(200);
+      const text = await page.text();
+      return { held: Number(/^aegis_workflows_held (\d+)$/m.exec(text)?.[1]), oldest: /^aegis_workflows_held_oldest_seconds \d+$/m.test(text) };
+    };
+    const gaugeBefore = await heldGauge();
+    expect(gaugeBefore.held).toBeGreaterThanOrEqual(1);
+    expect(gaugeBefore.oldest).toBe(true);
+
     // The plan cannot be run again while this workflow of it is held: that could do the write twice.
     const workflowsBefore = queryAll('SELECT 1 FROM workflows WHERE plan_id = ?', [held.planId]).length;
     const rerun = await call('POST', `/plans/${held.planId}/execute`, { bearer: token('alice', ['operator']), body: {} });
@@ -429,6 +440,8 @@ describe('resolving a write whose outcome is not known', () => {
       .toEqual({ state: 'failed', resolution: 'did_not_happen', resolved_by: 'bob', resolution_note: 'no charge on the provider statement' });
     expect(queryOne("SELECT actor_id, event_type FROM audit_events WHERE workflow_id = ? AND action = 'resolve_uncertain_step'", [workflowId]))
       .toEqual({ actor_id: 'bob', event_type: 'step_failed' });
+
+    expect((await heldGauge()).held).toBe(gaugeBefore.held - 1);
 
     // A stored intent that does not say who asked: the requester is not known, so nobody may resolve or approve.
     const nameless = await seedHeld('alice');

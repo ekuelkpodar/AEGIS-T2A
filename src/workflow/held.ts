@@ -34,3 +34,12 @@ export function heldWorkflowOfPlan(planId: string): string | null {
     "SELECT workflow_id FROM workflows WHERE plan_id = ? AND status = 'paused' AND error LIKE 'outcome_uncertain:%' ORDER BY updated_at DESC LIMIT 1", [planId],
   )?.workflow_id ?? null;
 }
+
+/** How many workflows of the whole installation are held, and for how many seconds the longest-held one has been. */
+export function heldWorkflowStats(now: Date = new Date()): { held: number; oldestSeconds: number } {
+  const row = queryOne<{ held: number; oldest: string | null }>(
+    "SELECT COUNT(*) AS held, MIN(updated_at) AS oldest FROM workflows WHERE status = 'paused' AND error LIKE 'outcome_uncertain:%'",
+  );
+  const oldest = row?.oldest ? Date.parse(row.oldest) : NaN;
+  return { held: row?.held ?? 0, oldestSeconds: Number.isFinite(oldest) ? Math.max(0, Math.floor((now.getTime() - oldest) / 1000)) : 0 };
+}

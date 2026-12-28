@@ -147,6 +147,11 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
 - While a workflow of a plan is held, `POST /plans/:planId/execute` for
   that plan answers 409 `plan_held` with the held workflow's id, so the
   write is not sent a second time through a new workflow.
+- `GET /api/v1/metrics` (installation admin) carries
+  `aegis_workflows_held` and `aegis_workflows_held_oldest_seconds`, read
+  from the stored state when the page is asked for. They cover the whole
+  installation, with no tenant label. Nothing sends an alert; a monitoring
+  system that scrapes the page can.
 - `GET /api/v1/workflows/held` (role `approver`) lists the held workflows
   of the caller's tenant: the step, the attempt and when it was sent. The
   step's own audit event carries `outcome_uncertain`, so the ledger shows
@@ -154,7 +159,8 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
 
 Limits: nothing asks the provider what happened; the resolution is one
 person's word, checked only for not being the requester's. Nobody is
-alerted that a workflow is held; the list has to be read, and it shows the
+alerted that a workflow is held (the metrics page has the count for a
+monitoring system to watch); the list has to be read, and it shows the
 newest 200 across tenants before filtering. A
 later step that needs the resolved step's outputs gets none. Only the request function the `http`, `webhook` and named-operation
 handlers share tells a lost answer from a request that never left; an

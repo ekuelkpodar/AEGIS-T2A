@@ -10,7 +10,7 @@ import { getGateway } from '../gateway/index.js';
 import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
 import { getWorkflowEngine, NOT_HELD_UNCERTAIN } from '../workflow/index.js';
-import { heldWorkflowOfPlan, listHeldWorkflows } from '../workflow/held.js';
+import { heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows } from '../workflow/held.js';
 import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
 import { getExecutor } from '../executor/index.js';
@@ -145,6 +145,10 @@ export function createRouter(auth: AuthSettings): Router {
 
   router.get('/metrics', requireRole('admin'), installationOnly, async (_req: Request, res: Response) => {
     const metrics = getMetricsRegistry();
+    // Read when asked, so the numbers are the stored state and not a count kept in this process.
+    const heldNow = heldWorkflowStats();
+    metrics.set('aegis_workflows_held', heldNow.held);
+    metrics.set('aegis_workflows_held_oldest_seconds', heldNow.oldestSeconds);
     res.setHeader('Content-Type', 'text/plain; version=0.0.4');
     res.send(metrics.renderPrometheus());
   });
