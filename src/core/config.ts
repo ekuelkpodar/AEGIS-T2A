@@ -163,6 +163,8 @@ const ConfigSchema = z.object({
   sandboxAllowedDomains: z.array(z.string()).default([]),
   // A JSON file declaring named operations with fixed destinations (docs/enterprise/connector-operations.md).
   connectorOperationsFile: z.string().optional(),
+  // The directory whose files are the secrets named operations authenticate with, one file per secret name (ADR 0002).
+  connectorSecretsDir: z.string().optional(),
   sandboxBlockedPaths: z.array(z.string()).default([]),
   sandboxReadOnlyPaths: z.array(z.string()).default([]),
   sandboxMaxPayloadBytes: z.coerce.number().int().positive().default(64 * 1024),
@@ -273,6 +275,7 @@ function loadConfig(): Config {
     sandboxAllowLocalhost: process.env['SANDBOX_ALLOW_LOCALHOST'],
     sandboxAllowedDomains: parseCsv(process.env['SANDBOX_ALLOWED_DOMAINS']),
     connectorOperationsFile: process.env['AEGIS_CONNECTOR_OPERATIONS_FILE'] || undefined,
+    connectorSecretsDir: process.env['AEGIS_CONNECTOR_SECRETS_DIR'] || undefined,
     sandboxBlockedPaths: parseCsv(process.env['SANDBOX_BLOCKED_PATHS']),
     sandboxReadOnlyPaths: parseCsv(process.env['SANDBOX_READONLY_PATHS']),
     sandboxMaxPayloadBytes: process.env['SANDBOX_MAX_PAYLOAD_BYTES'],

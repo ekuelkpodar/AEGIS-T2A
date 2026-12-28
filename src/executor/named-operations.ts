@@ -11,7 +11,9 @@
  * The destination must also pass the egress guard: the operation narrows
  * what a step may reach, it never widens it.
  */
-import { readFileSync } from 'fs';
+import { readFileSync, statSync } from 'fs';
+import { join } from 'path';
+import { getConfig } from '../core/config.js';
 import { z } from 'zod';
 import { egressFetch } from './egress.js';
 import type { StepConnectorManifest } from './manifests.js';
@@ -21,6 +23,9 @@ const MAX_OPERATIONS = 200;
 const LOOPBACK = new Set(['127.0.0.1', '[::1]', 'localhost']);
 
 const identifier = /^[a-z][a-z0-9_]*$/;
+const RESERVED_HEADERS = new Set(['host', 'content-length', 'content-type', 'transfer-encoding', 'connection', 'upgrade', 'te', 'trailer', 'expect']);
+const MAX_SECRET_BYTES = 8192;
+export const REDACTED_CREDENTIAL = '[REDACTED:credential]';
 const ParameterSchema = z.object({
   type: z.enum(['string', 'integer', 'number', 'boolean']),
   in: z.enum(['path', 'query', 'body']),
@@ -47,6 +52,16 @@ const OperationSchema = z.object({
   providerIdempotency: z.boolean().default(false),
   timeoutMs: z.number().int().positive().max(120_000).default(30_000),
   parameters: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/), ParameterSchema).default({}),
+  /**
+   * The secret this operation authenticates with: a name, never a value. The value is the content of the file
+   * of that name in AEGIS_CONNECTOR_SECRETS_DIR, read when the operation runs (docs/enterprise/adr/0002).
+   */
+  credential: z.object({
+    secret: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/, 'must be a lower-case name such as orders_api_token'),
+    header: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/).default('Authorization'),
+    /** A scheme word placed before the value, such as Bearer. */
+    scheme: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,15}$/).optional(),
+  }).strict().optional(),
   /** A 2xx answer counts only if this field of its JSON body has this value. */
   success: z.object({
     field: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/),
@@ -92,6 +107,7 @@ function problemWith(op: NamedOperation): string | null {
     if (p.pattern !== undefined) { try { new RegExp(p.pattern); } catch { return `parameter ${name}: pattern is not a regular expression`; } }
   }
   if (!identifier.test(op.id.split('.')[0]!)) return 'id is not valid';
+  if (op.credential && RESERVED_HEADERS.has(op.credential.header.toLowerCase())) return `credential header ${op.credential.header} is set by the request itself and cannot carry a credential`;
   return null;
 }
 
@@ -111,6 +127,52 @@ export function parseNamedOperations(input: unknown): NamedOperation[] {
     if (problem) throw new Error(`Connector operation ${op.id}: ${problem}`);
   }
   return parsed.data.operations;
+}
+
+/**
+ * The value of a named secret: the content of its file in the secrets directory, less surrounding whitespace.
+ * Read on each call and not kept. Errors name the secret, never its value or the file's content.
+ */
+export function readConnectorSecret(name: string): string {
+  const dir = getConfig().connectorSecretsDir;
+  if (!dir) throw new Error(`connector secret ${name}: AEGIS_CONNECTOR_SECRETS_DIR is not set`);
+  if (!/^[a-z][a-z0-9_]{0,63}$/.test(name)) throw new Error('connector secret: not a valid name');
+  const path = join(dir, name);
+  let size: number;
+  try {
+    const stat = statSync(path);
+    if (!stat.isFile()) throw new Error('not a file');
+    size = stat.size;
+  } catch { throw new Error(`connector secret ${name}: no readable file of that name in the secrets directory`); }
+  if (size > MAX_SECRET_BYTES) throw new Error(`connector secret ${name}: larger than ${MAX_SECRET_BYTES} bytes`);
+  let value: string;
+  try { value = readFileSync(path, 'utf8').trim(); } catch { throw new Error(`connector secret ${name}: no readable file of that name in the secrets directory`); }
+  if (value === '') throw new Error(`connector secret ${name}: the file is empty`);
+  // One header value: nothing that could start another header or is not printable.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(value)) throw new Error(`connector secret ${name}: the file holds a line break or control character`);
+  return value;
+}
+
+/** Start-up check: every credential the declarations name can be read now. */
+export function checkConnectorSecrets(operations: NamedOperation[]): void {
+  for (const op of operations) {
+    if (!op.credential) continue;
+    try { readConnectorSecret(op.credential.secret); } catch (error) {
+      throw new Error(`Connector operation ${op.id}: ${error instanceof Error ? error.message : 'its credential cannot be read'}`);
+    }
+  }
+}
+
+/** Take every occurrence of a credential out of something an endpoint sent back. */
+function withoutCredential<T>(value: T, secret: string | null): T {
+  if (secret === null) return value;
+  if (typeof value === 'string') return value.split(secret).join(REDACTED_CREDENTIAL) as unknown as T;
+  if (Array.isArray(value)) return value.map((v) => withoutCredential(v, secret)) as unknown as T;
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [withoutCredential(k, secret), withoutCredential(v, secret)])) as unknown as T;
+  }
+  return value;
 }
 
 export function loadNamedOperationsFile(path: string): NamedOperation[] {
@@ -153,6 +215,8 @@ function manifestOf(op: NamedOperation): StepConnectorManifest {
     allowedDestinations: `${op.method} ${op.origin}${op.path}, and only if the egress guard also allows that host`,
     dataClasses: op.dataClasses, requiredScopes: [],
     reconciliation: op.providerIdempotency ? 'The provider is declared to deduplicate repeated writes; not checked here' : 'None: a request that timed out may or may not have been applied',
+    // The name of the secret and where it is sent. Never its value.
+    ...(op.credential ? { credential: { secret: op.credential.secret, header: op.credential.header } } : {}),
     verification: op.success ? `The answer must be 2xx and its ${op.success.field} must equal the declared value` : 'The answer must be 2xx; the body is not checked',
     compensation: 'Only what the plan gives as the step\'s compensation action',
     contractTests: [],
@@ -204,16 +268,24 @@ export function buildNamedRequest(op: NamedOperation, parameters: Record<string,
 /** Run a named operation: one request to its fixed destination, through the egress guard. */
 export async function runNamedOperation(op: NamedOperation, parameters: Record<string, unknown>): Promise<Record<string, unknown>> {
   const request = buildNamedRequest(op, parameters);
-  const response = await egressFetch(request.url, {
-    method: request.method,
-    headers: request.body !== undefined ? { 'Content-Type': 'application/json' } : {},
-    body: request.body,
-  });
+  // The credential is read here, after the gate and the parameter check, and lives only in this call.
+  const secret = op.credential ? readConnectorSecret(op.credential.secret) : null;
+  const headers: Record<string, string> = request.body !== undefined ? { 'Content-Type': 'application/json' } : {};
+  if (op.credential && secret !== null) headers[op.credential.header] = op.credential.scheme ? `${op.credential.scheme} ${secret}` : secret;
+  let response: Awaited<ReturnType<typeof egressFetch>>;
+  try {
+    response = await egressFetch(request.url, { method: request.method, headers, body: request.body, timeoutMs: op.timeoutMs });
+  } catch (error) {
+    // Whatever the transport says, the credential is not in what is reported.
+    throw new Error(withoutCredential(error instanceof Error ? error.message : 'the request failed', secret));
+  }
   if (response.status < 200 || response.status > 299) {
     throw new Error(`http_status_${response.status}: ${op.id} was answered with HTTP ${response.status}; the step is not complete`);
   }
   let parsedBody: unknown;
   try { parsedBody = JSON.parse(response.body); } catch { parsedBody = response.body; }
+  // An endpoint that echoes the credential back does not get it into the step's outputs.
+  parsedBody = withoutCredential(parsedBody, secret);
 
   if (op.success) {
     // A 2xx answer can still say the work was not done. The value found is not repeated in the error.
@@ -225,5 +297,5 @@ export async function runNamedOperation(op: NamedOperation, parameters: Record<s
       throw new Error(`application_error: ${op.id} was answered with HTTP ${response.status}, but ${op.success.field} in its answer is not the declared success value; the step is not complete`);
     }
   }
-  return { status: response.status, statusText: response.statusText, headers: response.headers, body: parsedBody, operation: op.id };
+  return { status: response.status, statusText: response.statusText, headers: withoutCredential(response.headers, secret), body: parsedBody, operation: op.id };
 }

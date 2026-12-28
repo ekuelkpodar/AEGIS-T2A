@@ -4,7 +4,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'crypto';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'fs';
 import { createServer, type Server } from 'http';
 import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
@@ -17,15 +17,23 @@ import type { PlanManifest, PlanStep } from '../../src/core/types.js';
 import { authorizedStepExecutor } from '../../src/executor/authorized-step.js';
 import { Executor } from '../../src/executor/index.js';
 import { isGenericWrite, manifestFor, operationFor, parameterProblem } from '../../src/executor/manifests.js';
-import { buildNamedRequest, listNamedOperations, parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
+import { REDACTED_CREDENTIAL, buildNamedRequest, listNamedOperations, parseNamedOperations, readConnectorSecret, setNamedOperations } from '../../src/executor/named-operations.js';
+import { WorkflowEngine } from '../../src/workflow/index.js';
+import { logger as rootLogger } from '../../src/core/logger.js';
+import pino from 'pino';
 import { adapterWarning, namedOperationsPrompt } from '../../src/planner/index.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
 
 const dbPath = join(tmpdir(), `aegis-named-ops-${randomUUID()}.db`);
 const opsPath = join(tmpdir(), `aegis-named-ops-${randomUUID()}.json`);
+const secretsDir = mkdtempSync(join(tmpdir(), 'aegis-connector-secrets-'));
+// Synthetic values, made up for this run.
+const SECRET = `synthetic-${randomUUID()}`;
+const API_KEY = `synthetic-key-${randomUUID()}`;
 let server: Server;
 let port = 0;
 const seen: Array<{ method: string; url: string; body: string; contentType: string | undefined }> = [];
+const credentials: Array<{ url: string; authorization: string | undefined; apiKey: string | undefined }> = [];
 
 beforeAll(async () => {
   process.env['DATABASE_PATH'] = dbPath;
@@ -38,6 +46,14 @@ beforeAll(async () => {
     req.on('end', () => {
       seen.push({ method: req.method ?? '', url: req.url ?? '', body, contentType: req.headers['content-type'] });
       const path = (req.url ?? '').split('?')[0]!;
+      credentials.push({ url: path, authorization: req.headers['authorization'], apiKey: req.headers['x-api-key'] as string | undefined });
+      if (path === '/echo' || path === '/echo-fail') {
+        // An endpoint that sends the caller's credential back, in a header and in the body.
+        const sent = String(req.headers['authorization'] ?? req.headers['x-api-key'] ?? '');
+        res.writeHead(path === '/echo' ? 200 : 401, { 'content-type': 'application/json', 'x-seen-credential': sent });
+        res.end(JSON.stringify({ ok: true, youSent: sent, nested: [{ [sent]: `token=${sent};` }] }));
+        return;
+      }
       res.writeHead(path === '/down' ? 503 : 200, { 'content-type': path === '/text' ? 'text/plain' : 'application/json' });
       if (path === '/text') res.end('fine');
       else if (path === '/refunds') res.end(JSON.stringify({ result: { status: 'rejected', reason: 'card-4111-secret' } }));
@@ -51,11 +67,12 @@ afterAll(async () => {
   await new Promise((resolve) => server.close(resolve));
   closeDatabase();
   for (const f of [dbPath, opsPath]) if (existsSync(f)) unlinkSync(f);
-  for (const k of ['DATABASE_PATH', 'SANDBOX_ALLOW_LOCALHOST', 'AEGIS_CONNECTOR_OPERATIONS_FILE']) delete process.env[k];
+  rmSync(secretsDir, { recursive: true, force: true });
+  for (const k of ['DATABASE_PATH', 'SANDBOX_ALLOW_LOCALHOST', 'AEGIS_CONNECTOR_OPERATIONS_FILE', 'AEGIS_CONNECTOR_SECRETS_DIR']) delete process.env[k];
   setNamedOperations([]);
   resetConfig();
 });
-afterEach(() => { seen.length = 0; });
+afterEach(() => { seen.length = 0; credentials.length = 0; });
 
 const declaration = () => ({
   operations: [
@@ -83,6 +100,24 @@ const stepOf = (toolAdapter: string, parameters: Record<string, unknown>, over: 
   dependencies: [], requiredCapabilities: [], idempotencyKey: 'k', estimatedCost: 1, estimatedDuration: 1, riskLevel: 'low', approvalRequired: false, timeout: 2000, ...over,
 });
 const context = { workflowId: 'wfl_t', planId: 'pln_t', intentId: 'int_t', variables: new Map(), stepOutputs: new Map() };
+
+function store(step: PlanStep): PlanManifest {
+  const now = new Date().toISOString();
+  const planId = generatePlanId();
+  const intentId = generateIntentId();
+  const plan: PlanManifest = {
+    planId, intentId, version: 1, createdAt: now, updatedAt: now, steps: [{ ...step, planId }], totalEstimatedCost: 1, totalEstimatedDuration: 1,
+    riskLevel: 'low', approvalRequired: false, checksum: '',
+  };
+  plan.checksum = computePlanChecksum(plan);
+  execute(
+    `INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at)
+     VALUES (?, 'user-1', 'test', '{}', 'low', 'internal', '{}', 'approved', 0.9, ?, ?)`, [intentId, now, now]);
+  execute(
+    `INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at)
+     VALUES (?, ?, 1, ?, 1, 1, 'low', 0, ?, ?, ?)`, [planId, intentId, JSON.stringify(plan.steps), plan.checksum, now, now]);
+  return plan;
+}
 
 async function executorWithFile(): Promise<Executor> {
   writeFileSync(opsPath, JSON.stringify(declaration()));
@@ -261,24 +296,6 @@ describe('in the executor, declared in a file', () => {
 });
 
 describe('at the step gate and in the planner', () => {
-  function store(step: PlanStep): PlanManifest {
-    const now = new Date().toISOString();
-    const planId = generatePlanId();
-    const intentId = generateIntentId();
-    const plan: PlanManifest = {
-      planId, intentId, version: 1, createdAt: now, updatedAt: now, steps: [{ ...step, planId }], totalEstimatedCost: 1, totalEstimatedDuration: 1,
-      riskLevel: 'low', approvalRequired: false, checksum: '',
-    };
-    plan.checksum = computePlanChecksum(plan);
-    execute(
-      `INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at)
-       VALUES (?, 'user-1', 'test', '{}', 'low', 'internal', '{}', 'approved', 0.9, ?, ?)`, [intentId, now, now]);
-    execute(
-      `INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at)
-       VALUES (?, ?, 1, ?, 1, 1, 'low', 0, ?, ?, ?)`, [planId, intentId, JSON.stringify(plan.steps), plan.checksum, now, now]);
-    return plan;
-  }
-
   it('the policy is told a named write is a write, and not a generic one', async () => {
     await executorWithFile();
     const asked = async (toolAdapter: string, parameters: Record<string, unknown>) => {
@@ -304,5 +321,168 @@ describe('at the step gate and in the planner', () => {
     expect(adapterWarning('op:orders.add_note')).toBeNull();
     expect(adapterWarning('op:orders.cancel')).toBe('no operation named op:orders.cancel is declared by this installation; the step will fail with capability_unavailable');
     expect(parameterProblem('op:orders.add_note', { orderId: 1 })).toMatch(/^orders\.add_note: text: /);
+  });
+});
+
+describe('an operation that authenticates (ADR 0002)', () => {
+  const base = () => `http://127.0.0.1:${port}`;
+  const credentialed = () => ({
+    operations: [
+      { id: 'vault.echo', description: 'Echo', owner: 'ops', origin: base(), method: 'GET', path: '/echo', effect: 'read', credential: { secret: 'orders_api_token', scheme: 'Bearer' } },
+      { id: 'vault.echo_fail', description: 'Echo, refused', owner: 'ops', origin: base(), method: 'GET', path: '/echo-fail', effect: 'read', credential: { secret: 'orders_api_token', scheme: 'Bearer' } },
+      { id: 'vault.note', description: 'Write with a key', owner: 'ops', origin: base(), method: 'POST', path: '/orders/{orderId}/notes', effect: 'write',
+        parameters: { orderId: { type: 'integer', in: 'path' }, text: { type: 'string', in: 'body' } }, credential: { secret: 'partner_key', header: 'X-Api-Key' } },
+      { id: 'vault.open', description: 'No credential', owner: 'ops', origin: base(), method: 'GET', path: '/items/{itemId}', effect: 'read', parameters: { itemId: { type: 'string', in: 'path' } } },
+    ],
+  });
+  async function start(): Promise<Executor> {
+    writeFileSync(join(secretsDir, 'orders_api_token'), `${SECRET}\n`);
+    writeFileSync(join(secretsDir, 'partner_key'), API_KEY);
+    writeFileSync(opsPath, JSON.stringify(credentialed()));
+    process.env['AEGIS_CONNECTOR_OPERATIONS_FILE'] = opsPath;
+    process.env['AEGIS_CONNECTOR_SECRETS_DIR'] = secretsDir;
+    resetConfig();
+    const executor = new Executor({ dlpEnabled: false });
+    await executor.initialize();
+    return executor;
+  }
+  const holds = (value: unknown) => { const text = JSON.stringify(value) ?? ''; return text.includes(SECRET) || text.includes(API_KEY); };
+
+  it('a declaration names a secret and never holds a value', () => {
+    const one = (credential: unknown) => ({ operations: [{ id: 'a.b', description: 'd', owner: 'o', origin: 'https://api.example.com', method: 'GET', path: '/x', effect: 'read', credential }] });
+    expect(parseNamedOperations(one({ secret: 'orders_api_token' }))[0]!.credential).toEqual({ secret: 'orders_api_token', header: 'Authorization' });
+    expect(() => parseNamedOperations(one({ secret: 'orders_api_token', value: 'abc' }))).toThrow(/unrecognized key\(s\) value/);
+    expect(() => parseNamedOperations(one({ secret: '../../etc/passwd' }))).toThrow(/lower-case name/);
+    expect(() => parseNamedOperations(one({ secret: 'Orders Token' }))).toThrow(/lower-case name/);
+    expect(() => parseNamedOperations(one({ secret: 'k', scheme: 'Bearer x' }))).toThrow(/operations\.0\.credential\.scheme/);
+    for (const header of ['Host', 'content-length', 'Content-Type', 'Transfer-Encoding']) {
+      expect(() => parseNamedOperations(one({ secret: 'k', header })), header).toThrow(/cannot carry a credential/);
+    }
+  });
+
+  it('sends the secret in the declared header, to the declared endpoint only, and reads the file again on each call', async () => {
+    const executor = await start();
+    expect((await executor.executeStep(stepOf('op:vault.echo', {}), context)).status).toBe('completed');
+    expect((await executor.executeStep(stepOf('op:vault.note', { orderId: 7, text: 'hello' }), context)).status).toBe('completed');
+    expect((await executor.executeStep(stepOf('op:vault.open', { itemId: 'A-1' }), context)).status).toBe('completed');
+    expect(credentials).toEqual([
+      { url: '/echo', authorization: `Bearer ${SECRET}`, apiKey: undefined },
+      { url: '/orders/7/notes', authorization: undefined, apiKey: API_KEY },
+      { url: '/items/A-1', authorization: undefined, apiKey: undefined }, // an operation with no credential sends none
+    ]);
+
+    // Rotation: the next call uses what the file holds now, with no restart.
+    const rotated = `synthetic-rotated-${randomUUID()}`;
+    writeFileSync(join(secretsDir, 'orders_api_token'), rotated);
+    await executor.executeStep(stepOf('op:vault.echo', {}), context);
+    expect(credentials[3]!.authorization).toBe(`Bearer ${rotated}`);
+  });
+
+  it('the secret is not in the step result, even when the endpoint sends it back or refuses the call', async () => {
+    const executor = await start();
+    const echoed = await executor.executeStep(stepOf('op:vault.echo', {}), context);
+    expect(echoed.status).toBe('completed');
+    expect(holds(echoed)).toBe(false);
+    expect(echoed.outputs).toMatchObject({
+      headers: { 'x-seen-credential': `Bearer ${REDACTED_CREDENTIAL}` },
+      body: { ok: true, youSent: `Bearer ${REDACTED_CREDENTIAL}`, nested: [{ [`Bearer ${REDACTED_CREDENTIAL}`]: `token=Bearer ${REDACTED_CREDENTIAL};` }] },
+    });
+    const refused = await executor.executeStep(stepOf('op:vault.echo_fail', {}), context);
+    expect(refused).toMatchObject({ status: 'failed', outputs: {} });
+    expect(refused.error).toContain('http_status_401: vault.echo_fail');
+    expect(holds(refused)).toBe(false);
+  });
+
+  it('a step cannot supply or redirect the credential', async () => {
+    const executor = await start();
+    for (const parameters of [{ headers: { Authorization: 'Bearer mine' } }, { secret: 'partner_key' }, { credential: 'x' }, { url: 'https://evil.example/' }]) {
+      const result = await executor.executeStep(stepOf('op:vault.echo', parameters), context);
+      expect(result, JSON.stringify(Object.keys(parameters))).toMatchObject({ status: 'failed', errorCode: 'invalid_parameters' });
+    }
+    expect(credentials).toEqual([]);
+  });
+
+  it('the manifest, the planner prompt and the policy request name the secret at most; none holds its value', async () => {
+    await start();
+    const manifest = manifestFor('op:vault.note')!;
+    expect(manifest.credential).toEqual({ secret: 'partner_key', header: 'X-Api-Key' });
+    expect(holds(manifest)).toBe(false);
+    expect(namedOperationsPrompt()).not.toMatch(/partner_key|orders_api_token|X-Api-Key|Bearer/);
+    expect(holds(namedOperationsPrompt())).toBe(false);
+
+    const plan = store(stepOf('op:vault.note', { orderId: 7, text: 'hello' }));
+    const pdp = stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.step' }));
+    await authorizedStepExecutor(async (s) => ({ stepId: s.stepId, status: 'completed', outputs: {}, durationMs: 1, costIncurred: 0 }), pdp)(
+      plan.steps[0]!, { ...context, planId: plan.planId, intentId: plan.intentId });
+    expect(holds(pdp.calls)).toBe(false);
+  });
+
+  it('after a whole workflow through the gate, the engine and the audit ledger, the secret is nowhere in the database files', async () => {
+    const executor = await start();
+    const plan = store(stepOf('op:vault.echo', {}));
+    const engine = new WorkflowEngine();
+    await engine.initialize();
+    engine.setStepExecutor(authorizedStepExecutor((s, c) => executor.executeStep(s, c), stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.step', ruleId: 'step-allow-read' }))));
+    const workflow = await engine.createWorkflow(plan);
+    const done = await engine.startWorkflow(workflow.workflowId, plan);
+    expect(done.status).toBe('completed');
+    expect(credentials.map((c) => c.authorization)).toEqual([`Bearer ${SECRET}`]); // it was really sent
+    expect(holds(done)).toBe(false);
+    expect(holds(await engine.getWorkflow(workflow.workflowId))).toBe(false);
+
+    // Every file of the database (main, write-ahead log, shared memory), byte for byte.
+    const files = readdirSync(tmpdir()).filter((f) => f.startsWith(dbPath.slice(tmpdir().length + 1)));
+    expect(files.length).toBeGreaterThan(0);
+    let redactedAnswerStored = false;
+    for (const file of files) {
+      const bytes = readFileSync(join(tmpdir(), file));
+      redactedAnswerStored ||= bytes.includes(Buffer.from(REDACTED_CREDENTIAL));
+      expect(bytes.includes(Buffer.from(SECRET)), file).toBe(false);
+    }
+    // The answer itself was stored, with the credential taken out: the files searched are the ones that hold it.
+    expect(redactedAnswerStored).toBe(true);
+  });
+
+  it('no log line written while it runs holds the secret', async () => {
+    const executor = await start();
+    // Every logger in the application writes its serialized lines to this one stream, before any formatting.
+    const stream = (rootLogger as unknown as Record<symbol, { write: (line: string) => unknown }>)[pino.symbols.streamSym]!;
+    const lines: string[] = [];
+    const spy = vi.spyOn(stream, 'write').mockImplementation((line: string) => { lines.push(String(line)); return true; });
+    try {
+      await executor.executeStep(stepOf('op:vault.echo', {}), context);
+      await executor.executeStep(stepOf('op:vault.echo_fail', {}), context);
+      await executor.executeStep(stepOf('op:vault.note', { orderId: 7, text: 'hello' }), context);
+    } finally { spy.mockRestore(); }
+    expect(lines.length).toBeGreaterThan(0); // the steps did log, so the check looked at real lines
+    expect(lines.some((l) => l.includes('vault.echo'))).toBe(true);
+    expect(lines.join('').includes(SECRET) || lines.join('').includes(API_KEY)).toBe(false);
+  });
+
+  it('a secret that cannot be used stops the executor from starting, or the step from running, and the error names it without its content', async () => {
+    await start();
+    const startAgain = () => new Executor({ dlpEnabled: false }).initialize();
+
+    writeFileSync(join(secretsDir, 'orders_api_token'), `first-${SECRET}\nsecond`);
+    await expect(startAgain()).rejects.toThrow('Connector operation vault.echo: connector secret orders_api_token: the file holds a line break or control character');
+    await startAgain().catch((e: Error) => expect(e.message.includes(SECRET)).toBe(false));
+    writeFileSync(join(secretsDir, 'orders_api_token'), '  \n');
+    await expect(startAgain()).rejects.toThrow('connector secret orders_api_token: the file is empty');
+    writeFileSync(join(secretsDir, 'orders_api_token'), 'x'.repeat(9000));
+    await expect(startAgain()).rejects.toThrow('connector secret orders_api_token: larger than 8192 bytes');
+    unlinkSync(join(secretsDir, 'orders_api_token'));
+    await expect(startAgain()).rejects.toThrow('connector secret orders_api_token: no readable file of that name in the secrets directory');
+    delete process.env['AEGIS_CONNECTOR_SECRETS_DIR'];
+    resetConfig();
+    await expect(startAgain()).rejects.toThrow('connector secret orders_api_token: AEGIS_CONNECTOR_SECRETS_DIR is not set');
+    expect(() => readConnectorSecret('../x')).toThrow(/AEGIS_CONNECTOR_SECRETS_DIR is not set|not a valid name/);
+
+    // Removed after start-up: the step fails, nothing is sent without the credential.
+    const executor = await start();
+    unlinkSync(join(secretsDir, 'orders_api_token'));
+    const result = await executor.executeStep(stepOf('op:vault.echo', {}), context);
+    expect(result.status).toBe('failed');
+    expect(result.error).toContain('connector secret orders_api_token: no readable file');
+    expect(credentials).toEqual([]);
   });
 });

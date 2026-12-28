@@ -28,6 +28,8 @@ export interface StepConnectorManifest extends Omit<ConnectorManifest, 'operatio
   operations: StepOperation[];
   /** True when the adapter can reach any allowed destination, as opposed to named operations with a fixed one. */
   generic: boolean;
+  /** For a named operation that authenticates: the secret's name and the header it is sent in. Never a value. */
+  credential?: { secret: string; header: string };
   /** Which operation a step's parameters select. */
   select(parameters: Record<string, unknown>): string;
 }

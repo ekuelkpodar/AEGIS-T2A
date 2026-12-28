@@ -14,7 +14,7 @@ import { getConfig } from '../core/config.js';
 import { componentLogger, logStep } from '../core/logger.js';
 import type { ExecutionContext } from '../workflow/index.js';
 import { parameterProblem } from './manifests.js';
-import { NAMED_OPERATION_PREFIX, listNamedOperations, loadNamedOperationsFile, runNamedOperation, setNamedOperations } from './named-operations.js';
+import { NAMED_OPERATION_PREFIX, checkConnectorSecrets, listNamedOperations, loadNamedOperationsFile, runNamedOperation, setNamedOperations } from './named-operations.js';
 import { enforceSandboxGuardrails } from './sandbox-guard.js';
 import { egressFetch } from './egress.js';
 import { applyInputDlp } from './input-dlp.js';
@@ -451,7 +451,9 @@ export class Executor {
     // Named operations the installation declares: each is its own adapter, `op:<id>`, with a fixed destination.
     // A declaration that cannot be read or is not valid stops the executor from starting.
     const operationsFile = getConfig().connectorOperationsFile;
-    setNamedOperations(operationsFile ? loadNamedOperationsFile(operationsFile) : []);
+    const namedOperations = operationsFile ? loadNamedOperationsFile(operationsFile) : [];
+    checkConnectorSecrets(namedOperations); // every credential they name can be read now, or the executor does not start
+    setNamedOperations(namedOperations);
     for (const operation of listNamedOperations()) {
       this.registerHandler(`${NAMED_OPERATION_PREFIX}${operation.id}`, (params) => runNamedOperation(operation, params));
     }
