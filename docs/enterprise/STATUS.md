@@ -14,14 +14,11 @@ compliance.
 
 ## Exactly one next action
 
-**M3/M7, make the model call gate cover the cache and the guardrails.**
-A cached completion is returned to the intent parser and the planner without
-a decision or an audit event, and the module-level `complete()` that holds
-the output guardrails and usage reporting has no caller. Move the cache
-lookup, the guardrail check and the usage report inside `governedComplete`
-(`src/providers/llm/governed.ts`), with characterization tests first, so
-that every completion handed to the three callers has been decided,
-recorded and checked, whether it came from the model or from the cache.
+**M3, the attestors and the setup wizard.** They are the two rows left under
+"Not behind the step gate" in `execution-paths.md` that still make outbound
+calls or change configuration with no policy decision and no audit event.
+Characterize what each does today with tests against loopback stand-ins,
+then put the smaller of the two behind a decision and an audit event.
 
 Blocked, needs the owner: the Temporal row in `tenant-isolation.md`. No
 Temporal server can be started in this environment (`which temporal` finds
@@ -120,6 +117,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After M2 governance proxy access | 80 | 1075 | 0 | 2 |
 | After builder audit and zapier contract test | 82 | 1085 | 0 | 2 |
 | After the model call gate | 83 | 1098 | 0 | 2 |
+| After cache and guardrails moved into the gate | 83 | 1104 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -210,7 +208,7 @@ change it; the governed release path does not use it.
 - M3 slice 26: the Docker API and Kubernetes API connection tests answer `Not tested: Egress blocked ...` where the egress guard refuses, do not follow redirects, and the Docker test requires a version document in the answer. A host that is not in `SANDBOX_ALLOWED_DOMAINS` (or loopback with `SANDBOX_ALLOW_LOCALHOST`) is refused by the guard as well as by the policy.
 - M2, governance proxy: `createGovernanceRoutes` takes a required seventh argument (`access`); 23 routes answer 401 or 403 without an installation operator's token; `POST /approvals/:requestId/vote` no longer accepts `approver_id` or `approver_role`; `POST /approvals/webhook/slack` answers 403; new environment variables `OPERATOR_JWT_ALGORITHM`, `OPERATOR_JWT_SECRET`, `OPERATOR_JWT_PUBLIC_KEY_FILE`, `OPERATOR_JWT_ISSUER`, `OPERATOR_JWT_AUDIENCE`; the proxy does not start without a way to verify operators. The `compression` middleware was removed: the package was never a dependency, so the process could not start.
 - Audit event types `build_requested` and `build_stopped`. The `zapier` adapter: a response body can no longer set `success` or `status` in the step's outputs, a 200 that reports an `error` is a failure, an answer that is not a JSON object is a failure, and a redirect is not followed.
-- Model calls: setting `AEGIS_APPROVED_MODELS`; audit event type `model_called`; `POST /intents` can answer 403 `policy_denied` or 503 `policy_unavailable` for the model call, and the gateway's `errorCode` gained those two values; a new policy `aegis.model` (5 rules) in the catalog mappings. Behaviour change: with no policy engine reachable, no prompt is sent, so intent parsing and planning by model stop (before, the prompt was sent and the intent denied afterwards). `POST /settings/test-llm` no longer replaces the active provider.
+- Model calls: setting `AEGIS_APPROVED_MODELS`; audit event type `model_called`; `POST /intents` can answer 403 `policy_denied` or 503 `policy_unavailable` for the model call, and the gateway's `errorCode` gained those two values; a new policy `aegis.model` (5 rules) in the catalog mappings. Behaviour change: with no policy engine reachable, no prompt is sent, so intent parsing and planning by model stop (before, the prompt was sent and the intent denied afterwards). `POST /settings/test-llm` no longer replaces the active provider. Behaviour change: the output guardrails now run on intent parsing, planning and builds (they ran on none), so a completion they block fails that request; new exports `reportUsage`, `applyOutputGuardrails`, `testProviderConnection`.
 - M2 evidence: optional `registry` section in the evidence package (`aegis.release-evidence/v1`, additive; older packages still verify); `registryRecords` in the verification result.
 - M2 agent credentials: routes `POST|GET /tenant/agents/:id/credentials`, `POST /tenant/agents/:id/credentials/:credentialId/revoke`; optional `credentialRequired` on `PUT /tenant/agents`; optional `agentCredential` on `POST /operations/releases`; error code `agent_credential_invalid`, reason code `agent_credential_revoked`; CLI `tenant issue-agent-credential|revoke-agent-credential` and `AEGIS_AGENT_CREDENTIAL`; migration 13.
 - M2 retirement and proposals: routes `POST /tenant/principals/:id/retire`, `GET /tenant/proposals`, `POST /tenant/proposals/:id/confirm|reject`; `PUT /tenant/principals/:id/roles` and retire answer `202` with a proposal when a second administrator is needed, and the roles route now returns `{principal, proposal}`; `retiredAt` on principals; CLI `tenant retire|proposals|confirm|reject`; migration 12.

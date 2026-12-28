@@ -158,19 +158,29 @@ three places that send a prompt to a language model. Each goes through
    hashed is the description, the prompt's size and the reported token
    counts, never the prompt or the completion.
 
+5. The completion handed back has passed the output guardrails
+   (`LLM_GUARDRAILS_ENABLED`, on by default): a blocked completion is not
+   returned and is recorded as `output_blocked`; a redacted one is returned
+   redacted. Before this the guardrails ran on none of the three paths,
+   because the function that held them had no caller.
+6. A completion from the prompt cache (`PROMPT_CACHE_ENABLED`) goes through
+   the same steps: the call is decided first, the cached text is checked by
+   the guardrails, and the event says it came from the cache. A refused call
+   is not answered from the cache.
+
 A test reads `src/` and fails if any file outside `src/providers` calls a
 provider's `complete()` directly.
 
 Limits: the list is one list for the installation, not per tenant or per
 agent. The gate describes the model the caller asks for; it does not verify
 which model the provider actually served. There is no budget or cost rule
-in the policy. A cached completion (`PROMPT_CACHE_ENABLED`) is returned
-without a model call, so without a decision or an event. The module-level
-`complete()` in `src/providers/llm/index.ts`, which holds the output
-guardrails and usage reporting, has no caller in `src/`, so those do not run
-on these three paths; `src/providers/llm.ts` is an older copy that nothing
-imports. The policy has been run in a real OPA in the tests, with stand-in
-providers; no real model endpoint was contacted.
+in the policy. Token usage is reported to the usage reporter only for a call
+that carries an agent context, and none of the three callers sets one, so
+per-agent budgets still see nothing from these paths. The guardrails are
+the existing pattern checks in `src/security/llm-guardrails.ts`; their
+detection quality was not measured here. `src/providers/llm.ts` is an older
+copy that nothing imports. The policy has been run in a real OPA in the
+tests, with stand-in providers; no real model endpoint was contacted.
 
 ## Not behind the step gate
 
