@@ -453,7 +453,8 @@ export function createRouter(auth: AuthSettings): Router {
       // requester cannot be determined, refuse rather than guess.
       if (body.decision === 'approved') {
         const intent = await getGateway().getIntent(workflow.intentId);
-        if (!intent) {
+        // A stored intent that does not say who asked is not a known requester either.
+        if (!intent || typeof intent.userId !== 'string' || intent.userId === '') {
           res.status(409).json({ error: 'Cannot determine who requested this workflow; approval refused' });
           return;
         }
@@ -539,7 +540,8 @@ export function createRouter(auth: AuthSettings): Router {
         return;
       }
       const intent = await getGateway().getIntent(workflow.intentId);
-      if (!intent) {
+      // A stored intent that does not say who asked is not a known requester either.
+      if (!intent || typeof intent.userId !== 'string' || intent.userId === '') {
         res.status(409).json({ error: 'Cannot determine who requested this workflow; resolution refused' });
         return;
       }

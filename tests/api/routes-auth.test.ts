@@ -409,6 +409,12 @@ describe('resolving a write whose outcome is not known', () => {
     expect(queryOne("SELECT actor_id, event_type FROM audit_events WHERE workflow_id = ? AND action = 'resolve_uncertain_step'", [workflowId]))
       .toEqual({ actor_id: 'bob', event_type: 'step_failed' });
 
+    // A stored intent that does not say who asked: the requester is not known, so nobody may resolve or approve.
+    const nameless = await seedHeld('alice');
+    execute("UPDATE intents SET typed_intent = '{}' WHERE intent_id = (SELECT intent_id FROM workflows WHERE workflow_id = ?)", [nameless.workflowId]);
+    expect((await call('POST', `/workflows/${nameless.workflowId}/resolve-step`, { bearer: token('alice', ['approver']), body: { happened: true, note: 'no name on it' } })).status).toBe(409);
+    expect((await call('POST', `/workflows/${nameless.workflowId}/approve`, { bearer: token('alice', ['approver']), body: { decision: 'approved' } })).status).toBe(409);
+
     // Once resolved it is no longer on the list of held workflows.
     expect((await call('GET', '/workflows/held', { bearer: bob })).json.held.map((h: { workflowId: string }) => h.workflowId)).not.toContain(workflowId);
 

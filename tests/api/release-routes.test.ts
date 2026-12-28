@@ -532,13 +532,17 @@ describe('tenant registry API (Enterprise M2)', () => {
     const intentId = generateIntentId();
     const planId = generatePlanId();
     const stepId = `step_${randomUUID()}`;
-    const plan = { planId, intentId, version: 1, createdAt: now, updatedAt: now, steps: [], totalEstimatedCost: 0, totalEstimatedDuration: 0, riskLevel: 'low', approvalRequired: false, checksum: 'test-checksum' } as PlanManifest;
+    const steps = [{
+      stepId, planId, sequenceNumber: 0, action: 'charge', description: 'A write', toolAdapter: 'http', parameters: {}, sideEffect: true, dependencies: [],
+      requiredCapabilities: [], idempotencyKey: `idem-${planId}`, estimatedCost: 0, estimatedDuration: 1, riskLevel: 'low', approvalRequired: false, timeout: 1000,
+    }];
+    const plan = { planId, intentId, version: 1, createdAt: now, updatedAt: now, steps, totalEstimatedCost: 0, totalEstimatedDuration: 0, riskLevel: 'low', approvalRequired: false, checksum: 'test-checksum' } as PlanManifest;
     execute(
       `INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, confidence, created_at, updated_at)
-       VALUES (?, 'alice', 'test', '{}', 'low', 'internal', '{}', 0.9, ?, ?)`, [intentId, now, now]);
+       VALUES (?, 'alice', 'test', ?, 'low', 'internal', '{}', 0.9, ?, ?)`, [intentId, JSON.stringify({ intentId, userId: 'alice' }), now, now]);
     execute(
       `INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at)
-       VALUES (?, ?, 1, '[]', 0, 0, 'low', 0, 'test-checksum', ?, ?)`, [planId, intentId, now, now]);
+       VALUES (?, ?, 1, ?, 0, 0, 'low', 0, 'test-checksum', ?, ?)`, [planId, intentId, JSON.stringify(steps), now, now]);
     const workflowId = (await getWorkflowEngine().createWorkflow(plan)).workflowId;
     execute("UPDATE workflows SET status = 'paused', current_step_id = ?, error = 'outcome_uncertain: connection lost' WHERE workflow_id = ?", [stepId, workflowId]);
     execute(
@@ -549,12 +553,30 @@ describe('tenant registry API (Enterprise M2)', () => {
       return { status: res.status, ids: (res.json?.held ?? []).map((h: { workflowId: string }) => h.workflowId) as string[] };
     };
     expect((await ids('bob')).ids).toContain(workflowId); // alice's tenant
+
+    // The same through the CLI: listed for bob, and bob can say what he found. A choice has to be made.
+    const run = async (sub: string, ...args: string[]) => {
+      process.env['AEGIS_TOKEN'] = issueDevToken(auth, 'test', { sub, roles: ['approver'] });
+      process.env['AEGIS_API_URL'] = base;
+      const out: string[] = [];
+      const program = new Command().exitOverride();
+      registerReleaseCommands(program, (line) => out.push(line));
+      try { await program.parseAsync(['held', ...args], { from: 'user' }); } finally { delete process.env['AEGIS_TOKEN']; delete process.env['AEGIS_API_URL']; }
+      return out.join('\n');
+    };
+    expect(await run('bob', 'list')).toContain(`${workflowId} at step ${stepId}, sent ${now}: outcome_uncertain: connection lost`);
+    expect(await run('ada.admin', 'list')).not.toContain(workflowId);
+    await expect(run('bob', 'resolve', workflowId, '--note', 'checked')).rejects.toThrow(/exactly one/);
+    await expect(run('bob', 'resolve', workflowId, '--happened', '--did-not-happen', '--note', 'checked')).rejects.toThrow(/exactly one/);
+    await expect(run('alice', 'resolve', workflowId, '--did-not-happen', '--note', 'my own')).rejects.toThrow(/requester/);
     const other = await ids('ada.admin'); // another tenant
     expect(other.status).toBe(200);
     expect(other.ids).not.toContain(workflowId);
     expect((await ids('carol-not-registered')).status).toBe(403);
     // And the other tenant cannot resolve it: the answer a missing workflow gets.
     expect((await call('ada.admin', ['approver'], 'POST', `/workflows/${workflowId}/resolve-step`, { happened: true, note: 'not mine' })).status).toBe(404);
+    expect(await run('bob', 'resolve', workflowId, '--did-not-happen', '--note', 'nothing on the provider side')).toMatch(/^Recorded\. The workflow is now failed: Step .* did not happen, as found by bob\.$/);
+    expect(await run('bob', 'list')).not.toContain(workflowId);
   });
 
   it('a tenant reads its own measured model usage and nobody else\'s', async () => {

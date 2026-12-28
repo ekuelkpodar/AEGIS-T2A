@@ -224,6 +224,21 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
       print(`Change ${id} is rejected.`);
     });
 
+  const held = program.command('held').description('Workflows held because a write was sent and how it ended is not known');
+  held.command('list').description('The held workflows of your tenant (role approver)').action(async () => {
+    const { held: rows } = await api('GET', '/workflows/held') as unknown as { held: { workflowId: string; stepId: string; attempt: number | null; heldSince: string | null; error: string }[] };
+    if (rows.length === 0) print('No workflow is held.');
+    for (const w of rows) print(`${w.workflowId} at step ${w.stepId}${w.heldSince ? `, sent ${w.heldSince}` : ''}: ${w.error}`);
+  });
+  held.command('resolve <workflowId>').description('Say what you found: the write happened (the rest of the plan runs) or it did not (the earlier steps are undone). Not for the requester.')
+    .option('--happened', 'the write happened').option('--did-not-happen', 'the write did not happen')
+    .requiredOption('--note <text>', 'what you checked')
+    .action(async (workflowId: string, o: { happened?: boolean; didNotHappen?: boolean; note: string }) => {
+      if (Boolean(o.happened) === Boolean(o.didNotHappen)) throw new CliError('Give exactly one of --happened and --did-not-happen');
+      const { workflow } = await api('POST', `/workflows/${encodeURIComponent(workflowId)}/resolve-step`, { happened: Boolean(o.happened), note: o.note }) as unknown as { workflow: { status: string; error?: string } };
+      print(`Recorded. The workflow is now ${workflow.status}${workflow.error ? `: ${workflow.error}` : ''}.`);
+    });
+
   const delegation = program.command('delegation').description('Pass on, for a while, part of what you may do through an agent');
   delegation.command('grant').description('Grant another user some of your scopes on an agent (operator)')
     .requiredOption('--agent <id>').requiredOption('--to <userId>').requiredOption('--scopes <a,b>', 'e.g. release:deploy:billing-api:staging')
