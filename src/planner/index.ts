@@ -22,6 +22,7 @@ import { componentLogger, logPlan } from '../core/logger.js';
 import { computePlanChecksum, signObject } from '../core/crypto.js';
 import { handlerCapability } from '../executor/capabilities.js';
 import { parameterProblem } from '../executor/manifests.js';
+import { isNamedOperationAdapter, listNamedOperations, namedManifest } from '../executor/named-operations.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { selectModelForTask } from '../providers/llm/router.js';
@@ -65,6 +66,9 @@ interface LLMPlanStep {
  * From the executor's own classification, by the same exact-then-prefix rule it uses.
  */
 export function adapterWarning(toolAdapter: string): string | null {
+  if (isNamedOperationAdapter(toolAdapter)) {
+    return namedManifest(toolAdapter) ? null : `no operation named ${toolAdapter} is declared by this installation; the step will fail with capability_unavailable`;
+  }
   const capability = handlerCapability(toolAdapter) ?? handlerCapability(toolAdapter.split(':')[0] ?? '');
   if (!capability) return `no handler is known for adapter ${toolAdapter}; the step will fail with capability_unavailable`;
   if (capability.mode === 'simulated') {
@@ -76,6 +80,25 @@ export function adapterWarning(toolAdapter: string): string | null {
 // =============================================================================
 // Planning Prompt
 // =============================================================================
+
+/**
+ * The named operations this installation declares, for the planner: the name to use as toolAdapter and
+ * the parameters each takes. Empty when none are declared. Origins are not given: a step cannot choose one.
+ */
+export function namedOperationsPrompt(): string {
+  const operations = listNamedOperations();
+  if (operations.length === 0) return '';
+  const lines = operations.map((op) => {
+    const parameters = Object.entries(op.parameters).map(([name, p]) => `${name} (${p.type}${p.required ? '' : ', optional'}${p.enum ? `: ${p.enum.join(' | ')}` : ''})`);
+    return `- op:${op.id} - ${op.description} [${op.effect}]. Parameters: ${parameters.length ? parameters.join(', ') : 'none'}. No other parameters.`;
+  });
+  return `
+
+Named operations of this installation. Each has a fixed destination. Prefer one of
+these over http:request or webhook:invoke whenever one does the work: a write
+through http:request or webhook:invoke waits for a human approval.
+${lines.join('\n')}`;
+}
 
 const PLANNING_PROMPT = `You are a task planner for AEGIS-T2A, a secure automation platform.
 Your job is to decompose user intents into a sequence of executable steps.
@@ -347,7 +370,7 @@ ${JSON.stringify(intent.metadata ?? {}, null, 2)}
     const messages = [
       {
         role: 'user' as const,
-        content: `${PLANNING_PROMPT}\n\n${intentContext}`,
+        content: `${PLANNING_PROMPT}${namedOperationsPrompt()}\n\n${intentContext}`,
       },
     ];
     const options: LLMCompletionOptions = {

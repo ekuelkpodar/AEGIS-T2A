@@ -161,6 +161,8 @@ const ConfigSchema = z.object({
   sandboxEnforceEgressAllowlist: envBool(true),
   sandboxAllowLocalhost: envBool(false),
   sandboxAllowedDomains: z.array(z.string()).default([]),
+  // A JSON file declaring named operations with fixed destinations (docs/enterprise/connector-operations.md).
+  connectorOperationsFile: z.string().optional(),
   sandboxBlockedPaths: z.array(z.string()).default([]),
   sandboxReadOnlyPaths: z.array(z.string()).default([]),
   sandboxMaxPayloadBytes: z.coerce.number().int().positive().default(64 * 1024),
@@ -270,6 +272,7 @@ function loadConfig(): Config {
     sandboxEnforceEgressAllowlist: process.env['SANDBOX_ENFORCE_EGRESS_ALLOWLIST'],
     sandboxAllowLocalhost: process.env['SANDBOX_ALLOW_LOCALHOST'],
     sandboxAllowedDomains: parseCsv(process.env['SANDBOX_ALLOWED_DOMAINS']),
+    connectorOperationsFile: process.env['AEGIS_CONNECTOR_OPERATIONS_FILE'] || undefined,
     sandboxBlockedPaths: parseCsv(process.env['SANDBOX_BLOCKED_PATHS']),
     sandboxReadOnlyPaths: parseCsv(process.env['SANDBOX_READONLY_PATHS']),
     sandboxMaxPayloadBytes: process.env['SANDBOX_MAX_PAYLOAD_BYTES'],

@@ -19,6 +19,7 @@
  */
 import { z } from 'zod';
 import type { ConnectorManifest, ConnectorOperation } from '../release/adapter.js';
+import { isNamedOperationAdapter, namedManifest } from './named-operations.js';
 
 export interface StepOperation extends ConnectorOperation {
   parameters: z.ZodType<Record<string, unknown>>;
@@ -94,6 +95,8 @@ const MANIFESTS: readonly StepConnectorManifest[] = [HTTP_MANIFEST, WEBHOOK_MANI
 
 /** The manifest for an adapter name, by the executor's exact-then-prefix rule. */
 export function manifestFor(toolAdapter: string): StepConnectorManifest | undefined {
+  // A named operation is matched by its whole name; `op:` has no manifest of its own to fall back to.
+  if (isNamedOperationAdapter(toolAdapter)) return namedManifest(toolAdapter);
   return MANIFESTS.find((m) => m.id === toolAdapter) ?? MANIFESTS.find((m) => m.id === toolAdapter.split(':')[0]);
 }
 
