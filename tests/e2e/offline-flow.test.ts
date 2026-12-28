@@ -200,7 +200,7 @@ describe.skipIf(!haveOpa)('offline intent -> execution flow (real app, AEGIS_OFF
     expect(stepEvent?.policyDecision).toMatch(/^aegis\.step@[0-9.-]+\/step-allow-read\/ALLOW\+max_output_bytes$/); // a read, allowed with a bound on what it may keep
     const listed = await api(assessor, 'GET', '/policy/rules');
     expect(listed.status).toBe(200);
-    expect((listed.json.policies as Array<{ policyId: string; count: number }>).map((p) => [p.policyId, p.count])).toEqual([['aegis.gateway', 11], ['aegis.step', 10]]);
+    expect((listed.json.policies as Array<{ policyId: string; count: number }>).map((p) => [p.policyId, p.count])).toEqual([['aegis.gateway', 11], ['aegis.step', 11]]);
     expect(listed.json.policyId).toBe('aegis.gateway'); // the earlier fields are unchanged
     expect(listed.json.count).toBe(11);
 

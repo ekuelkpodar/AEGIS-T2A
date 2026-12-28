@@ -1224,6 +1224,24 @@
     },
     {
       "policy_id": "aegis.step",
+      "rule_id": "step-deny-operation-not-enabled",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "A plan that belongs to a tenant cannot use a named operation of the installation, with any credential it carries, unless that tenant has enabled the operation through its own two-person policy change; this limits the tools an agent can reach on a tenant's behalf. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "GOVERN 1.4",
+          "coverage": "partial",
+          "rationale": "The step is refused and the refusal recorded with the rule that made it. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
       "rule_id": "step-approval-destructive",
       "controls": [
         {

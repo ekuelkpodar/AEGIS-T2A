@@ -212,6 +212,36 @@ test_default_is_deny if {
 	r.policy_revision == step.policy_revision
 }
 
+for_tenant(inp, enabled) := object.union(inp, {"tenant_policy": {"scoped": true, "enabled_operations": enabled}})
+
+test_a_tenants_plan_may_use_a_named_operation_only_when_the_tenant_enabled_it if {
+	read := named("low", false, false, false, [])
+
+	# No tenant: the installation's own plans use what the installation declares.
+	d(read).decision == "ALLOW"
+	d(object.union(read, {"tenant_policy": {"scoped": false, "enabled_operations": []}})).decision == "ALLOW"
+
+	denied := d(for_tenant(read, []))
+	denied.decision == "DENY"
+	denied.rule_id == "step-deny-operation-not-enabled"
+	d(for_tenant(read, ["orders.list"])).rule_id == "step-deny-operation-not-enabled"
+	d(for_tenant(read, ["orders.add_note"])).decision == "ALLOW"
+
+	# Trusting an operation does not enable it, and an approval does not either.
+	d(object.union(named("low", true, true, true, ["orders.add_note"]), {"tenant_policy": {"scoped": true}})).rule_id == "step-deny-operation-not-enabled"
+
+	# A list or a flag that is not what it should be enables nothing.
+	d(for_tenant(read, "orders.add_note")).decision == "DENY"
+	d(object.union(read, {"tenant_policy": {"scoped": "false", "enabled_operations": []}})).decision == "DENY"
+	d(object.union(read, {"tenant_policy": {"scoped": null}})).decision == "DENY"
+
+	# Enabled, a credentialed write still waits for its approval.
+	d(for_tenant(named("low", true, false, true, []), ["orders.add_note"])).rule_id == "step-approval-credentialed-write"
+
+	# A step that is not a named operation is not affected.
+	d(object.union(s("low", false, false), {"tenant_policy": {"scoped": true, "enabled_operations": []}})).decision == "ALLOW"
+}
+
 # ------------------------------------------------------------------------------
 # Catalog: every rule that fires is listed with its tier and priority, and
 # priorities are unique (so a tier always has a single top rule).
@@ -230,6 +260,11 @@ grid contains inp if {
 	some risk in ["low", "high"]
 	some trusted in [[], ["orders.add_note"]]
 	inp := named(risk, true, false, true, trusted)
+}
+
+grid contains inp if {
+	some enabled in [[], ["orders.add_note"]]
+	inp := for_tenant(named("low", false, false, false, []), enabled)
 }
 
 fired contains {"id": r.id, "tier": "deny", "priority": r.priority} if {

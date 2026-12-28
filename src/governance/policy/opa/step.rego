@@ -14,8 +14,10 @@
 #             rather than through a named operation with a fixed one)
 #   operation: for a named operation only, from its declaration: id,
 #             uses_credential, data_classes, owner
-#   tenant_policy: for a named operation only: trusted_operations, the ids
-#             the plan's tenant lets write with a credential unapproved
+#   tenant_policy: for a named operation only: scoped (true when the plan
+#             belongs to a tenant), enabled_operations (the ids that tenant's
+#             plans may use) and trusted_operations (the ids it lets write
+#             with a credential unapproved)
 #   compensation: true when the step undoes a step of this plan that already
 #             ran (the gate has checked it is the undo the stored plan gives)
 #   approved: true when an approval for this workflow and plan is on record,
@@ -36,7 +38,7 @@ package aegis.step
 policy_id := "aegis.step"
 
 # Bump on every change to the rules below. Recorded with each decision.
-policy_revision := "2026-12-28.2"
+policy_revision := "2026-12-28.3"
 
 risk_levels := {"low", "medium", "high", "destructive"}
 
@@ -80,6 +82,30 @@ deny_rules contains {
 	"reason": "Step is missing a valid risk_level, side_effect or tool_adapter",
 } if {
 	not well_formed
+}
+
+# A named operation belongs to the installation, and may carry one of its
+# credentials. A plan that belongs to a tenant may use one only when that
+# tenant has enabled it by its own two-person policy change. Anything but an
+# explicit `scoped: false` counts as a tenant's plan.
+tenant_scoped if {
+	object.get(object.get(input, "tenant_policy", {}), "scoped", false) != false
+}
+
+enabled_operation if {
+	some id in object.get(object.get(input, "tenant_policy", {}), "enabled_operations", [])
+	id == operation.id
+}
+
+deny_rules contains {
+	"id": "step-deny-operation-not-enabled",
+	"priority": 190,
+	"reason": "The plan's tenant has not enabled this named operation",
+} if {
+	well_formed
+	is_string(operation.id)
+	tenant_scoped
+	not enabled_operation
 }
 
 # ------------------------------------------------------------------------------
@@ -227,7 +253,7 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.step",
-	"policy_revision": "2026-12-28.2",
+	"policy_revision": "2026-12-28.3",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
 	"obligations": [],
@@ -253,6 +279,7 @@ decision := {
 # priorities are unique.
 catalog := [
 	{"id": "step-deny-malformed", "tier": "deny", "priority": 200},
+	{"id": "step-deny-operation-not-enabled", "tier": "deny", "priority": 190},
 	{"id": "step-approval-destructive", "tier": "approval", "priority": 100},
 	{"id": "step-approval-high-risk", "tier": "approval", "priority": 90},
 	{"id": "step-approval-credentialed-write", "tier": "approval", "priority": 85},
