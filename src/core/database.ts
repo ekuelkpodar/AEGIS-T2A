@@ -997,6 +997,20 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       CREATE INDEX IF NOT EXISTS idx_step_attempts_operation ON step_attempts(operation_id);
     `,
   },
+  {
+    // Rollback: the columns can stay (version 27 code ignores them) or be dropped with
+    // ALTER TABLE step_attempts DROP COLUMN ...; then delete schema_version row 28. Under version 27
+    // code a write with an unknown outcome fails the workflow and the earlier steps are undone.
+    version: 28,
+    name: 'resolution_on_step_attempts',
+    sql: `
+      -- What a person said about an attempt whose outcome was not known: 'happened' or 'did_not_happen'.
+      ALTER TABLE step_attempts ADD COLUMN resolution TEXT;
+      ALTER TABLE step_attempts ADD COLUMN resolved_by TEXT;
+      ALTER TABLE step_attempts ADD COLUMN resolved_at TEXT;
+      ALTER TABLE step_attempts ADD COLUMN resolution_note TEXT;
+    `,
+  },
 ];
 
 /**

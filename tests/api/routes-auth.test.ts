@@ -16,7 +16,7 @@ import { createServer } from '../../src/api/server.js';
 import { createRouter } from '../../src/api/routes.js';
 import { issueDevToken, resolveAuthSettings, ROLES, type Role, type AuthSettings } from '../../src/api/auth.js';
 import { resetConfig } from '../../src/core/config.js';
-import { closeDatabase, execute, queryAll, runMigrations } from '../../src/core/database.js';
+import { closeDatabase, execute, queryAll, queryOne, runMigrations } from '../../src/core/database.js';
 import { generateIntentId, generatePlanId } from '../../src/core/ids.js';
 import { getWorkflowEngine } from '../../src/workflow/index.js';
 import type { PlanManifest } from '../../src/core/types.js';
@@ -39,6 +39,7 @@ const MATRIX: Record<string, Role[]> = {
   'POST /plans/:planId/execute': ['operator'],
   'GET /workflows/:workflowId': ['operator', 'approver', 'assessor'],
   'POST /workflows/:workflowId/approve': ['approver'],
+  'POST /workflows/:workflowId/resolve-step': ['approver'],
   'POST /workflows/:workflowId/cancel': ['operator'],
   'GET /audit/events': ['assessor'],
   'GET /audit/verify': ['assessor'],
@@ -335,6 +336,58 @@ describe('approval separation of duties', () => {
       body: { decision: 'rejected', rationale: 'changed my mind' },
     });
     expect(res.status).toBe(200);
+  });
+});
+
+describe('resolving a write whose outcome is not known', () => {
+  async function seedHeld(requester: string): Promise<{ workflowId: string; stepId: string }> {
+    const now = new Date().toISOString();
+    const intentId = generateIntentId();
+    const planId = generatePlanId();
+    const stepId = `step_${randomUUID()}`;
+    const steps = [{
+      stepId, planId, sequenceNumber: 0, action: 'charge', description: 'A write', toolAdapter: 'http', parameters: {}, sideEffect: true,
+      dependencies: [], requiredCapabilities: [], idempotencyKey: `idem-${planId}`, estimatedCost: 0, estimatedDuration: 1, riskLevel: 'low',
+      approvalRequired: false, timeout: 1000,
+    }];
+    const plan = { planId, intentId, version: 1, createdAt: now, updatedAt: now, steps, totalEstimatedCost: 0, totalEstimatedDuration: 1, riskLevel: 'low', approvalRequired: false, checksum: 'test-checksum' } as PlanManifest;
+    execute(
+      `INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, confidence, created_at, updated_at)
+       VALUES (?, ?, 'test', ?, 'low', 'internal', '{}', 0.9, ?, ?)`, [intentId, requester, JSON.stringify({ intentId, userId: requester }), now, now]);
+    execute(
+      `INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at)
+       VALUES (?, ?, 1, ?, 0, 1, 'low', 0, 'test-checksum', ?, ?)`, [planId, intentId, JSON.stringify(steps), now, now]);
+    const workflow = await getWorkflowEngine().createWorkflow(plan);
+    // What the engine leaves when a write ended without a known outcome.
+    execute("UPDATE workflows SET status = 'paused', current_step_id = ?, error = 'outcome_uncertain: connection lost; the step writes, so it was not sent again' WHERE workflow_id = ?", [stepId, workflow.workflowId]);
+    execute(
+      "INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, error_code, started_at, ended_at) VALUES (?, ?, ?, 'op', 1, 1, 'uncertain', 'outcome_uncertain', ?, ?)",
+      [randomUUID(), workflow.workflowId, stepId, now, now]);
+    return { workflowId: workflow.workflowId, stepId };
+  }
+
+  it('takes a second person, a boolean and a note; records who said what; and is done once', async () => {
+    const { workflowId } = await seedHeld('alice');
+    const path = `/workflows/${workflowId}/resolve-step`;
+    const bob = token('bob', ['approver']);
+    expect((await call('POST', path, { bearer: token('alice', ['approver']), body: { happened: false, note: 'my own request' } })).status).toBe(403);
+    for (const body of [{ happened: false }, { happened: 'no', note: 'not a boolean' }, { happened: false, note: 'ok', resolvedBy: 'carol' }, { note: 'nothing said' }]) {
+      expect((await call('POST', path, { bearer: bob, body })).status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await call('POST', '/workflows/wf-missing/resolve-step', { bearer: bob, body: { happened: false, note: 'missing' } })).status).toBe(404);
+    expect(queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [workflowId])?.status).toBe('paused');
+
+    const res = await call('POST', path, { bearer: bob, body: { happened: false, note: 'no charge on the provider statement' } });
+    expect(res.status).toBe(200);
+    expect(res.json.workflow).toMatchObject({ status: 'failed' });
+    expect(queryOne('SELECT state, resolution, resolved_by, resolution_note FROM step_attempts WHERE workflow_id = ?', [workflowId]))
+      .toEqual({ state: 'failed', resolution: 'did_not_happen', resolved_by: 'bob', resolution_note: 'no charge on the provider statement' });
+    expect(queryOne("SELECT actor_id, event_type FROM audit_events WHERE workflow_id = ? AND action = 'resolve_uncertain_step'", [workflowId]))
+      .toEqual({ actor_id: 'bob', event_type: 'step_failed' });
+
+    const again = await call('POST', path, { bearer: bob, body: { happened: true, note: 'second thoughts' } });
+    expect(again.status).toBe(409);
+    expect(again.json.code).toBe('not_held');
   });
 });
 

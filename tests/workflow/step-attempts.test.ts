@@ -126,7 +126,7 @@ describe('a step that writes', () => {
   it('is not sent again when the executor throws: the first send may have been accepted', async () => {
     const r = await run({ sideEffect: true }, async (call, s) => { if (call === 1) throw new Error('socket hang up after the request was sent'); return done(s.stepId); });
     expect(r.calls()).toBe(1);
-    expect(r.state.status).toBe('failed');
+    expect(r.state.status).toBe('paused');
     expect(r.state.completedSteps).toEqual([]);
     expect(r.state.error).toMatch(/^outcome_uncertain: socket hang up after the request was sent; the step writes, so it was not sent again$/);
     expect(brief(r.workflowId)).toEqual([[1, 'uncertain', 'outcome_uncertain']]);
@@ -145,7 +145,7 @@ describe('a step that writes', () => {
       underWay -= 1;
       return done(s.stepId);
     });
-    expect(r.state.status).toBe('failed');
+    expect(r.state.status).toBe('paused');
     expect(r.calls()).toBe(1);
     expect(most).toBe(1);
     expect(brief(r.workflowId)).toEqual([[1, 'uncertain', 'outcome_uncertain']]);
@@ -165,7 +165,7 @@ describe('a step that writes', () => {
       [randomUUID(), workflow.workflowId, plan.steps[0]!.stepId, new Date().toISOString()]);
     const state = await engine.startWorkflow(workflow.workflowId, plan);
     expect(calls).toBe(0);
-    expect(state.status).toBe('failed');
+    expect(state.status).toBe('paused');
     expect(state.error).toMatch(/^outcome_uncertain: how attempt 1 at this step ended is not known/);
     expect(brief(workflow.workflowId)).toEqual([[1, 'running', null]]);
   });
@@ -189,24 +189,88 @@ describe('a step that writes', () => {
 });
 
 describe('after a write whose outcome is not known', () => {
-  it('TODAY: the workflow fails and the earlier step is undone, though the write may have happened', async () => {
+  const twoSteps = () => makePlan(
+    { action: 'reserve', sideEffect: true, compensationAction: { action: 'release', toolAdapter: 'http', parameters: {}, idempotencyKey: 'undo-reserve' } },
+    { action: 'charge', sideEffect: true, compensationAction: { action: 'refund', toolAdapter: 'http', parameters: {}, idempotencyKey: 'undo-charge' } },
+    { action: 'notify', sideEffect: true },
+  );
+  async function held() {
     const engine = new WorkflowEngine();
     await engine.initialize();
     const seen: string[] = [];
-    const plan = makePlan(
-      { action: 'reserve', sideEffect: true, compensationAction: { action: 'release', toolAdapter: 'http', parameters: {}, idempotencyKey: 'undo-reserve' } },
-      { action: 'charge', sideEffect: true },
-    );
+    let lose = true;
     engine.setStepExecutor(async (s) => {
       seen.push(s.action);
-      if (s.action === 'charge') throw new Error('connection lost after the request was sent');
+      if (s.action === 'charge' && lose) throw new Error('connection lost after the request was sent');
+      if (s.action === 'notify' && !lose) throw new Error('also lost');
       return done(s.stepId);
     });
+    const plan = twoSteps();
     const workflow = await engine.createWorkflow(plan);
     const state = await engine.startWorkflow(workflow.workflowId, plan);
-    expect(seen).toEqual(['reserve', 'charge', 'release']);
-    expect(state.status).toBe('failed');
-    expect(state.completedSteps).toEqual([plan.steps[0]!.stepId]);
-    expect(state.failedSteps).toEqual([plan.steps[1]!.stepId]);
+    return { engine, plan, seen, state, workflowId: workflow.workflowId, ids: plan.steps.map((s) => s.stepId), loseNext: (v: boolean) => { lose = v; } };
+  }
+  const resolutions = (workflowId: string) => queryAll<Record<string, unknown>>(
+    'SELECT state, resolution, resolved_by, resolution_note, resolved_at IS NOT NULL AS dated FROM step_attempts WHERE workflow_id = ? AND resolution IS NOT NULL', [workflowId]);
+  const resolveEvents = (workflowId: string) => queryAll<Record<string, unknown>>(
+    "SELECT event_type, actor_id, step_id, success, error_code FROM audit_events WHERE workflow_id = ? AND action = 'resolve_uncertain_step'", [workflowId]);
+
+  it('the workflow is held at that step: nothing is undone and nothing more is sent', async () => {
+    const h = await held();
+    expect(h.seen).toEqual(['reserve', 'charge']); // until this change the engine went on to send 'release'
+    expect(h.state).toMatchObject({ status: 'paused', currentStepId: h.ids[1], completedSteps: [h.ids[0]], failedSteps: [] });
+    expect(h.state.error).toMatch(/^outcome_uncertain: connection lost/);
+    // Resuming does not send it again; it stays held.
+    const again = await h.engine.resumeWorkflow(h.workflowId, h.plan);
+    expect(again.status).toBe('paused');
+    expect(h.seen).toEqual(['reserve', 'charge']);
+  });
+
+  it('"it happened": the step counts as completed, the rest of the plan runs, and the resolution is on record', async () => {
+    const h = await held();
+    h.loseNext(true);
+    const after = await h.engine.resolveUncertainStep(h.workflowId, h.plan, { happened: true, resolvedBy: 'riley', note: 'charge 4411 is on the provider statement' });
+    expect(h.seen).toEqual(['reserve', 'charge', 'notify']); // 'charge' was not sent again
+    expect(after).toMatchObject({ status: 'completed', completedSteps: h.ids, failedSteps: [] });
+    expect(after.error ?? null).toBeNull();
+    expect(resolutions(h.workflowId)).toEqual([{ state: 'completed', resolution: 'happened', resolved_by: 'riley', resolution_note: 'charge 4411 is on the provider statement', dated: 1 }]);
+    expect(resolveEvents(h.workflowId)).toEqual([{ event_type: 'step_completed', actor_id: 'riley', step_id: h.ids[1], success: 1, error_code: null }]);
+    // It is no longer held, so there is nothing more to resolve.
+    await expect(h.engine.resolveUncertainStep(h.workflowId, h.plan, { happened: false, resolvedBy: 'riley', note: 'second thoughts' })).rejects.toThrow('not held');
+  });
+
+  it('"it happened", and a later step fails: the resolved step is undone with the others', async () => {
+    const h = await held();
+    h.loseNext(false);
+    h.engine.setStepExecutor(async (s) => {
+      h.seen.push(s.action);
+      if (s.action === 'notify') return { stepId: s.stepId, status: 'failed', outputs: {}, error: 'refused by the provider', durationMs: 1, costIncurred: 0 };
+      return done(s.stepId);
+    });
+    const after = await h.engine.resolveUncertainStep(h.workflowId, h.plan, { happened: true, resolvedBy: 'riley', note: 'seen on the statement' });
+    expect(after.status).toBe('failed');
+    expect(h.seen).toEqual(['reserve', 'charge', 'notify', 'refund', 'release']);
+  });
+
+  it('"it did not happen": the step failed and the earlier step is undone; the step is not sent again', async () => {
+    const h = await held();
+    const after = await h.engine.resolveUncertainStep(h.workflowId, h.plan, { happened: false, resolvedBy: 'riley', note: 'no charge on the provider statement' });
+    expect(h.seen).toEqual(['reserve', 'charge', 'release']);
+    expect(after).toMatchObject({ status: 'failed', completedSteps: [h.ids[0]], failedSteps: [h.ids[1]] });
+    expect(after.error).toContain('did not happen, as found by riley');
+    expect(resolutions(h.workflowId)).toMatchObject([{ state: 'failed', resolution: 'did_not_happen', resolved_by: 'riley' }]);
+    expect(resolveEvents(h.workflowId)).toEqual([{ event_type: 'step_failed', actor_id: 'riley', step_id: h.ids[1], success: 0, error_code: 'did_not_happen' }]);
+  });
+
+  it('only a workflow held this way can be resolved, and only with its own plan', async () => {
+    const h = await held();
+    await expect(h.engine.resolveUncertainStep(h.workflowId, twoSteps(), { happened: true, resolvedBy: 'riley', note: 'wrong plan' })).rejects.toThrow('not held');
+    await expect(h.engine.resolveUncertainStep('wf-missing', h.plan, { happened: true, resolvedBy: 'riley', note: 'missing' })).rejects.toThrow('not found');
+    const fine = await run({ sideEffect: true }, async (_c, s) => done(s.stepId));
+    const engine = new WorkflowEngine();
+    await engine.initialize();
+    await expect(engine.resolveUncertainStep(fine.workflowId, makePlan({}), { happened: true, resolvedBy: 'riley', note: 'not held' })).rejects.toThrow('not held');
+    expect(resolutions(h.workflowId)).toEqual([]);
+    expect(h.seen).toEqual(['reserve', 'charge']);
   });
 });

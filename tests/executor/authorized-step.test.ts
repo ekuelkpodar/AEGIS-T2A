@@ -600,7 +600,7 @@ describe('every place that runs workflow steps uses the gate', () => {
       }
     }
     expect(wired.sort()).toEqual([
-      'api/routes.ts', 'api/routes.ts', 'channels/slack.ts', 'channels/telegram.ts', 'channels/whatsapp.ts', 'cli/index.ts', 'workflow/temporal/worker.ts',
+      'api/routes.ts', 'api/routes.ts', 'api/routes.ts', 'channels/slack.ts', 'channels/telegram.ts', 'channels/whatsapp.ts', 'cli/index.ts', 'workflow/temporal/worker.ts',
     ]);
     // Everything else is a definition, or the Temporal engine handing on what it was given.
     expect(other.sort()).toEqual([

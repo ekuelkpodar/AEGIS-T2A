@@ -82,7 +82,12 @@ export interface WorkflowEngineAdapter {
   getWorkflow(workflowId: string): Promise<WorkflowState | null>;
   pauseWorkflow?(workflowId: string): Promise<void>;
   resumeWorkflow?(workflowId: string, plan: PlanManifest, options?: WorkflowOptions): Promise<WorkflowState>;
+  /** Native engine only: what a person found out about a write whose outcome was not known. */
+  resolveUncertainStep?(workflowId: string, plan: PlanManifest, resolution: { happened: boolean; resolvedBy: string; note: string }, options?: WorkflowOptions): Promise<WorkflowState>;
 }
+
+/** Thrown by resolveUncertainStep when the workflow is not waiting on a write with an unknown outcome. */
+export const NOT_HELD_UNCERTAIN = 'The workflow is not held at a step whose outcome is not known';
 
 export class WorkflowEngine implements WorkflowEngineAdapter {
   private initialized = false;
@@ -302,6 +307,18 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
           workflow.updatedAt = new Date().toISOString();
           await this.persistWorkflow(workflow);
           logStep(step.stepId, workflow.workflowId, 'awaiting_approval', { reason: result.error });
+          return;
+        }
+
+        // A write was sent and how it ended is not known. Nothing is undone and nothing more is sent:
+        // the workflow is held at this step until a person says what happened (resolveUncertainStep).
+        if (result.errorCode === 'outcome_uncertain') {
+          workflow.status = 'paused';
+          workflow.currentStepId = step.stepId;
+          workflow.error = result.error;
+          workflow.updatedAt = new Date().toISOString();
+          await this.persistWorkflow(workflow);
+          logStep(step.stepId, workflow.workflowId, 'outcome_uncertain', { reason: result.error });
           return;
         }
 
@@ -549,6 +566,71 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     await this.persistWorkflow(workflow);
 
     logWorkflow(workflow.workflowId, notUndone.length > 0 ? 'compensation_incomplete' : 'compensation_completed', { notUndone: notUndone.length });
+  }
+
+  /**
+   * Records what a person found out about a write whose outcome was not known, and moves the held
+   * workflow on. "It happened": the step counts as completed (with no outputs, since none were seen) and
+   * the rest of the plan runs. "It did not happen": the step failed, and the earlier steps are undone as
+   * after any failure. The step itself is never sent again by this.
+   */
+  async resolveUncertainStep(
+    workflowId: string,
+    plan: PlanManifest,
+    resolution: { happened: boolean; resolvedBy: string; note: string },
+    options: WorkflowOptions = {}
+  ): Promise<WorkflowState> {
+    const workflow = await this.getWorkflow(workflowId);
+    if (!workflow) {
+      throw new Error(`Workflow not found: ${workflowId}`);
+    }
+    const stepId = workflow.currentStepId;
+    const step = plan.steps.find((s) => s.stepId === stepId);
+    const open = stepId
+      ? queryOne<{ attempt_id: string }>(
+        "SELECT attempt_id FROM step_attempts WHERE workflow_id = ? AND step_id = ? AND state IN ('running', 'uncertain') ORDER BY attempt LIMIT 1", [workflowId, stepId])
+      : undefined;
+    if (workflow.status !== 'paused' || !workflow.error?.startsWith('outcome_uncertain:') || plan.planId !== workflow.planId || !step || !open) {
+      throw new Error(NOT_HELD_UNCERTAIN);
+    }
+
+    const at = new Date().toISOString();
+    execute(
+      'UPDATE step_attempts SET state = ?, resolution = ?, resolved_by = ?, resolved_at = ?, resolution_note = ? WHERE attempt_id = ?',
+      [resolution.happened ? 'completed' : 'failed', resolution.happened ? 'happened' : 'did_not_happen', resolution.resolvedBy, at, resolution.note, open.attempt_id]);
+    await getAuditLedger().record({
+      eventType: resolution.happened ? EventType.STEP_COMPLETED : EventType.STEP_FAILED,
+      workflowId,
+      stepId: step.stepId,
+      intentId: workflow.intentId,
+      planId: workflow.planId,
+      actorId: resolution.resolvedBy,
+      actorType: ActorType.USER,
+      action: 'resolve_uncertain_step',
+      inputs: { happened: resolution.happened, note: resolution.note },
+      outputs: { resolution: resolution.happened ? 'happened' : 'did_not_happen' },
+      success: resolution.happened,
+      ...(resolution.happened ? {} : { errorCode: 'did_not_happen' }),
+    });
+
+    workflow.updatedAt = at;
+    if (resolution.happened) {
+      workflow.completedSteps.push(step.stepId);
+      if (step.compensationAction) {
+        workflow.compensationStack.push({ stepId: step.stepId, compensationAction: step.compensationAction, executedAt: at, outputs: {} });
+      }
+      workflow.status = 'pending';
+      workflow.error = undefined;
+      await this.persistWorkflow(workflow);
+      return this.startWorkflow(workflowId, plan, options);
+    }
+
+    workflow.failedSteps.push(step.stepId);
+    workflow.status = 'failed';
+    workflow.error = `Step ${step.stepId} did not happen, as found by ${resolution.resolvedBy}`;
+    await this.persistWorkflow(workflow);
+    await this.compensate(workflow, { workflowId, planId: plan.planId, intentId: plan.intentId, variables: new Map(), stepOutputs: new Map() }, options);
+    return (await this.getWorkflow(workflowId)) ?? workflow;
   }
 
   /**

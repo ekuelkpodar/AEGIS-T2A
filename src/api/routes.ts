@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { getGateway } from '../gateway/index.js';
 import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
-import { getWorkflowEngine } from '../workflow/index.js';
+import { getWorkflowEngine, NOT_HELD_UNCERTAIN } from '../workflow/index.js';
 import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
 import { getExecutor } from '../executor/index.js';
@@ -507,6 +507,53 @@ export function createRouter(auth: AuthSettings): Router {
         workflow: updated,
         ...(recorded ? { approval: { approvalId: recorded.approvalId, approverId: recorded.approverId, planChecksum: recorded.planChecksum, expiresAt: recorded.expiresAt } } : {}),
       });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // A write was sent and how it ended is not known; the workflow is held. Someone other than the requester
+  // says what they found: it happened (the rest of the plan runs) or it did not (the earlier steps are undone).
+  router.post('/workflows/:workflowId/resolve-step', requireRole('approver'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const body = z.object({ happened: z.boolean(), note: z.string().min(3).max(500) }).strict().parse(req.body);
+      const resolvedBy = principalOf(res).sub;
+      const workflowEngine = getWorkflowEngine();
+      const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);
+      if (!workflow || !visibleTo(principalOf(res), { intentId: workflow.intentId, planId: workflow.planId })) {
+        res.status(404).json({ error: 'Workflow not found' });
+        return;
+      }
+      const intent = await getGateway().getIntent(workflow.intentId);
+      if (!intent) {
+        res.status(409).json({ error: 'Cannot determine who requested this workflow; resolution refused' });
+        return;
+      }
+      if (intent.userId === resolvedBy) {
+        res.status(403).json({ error: 'The resolver must not be the requester' });
+        return;
+      }
+      const plan = await getPlanner().getPlan(workflow.planId);
+      if (!plan) {
+        res.status(409).json({ error: 'The plan of this workflow was not found; resolution refused' });
+        return;
+      }
+      if (!workflowEngine.resolveUncertainStep) {
+        res.status(409).json({ error: 'This workflow engine does not hold workflows for a resolution', code: 'not_supported' });
+        return;
+      }
+      const executor = getExecutor();
+      workflowEngine.setStepExecutor(authorizedStepExecutor((step, ctx) => executor.executeStep(step, ctx)));
+      try {
+        const resolved = await workflowEngine.resolveUncertainStep(workflow.workflowId, plan, { happened: body.happened, resolvedBy, note: body.note });
+        res.json({ workflow: resolved });
+      } catch (error) {
+        if (error instanceof Error && error.message === NOT_HELD_UNCERTAIN) {
+          res.status(409).json({ error: NOT_HELD_UNCERTAIN, code: 'not_held' });
+          return;
+        }
+        throw error;
+      }
     } catch (error) {
       next(error);
     }
