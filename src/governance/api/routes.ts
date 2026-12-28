@@ -19,6 +19,7 @@ import { AuditService } from '../audit/AuditService';
 import { BudgetService } from '../budget/BudgetService';
 import { EnforcementProxy, ActionRequest } from '../proxy/EnforcementProxy';
 import { GovernanceError } from '../types';
+import { isOpenRoute, operatorOf, type GovernanceAccess } from './access';
 
 /**
  * Create governance API routes
@@ -29,9 +30,20 @@ export function createGovernanceRoutes(
   approvalService: ApprovalService,
   auditService: AuditService,
   budgetService: BudgetService,
-  enforcementProxy: EnforcementProxy
+  enforcementProxy: EnforcementProxy,
+  access: GovernanceAccess
 ): Router {
   const router = Router();
+
+  // Every route below needs an installation operator unless it is on the short open list. This runs
+  // before any handler, so a route that is on no list is closed.
+  router.use((req: Request, res: Response, next: NextFunction) => {
+    if (isOpenRoute(req.method, req.path)) {
+      next();
+      return;
+    }
+    access.operator(req, res, next);
+  });
 
   // ===========================================================================
   // Health & Status
@@ -313,19 +325,11 @@ export function createGovernanceRoutes(
     }
   });
 
+  // Who votes, and with what role, is the verified caller: a name or role in the body is refused.
   const ApprovalVoteSchema = z.object({
-    approver_id: z.string(),
-    approver_role: z.enum([
-      'system_admin',
-      'tenant_admin',
-      'operator',
-      'developer',
-      'readonly',
-      'restricted',
-    ]),
     decision: z.enum(['approve', 'deny']),
     comment: z.string().optional(),
-  });
+  }).strict();
 
   router.post(
     '/approvals/:requestId/vote',
@@ -335,8 +339,8 @@ export function createGovernanceRoutes(
 
         const result = await approvalService.recordApproval(
           req.params.requestId!,
-          body.approver_id,
-          body.approver_role,
+          operatorOf(res),
+          'system_admin',
           body.decision,
           body.comment
         );
@@ -365,30 +369,14 @@ export function createGovernanceRoutes(
   );
 
   // Webhook callback endpoints for Slack/Teams
-  router.post('/approvals/webhook/slack', async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      // Handle Slack interactive message
-      const payload = JSON.parse(req.body.payload || '{}');
-      const action = payload.actions?.[0];
-
-      if (action) {
-        const requestId = action.value;
-        const decision = action.action_id === 'approve_action' ? 'approve' : 'deny';
-        const userId = payload.user?.id || 'slack-user';
-
-        await approvalService.recordApproval(
-          requestId,
-          userId,
-          'operator',
-          decision,
-          `Approved via Slack by ${payload.user?.name || 'unknown'}`
-        );
-      }
-
-      res.json({ response_type: 'in_channel', text: 'Vote recorded!' });
-    } catch (error) {
-      next(error);
-    }
+  router.post('/approvals/webhook/slack', (_req: Request, res: Response) => {
+    // This used to record an approval for whoever the request body named, with no check that Slack sent
+    // it. Verifying a Slack signature needs the raw request body and a signing secret, neither of which
+    // this process has, so no vote is taken from a callback.
+    res.status(403).json({
+      error: 'webhook_not_verified',
+      message: 'This proxy cannot verify that a callback comes from Slack, so it records no vote from one. Vote with POST /approvals/:requestId/vote as an installation operator.',
+    });
   });
 
   // ===========================================================================

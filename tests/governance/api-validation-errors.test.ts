@@ -21,7 +21,8 @@ describe('governance API validation errors', () => {
     const unused = {} as never;
     const app = express();
     app.use(express.json());
-    app.use(createGovernanceRoutes(tokenService as never, unused, unused, unused, unused, unused));
+    // The access check is tested in proxy-access.test.ts; here every caller is let through.
+    app.use(createGovernanceRoutes(tokenService as never, unused, unused, unused, unused, unused, { operator: (_req, _res, next) => next() }));
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });

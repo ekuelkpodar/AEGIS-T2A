@@ -9,7 +9,6 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import compression from 'compression';
 import { createTokenService } from './token/TokenService';
 import { PolicyEngine } from './policy/PolicyEngine';
 import { ApprovalService } from './approval/ApprovalService';
@@ -18,6 +17,8 @@ import { BudgetService } from './budget/BudgetService';
 import { EnforcementProxy } from './proxy/EnforcementProxy';
 import { createGovernanceRoutes } from './api/routes';
 import { defaultConfig } from './index';
+import { operatorAccess, operatorAuthSettings } from './api/access';
+import { getConfig } from '../core/config.js';
 
 /**
  * Environment configuration
@@ -166,7 +167,6 @@ async function startServer(): Promise<void> {
   // Middleware
   app.use(helmet());
   app.use(cors());
-  app.use(compression());
   app.use(express.json());
 
   // Request logging
@@ -186,7 +186,10 @@ async function startServer(): Promise<void> {
     approvalService,
     auditService,
     budgetService,
-    enforcementProxy
+    enforcementProxy,
+    // Management routes need an installation operator's token. If there is no valid way to verify one,
+    // the proxy does not start.
+    { operator: operatorAccess(operatorAuthSettings(getConfig()), () => getConfig().hostOperators) }
   );
   app.use('/api/v1/governance', governanceRoutes);
 
