@@ -142,6 +142,9 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   Approving a workflow that is not waiting for approval answers 409
   `not_awaiting_approval` (it was an unhandled error, HTTP 500) and records
   nothing.
+- While a workflow of a plan is held, `POST /plans/:planId/execute` for
+  that plan answers 409 `plan_held` with the held workflow's id, so the
+  write is not sent a second time through a new workflow.
 - `GET /api/v1/workflows/held` (role `approver`) lists the held workflows
   of the caller's tenant: the step, the attempt and when it was sent. The
   step's own audit event carries `outcome_uncertain`, so the ledger shows
@@ -155,9 +158,11 @@ later step that needs the resolved step's outputs gets none. Only the request fu
 handlers share tells a lost answer from a request that never left; an
 integration with its own client (Zapier, the cloud SDK stand-ins) reports a
 lost answer as an ordinary failure unless the step's own timeout passes
-first. An answer that arrived whole and says the write failed is believed. Two workflows of the same
-plan are separate runs: the second is sent, and only the shared operation
-id shows the repeat. No provider receipt is kept, because a step result
+first. An answer that arrived whole and says the write failed is believed. Outside that hold, two workflows of the same
+plan are separate runs: a plan whose workflow completed or failed can be
+run again and its writes are sent again, and only the shared operation id
+shows the repeat. The CLI's local `workflow` commands do not make the
+`plan_held` check. No provider receipt is kept, because a step result
 carries none. The Temporal engine
 does not use this table and does not hold workflows (the route answers 409
 `not_supported`). Its workflow function now asks for one attempt at a step
