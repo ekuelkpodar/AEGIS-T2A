@@ -1,0 +1,29 @@
+/**
+ * Workflows the native engine holds because a write was sent and how it ended is not known
+ * (Enterprise M4). They wait for a person's resolution; see WorkflowEngine.resolveUncertainStep.
+ */
+
+import { queryAll } from '../core/database.js';
+
+export interface HeldWorkflow {
+  workflowId: string;
+  intentId: string;
+  planId: string;
+  /** The step whose outcome is not known. */
+  stepId: string;
+  /** The attempt that has no known end, and when it was sent. Null if its row is missing. */
+  attempt: number | null;
+  heldSince: string | null;
+  error: string;
+}
+
+/** The held workflows of every tenant, newest first, 200 at most. The caller filters by what its principal may see. */
+export function listHeldWorkflows(): HeldWorkflow[] {
+  return queryAll<{ workflow_id: string; intent_id: string; plan_id: string; step_id: string; error: string; attempt: number | null; held_since: string | null }>(
+    `SELECT w.workflow_id, w.intent_id, w.plan_id, w.current_step_id AS step_id, w.error, a.attempt, a.started_at AS held_since
+       FROM workflows w
+       LEFT JOIN step_attempts a ON a.workflow_id = w.workflow_id AND a.step_id = w.current_step_id AND a.state IN ('running', 'uncertain')
+      WHERE w.status = 'paused' AND w.error LIKE 'outcome_uncertain:%'
+      ORDER BY w.updated_at DESC LIMIT 200`,
+  ).map((r) => ({ workflowId: r.workflow_id, intentId: r.intent_id, planId: r.plan_id, stepId: r.step_id, attempt: r.attempt, heldSince: r.held_since, error: r.error }));
+}

@@ -10,6 +10,7 @@ import { getGateway } from '../gateway/index.js';
 import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
 import { getWorkflowEngine, NOT_HELD_UNCERTAIN } from '../workflow/index.js';
+import { listHeldWorkflows } from '../workflow/held.js';
 import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
 import { getExecutor } from '../executor/index.js';
@@ -395,6 +396,19 @@ export function createRouter(auth: AuthSettings): Router {
       const updated = await workflowEngine.getWorkflow(workflow.workflowId);
 
       res.status(201).json({ workflow: updated ?? workflow });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Workflows held because a write was sent and how it ended is not known, for the people who can resolve them.
+  // Only the caller's tenant's; the newest 200 at most.
+  router.get('/workflows/held', requireRole('approver'), (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const held = listHeldWorkflows()
+        .filter((w) => visibleTo(principalOf(res), { intentId: w.intentId, planId: w.planId }))
+        .map((w) => ({ workflowId: w.workflowId, planId: w.planId, stepId: w.stepId, attempt: w.attempt, heldSince: w.heldSince, error: w.error }));
+      res.json({ held, count: held.length });
     } catch (error) {
       next(error);
     }

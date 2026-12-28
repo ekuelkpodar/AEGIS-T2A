@@ -37,6 +37,7 @@ const MATRIX: Record<string, Role[]> = {
   'POST /plans/:planId/simulate': ['operator'],
   'GET /simulations/:simulationId': ['operator', 'approver', 'assessor'],
   'POST /plans/:planId/execute': ['operator'],
+  'GET /workflows/held': ['approver'],
   'GET /workflows/:workflowId': ['operator', 'approver', 'assessor'],
   'POST /workflows/:workflowId/approve': ['approver'],
   'POST /workflows/:workflowId/resolve-step': ['approver'],
@@ -340,6 +341,18 @@ describe('approval separation of duties', () => {
 });
 
 describe('resolving a write whose outcome is not known', () => {
+  async function seedWorkflow(requester: string): Promise<string> {
+    const now = new Date().toISOString();
+    const intentId = generateIntentId();
+    const plan = { planId: generatePlanId(), intentId, version: 1, createdAt: now, updatedAt: now, steps: [], totalEstimatedCost: 0, totalEstimatedDuration: 0, riskLevel: 'high', approvalRequired: true, checksum: 'test-checksum' } as PlanManifest;
+    execute(
+      `INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, confidence, created_at, updated_at)
+       VALUES (?, ?, 'test', '{}', 'high', 'internal', '{}', 0.9, ?, ?)`, [intentId, requester, now, now]);
+    execute(
+      `INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at)
+       VALUES (?, ?, 1, '[]', 0, 0, 'high', 1, 'test-checksum', ?, ?)`, [plan.planId, intentId, now, now]);
+    return (await getWorkflowEngine().createWorkflow(plan)).workflowId;
+  }
   async function seedHeld(requester: string): Promise<{ workflowId: string; stepId: string }> {
     const now = new Date().toISOString();
     const intentId = generateIntentId();
@@ -367,7 +380,8 @@ describe('resolving a write whose outcome is not known', () => {
   }
 
   it('takes a second person, a boolean and a note; records who said what; and is done once', async () => {
-    const { workflowId } = await seedHeld('alice');
+    const held = await seedHeld('alice');
+    const { workflowId } = held;
     const path = `/workflows/${workflowId}/resolve-step`;
     const bob = token('bob', ['approver']);
     expect((await call('POST', path, { bearer: token('alice', ['approver']), body: { happened: false, note: 'my own request' } })).status).toBe(403);
@@ -377,6 +391,16 @@ describe('resolving a write whose outcome is not known', () => {
     expect((await call('POST', '/workflows/wf-missing/resolve-step', { bearer: bob, body: { happened: false, note: 'missing' } })).status).toBe(404);
     expect(queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [workflowId])?.status).toBe('paused');
 
+    // It is on the list of held workflows, with its step and since when; an ordinary workflow is not.
+    const ordinary = await seedWorkflow('alice');
+    const list = await call('GET', '/workflows/held', { bearer: bob });
+    expect(list.status).toBe(200);
+    expect(list.json.count).toBe(list.json.held.length);
+    const mine = list.json.held.find((h: { workflowId: string }) => h.workflowId === workflowId);
+    expect(mine).toMatchObject({ workflowId, stepId: held.stepId, attempt: 1, error: expect.stringMatching(/^outcome_uncertain:/) });
+    expect(Date.parse(mine.heldSince)).not.toBeNaN();
+    expect(list.json.held.map((h: { workflowId: string }) => h.workflowId)).not.toContain(ordinary);
+
     const res = await call('POST', path, { bearer: bob, body: { happened: false, note: 'no charge on the provider statement' } });
     expect(res.status).toBe(200);
     expect(res.json.workflow).toMatchObject({ status: 'failed' });
@@ -384,6 +408,9 @@ describe('resolving a write whose outcome is not known', () => {
       .toEqual({ state: 'failed', resolution: 'did_not_happen', resolved_by: 'bob', resolution_note: 'no charge on the provider statement' });
     expect(queryOne("SELECT actor_id, event_type FROM audit_events WHERE workflow_id = ? AND action = 'resolve_uncertain_step'", [workflowId]))
       .toEqual({ actor_id: 'bob', event_type: 'step_failed' });
+
+    // Once resolved it is no longer on the list of held workflows.
+    expect((await call('GET', '/workflows/held', { bearer: bob })).json.held.map((h: { workflowId: string }) => h.workflowId)).not.toContain(workflowId);
 
     const again = await call('POST', path, { bearer: bob, body: { happened: true, note: 'second thoughts' } });
     expect(again.status).toBe(409);

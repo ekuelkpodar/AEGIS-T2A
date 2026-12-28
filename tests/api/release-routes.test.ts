@@ -527,6 +527,36 @@ describe('tenant registry API (Enterprise M2)', () => {
     }
   });
 
+  it('held workflows are listed for their own tenant only', async () => {
+    const now = new Date().toISOString();
+    const intentId = generateIntentId();
+    const planId = generatePlanId();
+    const stepId = `step_${randomUUID()}`;
+    const plan = { planId, intentId, version: 1, createdAt: now, updatedAt: now, steps: [], totalEstimatedCost: 0, totalEstimatedDuration: 0, riskLevel: 'low', approvalRequired: false, checksum: 'test-checksum' } as PlanManifest;
+    execute(
+      `INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, confidence, created_at, updated_at)
+       VALUES (?, 'alice', 'test', '{}', 'low', 'internal', '{}', 0.9, ?, ?)`, [intentId, now, now]);
+    execute(
+      `INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at)
+       VALUES (?, ?, 1, '[]', 0, 0, 'low', 0, 'test-checksum', ?, ?)`, [planId, intentId, now, now]);
+    const workflowId = (await getWorkflowEngine().createWorkflow(plan)).workflowId;
+    execute("UPDATE workflows SET status = 'paused', current_step_id = ?, error = 'outcome_uncertain: connection lost' WHERE workflow_id = ?", [stepId, workflowId]);
+    execute(
+      "INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, started_at) VALUES (?, ?, ?, 'op', 1, 1, 'uncertain', ?)",
+      [randomUUID(), workflowId, stepId, now]);
+    const ids = async (sub: string) => {
+      const res = await call(sub, ['approver'], 'GET', '/workflows/held');
+      return { status: res.status, ids: (res.json?.held ?? []).map((h: { workflowId: string }) => h.workflowId) as string[] };
+    };
+    expect((await ids('bob')).ids).toContain(workflowId); // alice's tenant
+    const other = await ids('ada.admin'); // another tenant
+    expect(other.status).toBe(200);
+    expect(other.ids).not.toContain(workflowId);
+    expect((await ids('carol-not-registered')).status).toBe(403);
+    // And the other tenant cannot resolve it: the answer a missing workflow gets.
+    expect((await call('ada.admin', ['approver'], 'POST', `/workflows/${workflowId}/resolve-step`, { happened: true, note: 'not mine' })).status).toBe(404);
+  });
+
   it('a tenant reads its own measured model usage and nobody else\'s', async () => {
     const day = new Date().toISOString().slice(0, 10);
     const adas = (await call('ada.admin', ['admin'], 'GET', '/tenant/policy')).json.policy.tenantId as string;
