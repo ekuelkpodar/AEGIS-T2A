@@ -122,6 +122,13 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   earlier steps are undone as after any failure. Either way the step is not
   sent again, the attempt row keeps the resolution, who gave it and the
   note, and a signed audit event (`resolve_uncertain_step`) is written.
+- An undo is an attempt too, written down first. An undo that is refused
+  (by the step gate, for one) or fails did not undo anything, whether the
+  executor throws or reports it: the workflow's error then ends with
+  `compensation_incomplete: not undone: <step> (<why>)`. Until this change
+  only an undo that threw was noticed, and the executor reports failures
+  without throwing, so a refused or failed undo was logged as done. The
+  Temporal workflow function has the same check (stand-in tested only).
 - `GET /api/v1/workflows/held` (role `approver`) lists the held workflows
   of the caller's tenant: the step, the attempt and when it was sent. The
   step's own audit event carries `outcome_uncertain`, so the ledger shows
@@ -138,7 +145,7 @@ lost answer as an ordinary failure unless the step's own timeout passes
 first. An answer that arrived whole and says the write failed is believed. Two workflows of the same
 plan are separate runs: the second is sent, and only the shared operation
 id shows the repeat. No provider receipt is kept, because a step result
-carries none. Undo steps are not recorded as attempts. The Temporal engine
+carries none. The Temporal engine
 does not use this table and does not hold workflows (the route answers 409
 `not_supported`). Its workflow function now asks for one attempt at a step
 that writes (a step that reads keeps five), and after a write with an
@@ -147,7 +154,9 @@ ends the workflow as failed with nothing undone and a note that what
 happened has to be checked by hand. That is tested by calling the function
 with stand-ins for Temporal (`tests/workflow/temporal-workflow-steps.test.ts`);
 it has not been run against a Temporal service, and its undo steps keep
-the five-attempt retry. Nothing is
+the five-attempt retry. An undo that did not complete is written on the
+workflow and nothing else follows from it: no one is alerted, and an undo
+whose own outcome is not known is listed as not undone, not held. Nothing is
 promised about a provider doing a write exactly once.
 
 ## Behind the connection test gate
