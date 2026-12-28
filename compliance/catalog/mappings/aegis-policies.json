@@ -1032,6 +1032,24 @@
     },
     {
       "policy_id": "aegis.step",
+      "rule_id": "step-approval-credentialed-write",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "A write that carries one of the installation's credentials does not run until an approval for this workflow and plan is on record, unless the tenant has named the operation as trusted through its own two-person policy change; this limits what an agent can do on its own in systems that trust the caller. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MAP 3.5",
+          "coverage": "partial",
+          "rationale": "Human oversight is required by default for writes made with a credential, and the tenant's decision to waive it for a named operation is itself a recorded two-person change. (aegis.step decides each step of a stored plan just before it would reach a tool handler; it does not cover actions taken outside the workflow step gate.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.step",
       "rule_id": "step-approval-generic-write",
       "controls": [
         {

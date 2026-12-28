@@ -12,6 +12,10 @@
 #             (true when the step writes through an adapter that can reach
 #             any allowed destination, such as a bare http or webhook call,
 #             rather than through a named operation with a fixed one)
+#   operation: for a named operation only, from its declaration: id,
+#             uses_credential, data_classes, owner
+#   tenant_policy: for a named operation only: trusted_operations, the ids
+#             the plan's tenant lets write with a credential unapproved
 #   compensation: true when the step undoes a step of this plan that already
 #             ran (the gate has checked it is the undo the stored plan gives)
 #   approved: true when an approval for this workflow and plan is on record,
@@ -28,7 +32,7 @@ package aegis.step
 policy_id := "aegis.step"
 
 # Bump on every change to the rules below. Recorded with each decision.
-policy_revision := "2026-12-27.3"
+policy_revision := "2026-12-28.1"
 
 risk_levels := {"low", "medium", "high", "destructive"}
 
@@ -93,6 +97,27 @@ approval_rules contains {
 	"reason": "A high-risk step needs a recorded approval for this workflow and plan",
 } if {
 	risk_level == "high"
+	unapproved
+}
+
+# A write that carries one of the installation's credentials reaches a system
+# that trusts the caller. It waits for an approval unless the plan's tenant
+# has, by its own two-person policy change, named the operation as trusted.
+operation := object.get(input, "operation", {})
+
+trusted_operation if {
+	some id in object.get(object.get(input, "tenant_policy", {}), "trusted_operations", [])
+	id == operation.id
+}
+
+approval_rules contains {
+	"id": "step-approval-credentialed-write",
+	"priority": 85,
+	"reason": "A write that carries a credential needs a recorded approval for this workflow and plan, unless the tenant's policy trusts the operation",
+} if {
+	operation.uses_credential == true
+	side_effect == true
+	not trusted_operation
 	unapproved
 }
 
@@ -172,7 +197,7 @@ default decision := {
 	"allow": false,
 	"reason": "No matching policy rule found",
 	"policy_id": "aegis.step",
-	"policy_revision": "2026-12-27.3",
+	"policy_revision": "2026-12-28.1",
 	"rule_id": "default-deny",
 	"rule_ids": ["default-deny"],
 }
@@ -198,6 +223,7 @@ catalog := [
 	{"id": "step-deny-malformed", "tier": "deny", "priority": 200},
 	{"id": "step-approval-destructive", "tier": "approval", "priority": 100},
 	{"id": "step-approval-high-risk", "tier": "approval", "priority": 90},
+	{"id": "step-approval-credentialed-write", "tier": "approval", "priority": 85},
 	{"id": "step-approval-generic-write", "tier": "approval", "priority": 80},
 	{"id": "step-approval-medium-side-effect", "tier": "approval", "priority": 70},
 	{"id": "step-allow-compensation", "tier": "allow", "priority": 11},

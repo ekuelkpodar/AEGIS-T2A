@@ -32,6 +32,8 @@ import { getMetricsRegistry } from '../observability/metrics.js';
 import { usableWorkflowApproval } from '../workflow/approval-records.js';
 import { getExecutor } from './index.js';
 import { isGenericWrite, operationFor } from './manifests.js';
+import { isNamedOperationAdapter, namedManifest } from './named-operations.js';
+import { getTenantPolicy } from '../release/tenant-policy.js';
 
 const logger = componentLogger('authorized-step');
 
@@ -42,7 +44,7 @@ const COMPENSATION_SUFFIX = '-compensation';
 type Refusal = { code: StepErrorCode; detail: string };
 /** What the stored state says about a step: a refusal, or the facts the policy is asked about. */
 /** `planned` is what the policy is asked about: the stored step, or for a compensation the stored undo of it. */
-type StoredCheck = { refusal: Refusal } | { refusal: null; planned: PlanStep; compensation: boolean; approved: boolean };
+type StoredCheck = { refusal: Refusal } | { refusal: null; planned: PlanStep; compensation: boolean; approved: boolean; tenantId: string | null };
 
 /** Why this step may not run by stored state alone, or null. The policy decision comes after this. */
 export function stepRefusal(step: PlanStep, context: ExecutionContext): Refusal | null {
@@ -109,10 +111,23 @@ function checkStored(step: PlanStep, context: ExecutionContext): StoredCheck {
     }
   }
   if (!plannedStep) return refuse('plan_mismatch', 'this step is not part of the stored plan');
-  return { refusal: null, planned: plannedStep, compensation: isCompensation, approved };
+  return { refusal: null, planned: plannedStep, compensation: isCompensation, approved, tenantId: tenantId ?? null };
 }
 
 export const STEP_POLICY_PATH = 'aegis.step.decision';
+/**
+ * For a named operation: what its declaration says it carries, and which operations the plan's tenant trusts.
+ * Both are read from the installation's declaration and the tenant's stored policy, never from the plan.
+ */
+function operationFacts(toolAdapter: string, tenantId: string | null): Record<string, unknown> {
+  const manifest = isNamedOperationAdapter(toolAdapter) ? namedManifest(toolAdapter) : undefined;
+  if (!manifest) return {};
+  return {
+    operation: { id: manifest.operations[0]!.operationId, uses_credential: manifest.credential !== undefined, data_classes: manifest.dataClasses, owner: manifest.owner },
+    tenant_policy: { trusted_operations: tenantId ? getTenantPolicy(tenantId).trustedOperations : [] },
+  };
+}
+
 /** The step policy's rule catalog, for listing. */
 export const STEP_CATALOG_PATH = 'aegis.step.catalog';
 
@@ -148,6 +163,7 @@ export function authorizedStepExecutor(run?: StepRunner, pdp?: PolicyDecisionPoi
           generic_write: isGenericWrite(planned.toolAdapter, planned.parameters ?? {}),
         },
         approved: stored.approved,
+        ...operationFacts(planned.toolAdapter, stored.tenantId),
         ...(stored.compensation ? { compensation: true } : {}),
       });
       getMetricsRegistry().inc('aegis_step_policy_decisions_total', 1);

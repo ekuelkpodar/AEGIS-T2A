@@ -109,6 +109,37 @@ test_compensation_is_not_held_for_approval_but_is_still_denied_when_malformed if
 	bad.rule_id == "step-deny-malformed"
 }
 
+named(risk, side_effect, approved, uses_credential, trusted) := object.union(s(risk, side_effect, approved), {
+	"operation": {"id": "orders.add_note", "uses_credential": uses_credential, "data_classes": [], "owner": "o"},
+	"tenant_policy": {"trusted_operations": trusted},
+})
+
+test_credentialed_write_waits_unless_the_tenant_trusts_the_operation if {
+	held := d(named("low", true, false, true, []))
+	held.decision == "AWAIT_APPROVAL"
+	held.rule_id == "step-approval-credentialed-write"
+
+	# Another operation's name does not help; this one's does.
+	d(named("low", true, false, true, ["orders.cancel"])).decision == "AWAIT_APPROVAL"
+	trusted := d(named("low", true, false, true, ["orders.cancel", "orders.add_note"]))
+	trusted.decision == "ALLOW"
+	trusted.rule_id == "step-allow-low-risk-side-effect"
+
+	# Trust waives only this rule: a high-risk trusted write still waits.
+	risky := d(named("high", true, false, true, ["orders.add_note"]))
+	risky.decision == "AWAIT_APPROVAL"
+	risky.rule_id == "step-approval-high-risk"
+
+	# A recorded approval covers it; a read with a credential, and a write without one, are not held by it.
+	d(named("low", true, true, true, [])).decision == "ALLOW"
+	d(named("low", false, false, true, [])).rule_id == "step-allow-read"
+	d(named("low", true, false, false, [])).rule_id == "step-allow-low-risk-side-effect"
+
+	# Only a true flag counts, and a list that is not a list trusts nothing.
+	d(object.union(named("low", true, false, true, []), {"operation": {"uses_credential": "true"}})).decision == "ALLOW"
+	d(object.union(named("low", true, false, true, []), {"tenant_policy": {"trusted_operations": "orders.add_note"}})).decision == "AWAIT_APPROVAL"
+}
+
 # ------------------------------------------------------------------------------
 # Deny
 # ------------------------------------------------------------------------------
@@ -152,6 +183,12 @@ grid contains inp if {
 	some generic in [true, false]
 	some compensation in [true, false]
 	inp := object.union(s(risk, side_effect, approved), {"compensation": compensation, "step": {"generic_write": generic}})
+}
+
+grid contains inp if {
+	some risk in ["low", "high"]
+	some trusted in [[], ["orders.add_note"]]
+	inp := named(risk, true, false, true, trusted)
 }
 
 fired contains {"id": r.id, "tier": "deny", "priority": r.priority} if {

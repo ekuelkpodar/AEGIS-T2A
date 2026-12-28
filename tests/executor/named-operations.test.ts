@@ -23,6 +23,9 @@ import { logger as rootLogger } from '../../src/core/logger.js';
 import pino from 'pino';
 import { adapterWarning, namedOperationsPrompt } from '../../src/planner/index.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
+import { closedPort } from '../helpers/fake-opa.js';
+import { OpaPdp } from '../../src/core/pdp.js';
+import { spawn, spawnSync, type ChildProcess } from 'child_process';
 
 const dbPath = join(tmpdir(), `aegis-named-ops-${randomUUID()}.db`);
 const opsPath = join(tmpdir(), `aegis-named-ops-${randomUUID()}.json`);
@@ -101,7 +104,7 @@ const stepOf = (toolAdapter: string, parameters: Record<string, unknown>, over: 
 });
 const context = { workflowId: 'wfl_t', planId: 'pln_t', intentId: 'int_t', variables: new Map(), stepOutputs: new Map() };
 
-function store(step: PlanStep): PlanManifest {
+function store(step: PlanStep, tenantId: string | null = null): PlanManifest {
   const now = new Date().toISOString();
   const planId = generatePlanId();
   const intentId = generateIntentId();
@@ -111,8 +114,8 @@ function store(step: PlanStep): PlanManifest {
   };
   plan.checksum = computePlanChecksum(plan);
   execute(
-    `INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at)
-     VALUES (?, 'user-1', 'test', '{}', 'low', 'internal', '{}', 'approved', 0.9, ?, ?)`, [intentId, now, now]);
+    `INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at, tenant_id)
+     VALUES (?, 'user-1', 'test', '{}', 'low', 'internal', '{}', 'approved', 0.9, ?, ?, ?)`, [intentId, now, now, tenantId]);
   execute(
     `INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at)
      VALUES (?, ?, 1, ?, 1, 1, 'low', 0, ?, ?, ?)`, [planId, intentId, JSON.stringify(plan.steps), plan.checksum, now, now]);
@@ -484,5 +487,74 @@ describe('an operation that authenticates (ADR 0002)', () => {
     expect(result.status).toBe('failed');
     expect(result.error).toContain('connector secret orders_api_token: no readable file');
     expect(credentials).toEqual([]);
+  });
+
+  describe('what the policy is told, and decides', () => {
+    const trust = (tenantId: string, ids: string[]) => execute(
+      `INSERT INTO tenant_policy (tenant_id, version, release_freeze, max_cost_ceiling_minor, trusted_operations, updated_at, updated_by) VALUES (?, 1, 0, NULL, ?, ?, 'test')
+       ON CONFLICT(tenant_id) DO UPDATE SET trusted_operations = excluded.trusted_operations`, [tenantId, JSON.stringify(ids), new Date().toISOString()]);
+    const NOTE = { orderId: 7, text: 'hello' };
+
+    it('a named operation\'s declared facts and the tenant\'s trusted list go to the policy from stored state; other adapters carry neither', async () => {
+      await start();
+      trust('tenant-trusting', ['vault.note']);
+      const asked = async (toolAdapter: string, parameters: Record<string, unknown>, tenantId: string | null) => {
+        const plan = store(stepOf(toolAdapter, parameters), tenantId);
+        const pdp = stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.step' }));
+        await authorizedStepExecutor(async (s) => ({ stepId: s.stepId, status: 'completed', outputs: {}, durationMs: 1, costIncurred: 0 }), pdp)(
+          plan.steps[0]!, { ...context, planId: plan.planId, intentId: plan.intentId });
+        const { operation, tenant_policy } = pdp.calls[0]!.input as { operation?: unknown; tenant_policy?: unknown };
+        return { operation, tenant_policy };
+      };
+      expect(await asked('op:vault.note', NOTE, 'tenant-trusting')).toEqual({
+        operation: { id: 'vault.note', uses_credential: true, data_classes: [], owner: 'ops' }, tenant_policy: { trusted_operations: ['vault.note'] },
+      });
+      expect((await asked('op:vault.note', NOTE, 'tenant-other')).tenant_policy).toEqual({ trusted_operations: [] }); // another tenant's trust is not this one's
+      expect((await asked('op:vault.note', NOTE, null)).tenant_policy).toEqual({ trusted_operations: [] });
+      expect((await asked('op:vault.open', { itemId: 'A-1' }, 'tenant-trusting')).operation).toMatchObject({ id: 'vault.open', uses_credential: false });
+      expect(await asked('http:request', { url: `${base()}/x` }, 'tenant-trusting')).toEqual({ operation: undefined, tenant_policy: undefined });
+      // A plan cannot claim trust or facts for itself: parameters are not where either is read from.
+      const forged = await asked('op:vault.note', NOTE, 'tenant-other');
+      expect(forged.operation).toMatchObject({ uses_credential: true });
+    });
+
+    const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
+    const haveOpa = spawnSync(opaBin, ['version'], { encoding: 'utf8' }).status === 0;
+    describe.skipIf(!haveOpa)('with a real OPA and the shipped policy', () => {
+      let opa: ChildProcess;
+      let pdp: OpaPdp;
+      beforeAll(async () => {
+        const opaPort = await closedPort();
+        opa = spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${opaPort}`, 'src/governance/policy/opa'], { stdio: 'ignore' });
+        pdp = new OpaPdp({ url: `http://127.0.0.1:${opaPort}`, timeoutMs: 2000 });
+        const deadline = Date.now() + 10_000;
+        while (!(await pdp.checkHealth()).ok) {
+          if (Date.now() > deadline) throw new Error('OPA did not become healthy');
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      }, 15_000);
+      afterAll(() => { opa?.kill(); });
+
+      it('a credentialed write is held for approval and nothing is sent; once the tenant trusts the operation it runs; another tenant\'s is still held', async () => {
+        const executor = await start();
+        const run = async (toolAdapter: string, parameters: Record<string, unknown>, tenantId: string) => {
+          const plan = store(stepOf(toolAdapter, parameters), tenantId);
+          return authorizedStepExecutor((s, c) => executor.executeStep(s, c), pdp)(plan.steps[0]!, { ...context, planId: plan.planId, intentId: plan.intentId });
+        };
+        const held = await run('op:vault.note', NOTE, 'tenant-real-a');
+        expect(held).toMatchObject({ status: 'failed', errorCode: 'approval_required', policyDecision: { policyId: 'aegis.step', ruleId: 'step-approval-credentialed-write', outcome: 'AWAIT_APPROVAL' } });
+        expect(credentials).toEqual([]);
+
+        trust('tenant-real-a', ['vault.note']);
+        const ran = await run('op:vault.note', NOTE, 'tenant-real-a');
+        expect(ran).toMatchObject({ status: 'completed', policyDecision: { ruleId: 'step-allow-low-risk-side-effect', outcome: 'ALLOW' } });
+        expect(credentials).toEqual([{ url: '/orders/7/notes', authorization: undefined, apiKey: API_KEY }]);
+
+        expect((await run('op:vault.note', NOTE, 'tenant-real-b')).errorCode).toBe('approval_required');
+        // A read with a credential, and an unauthenticated named operation, are not held by this rule.
+        expect((await run('op:vault.echo', {}, 'tenant-real-b')).policyDecision).toMatchObject({ ruleId: 'step-allow-read', outcome: 'ALLOW' });
+        expect((await run('op:vault.open', { itemId: 'A-1' }, 'tenant-real-b')).status).toBe('completed');
+      });
+    });
   });
 });
