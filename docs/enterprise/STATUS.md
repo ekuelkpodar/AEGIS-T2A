@@ -7,21 +7,19 @@ see `git log` for the hash.
 **Milestone:** M0 complete. M1 complete at *local integration tested*
 maturity (merged as PR #23). M2 in progress: the managed tenant registry
 (PR #24), registry facts as policy data, roles held in the registry, retirement, the two-administrator rule, agent credentials, registry records in evidence, the agent record and lifecycle and delegation grants are done; the rest of M2 and
-M3 in progress (see the table below). M7 has a first part: approved models and a daily token limit per tenant, and measured usage. M4 has a first part: step attempts are recorded and a write is not blindly sent again (native engine). M5 has one slice. M6 and M8–M10 not started.
+M3 in progress (see the table below). M7 has a first part: approved models and a daily token limit per tenant, and measured usage. M4 has a first part: step attempts are recorded, a write is not blindly sent again, and a workflow whose write has an unknown outcome is held for a person's recorded resolution (native engine). M5 has one slice. M6 and M8–M10 not started.
 
 No statement here is a claim of certification or of legal or framework
 compliance.
 
 ## Exactly one next action
 
-**M4, hold a workflow whose write has an unknown outcome.** Today an
-`outcome_uncertain` step fails the workflow and the earlier steps are
-undone, though the write may have happened. Give the native engine a state
-of its own for this (mapped onto the existing statuses compatibly), in
-which nothing is undone and nothing more is sent, and a recorded resolution
-by a person (it happened, or it did not) that completes or fails the step.
-Start with a characterization test of what is undone today after an
-uncertain second step.
+**M4, make held workflows findable.** A workflow held for a write with an
+unknown outcome is only seen by someone who asks for it by id. Add
+`GET /workflows/held` (role `approver`, the caller's tenant only) listing
+each held workflow with its step, the attempt's start time and the error,
+and write a signed audit event when a workflow becomes held. Start with a
+test that two tenants each see only their own.
 
 Blocked, needs the owner: the Temporal row in `tenant-isolation.md`. No
 Temporal server can be started in this environment (`which temporal` finds
@@ -129,6 +127,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the builder's file and command trail | 85 | 1133 | 0 | 2 |
 | After the channel review | 85 | 1135 | 0 | 2 |
 | After step attempts (M4) | 86 | 1144 | 0 | 2 |
+| After holding a workflow for an unknown write outcome (M4) | 86 | 1150 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -227,7 +226,7 @@ change it; the governed release path does not use it.
 - Model usage: migration 25 (table `model_usage`); `GET /tenant/model-usage`, `GET /settings/model-usage`; CLI `policy model-usage`.
 - Token limit: migration 26 (`tenant_policy.daily_token_limit`); `dailyTokenLimit` on the tenant policy and accepted by `POST /tenant/policy/changes`; CLI `policy propose --daily-token-limit` / `--no-daily-token-limit`; rule `model-deny-tenant-token-limit` (`aegis.model` revision `2026-12-28.3`); the gate sends `tenant_usage`.
 - Builder trail: events `build_file_written` and `build_command_run`; `files` on a build's status (`GET /build/:id`).
-- Step attempts: migration 27 (table `step_attempts`); step error code `outcome_uncertain`; `tests/workflow/step-attempts.test.ts`.
+- Step attempts: migrations 27 and 28 (table `step_attempts` and its resolution columns); step error code `outcome_uncertain`; `POST /workflows/:workflowId/resolve-step`; optional `resolveUncertainStep` on the engine interface; `tests/workflow/step-attempts.test.ts`.
 - M2 evidence: optional `registry` section in the evidence package (`aegis.release-evidence/v1`, additive; older packages still verify); `registryRecords` in the verification result.
 - M2 agent credentials: routes `POST|GET /tenant/agents/:id/credentials`, `POST /tenant/agents/:id/credentials/:credentialId/revoke`; optional `credentialRequired` on `PUT /tenant/agents`; optional `agentCredential` on `POST /operations/releases`; error code `agent_credential_invalid`, reason code `agent_credential_revoked`; CLI `tenant issue-agent-credential|revoke-agent-credential` and `AEGIS_AGENT_CREDENTIAL`; migration 13.
 - M2 retirement and proposals: routes `POST /tenant/principals/:id/retire`, `GET /tenant/proposals`, `POST /tenant/proposals/:id/confirm|reject`; `PUT /tenant/principals/:id/roles` and retire answer `202` with a proposal when a second administrator is needed, and the roles route now returns `{principal, proposal}`; `retiredAt` on principals; CLI `tenant retire|proposals|confirm|reject`; migration 12.

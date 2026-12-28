@@ -100,13 +100,32 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   `completed`. The table also refuses a second completion of a writing
   step in one workflow.
 
-Limits: an uncertain step fails the workflow, and the engine then undoes
-the earlier steps as it does after any failure; nothing reconciles with the
-provider to learn what happened, and no person is asked. Two workflows of
-the same plan are separate runs: the second is sent, and only the shared
-operation id shows the repeat. No provider receipt is kept, because a step
-result carries none. Undo steps are not recorded as attempts. The Temporal
-engine has its own retry settings and does not use this table. Nothing is
+- After such a step the workflow is held (`paused`, at that step, with an
+  error that starts `outcome_uncertain:`). Nothing is undone and nothing
+  more is sent; resuming it does not send the step again. Until this
+  change the workflow failed and the earlier steps were undone, though the
+  write might have happened.
+- A person other than the requester says what they found, with a note:
+  `POST /api/v1/workflows/:workflowId/resolve-step` with
+  `{ "happened": true | false, "note": "..." }` (role `approver`; the
+  resolver is taken from the token). "It happened": the step counts as
+  completed, with no outputs since none were seen, and the rest of the plan
+  runs through the step gate. "It did not happen": the step failed and the
+  earlier steps are undone as after any failure. Either way the step is not
+  sent again, the attempt row keeps the resolution, who gave it and the
+  note, and a signed audit event (`resolve_uncertain_step`) is written.
+
+Limits: nothing asks the provider what happened; the resolution is one
+person's word, checked only for not being the requester's. Nobody is
+alerted that a workflow is held, and there is no list of held workflows. A
+later step that needs the resolved step's outputs gets none. A failure the
+executor reports without throwing is still an ordinary failure, even where
+the provider's answer was lost inside an adapter. Two workflows of the same
+plan are separate runs: the second is sent, and only the shared operation
+id shows the repeat. No provider receipt is kept, because a step result
+carries none. Undo steps are not recorded as attempts. The Temporal engine
+has its own retry settings, does not use this table and does not hold
+workflows this way (the route answers 409 `not_supported`). Nothing is
 promised about a provider doing a write exactly once.
 
 ## Behind the connection test gate
