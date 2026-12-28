@@ -1,0 +1,36 @@
+{
+  "operations": [
+    {
+      "id": "inventory.get_item",
+      "description": "Read one inventory item",
+      "owner": "supply-systems",
+      "origin": "https://inventory.example.com",
+      "method": "GET",
+      "path": "/v1/items/{itemId}",
+      "effect": "read",
+      "dataClasses": ["inventory"],
+      "parameters": {
+        "itemId": { "type": "string", "in": "path", "pattern": "[A-Z0-9-]{1,32}" },
+        "fields": { "type": "string", "in": "query", "required": false, "enum": ["summary", "full"] }
+      }
+    },
+    {
+      "id": "orders.add_note",
+      "description": "Add a note to an order",
+      "owner": "order-desk",
+      "origin": "https://orders.example.com",
+      "method": "POST",
+      "path": "/v1/orders/{orderId}/notes",
+      "effect": "write",
+      "dataClasses": ["order-notes"],
+      "providerIdempotency": false,
+      "timeoutMs": 10000,
+      "parameters": {
+        "orderId": { "type": "integer", "in": "path", "minimum": 1 },
+        "text": { "type": "string", "in": "body", "maxLength": 500 },
+        "urgent": { "type": "boolean", "in": "body", "required": false }
+      },
+      "success": { "field": "result.status", "equals": "accepted" }
+    }
+  ]
+}
