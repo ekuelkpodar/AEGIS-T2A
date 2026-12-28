@@ -20,6 +20,7 @@ parameters.
 |---|---|---|
 | Host, method, path | Chosen by the plan | Fixed by the declaration |
 | Headers | Chosen by the plan | None from the plan |
+| Credential | In the plan's own headers, so in the stored plan and in reach of the planning model | Named in the declaration, read from a mounted file when the call is made, never in the plan |
 | Parameters | `url`, `method`, `headers`, `body` | Only those declared, typed and bounded |
 | What policy is told | A write is a *generic write*: it waits for a recorded approval whatever its risk | A write with a fixed destination: decided on its risk level |
 | A 2xx answer that says the work failed | Not detected | Fails the step when the declaration says what success looks like |
@@ -45,7 +46,9 @@ Each operation:
 | `effect` | `read` or `write`. A `read` must be `GET` or `HEAD` |
 | `parameters` | By name: `type` (`string`, `integer`, `number`, `boolean`), `in` (`path`, `query`, `body`), `required` (default true), and for strings `pattern` (the whole value must match), `maxLength` (default 2048), `enum`; for numbers `minimum`, `maximum` |
 | `success` | Optional. `field` (a dotted path into the JSON answer) and `equals`. A 2xx answer whose field is not that value fails the step |
-| `dataClasses`, `providerIdempotency`, `timeoutMs` | Recorded in the manifest. Not enforced here |
+| `credential` | Optional. `secret` (a name), `header` (default `Authorization`), `scheme` (a word placed before the value, such as `Bearer`). See below |
+| `timeoutMs` | How long the request may take (default 30000) |
+| `dataClasses`, `providerIdempotency` | Recorded in the manifest. Not enforced here |
 
 ## What is checked, and when
 
@@ -72,17 +75,51 @@ Each operation:
    `success` declared, a 2xx answer without the declared value fails it too
    (`application_error`). The answer's content is not repeated in the error.
 
+## Credentials
+
+Decision record: [ADR 0002](./adr/0002-credentials-for-named-operations.md).
+
+A declaration names a secret; it never holds one. The value is the content
+of the file with that name in the directory `AEGIS_CONNECTOR_SECRETS_DIR`
+(for `"secret": "orders_api_token"`, the file `orders_api_token`), which is
+how container platforms and secret managers deliver secrets to a process.
+Surrounding whitespace is trimmed; the file must be non-empty, at most 8192
+bytes, and hold no line break or control character.
+
+- **Start-up**: every secret the declarations name must be readable, or the
+  executor does not start.
+- **Each call**: the file is read again inside the handler, after the step
+  has passed the gate and its parameters were validated. A rotated file is
+  used by the next call; nothing is cached.
+- **Where it goes**: one header on the one request to the declared origin.
+  Redirects are not followed.
+- **Where it does not go**: the plan, step parameters, the policy request,
+  the planner's prompt, the manifest (which holds the name and header
+  only), logs, audit events and the database. If the endpoint sends it
+  back, it is replaced with `[REDACTED:credential]` in the answer's headers
+  and body before they become the step's outputs.
+- A step cannot supply a header or pick a different secret: neither is a
+  parameter.
+
+Each of those is tested, including a byte search of the database files
+after a whole workflow has run (`tests/executor/named-operations.test.ts`).
+
 An operation that is not declared has no handler: `op:anything.else` fails
 with `capability_unavailable`.
 
 ## Limitations
 
-- No credentials. A named operation sends no `Authorization` header and no
-  secret; an endpoint that needs one cannot be called this way yet.
+- One credential per operation, as one static header. No OAuth token
+  exchange, request signing, mutual TLS or per-tenant credential.
+- The application does not check the secrets directory's ownership or file
+  modes. Whoever can write that directory or the declaration file can send
+  a secret to an origin of their choosing.
+- Removing an echoed credential is an exact match on its value; an endpoint
+  that returns it encoded or split is not caught.
+- The policy is not told that an operation uses a credential.
 - Declared in a file for the whole installation, not per tenant, and read
   only at start-up. There is no API or review step for changing it.
-- `dataClasses`, `providerIdempotency` and `timeoutMs` are recorded, not
-  enforced. The request uses the egress guard's own timeout.
+- `dataClasses` and `providerIdempotency` are recorded, not enforced.
 - Body parameters are flat: no nested objects or arrays.
 - `success` checks one field for one value. The rest of the answer's shape
   is not validated.

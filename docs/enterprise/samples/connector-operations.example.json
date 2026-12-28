@@ -8,10 +8,24 @@
       "method": "GET",
       "path": "/v1/items/{itemId}",
       "effect": "read",
-      "dataClasses": ["inventory"],
+      "dataClasses": [
+        "inventory"
+      ],
       "parameters": {
-        "itemId": { "type": "string", "in": "path", "pattern": "[A-Z0-9-]{1,32}" },
-        "fields": { "type": "string", "in": "query", "required": false, "enum": ["summary", "full"] }
+        "itemId": {
+          "type": "string",
+          "in": "path",
+          "pattern": "[A-Z0-9-]{1,32}"
+        },
+        "fields": {
+          "type": "string",
+          "in": "query",
+          "required": false,
+          "enum": [
+            "summary",
+            "full"
+          ]
+        }
       }
     },
     {
@@ -22,15 +36,37 @@
       "method": "POST",
       "path": "/v1/orders/{orderId}/notes",
       "effect": "write",
-      "dataClasses": ["order-notes"],
+      "dataClasses": [
+        "order-notes"
+      ],
       "providerIdempotency": false,
       "timeoutMs": 10000,
       "parameters": {
-        "orderId": { "type": "integer", "in": "path", "minimum": 1 },
-        "text": { "type": "string", "in": "body", "maxLength": 500 },
-        "urgent": { "type": "boolean", "in": "body", "required": false }
+        "orderId": {
+          "type": "integer",
+          "in": "path",
+          "minimum": 1
+        },
+        "text": {
+          "type": "string",
+          "in": "body",
+          "maxLength": 500
+        },
+        "urgent": {
+          "type": "boolean",
+          "in": "body",
+          "required": false
+        }
       },
-      "success": { "field": "result.status", "equals": "accepted" }
+      "success": {
+        "field": "result.status",
+        "equals": "accepted"
+      },
+      "credential": {
+        "secret": "orders_api_token",
+        "header": "Authorization",
+        "scheme": "Bearer"
+      }
     }
   ]
 }
