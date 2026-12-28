@@ -227,6 +227,108 @@
       "unmapped_reason": "Loosens policy in the development environment for developer and higher roles. It enforces nothing, so it is mapped to no control; the scope, restricted-role, approval and limit rules still outrank it."
     },
     {
+      "policy_id": "aegis.connect",
+      "rule_id": "connect-deny-malformed",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "A connection test that is not described in a form the policy can decide is refused, so the server does not act on a request it cannot classify. (aegis.connect decides the cloud and on-premises connection tests an administrator asks for; it does not cover the other paths listed as not behind a gate in docs/enterprise/execution-paths.md.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.connect",
+      "rule_id": "connect-deny-caller-path",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "A request cannot choose which file on the server a connection test reads or hands to a program, which removes a way to probe the server's files or run a configured command through the test. (aegis.connect decides the cloud and on-premises connection tests an administrator asks for; it does not cover the other paths listed as not behind a gate in docs/enterprise/execution-paths.md.)"
+        },
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "MANAGE 2.4",
+          "coverage": "partial",
+          "rationale": "A class of administrator action with consequences outside its purpose is switched off by policy rather than left to the caller. (aegis.connect decides the cloud and on-premises connection tests an administrator asks for; it does not cover the other paths listed as not behind a gate in docs/enterprise/execution-paths.md.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.connect",
+      "rule_id": "connect-deny-unlisted-destination",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "A connection test reaches a host named in the request only when the installation has put that host on its egress allowlist, so the test cannot be used to probe arbitrary hosts from the server. (aegis.connect decides the cloud and on-premises connection tests an administrator asks for; it does not cover the other paths listed as not behind a gate in docs/enterprise/execution-paths.md.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.connect",
+      "rule_id": "connect-allow-no-outbound",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "GOVERN 1.4",
+          "coverage": "partial",
+          "rationale": "A test that opens no connection is allowed, and the decision and the attempt are recorded with the rule that allowed it. (aegis.connect decides the cloud and on-premises connection tests an administrator asks for; it does not cover the other paths listed as not behind a gate in docs/enterprise/execution-paths.md.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.connect",
+      "rule_id": "connect-allow-fixed-endpoint",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "GOVERN 1.4",
+          "coverage": "partial",
+          "rationale": "A test of the provider's own endpoint is allowed, and the decision and the attempt are recorded with the rule that allowed it. (aegis.connect decides the cloud and on-premises connection tests an administrator asks for; it does not cover the other paths listed as not behind a gate in docs/enterprise/execution-paths.md.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.connect",
+      "rule_id": "connect-allow-installation-destination",
+      "controls": [
+        {
+          "framework": "nist-ai-rmf-1.0",
+          "control": "GOVERN 1.4",
+          "coverage": "partial",
+          "rationale": "A test of a destination from the installation's own configuration is allowed, and the decision and the attempt are recorded with the rule that allowed it. (aegis.connect decides the cloud and on-premises connection tests an administrator asks for; it does not cover the other paths listed as not behind a gate in docs/enterprise/execution-paths.md.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.connect",
+      "rule_id": "connect-allow-listed-destination",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "A host named in the request is tested only because the installation's egress allowlist names it; the decision and the attempt are recorded. (aegis.connect decides the cloud and on-premises connection tests an administrator asks for; it does not cover the other paths listed as not behind a gate in docs/enterprise/execution-paths.md.)"
+        }
+      ]
+    },
+    {
+      "policy_id": "aegis.connect",
+      "rule_id": "default-deny",
+      "controls": [
+        {
+          "framework": "owasp-llm-top10-2025",
+          "control": "LLM06:2025",
+          "coverage": "partial",
+          "rationale": "A connection test that no rule allows is refused. (aegis.connect decides the cloud and on-premises connection tests an administrator asks for; it does not cover the other paths listed as not behind a gate in docs/enterprise/execution-paths.md.)"
+        }
+      ]
+    },
+    {
       "policy_id": "aegis.gateway",
       "rule_id": "default-deny",
       "controls": [
