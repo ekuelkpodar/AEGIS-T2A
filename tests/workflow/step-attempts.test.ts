@@ -20,18 +20,18 @@ import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core
 
 const dbPath = join(tmpdir(), `aegis-step-attempts-${randomUUID()}.db`);
 
-function makePlan(step: Partial<PlanStep>): PlanManifest {
+function makePlan(first: Partial<PlanStep>, ...more: Partial<PlanStep>[]): PlanManifest {
   const now = new Date().toISOString();
   const planId = generatePlanId();
-  const full: PlanStep = {
-    stepId: generateStepId(), planId, sequenceNumber: 0, action: 'do', description: 'A step', toolAdapter: 'http',
-    parameters: {}, sideEffect: false, dependencies: [], requiredCapabilities: [], idempotencyKey: `idem-${planId}`,
+  const steps = [first, ...more].map((step, i): PlanStep => ({
+    stepId: generateStepId(), planId, sequenceNumber: i, action: 'do', description: 'A step', toolAdapter: 'http',
+    parameters: {}, sideEffect: false, dependencies: [], requiredCapabilities: [], idempotencyKey: `idem-${planId}-${i}`,
     estimatedCost: 0, estimatedDuration: 1, riskLevel: 'low', approvalRequired: false, timeout: 1000,
     retryPolicy: { maxRetries: 3, backoffMs: 1, backoffMultiplier: 1 },
     ...step,
-  };
+  }));
   const plan: PlanManifest = {
-    planId, intentId: generateIntentId(), version: 1, createdAt: now, updatedAt: now, steps: [full],
+    planId, intentId: generateIntentId(), version: 1, createdAt: now, updatedAt: now, steps,
     totalEstimatedCost: 0, totalEstimatedDuration: 1, riskLevel: 'low', approvalRequired: false, checksum: 'test-checksum',
   };
   execute(
@@ -185,5 +185,28 @@ describe('a step that writes', () => {
     const ops = [...attempts(first.workflowId), ...attempts(second.workflowId)].map((a) => a.operation_id);
     expect(ops).toHaveLength(2);
     expect(new Set(ops).size).toBe(1);
+  });
+});
+
+describe('after a write whose outcome is not known', () => {
+  it('TODAY: the workflow fails and the earlier step is undone, though the write may have happened', async () => {
+    const engine = new WorkflowEngine();
+    await engine.initialize();
+    const seen: string[] = [];
+    const plan = makePlan(
+      { action: 'reserve', sideEffect: true, compensationAction: { action: 'release', toolAdapter: 'http', parameters: {}, idempotencyKey: 'undo-reserve' } },
+      { action: 'charge', sideEffect: true },
+    );
+    engine.setStepExecutor(async (s) => {
+      seen.push(s.action);
+      if (s.action === 'charge') throw new Error('connection lost after the request was sent');
+      return done(s.stepId);
+    });
+    const workflow = await engine.createWorkflow(plan);
+    const state = await engine.startWorkflow(workflow.workflowId, plan);
+    expect(seen).toEqual(['reserve', 'charge', 'release']);
+    expect(state.status).toBe('failed');
+    expect(state.completedSteps).toEqual([plan.steps[0]!.stepId]);
+    expect(state.failedSteps).toEqual([plan.steps[1]!.stepId]);
   });
 });
