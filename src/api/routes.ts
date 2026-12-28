@@ -25,7 +25,7 @@ import { getMetricsRegistry } from '../observability/metrics.js';
 import { getIntegrationHealth } from '../integrations/health.js';
 import { EventType, ActorType } from '../core/types.js';
 import {
-  initializeLLMProvider,
+  testProviderConnection,
   getLLMProvider,
   OllamaProvider
 } from '../providers/llm/index.js';
@@ -43,6 +43,7 @@ import {
 import { authenticate, principalOf, type AuthSettings } from './auth.js';
 import { isIP } from 'net';
 import { EgressBlockedError, blockedAddressReason, egressFetch, egressPolicyFromConfig, guardedLookup } from '../executor/egress.js';
+import { governedComplete } from '../providers/llm/governed.js';
 import { DOCKER_LOCAL_TEST, describeCloudTest, governedConnectionTest } from './connection-tests.js';
 import { callerTenant, installationOnly, requireRole, scopedTenant, visibleTo } from './tenancy.js';
 import { createReleaseRouter } from './release-routes.js';
@@ -179,7 +180,8 @@ export function createRouter(auth: AuthSettings): Router {
 
       if (!result.success) {
         // 503: the model failed and no fallback is allowed (F16).
-        const status = result.errorCode === 'intent_parser_unavailable'
+        // 503 too when the policy engine gave no decision on the model call; 403 when it refused it.
+        const status = result.errorCode === 'intent_parser_unavailable' || result.errorCode === 'policy_unavailable'
           ? 503
           : result.clarificationNeeded ? 400 : 403;
         res.status(status).json({
@@ -846,19 +848,17 @@ export function createRouter(auth: AuthSettings): Router {
     try {
       const { provider, apiKey, model, ollamaUrl, geminiUrl } = req.body;
 
-      // Create a temporary provider to test
-      const testProvider = initializeLLMProvider({
+      // A provider for this test only: the active provider stays as it was.
+      const { success, name } = await testProviderConnection({
         provider: provider || 'anthropic',
         apiKey: apiKey,
         model: model,
         baseUrl: provider === 'ollama' ? ollamaUrl : provider === 'gemini' ? geminiUrl : undefined,
       });
 
-      const success = await testProvider.testConnection();
-
       res.json({
         success,
-        provider: testProvider.name,
+        provider: name,
         message: success ? 'Connection successful' : 'Connection failed',
       });
     } catch (error) {
@@ -1659,7 +1659,7 @@ export function createRouter(auth: AuthSettings): Router {
       activeBuilds.set(buildId, build);
 
       // Start the build process asynchronously
-      startBuildProcess(buildId, body).catch(err => {
+      startBuildProcess(buildId, body, principalOf(res).sub).catch(err => {
         const b = activeBuilds.get(buildId);
         if (b) {
           b.status = 'failed';
@@ -1749,7 +1749,8 @@ export function createRouter(auth: AuthSettings): Router {
   // Helper function to run the build process
   async function startBuildProcess(
     buildId: string,
-    config: z.infer<typeof BuildRequestSchema>
+    config: z.infer<typeof BuildRequestSchema>,
+    actorId: string
   ): Promise<void> {
     const build = activeBuilds.get(buildId);
     if (!build) return;
@@ -1766,11 +1767,11 @@ export function createRouter(auth: AuthSettings): Router {
       const llmProvider = getLLMProvider();
       const prompt = generateBuildPrompt(config);
 
-      const codeResponse = await llmProvider.complete({
+      const codeResponse = await governedComplete(llmProvider, {
         messages: [{ role: 'user', content: prompt }],
         maxTokens: 4096,
         temperature: 0.7
-      });
+      }, { purpose: 'build', actorId });
       build.progress = 30;
       build.logs.push('Code generation complete');
 

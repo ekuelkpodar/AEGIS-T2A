@@ -12,6 +12,8 @@ import type { AddressInfo } from 'net';
 import { PlannerAgent, adapterWarning } from '../../src/planner/index.js';
 import { Executor } from '../../src/executor/index.js';
 import { resetConfig } from '../../src/core/config.js';
+import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
+import { stubPdp } from '../helpers/stub-pdp.js';
 import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
 import { generateIntentId } from '../../src/core/ids.js';
 import { Sensitivity, type TypedIntent } from '../../src/core/types.js';
@@ -74,10 +76,13 @@ beforeAll(() => {
   process.env['PROMPT_CACHE_ENABLED'] = 'false';
   resetConfig();
   runMigrations();
+  // Every model call is put to the model call policy; here it allows them all.
+  setPolicyDecisionPoint(stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model' })));
   original = getLLMProvider();
 });
 
 afterAll(() => {
+  resetPolicyDecisionPoint();
   setActiveProvider(original);
   closeDatabase();
   for (const [key, value] of Object.entries(saved)) {

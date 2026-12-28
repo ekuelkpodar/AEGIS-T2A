@@ -4,6 +4,12 @@ import type { AddressInfo } from 'net';
 import { parseIntent, parseIntentHeuristic, IntentParserUnavailableError } from '../../src/gateway/intent-parser.js';
 import { TypedIntentSchema } from '../../src/core/types.js';
 import { resetConfig } from '../../src/core/config.js';
+import { randomUUID } from 'crypto';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { closeDatabase, runMigrations } from '../../src/core/database.js';
+import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
+import { stubPdp } from '../helpers/stub-pdp.js';
 import {
   getLLMProvider,
   initializeLLMProvider,
@@ -46,9 +52,13 @@ function stub(reply: string | Error): LLMProvider & { calls: LLMCompletionOption
 }
 
 beforeAll(() => {
-  for (const key of ENV_KEYS) saved[key] = process.env[key];
+  for (const key of [...ENV_KEYS, 'DATABASE_PATH']) saved[key] = process.env[key];
   process.env['PROMPT_CACHE_ENABLED'] = 'false';
+  // Every model call is put to the model call policy and recorded; here the policy allows them all.
+  process.env['DATABASE_PATH'] = join(tmpdir(), `aegis-intent-parser-${randomUUID()}.db`);
   resetConfig();
+  runMigrations();
+  setPolicyDecisionPoint(stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model' })));
   original = getLLMProvider();
 });
 
@@ -58,6 +68,8 @@ afterEach(() => {
 });
 
 afterAll(() => {
+  resetPolicyDecisionPoint();
+  closeDatabase();
   for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;

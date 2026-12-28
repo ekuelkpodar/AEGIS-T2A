@@ -186,6 +186,8 @@ const ConfigSchema = z.object({
   // Principals who run this installation (Enterprise M2). Once the tenant registry is in use, only they
   // reach installation-wide settings; a tenant's administrator does not.
   hostOperators: z.array(z.string()).default([]),
+  /** Models the installation approves, as `<provider>:<model>` or `<provider>:*`. Empty: the configured provider is used as it is. */
+  approvedModels: z.array(z.string().regex(/^[a-z0-9_-]+:(\*|[A-Za-z0-9._:/-]+)$/, 'must be <provider>:<model> or <provider>:*')).default([]),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -285,6 +287,7 @@ function loadConfig(): Config {
     offline: process.env['AEGIS_OFFLINE'],
     allowedHosts: parseCsv(process.env['AEGIS_ALLOWED_HOSTS']),
     hostOperators: parseCsv(process.env['AEGIS_HOST_OPERATORS']),
+    approvedModels: parseCsv(process.env['AEGIS_APPROVED_MODELS']),
   };
 
   const result = ConfigSchema.safeParse(rawConfig);

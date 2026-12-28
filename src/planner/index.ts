@@ -28,6 +28,7 @@ import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { selectModelForTask } from '../providers/llm/router.js';
 import { getCachedCompletion, setCachedCompletion } from '../providers/llm/prompt-cache.js';
 import { getLLMProvider, type LLMCompletionOptions } from '../providers/llm/index.js';
+import { governedComplete } from '../providers/llm/governed.js';
 import { verifyIntentAlignment } from '../security/intent-alignment.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
 
@@ -395,7 +396,7 @@ ${JSON.stringify(intent.metadata ?? {}, null, 2)}
         return cached.content;
       }
 
-      const result = await provider.complete(options);
+      const result = await governedComplete(provider, options, { purpose: 'plan', actorId: intent.userId, intentId: intent.intentId });
 
       if (result.usage) {
         setSpanAttributes(span, {

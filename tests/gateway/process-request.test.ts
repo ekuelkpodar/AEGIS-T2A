@@ -43,6 +43,12 @@ const allowDecision = {
   rule_ids: ['allow-low-risk-read'],
 };
 
+/** The gateway's policy answers as the test says; the model call policy, asked first, allows the call. */
+const exceptModelCalls = (handler: Parameters<FakeOpa['setHandler']>[0]): Parameters<FakeOpa['setHandler']>[0] => (req, res) =>
+  (req.path.includes('aegis/model')
+    ? respondResult(res, { decision: 'ALLOW', allow: true, reason: 'ok', policy_id: 'aegis.model', rule_id: 'model-allow-no-approved-list', rule_ids: ['model-allow-no-approved-list'] })
+    : handler(req, res));
+
 describe('IntentGateway.processRequest', () => {
   const saved: Record<string, string | undefined> = {};
   let opa: FakeOpa;
@@ -143,14 +149,14 @@ describe('IntentGateway.processRequest', () => {
   });
 
   it('holds the intent as pending on AWAIT_APPROVAL', async () => {
-    opa.setHandler((_req, res) =>
+    opa.setHandler(exceptModelCalls((_req, res) =>
       respondResult(res, {
         ...allowDecision,
         decision: 'AWAIT_APPROVAL',
         rule_id: 'deny-production-without-approval',
         rule_ids: ['deny-production-without-approval'],
       })
-    );
+    ));
     const response = await run();
     expect(response.policyResult).toMatchObject({ allowed: true, requiresApproval: true });
     expect(response.intent?.approvalRequired).toBe(true);
@@ -158,7 +164,7 @@ describe('IntentGateway.processRequest', () => {
   });
 
   it('denies on a DENY decision and reports the rule', async () => {
-    opa.setHandler((_req, res) =>
+    opa.setHandler(exceptModelCalls((_req, res) =>
       respondResult(res, {
         ...allowDecision,
         decision: 'DENY',
@@ -166,7 +172,7 @@ describe('IntentGateway.processRequest', () => {
         rule_id: 'deny-excessive-cost',
         rule_ids: ['deny-excessive-cost'],
       })
-    );
+    ));
     const response = await run();
     expect(response.success).toBe(false);
     expect(response.error).toBe('Intent denied by policy');
@@ -176,26 +182,37 @@ describe('IntentGateway.processRequest', () => {
     expect(storedStatus(response.intent?.intentId)).toBe('denied');
   });
 
-  it('denies every intent while OPA is unreachable, recording why', async () => {
+  it('while OPA is unreachable no prompt is sent to the model, nothing is stored, and the audit trail says why', async () => {
     setPolicyDecisionPoint(new OpaPdp({ url: `http://127.0.0.1:${await closedPort()}`, timeoutMs: 500 }));
+    const asked = createMock.mock.calls.length;
     try {
       const response = await run();
-      expect(response.success).toBe(false);
-      expect(response.policyResult).toMatchObject({
-        allowed: false,
-        requiresApproval: false,
-        ruleId: 'pdp-failure',
-        policyId: null,
-        pdpFailure: { kind: 'unreachable' },
-      });
-      expect(storedStatus(response.intent?.intentId)).toBe('denied');
+      expect(response).toEqual({ success: false, error: 'The policy engine gave no decision, so no request was sent to the model', errorCode: 'policy_unavailable' });
+      expect(createMock.mock.calls.length).toBe(asked);
+      expect(queryOne<{ policy_decision: string; success: number }>("SELECT policy_decision, success FROM audit_events WHERE event_type = 'model_called' ORDER BY rowid DESC LIMIT 1"))
+        .toEqual({ policy_decision: 'none/pdp-failure/UNAVAILABLE', success: 0 });
     } finally {
+      createMock.mockReset(); // the reply queued for a call that was never made
       setPolicyDecisionPoint(new OpaPdp({ url: opa.url, timeoutMs: 500 }));
     }
   });
 
+  it('a model call the policy refuses is a denial with its own code, and the keyword fallback does not stand in for it', async () => {
+    opa.setHandler((_req, res) => respondResult(res, { decision: 'DENY', allow: false, reason: 'not an approved model', policy_id: 'aegis.model', rule_id: 'model-deny-unapproved', rule_ids: ['model-deny-unapproved'] }));
+    process.env['INTENT_HEURISTIC_FALLBACK'] = 'true';
+    resetConfig();
+    try {
+      expect(await run()).toEqual({ success: false, error: 'not an approved model', errorCode: 'policy_denied' });
+    } finally {
+      createMock.mockReset();
+      delete process.env['INTENT_HEURISTIC_FALLBACK'];
+      resetConfig();
+      opa.setHandler((_req, res) => respondResult(res, allowDecision));
+    }
+  });
+
   it('denies when OPA returns a result outside the decision contract', async () => {
-    opa.setHandler((_req, res) => respondResult(res, { allow: true }));
+    opa.setHandler(exceptModelCalls((_req, res) => respondResult(res, { allow: true })));
     const response = await run();
     expect(response.success).toBe(false);
     expect(response.policyResult?.pdpFailure?.kind).toBe('malformed_result');

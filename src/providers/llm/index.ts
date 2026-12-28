@@ -916,6 +916,21 @@ function getProviderConfig(): {
 }
 
 /**
+ * See whether a provider described by `config` answers, without making it the active provider.
+ * `initializeLLMProvider` replaces the active provider, so a connection test that used it alone left
+ * every later prompt going to the endpoint, and with the key, that was only being tried.
+ */
+export async function testProviderConnection(config: NonNullable<Parameters<typeof initializeLLMProvider>[0]>): Promise<{ success: boolean; name: string }> {
+  const active = currentProvider;
+  try {
+    const tried = initializeLLMProvider(config);
+    return { success: await tried.testConnection(), name: tried.name };
+  } finally {
+    currentProvider = active;
+  }
+}
+
+/**
  * Get the current LLM provider
  */
 export function getLLMProvider(): LLMProvider {

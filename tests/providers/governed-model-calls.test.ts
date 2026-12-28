@@ -1,0 +1,175 @@
+/**
+ * Enterprise M3, M7: the gate in front of model calls. A prompt goes to the model only on an ALLOW from
+ * the `aegis.model` policy; every attempt is one audit event with no prompt or completion text in it.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'crypto';
+import { spawn, spawnSync, type ChildProcess } from 'child_process';
+import { existsSync, readdirSync, readFileSync, unlinkSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { resetConfig } from '../../src/core/config.js';
+import { closeDatabase, queryAll, runMigrations } from '../../src/core/database.js';
+import { hashObject } from '../../src/core/crypto.js';
+import { OpaPdp } from '../../src/core/pdp.js';
+import type { LLMCompletionOptions, LLMProvider } from '../../src/providers/llm/index.js';
+import { MODEL_POLICY_PATH, ModelCallRefusedError, governedComplete } from '../../src/providers/llm/governed.js';
+import { closedPort } from '../helpers/fake-opa.js';
+import { stubPdp } from '../helpers/stub-pdp.js';
+
+const dbPath = join(tmpdir(), `aegis-model-calls-${randomUUID()}.db`);
+const KEYS = ['DATABASE_PATH', 'AEGIS_APPROVED_MODELS'];
+const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+const PROMPT = 'synthetic prompt canary 7f3a';
+const REPLY = 'synthetic reply canary 91bc';
+
+function provider(name = 'ollama'): LLMProvider & { asked: LLMCompletionOptions[] } {
+  const asked: LLMCompletionOptions[] = [];
+  return {
+    name, asked,
+    complete: async (options) => { asked.push(options); return { content: REPLY, model: options.model ?? 'llama3', usage: { inputTokens: 7, outputTokens: 3 } }; },
+    testConnection: async () => true,
+  } as LLMProvider & { asked: LLMCompletionOptions[] };
+}
+const options = (model?: string): LLMCompletionOptions => ({ messages: [{ role: 'user', content: PROMPT }], ...(model ? { model } : {}) });
+const who = { purpose: 'plan' as const, actorId: 'olivia', intentId: 'int_model_test' };
+const events = () => queryAll<{ actor_id: string; intent_id: string | null; action: string; target_resource: string; inputs_hash: string; outputs_hash: string; success: number; error_code: string | null; policy_decision: string }>(
+  "SELECT actor_id, intent_id, action, target_resource, inputs_hash, outputs_hash, success, error_code, policy_decision FROM audit_events WHERE event_type = 'model_called' ORDER BY rowid");
+const last = () => events().at(-1)!;
+function approve(list: string) {
+  if (list) process.env['AEGIS_APPROVED_MODELS'] = list;
+  else delete process.env['AEGIS_APPROVED_MODELS'];
+  resetConfig();
+}
+
+beforeAll(() => {
+  process.env['DATABASE_PATH'] = dbPath;
+  delete process.env['AEGIS_APPROVED_MODELS'];
+  resetConfig();
+  runMigrations();
+});
+afterEach(() => approve(''));
+afterAll(() => {
+  closeDatabase();
+  for (const suffix of ['', '-wal', '-shm']) if (existsSync(dbPath + suffix)) unlinkSync(dbPath + suffix);
+  for (const k of KEYS) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+  resetConfig();
+});
+
+describe('the gate in front of a model call', () => {
+  it('describes the call without the prompt, sends it on an ALLOW, and records it without prompt or reply', async () => {
+    approve('ollama:*,anthropic:claude-opus');
+    const pdp = stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model', policyRevision: 'r1', ruleId: 'model-allow-approved' }));
+    const p = provider();
+    const result = await governedComplete(p, options('llama3'), who, pdp);
+    expect(result.content).toBe(REPLY);
+    expect(p.asked).toHaveLength(1);
+    expect(pdp.calls).toEqual([{ path: MODEL_POLICY_PATH, input: { call: { provider: 'ollama', model: 'llama3', purpose: 'plan', approved_models: ['ollama:*', 'anthropic:claude-opus'] } } }]);
+    const event = last();
+    expect(event).toMatchObject({
+      actor_id: 'olivia', intent_id: 'int_model_test', action: 'model_call:plan', target_resource: 'ollama:llama3', success: 1, error_code: null,
+      policy_decision: 'aegis.model@r1/model-allow-approved/ALLOW',
+    });
+    // The ledger keeps hashes. What is hashed is the description and sizes, not the prompt or the reply.
+    expect(event.inputs_hash).toBe(hashObject({ call: { provider: 'ollama', model: 'llama3', purpose: 'plan' }, messages: 1, promptCharacters: PROMPT.length }));
+    expect(event.outputs_hash).toBe(hashObject({ made: true, answered: true, model: 'llama3', usage: { inputTokens: 7, outputTokens: 3 } }));
+    expect(JSON.stringify(queryAll('SELECT * FROM audit_events'))).not.toContain('canary');
+  });
+
+  it('a model the caller did not choose is described as the provider\'s default', async () => {
+    const pdp = stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model' }));
+    await governedComplete(provider('anthropic'), options(), who, pdp);
+    expect(pdp.calls[0]!.input.call).toEqual({ provider: 'anthropic', model: 'provider-default', purpose: 'plan', approved_models: [] });
+  });
+
+  it('on a DENY nothing is sent, the refusal names the rule, and the attempt is recorded', async () => {
+    const p = provider();
+    const before = events().length;
+    const refusal = await governedComplete(p, options('llama3'), who, stubPdp(() => ({ outcome: 'DENY', policyId: 'aegis.model', ruleId: 'model-deny-unapproved', reason: 'not approved' }))).catch((e) => e);
+    expect(refusal).toBeInstanceOf(ModelCallRefusedError);
+    expect(refusal).toMatchObject({ code: 'policy_denied', ruleId: 'model-deny-unapproved', message: 'not approved' });
+    expect(p.asked).toEqual([]);
+    expect(events()).toHaveLength(before + 1);
+    expect(last()).toMatchObject({ success: 0, error_code: 'policy_denied', target_resource: 'ollama:llama3', policy_decision: 'aegis.model/model-deny-unapproved/DENY' });
+    expect(last().outputs_hash).toBe(hashObject({ made: false, answered: false, model: null, usage: null }));
+  });
+
+  it('any answer that is not an ALLOW sends nothing', async () => {
+    for (const outcome of ['AWAIT_APPROVAL', 'DENY'] as const) {
+      const p = provider();
+      await expect(governedComplete(p, options(), who, stubPdp(() => ({ outcome, policyId: 'aegis.model' })))).rejects.toBeInstanceOf(ModelCallRefusedError);
+      expect(p.asked, outcome).toEqual([]);
+    }
+  });
+
+  it('with no policy engine nothing is sent, and the record says the decision was unavailable', async () => {
+    const p = provider();
+    const refusal = await governedComplete(p, options(), who, new OpaPdp({ url: `http://127.0.0.1:${await closedPort()}`, timeoutMs: 300 })).catch((e) => e);
+    expect(refusal).toMatchObject({ name: 'ModelCallRefusedError', code: 'policy_unavailable' });
+    expect(p.asked).toEqual([]);
+    expect(last()).toMatchObject({ success: 0, error_code: 'policy_unavailable', policy_decision: 'none/pdp-failure/UNAVAILABLE' });
+  });
+
+  it('a model that fails is recorded as a call made and not answered, and its error reaches the caller unchanged', async () => {
+    const failing = { name: 'ollama', complete: async () => { throw new Error('connect ECONNREFUSED'); }, testConnection: async () => false } as LLMProvider;
+    await expect(governedComplete(failing, options(), who, stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model' })))).rejects.toThrow('connect ECONNREFUSED');
+    expect(last()).toMatchObject({ success: 0, error_code: 'model_error' });
+    expect(last().outputs_hash).toBe(hashObject({ made: true, answered: false, model: null, usage: null }));
+  });
+
+  it('an approved list that is not in the form <provider>:<model> stops the configuration from loading, so nothing is sent', async () => {
+    process.env['AEGIS_APPROVED_MODELS'] = 'ollama';
+    resetConfig();
+    const p = provider();
+    await expect(governedComplete(p, options(), who, stubPdp(() => ({ outcome: 'ALLOW' })))).rejects.toThrow('Invalid configuration');
+    expect(p.asked).toEqual([]);
+  });
+
+  it('no file in src calls a provider\'s complete() except the gate and the providers themselves', () => {
+    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : []));
+    const callers = files('src').filter((f) => !f.startsWith(join('src', 'providers')) && /\b(provider|llmProvider|getLLMProvider\(\))\.complete\(/i.test(readFileSync(f, 'utf8')));
+    expect(callers).toEqual([]);
+    const gated = files('src').filter((f) => readFileSync(f, 'utf8').includes('governedComplete(') && !f.startsWith(join('src', 'providers')));
+    expect(gated.sort()).toEqual([join('src', 'api', 'routes.ts'), join('src', 'gateway', 'intent-parser.ts'), join('src', 'planner', 'index.ts')]);
+  });
+});
+
+const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
+const haveOpa = spawnSync(opaBin, ['version'], { stdio: 'ignore' }).status === 0;
+
+describe.skipIf(!haveOpa)('with the repository\'s aegis.model policy in a real OPA', () => {
+  let opa: ChildProcess;
+  let pdp: OpaPdp;
+  beforeAll(async () => {
+    const port = await closedPort();
+    opa = spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${port}`, 'src/governance/policy/opa'], { stdio: 'ignore' });
+    pdp = new OpaPdp({ url: `http://127.0.0.1:${port}`, timeoutMs: 2000 });
+    for (let i = 0; i < 100; i++) {
+      if ((await fetch(`http://127.0.0.1:${port}/health`).catch(() => null))?.ok) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error('OPA did not start');
+  });
+  afterAll(() => { opa.kill(); });
+
+  it('with no approved list the configured provider is used', async () => {
+    const p = provider();
+    await governedComplete(p, options('llama3'), who, pdp);
+    expect(p.asked).toHaveLength(1);
+    expect(last().policy_decision).toMatch(/^aegis\.model@[0-9.-]+\/model-allow-no-approved-list\/ALLOW$/);
+  });
+
+  it('with an approved list only a listed provider and model is sent a prompt', async () => {
+    approve('ollama:llama3');
+    const p = provider();
+    await governedComplete(p, options('llama3'), who, pdp);
+    expect(last().policy_decision).toMatch(/\/model-allow-approved\/ALLOW$/);
+    await expect(governedComplete(p, options('mistral'), who, pdp)).rejects.toMatchObject({ code: 'policy_denied', ruleId: 'model-deny-unapproved' });
+    await expect(governedComplete(p, options(), who, pdp)).rejects.toMatchObject({ code: 'policy_denied', ruleId: 'model-deny-unapproved' });
+    await expect(governedComplete(provider('openai'), options('llama3'), who, pdp)).rejects.toMatchObject({ code: 'policy_denied' });
+    expect(p.asked).toHaveLength(1);
+  });
+});

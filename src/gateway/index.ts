@@ -19,6 +19,7 @@ import {
   PolicyEvaluationResult,
   PolicyContext,
 } from './policy-engine.js';
+import { ModelCallRefusedError } from '../providers/llm/governed.js';
 import { getPromptInjectionDetector, ThreatLevel } from '../security/prompt-injection-detector.js';
 import { withSpan, setSpanAttributes } from '../observability/index.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
@@ -46,7 +47,8 @@ export interface GatewayResponse {
   clarificationNeeded?: boolean;
   clarificationQuestions?: string[];
   /** 'intent_parser_unavailable' when the model failed and no fallback is allowed (F16). */
-  errorCode?: 'intent_parser_unavailable';
+  /** `policy_denied` and `policy_unavailable`: the model call policy refused, or gave no answer, so no request was sent to the model. */
+  errorCode?: 'intent_parser_unavailable' | 'policy_denied' | 'policy_unavailable';
 }
 
 // =============================================================================
@@ -329,10 +331,14 @@ export class IntentGateway {
     userId: string,
     text: string,
     context?: Record<string, unknown>
-  ): Promise<IntentParseResult | (GatewayResponse & { errorCode: 'intent_parser_unavailable' })> {
+  ): Promise<IntentParseResult | (GatewayResponse & { errorCode: NonNullable<GatewayResponse['errorCode']> })> {
     try {
       return await parseIntent(userId, text, context);
     } catch (error) {
+      if (error instanceof ModelCallRefusedError) {
+        // Recorded already, as the model call's own audit event. The keyword fallback is not used here.
+        return { success: false, error: error.message, errorCode: error.code };
+      }
       if (!(error instanceof IntentParserUnavailableError)) {
         throw error;
       }

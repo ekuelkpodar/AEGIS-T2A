@@ -3,6 +3,8 @@
  * guarded by the agreed role matrix, nobody approves their own request, and
  * CORS headers go only to configured origins.
  */
+import { stubPdp } from '../helpers/stub-pdp.js';
+import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { randomUUID } from 'crypto';
 import { existsSync, unlinkSync } from 'fs';
@@ -352,12 +354,31 @@ describe('POST /intents when the model fails (F16)', () => {
       complete: async () => { throw new Error('connect ECONNREFUSED'); },
       testConnection: async () => false,
     });
+    // The model call policy allows the call, so what fails is the model.
+    setPolicyDecisionPoint(stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model' })));
     try {
       const res = await call('POST', '/intents', { bearer: token('olivia', ['operator']), body: { text: 'list all S3 buckets' } });
       expect(res.status).toBe(503);
       expect(res.json).toMatchObject({ success: false, code: 'intent_parser_unavailable' });
       expect(res.json.error).toMatch(/Intent parsing is unavailable \(stub\)/);
     } finally {
+      resetPolicyDecisionPoint();
+      setActiveProvider(original);
+    }
+  });
+
+  it('answers 503 with policy_unavailable, and sends the model nothing, when the policy engine gives no decision on the call', async () => {
+    const original = getLLMProvider();
+    let asked = 0;
+    setActiveProvider({ name: 'stub', complete: async () => { asked += 1; throw new Error('not reached'); }, testConnection: async () => false });
+    setPolicyDecisionPoint(stubPdp(() => ({ outcome: 'DENY', failure: { kind: 'unreachable', message: 'no answer' } })));
+    try {
+      const res = await call('POST', '/intents', { bearer: token('olivia', ['operator']), body: { text: 'list all S3 buckets' } });
+      expect(res.status).toBe(503);
+      expect(res.json).toMatchObject({ success: false, code: 'policy_unavailable' });
+      expect(asked).toBe(0);
+    } finally {
+      resetPolicyDecisionPoint();
       setActiveProvider(original);
     }
   });

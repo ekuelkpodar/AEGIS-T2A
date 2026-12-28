@@ -17,6 +17,7 @@ import { componentLogger } from '../core/logger.js';
 import { selectModelForTask } from '../providers/llm/router.js';
 import { getCachedCompletion, setCachedCompletion } from '../providers/llm/prompt-cache.js';
 import { getLLMProvider, type LLMCompletionOptions } from '../providers/llm/index.js';
+import { ModelCallRefusedError, governedComplete } from '../providers/llm/governed.js';
 
 const logger = componentLogger('intent-parser');
 
@@ -146,7 +147,7 @@ export async function parseIntent(
   let validated: z.infer<typeof ParsedIntentResponseSchema>;
   try {
     const cached = getCachedCompletion(cacheModel, options);
-    const text = cached ? cached.content : (await provider.complete(options)).content;
+    const text = cached ? cached.content : (await governedComplete(provider, options, { purpose: 'intent', actorId: userId })).content;
 
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
@@ -158,6 +159,8 @@ export async function parseIntent(
       setCachedCompletion(cacheModel, options, { content: text, model: cacheModel });
     }
   } catch (error) {
+    // A refusal by the model call policy is not a parser failure: no fallback may stand in for it.
+    if (error instanceof ModelCallRefusedError) throw error;
     const reason = error instanceof Error ? error.message : String(error);
     logger.error({ error, userId, provider: provider.name }, 'Intent parsing via LLM failed');
     throw new IntentParserUnavailableError(

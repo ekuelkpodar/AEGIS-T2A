@@ -14,6 +14,8 @@ import { issueDevToken, resolveAuthSettings, type AuthSettings } from '../../src
 import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, runMigrations } from '../../src/core/database.js';
 import { getFeatureFlags } from '../../src/deployment/feature-flags.js';
+import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
+import { stubPdp } from '../helpers/stub-pdp.js';
 import { getLLMProvider, setActiveProvider } from '../../src/providers/llm/index.js';
 import type { LLMProvider } from '../../src/providers/llm/index.js';
 
@@ -111,6 +113,25 @@ describe('Ollama routes', () => {
   });
 });
 
+describe('POST /settings/test-llm', () => {
+  it('tries the endpoint it is given and leaves the active provider as it was', async () => {
+    const active = { name: 'active-stub', complete: async () => ({ content: '', model: 'stub' }), testConnection: async () => true } as unknown as LLMProvider;
+    const original = getLLMProvider();
+    setActiveProvider(active);
+    try {
+      ollamaHits.length = 0;
+      const res = await call('POST', '/settings/test-llm', { provider: 'ollama', ollamaUrl });
+      expect(res.status).toBe(200);
+      expect(res.json).toMatchObject({ success: true, provider: 'ollama' });
+      expect(ollamaHits.length).toBeGreaterThan(0);
+      // It used to make the tried provider, with the key and URL from the request, the one every later prompt went to.
+      expect(getLLMProvider()).toBe(active);
+    } finally {
+      setActiveProvider(original);
+    }
+  });
+});
+
 describe('app builder', () => {
   afterEach(() => {
     getFeatureFlags().setFlag('builder', false);
@@ -152,6 +173,8 @@ describe('app builder', () => {
       }),
     } as unknown as LLMProvider;
     setActiveProvider(stub);
+    // The build's model call is put to the model call policy; here it allows it.
+    setPolicyDecisionPoint(stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.model' })));
     let buildId = '';
     try {
       const started = await call('POST', '/build', { type: 'landing', name: '$(touch /tmp/pwned) --privileged', description: 'test' });

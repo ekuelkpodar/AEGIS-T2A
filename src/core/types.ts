@@ -130,6 +130,8 @@ export const EventType = {
   /** The app builder was asked to generate and run an application, or to stop one (Enterprise M3). */
   BUILD_REQUESTED: 'build_requested',
   BUILD_STOPPED: 'build_stopped',
+  /** A request to a language model, sent or refused (Enterprise M3, M7). */
+  MODEL_CALLED: 'model_called',
 } as const;
 
 export type EventType = typeof EventType[keyof typeof EventType];
