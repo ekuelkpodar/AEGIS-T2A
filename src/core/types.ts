@@ -127,6 +127,9 @@ export const EventType = {
   ANOMALY_DETECTED: 'anomaly_detected',
   /** An administrator's connection test, made or refused (Enterprise M3). */
   CONNECTION_TESTED: 'connection_tested',
+  /** The app builder was asked to generate and run an application, or to stop one (Enterprise M3). */
+  BUILD_REQUESTED: 'build_requested',
+  BUILD_STOPPED: 'build_stopped',
 } as const;
 
 export type EventType = typeof EventType[keyof typeof EventType];

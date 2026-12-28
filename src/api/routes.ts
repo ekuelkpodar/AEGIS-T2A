@@ -1646,6 +1646,16 @@ export function createRouter(auth: AuthSettings): Router {
         startTime: new Date(),
       };
 
+      // Recorded before anything is generated or run: a build that cannot be recorded does not start.
+      await getAuditLedger().record({
+        eventType: EventType.BUILD_REQUESTED,
+        actorId: principalOf(res).sub,
+        actorType: ActorType.USER,
+        action: 'build_request',
+        inputs: { buildId, type: body.type, name: body.name, description: body.description, options: body.options ?? null },
+        outputs: { accepted: true },
+        success: true,
+      });
       activeBuilds.set(buildId, build);
 
       // Start the build process asynchronously
@@ -1703,6 +1713,15 @@ export function createRouter(auth: AuthSettings): Router {
         res.status(404).json({ error: 'Build not found' });
         return;
       }
+
+      await getAuditLedger().record({
+        eventType: EventType.BUILD_STOPPED,
+        actorId: principalOf(res).sub,
+        actorType: ActorType.USER,
+        action: 'build_stop',
+        inputs: { buildId: build.id, hadContainer: build.containerId !== undefined },
+        success: true,
+      });
 
       // If there's a running container, stop it
       if (build.containerId) {
