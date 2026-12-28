@@ -174,6 +174,13 @@ three places that send a prompt to a language model. Each goes through
    the same steps: the call is decided first, the cached text is checked by
    the guardrails, and the event says it came from the cache. A refused call
    is not answered from the cache.
+7. Every request a model answered is counted for the tenant the call was
+   made for, per day, provider, model and purpose, with the token counts
+   the provider reported (`model_usage`). A provider that reports none adds
+   a call and no tokens; nothing is estimated. A tenant reads its own totals
+   (`GET /api/v1/tenant/model-usage`, `aegis policy model-usage`); the
+   totals that belong to no tenant are read by installation operators
+   (`GET /api/v1/settings/model-usage`), who do not see a tenant's.
 
 A test reads `src/` and fails if any file outside `src/providers` calls a
 provider's `complete()` directly.
@@ -182,9 +189,11 @@ Limits: a list is per installation and per tenant, not per agent, role or
 purpose. A tenant's empty list means no limit of its own, so a tenant
 cannot refuse every model this way. The gate describes the model the caller asks for; it does not verify
 which model the provider actually served. There is no budget or cost rule
-in the policy. Token usage is reported to the usage reporter only for a call
-that carries an agent context, and none of the three callers sets one, so
-per-agent budgets still see nothing from these paths. The guardrails are
+in the policy: usage is counted and can be read, and nothing is refused for
+it. The counts are tokens, not money. The older in-memory per-agent tracker
+is still only fed by a call that carries an agent context, and none of the
+three callers sets one. A completion the guardrails block is counted, since
+the provider was asked. The guardrails are
 the existing pattern checks in `src/security/llm-guardrails.ts`; their
 detection quality was not measured here. `src/providers/llm.ts` is an older
 copy that nothing imports. The policy has been run in a real OPA in the
