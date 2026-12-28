@@ -353,7 +353,7 @@ describe('resolving a write whose outcome is not known', () => {
        VALUES (?, ?, 1, '[]', 0, 0, 'high', 1, 'test-checksum', ?, ?)`, [plan.planId, intentId, now, now]);
     return (await getWorkflowEngine().createWorkflow(plan)).workflowId;
   }
-  async function seedHeld(requester: string): Promise<{ workflowId: string; stepId: string }> {
+  async function seedHeld(requester: string): Promise<{ workflowId: string; stepId: string; planId: string }> {
     const now = new Date().toISOString();
     const intentId = generateIntentId();
     const planId = generatePlanId();
@@ -376,7 +376,7 @@ describe('resolving a write whose outcome is not known', () => {
     execute(
       "INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, error_code, started_at, ended_at) VALUES (?, ?, ?, 'op', 1, 1, 'uncertain', 'outcome_uncertain', ?, ?)",
       [randomUUID(), workflow.workflowId, stepId, now, now]);
-    return { workflowId: workflow.workflowId, stepId };
+    return { workflowId: workflow.workflowId, stepId, planId };
   }
 
   it('takes a second person, a boolean and a note; records who said what; and is done once', async () => {
@@ -407,6 +407,13 @@ describe('resolving a write whose outcome is not known', () => {
       expect(rejected.status, who).toBe(409);
       expect(rejected.json.code).toBe('not_rejectable');
     }
+    // The plan cannot be run again while this workflow of it is held: that could do the write twice.
+    const workflowsBefore = queryAll('SELECT 1 FROM workflows WHERE plan_id = ?', [held.planId]).length;
+    const rerun = await call('POST', `/plans/${held.planId}/execute`, { bearer: token('alice', ['operator']), body: {} });
+    expect(rerun.status).toBe(409);
+    expect(rerun.json).toMatchObject({ code: 'plan_held', workflowId });
+    expect(queryAll('SELECT 1 FROM workflows WHERE plan_id = ?', [held.planId])).toHaveLength(workflowsBefore);
+
     // Approving does not move it on either: an approval is not a finding about what happened.
     const approved = await call('POST', `/workflows/${workflowId}/approve`, { bearer: bob, body: { decision: 'approved' } });
     expect(approved.status).toBe(409);

@@ -3,7 +3,7 @@
  * (Enterprise M4). They wait for a person's resolution; see WorkflowEngine.resolveUncertainStep.
  */
 
-import { queryAll } from '../core/database.js';
+import { queryAll, queryOne } from '../core/database.js';
 
 export interface HeldWorkflow {
   workflowId: string;
@@ -26,4 +26,11 @@ export function listHeldWorkflows(): HeldWorkflow[] {
       WHERE w.status = 'paused' AND w.error LIKE 'outcome_uncertain:%'
       ORDER BY w.updated_at DESC LIMIT 200`,
   ).map((r) => ({ workflowId: r.workflow_id, intentId: r.intent_id, planId: r.plan_id, stepId: r.step_id, attempt: r.attempt, heldSince: r.held_since, error: r.error }));
+}
+
+/** The id of a workflow of this plan that is held for a write with an unknown outcome, if there is one. */
+export function heldWorkflowOfPlan(planId: string): string | null {
+  return queryOne<{ workflow_id: string }>(
+    "SELECT workflow_id FROM workflows WHERE plan_id = ? AND status = 'paused' AND error LIKE 'outcome_uncertain:%' ORDER BY updated_at DESC LIMIT 1", [planId],
+  )?.workflow_id ?? null;
 }

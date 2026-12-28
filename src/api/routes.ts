@@ -10,7 +10,7 @@ import { getGateway } from '../gateway/index.js';
 import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
 import { getWorkflowEngine, NOT_HELD_UNCERTAIN } from '../workflow/index.js';
-import { listHeldWorkflows } from '../workflow/held.js';
+import { heldWorkflowOfPlan, listHeldWorkflows } from '../workflow/held.js';
 import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
 import { getExecutor } from '../executor/index.js';
@@ -366,6 +366,18 @@ export function createRouter(auth: AuthSettings): Router {
         res.status(409).json({
           error: 'This plan belongs to a governed release and cannot be executed here. Use POST /api/v1/operations/{operationId}/execute after an independent approval.',
           code: 'governed_plan',
+        });
+        return;
+      }
+
+      // While a workflow of this plan is held for a write whose outcome is not known, running the plan again
+      // could do that write a second time. The held one is resolved first.
+      const heldId = heldWorkflowOfPlan(plan.planId);
+      if (heldId) {
+        res.status(409).json({
+          error: `Workflow ${heldId} of this plan is held: a write was sent and how it ended is not known. Resolve it before running the plan again.`,
+          code: 'plan_held',
+          workflowId: heldId,
         });
         return;
       }
