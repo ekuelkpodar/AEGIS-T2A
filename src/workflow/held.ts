@@ -17,15 +17,18 @@ export interface HeldWorkflow {
   error: string;
 }
 
-/** The held workflows of every tenant, newest first, 200 at most. The caller filters by what its principal may see. */
-export function listHeldWorkflows(): HeldWorkflow[] {
+/**
+ * The held workflows the caller may see, newest first, `limit` at most. The limit is applied after `visible`,
+ * so another tenant's held workflows cannot push the caller's own off the list.
+ */
+export function listHeldWorkflows(visible: (w: HeldWorkflow) => boolean = () => true, limit: number = 200): HeldWorkflow[] {
   return queryAll<{ workflow_id: string; intent_id: string; plan_id: string; step_id: string; error: string; attempt: number | null; held_since: string | null }>(
     `SELECT w.workflow_id, w.intent_id, w.plan_id, w.current_step_id AS step_id, w.error, a.attempt, a.started_at AS held_since
        FROM workflows w
        LEFT JOIN step_attempts a ON a.workflow_id = w.workflow_id AND a.step_id = w.current_step_id AND a.state IN ('running', 'uncertain')
       WHERE w.status = 'paused' AND w.error LIKE 'outcome_uncertain:%'
-      ORDER BY w.updated_at DESC LIMIT 200`,
-  ).map((r) => ({ workflowId: r.workflow_id, intentId: r.intent_id, planId: r.plan_id, stepId: r.step_id, attempt: r.attempt, heldSince: r.held_since, error: r.error }));
+      ORDER BY w.updated_at DESC`,
+  ).map((r) => ({ workflowId: r.workflow_id, intentId: r.intent_id, planId: r.plan_id, stepId: r.step_id, attempt: r.attempt, heldSince: r.held_since, error: r.error })).filter(visible).slice(0, limit);
 }
 
 /** The id of a workflow of this plan that is held for a write with an unknown outcome, if there is one. */

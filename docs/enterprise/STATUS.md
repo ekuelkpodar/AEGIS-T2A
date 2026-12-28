@@ -149,6 +149,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After a held plan cannot be run again | 88 | 1168 | 0 | 2 |
 | After the competing-engines test | 88 | 1169 | 0 | 2 |
 | After the held-workflow gauges | 88 | 1169 | 0 | 2 |
+| After the held list is cut after filtering | 88 | 1170 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

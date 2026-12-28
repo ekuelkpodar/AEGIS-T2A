@@ -161,7 +161,7 @@ Limits: nothing asks the provider what happened; the resolution is one
 person's word, checked only for not being the requester's. Nobody is
 alerted that a workflow is held (the metrics page has the count for a
 monitoring system to watch); the list has to be read, and it shows the
-newest 200 across tenants before filtering. A
+caller's newest 200. A
 later step that needs the resolved step's outputs gets none. Only the request function the `http`, `webhook` and named-operation
 handlers share tells a lost answer from a request that never left; an
 integration with its own client (Zapier, the cloud SDK stand-ins) reports a

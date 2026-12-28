@@ -3,6 +3,7 @@
  * guarded by the agreed role matrix, nobody approves their own request, and
  * CORS headers go only to configured origins.
  */
+import { listHeldWorkflows } from '../../src/workflow/held.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
 import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -378,6 +379,14 @@ describe('resolving a write whose outcome is not known', () => {
       [randomUUID(), workflow.workflowId, stepId, now, now]);
     return { workflowId: workflow.workflowId, stepId, planId };
   }
+
+  it('the list is cut to its limit after it is filtered, so newer held workflows of others do not hide the caller\'s', async () => {
+    const older = await seedHeld('alice');
+    execute("UPDATE workflows SET updated_at = '2000-01-01T00:00:00.000Z' WHERE workflow_id = ?", [older.workflowId]);
+    const newer = await seedHeld('alice');
+    expect(listHeldWorkflows(() => true, 1).map((w) => w.workflowId)).not.toContain(older.workflowId);
+    expect(listHeldWorkflows((w) => w.workflowId !== newer.workflowId && w.workflowId === older.workflowId, 1).map((w) => w.workflowId)).toEqual([older.workflowId]);
+  });
 
   it('takes a second person, a boolean and a note; records who said what; and is done once', async () => {
     const held = await seedHeld('alice');

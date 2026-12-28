@@ -418,11 +418,10 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Workflows held because a write was sent and how it ended is not known, for the people who can resolve them.
-  // Only the caller's tenant's; the newest 200 at most.
+  // Only the caller's tenant's; its newest 200 at most.
   router.get('/workflows/held', requireRole('approver'), (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const held = listHeldWorkflows()
-        .filter((w) => visibleTo(principalOf(res), { intentId: w.intentId, planId: w.planId }))
+      const held = listHeldWorkflows((w) => visibleTo(principalOf(res), { intentId: w.intentId, planId: w.planId }))
         .map((w) => ({ workflowId: w.workflowId, planId: w.planId, stepId: w.stepId, attempt: w.attempt, heldSince: w.heldSince, error: w.error }));
       res.json({ held, count: held.length });
     } catch (error) {
