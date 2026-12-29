@@ -30,6 +30,13 @@ operation to manual review, `not_checked` is recorded as such and never
 counts as a match; (3) the result in the evidence package and its
 verifier. Off, with nothing read, when any of the three is missing.
 
+Needs the owner's decision before step (1): where the deployment id comes
+from. A deployment on the source host may not exist when a release is
+requested (it can be created by the pipeline that performs or follows the
+release), so a field in the request may be too early; the other choice is
+a separate call that attaches a deployment id to an operation after it has
+run. Neither is built.
+
 Needs the owner's decision, and blocks sending an idempotency key with a
 declared write: the operation id the engine stores per step
 (`step_attempts.operation_id`) is made from the plan, the step and the

@@ -499,6 +499,28 @@ not it writes; nothing in the application uses it
 it is. Nothing is
 promised about a provider doing a write exactly once.
 
+### The M4 exit scenarios and where each is tested
+
+The brief names the failure cases M4 must be tested against. For the
+native engine and the release service, each one and the test that
+exercises it. "Not covered" means no test exists; none of these runs
+against a Temporal service.
+
+| Scenario | Covered by | State |
+|---|---|---|
+| Duplicate submission | `tests/release/controls.test.ts` (same key and request gives the same operation; a different request is rejected); `tests/workflow/step-attempts.test.ts` (a workflow that has ended is not started again) | Covered for a release and for one workflow. Running a finished plan again as a new workflow is sent again: an open decision in [STATUS.md](./STATUS.md) |
+| Competing workers | `tests/workflow/step-attempts.test.ts` (two engines started on the same workflow at once send the write once; an engine that starts during another's write leaves the workflow alone; a silent engine is taken over) | Covered, two engines in one process on one SQLite file |
+| Worker crash before provider acceptance | `tests/workflow/reconcile-by-asking.test.ts` (at a write the provider never took) | Covered |
+| Worker crash after provider acceptance | `tests/workflow/reconcile-by-asking.test.ts` (at a write: held, and the declared read settles it without a second send; after the answer was written down and before the workflow recorded it) | Covered |
+| Out-of-order callbacks | none | Not covered: the engine takes no callbacks from a provider |
+| Policy changes during pause | `tests/workflow/changes-while-held.test.ts` | Covered |
+| Revocation during retry | `tests/workflow/revocation-during-retry.test.ts` | Covered for a credential, the policy's consent and the tenant's standing |
+| Approval expiry | `tests/workflow/changes-while-held.test.ts` (the approval ran out); `tests/release/acceptance.test.ts` (a plan past its expiry cannot be approved) | Covered |
+| Connector unavailability | `tests/workflow/retry-classes.test.ts` (a read is tried again for a 502, 503, 504, a timeout or a lost connection, within its retries; a write never) | Covered. The 5-minute limit on all tries of a step is not tested |
+| Failed compensation | `tests/workflow/step-attempts.test.ts` (an undo that is refused or fails is written as not undone; an undo known to have failed does not stop the others); `tests/workflow/undo-order.test.ts` | Covered |
+| Uncertain provider state | `tests/workflow/step-attempts.test.ts` (after a write whose outcome is not known; an undo with no known end); `tests/workflow/reconcile-by-asking.test.ts` | Covered |
+| Actual Temporal workers against a disposable Temporal service | none | Not covered: there is no Temporal service here, and `@temporalio/testing` is not a dependency (adding it needs the owner's approval) |
+
 ## Behind the connection test gate
 
 The cloud and on-premises connection tests (`POST /cloud/test`,
