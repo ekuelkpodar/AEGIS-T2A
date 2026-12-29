@@ -226,6 +226,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the audit chain is read in write order (M5) | 104 | 1308 | 0 | 2 |
 | After one audit chain for several writers (M5) | 105 | 1310 | 0 | 2 |
 | After the command line's workflow changes are audited (M3) | 106 | 1314 | 0 | 2 |
+| After audit events of one millisecond list in write order (M5) | 106 | 1315 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -306,6 +307,7 @@ change it; the governed release path does not use it.
 - M3 slice 17: `ZAPIER_MANIFEST`. Behaviour changes: a `zapier` step is decided by policy as a write through a generic adapter and waits for a recorded approval; one with no action name fails with `invalid_parameters`.
 - M3 slice 18: `aegis workflow approve` prints that no approval was recorded (its effect on the workflow is unchanged). Known gap, recorded in `execution-paths.md`: approvals given through the CLI or a chat channel do not let an approval-required step run; only the API route does.
 - M3 slice 19: `POST /workflows/:id/approve` adds `approval` (`approvalId`, `approverId`, `planChecksum`, `expiresAt`) to its answer when it records one; `workflow` is unchanged.
+- M5 fifth slice: fix, no interface change: the audit event list (`GET /audit/events`, `aegis audit`) is newest first by time, and events of the same millisecond now follow in the reverse of the order they were written. Before, seven events written in one millisecond came back oldest first inside an otherwise newest-first list (measured in `tests/audit/ledger-record.test.ts`, by three different filters, paging two at a time).
 - M5 fourth slice: fix, no interface change: an audit event's predecessor is read from the database inside the write transaction that stores the event, taken with the write lock first. Before, each ledger chained to the last event it had written itself, so two processes on one database (the API and a worker) built two chains and verification reported breaks. Measured in `tests/audit/two-processes.test.ts`, two processes writing 300 events each at the same moment: before the fix 599 distinct predecessors for 600 events (both started from the empty chain and never met); after it 600, and the chain verifies; 5 runs of 5 passed.
 - M5 third slice: fix, no interface change: the audit chain is verified, and continued after a restart, in the order events were written (`rowid`) and not by timestamp. Before, a clock set back, or two events in one millisecond read the other way round, made an untouched chain report breaks, and a restart after a clock step chained the next event to the wrong one. Measured in `tests/audit/ledger-record.test.ts`: two false breaks before the fix, none after.
 - M5 second slice: additive: `GET /audit/verify` takes optional `from` and `to` (event ids) and then answers with a `range` object; `verifyChain`'s first two arguments, ignored until now, are honoured. No caller passed them.

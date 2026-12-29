@@ -95,6 +95,8 @@ administrator can reach.
   registered, is visible to nobody once the registry is in use. Audit events
   from before migration 16 carry no tenant: they appear in a tenant's event
   list by the older matching but are not in its count from `/audit/verify`.
+- The event list is newest first by time; events of the same millisecond
+  follow newest-written first, so paging neither repeats nor drops one.
 - Several processes may write audit events to one database: each event's
   predecessor is read under the write lock, so they build one chain. A
   writer waits up to the database's busy timeout (5 seconds, the driver's
