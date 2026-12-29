@@ -14,13 +14,13 @@ compliance.
 
 ## Exactly one next action
 
-**M4, show the provider receipt where a person settles a write.** The
-receipt of a completed declared write is stored
-(`step_attempts.provider_receipt`) and nothing reads it. Add the attempts
-of a workflow, with state, times, resolution and receipt, to
-`GET /workflows/:workflowId` (tenant-scoped as that route already is), so
-an approver settling a later step can see what earlier writes returned.
-Then use a declared receipt as a parameter source for the `verify` read.
+**M4, let the `verify` read use the write's declared receipt.** A
+`verify` read today takes its parameters from the write's own parameters
+only, so the plan has to choose a reference before the write. That cannot
+help when the answer was lost (there is no receipt then); what can is an
+idempotency key the engine already has. Let a `verify` parameter name
+`$idempotencyKey` as its source, send that key on the write in a declared
+header (`idempotencyHeader`), and add both to the conformance check.
 
 Needs the owner's decision: whether a completed write that has no undo
 should hold back the undo of the steps it depends on (as a write whose
@@ -172,6 +172,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After cancelling is defined for every workflow state (M4) | 94 | 1228 | 0 | 2 |
 | After an undo is not sent while a dependant is still in place (M4) | 95 | 1233 | 0 | 2 |
 | After a declared write's provider receipt is kept (M4) | 96 | 1238 | 0 | 2 |
+| After a workflow is shown with its attempts (M4) | 96 | 1239 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

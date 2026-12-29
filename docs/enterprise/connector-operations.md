@@ -233,8 +233,12 @@ alone, with `"reference": null`. Nothing else of the answer is kept there.
 a tenant has enabled needs the tenant to enable the new declaration. Only
 a write may declare it.
 
-Limits. Nothing reads the receipt back yet: it is not in any API answer,
-not in the held list, and not used by the `verify` read. It is not kept
+`GET /api/v1/workflows/:workflowId` returns, next to the workflow, its
+`attempts`: every send of every step with its state, times, what a person
+found about it, and this receipt.
+
+Limits. The receipt is not in the held list and not used by the `verify`
+read. It is not kept
 when the step policy's `hash_outputs` obligation withholds the step's
 outputs, nor for built-in adapters, undos, or writes that failed or whose
 outcome is unknown. It is not signed (the attempt row is not; the audit

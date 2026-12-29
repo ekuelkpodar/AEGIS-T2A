@@ -157,6 +157,17 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   step's own audit event carries `outcome_uncertain`, so the ledger shows
   when a workflow became held.
 
+### Reading a workflow's attempts
+
+`GET /api/v1/workflows/:workflowId` (roles `operator`, `approver`,
+`assessor`; the caller's tenant only) returns `workflow` and `attempts`:
+each send of each step, oldest first, with `stepId`, `attempt`, `writes`,
+`state`, `errorCode`, `startedAt`, `endedAt`, the resolution a person
+recorded (`resolution`, `resolvedBy`, `resolvedAt`, `resolutionNote`), and
+the `receipt` of a completed declared write. At most 500 are returned. An
+undo's attempts are there too, under `<stepId>-compensation`. The Temporal
+engine records no attempts, so the list is empty for its workflows.
+
 ### The order of undos (native engine)
 
 Steps run in dependency order, and undos run in the reverse of the order

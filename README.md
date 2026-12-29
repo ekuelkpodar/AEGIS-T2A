@@ -988,7 +988,7 @@ the test for each, and what is not.
 | `GET` | `/api/v1/plans/:id` | Get plan with blast radius |
 | `POST` | `/api/v1/plans/:id/simulate` | Simulate execution |
 | `POST` | `/api/v1/plans/:id/execute` | Execute plan |
-| `GET` | `/api/v1/workflows/:id` | Get workflow status |
+| `GET` | `/api/v1/workflows/:id` | The workflow, and each send of each step with how it ended and a declared write's provider receipt |
 | `POST` | `/api/v1/workflows/:id/approve` | Approve or reject a workflow that is waiting for approval |
 | `POST` | `/api/v1/workflows/:id/cancel` | Cancel a workflow that has not started, waits for approval or is running; nothing is undone. Refused for a held or ended one |
 | `GET` | `/api/v1/workflows/held` | Workflows held because a write was sent and its outcome is not known (your tenant's) |
@@ -1178,7 +1178,7 @@ npm test -- tests/security/enterprise-security.test.ts
 npm test -- tests/security/phase2-components.test.ts
 ```
 
-> **Test status (measured 2026-12-28):** TypeScript 1238 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
+> **Test status (measured 2026-12-28):** TypeScript 1239 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
 
 ---
 
