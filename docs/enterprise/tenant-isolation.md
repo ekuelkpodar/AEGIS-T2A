@@ -183,7 +183,13 @@ administrator can reach.
   copy that stops short of the checkpoint's number has lost events from
   its end. It shows nothing about events written after it was taken, and
   the installation keeps no tenant checkpoints by itself: the tenant has
-  to fetch and keep them. The copy holds events stored as the tenant's; events from
+  to fetch and keep them. From the command line, with a tenant member's
+  token: `aegis policy audit-export --out <file>` and
+  `aegis policy audit-checkpoint --out <file>`; each writes a new file
+  and refuses to write over one. A copy carries every public signing key
+  of the installation, not only those that signed an event in it, so that
+  a checkpoint signed with a newer key can be checked against an older
+  copy, and a tenant with no events yet still gets the keys. The copy holds events stored as the tenant's; events from
   before migration 16, which carry no tenant, are not in it.
 - Rotating the signing key (`aegis keys rotate`) does not unsettle what was
   signed before. Each signature names its key by id, and a retired key's
