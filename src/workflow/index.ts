@@ -99,6 +99,8 @@ export class AttemptTakenOverError extends Error {
   }
 }
 
+const COMPENSATION_SUFFIX = '-compensation';
+
 export const NOT_HELD_UNCERTAIN = 'The workflow is not held at a step whose outcome is not known';
 
 export class WorkflowEngine implements WorkflowEngineAdapter {
@@ -194,6 +196,11 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
     if (workflow.status === 'completed') {
       throw new Error('Workflow has already completed');
+    }
+
+    // Held at an undo: the plan's steps are not run again. It waits for what a person finds about that undo.
+    if (workflow.status === 'paused' && workflow.currentStepId?.endsWith(COMPENSATION_SUFFIX) && workflow.error?.startsWith('outcome_uncertain:')) {
+      return workflow;
     }
 
     // Set up abort controller for cancellation
@@ -518,6 +525,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     return attemptId;
   }
   private beats = new Map<string, NodeJS.Timeout>();
+  /** The workflows this engine is undoing right now. */
+  private compensating = new Set<string>();
 
   /**
    * Close an attempt this engine opened. False when it was no longer open: another engine found it abandoned
@@ -546,6 +555,15 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     workflow.status = 'compensating';
     workflow.updatedAt = new Date().toISOString();
     await this.persistWorkflow(workflow);
+    this.compensating.add(workflow.workflowId);
+    try {
+      await this.runCompensations(workflow, context);
+    } finally {
+      this.compensating.delete(workflow.workflowId);
+    }
+  }
+
+  private async runCompensations(workflow: WorkflowState, context: ExecutionContext): Promise<void> {
 
     logWorkflow(workflow.workflowId, 'compensating', {
       stepsToCompensate: workflow.compensationStack.length,
@@ -556,6 +574,22 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     const notUndone: string[] = [];
 
     for (const comp of compensations) {
+      const undoId = `${comp.stepId}-compensation`;
+      // What is on record about this undo from an earlier pass (the workflow was held at an undo, or the engine
+      // stopped). An undo that completed is not sent again; one known not to have been done is listed, not retried.
+      const earlier = queryOne<{ state: string; error_code: string | null; resolution: string | null; resolved_by: string | null }>(
+        'SELECT state, error_code, resolution, resolved_by FROM step_attempts WHERE workflow_id = ? AND step_id = ? ORDER BY attempt DESC LIMIT 1',
+        [workflow.workflowId, undoId]);
+      if (earlier?.state === 'completed') continue;
+      if (earlier?.state === 'running' || earlier?.state === 'uncertain') {
+        await this.holdAtUndo(workflow, undoId, comp.stepId, 'how an earlier attempt at it ended is not known');
+        return;
+      }
+      if (earlier) {
+        notUndone.push(`${comp.stepId} (${earlier.resolution === 'did_not_happen' ? `did not happen, as found by ${earlier.resolved_by}` : earlier.error_code ?? 'failed in an earlier pass'})`);
+        continue;
+      }
+      let unknown: string | null = null;
       try {
         logStep(comp.stepId, workflow.workflowId, 'compensation_started', {
           action: comp.compensationAction.action,
@@ -589,13 +623,16 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
           const attemptId = this.openAttempt(compensationStep, context);
           let result: StepExecutionResult;
           try {
-            result = await this.stepExecutor(compensationStep, context);
+            result = await Promise.race([this.stepExecutor(compensationStep, context), this.timeout(compensationStep.timeout, compensationStep.stepId)]);
           } catch (error) {
+            // The undo may have been taken before the error or the timeout.
             this.closeAttempt(attemptId, 'uncertain', 'outcome_uncertain');
+            unknown = error instanceof Error ? error.message : 'the undo gave no answer';
             throw error;
           }
           this.closeAttempt(attemptId, result.status === 'completed' ? 'completed'
             : result.errorCode === 'outcome_uncertain' ? 'uncertain' : result.errorCode ? 'refused' : 'failed', result.errorCode);
+          if (result.errorCode === 'outcome_uncertain') unknown = result.error ?? 'the undo gave no answer';
           // An undo that was refused or failed did not undo anything, whether or not the executor threw.
           if (result.status !== 'completed') {
             throw new Error(result.error ?? 'the undo did not complete');
@@ -615,9 +652,15 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         logStep(comp.stepId, workflow.workflowId, 'compensation_failed', {
           error: error instanceof Error ? error.message : 'Unknown error',
         });
+        // An undo that was sent and has no known end: the undos still to come wait. They undo earlier steps,
+        // and a person may need this one settled before they should run.
+        if (unknown !== null) {
+          await this.holdAtUndo(workflow, undoId, comp.stepId, unknown);
+          return;
+        }
         notUndone.push(`${comp.stepId} (${error instanceof Error ? error.message : 'unknown error'})`);
 
-        // Continue with other compensations even if one fails
+        // An undo known not to have been done does not stop the others
       }
     }
 
@@ -649,14 +692,16 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       throw new Error(`Workflow not found: ${workflowId}`);
     }
     const stepId = workflow.currentStepId;
-    const step = plan.steps.find((s) => s.stepId === stepId);
+    // Held at an undo: the step is the one being undone.
+    const isUndo = stepId?.endsWith(COMPENSATION_SUFFIX) === true && !plan.steps.some((s) => s.stepId === stepId);
+    const step = plan.steps.find((s) => s.stepId === (isUndo ? stepId!.slice(0, -COMPENSATION_SUFFIX.length) : stepId));
     const open = stepId
       ? queryOne<{ attempt_id: string }>(
         "SELECT attempt_id FROM step_attempts WHERE workflow_id = ? AND step_id = ? AND state IN ('running', 'uncertain') ORDER BY attempt LIMIT 1", [workflowId, stepId])
       : undefined;
     // Held with no open attempt: the attempt completed and the workflow did not record it. That it happened is
     // on record already, so "it happened" is the one resolution there is.
-    const recordedDone = !open && stepId
+    const recordedDone = !open && stepId && !isUndo
       ? queryOne<{ attempt_id: string }>(
         "SELECT attempt_id FROM step_attempts WHERE workflow_id = ? AND step_id = ? AND state = 'completed' AND writes = 1 AND resolution IS NULL LIMIT 1", [workflowId, stepId])
       : undefined;
@@ -672,7 +717,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     await getAuditLedger().record({
       eventType: resolution.happened ? EventType.STEP_COMPLETED : EventType.STEP_FAILED,
       workflowId,
-      stepId: step.stepId,
+      stepId: isUndo ? stepId! : step.stepId,
       intentId: workflow.intentId,
       planId: workflow.planId,
       actorId: resolution.resolvedBy,
@@ -685,6 +730,17 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     });
 
     workflow.updatedAt = at;
+    if (isUndo) {
+      // The undo is settled either way; what the workflow said before comes back, and the remaining undos run.
+      const data = (workflow.checkpointData ?? {}) as { undoHeld?: { previousError: string | null } } & Record<string, unknown>;
+      const { undoHeld, ...rest } = data;
+      workflow.error = undoHeld?.previousError ?? undefined;
+      workflow.checkpointData = rest;
+      workflow.status = 'failed';
+      await this.persistWorkflow(workflow);
+      await this.compensate(workflow, { workflowId, planId: plan.planId, intentId: plan.intentId, variables: new Map(), stepOutputs: new Map() }, options);
+      return (await this.getWorkflow(workflowId)) ?? workflow;
+    }
     if (resolution.happened) {
       workflow.completedSteps.push(step.stepId);
       if (step.compensationAction) {
@@ -702,6 +758,22 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     await this.persistWorkflow(workflow);
     await this.compensate(workflow, { workflowId, planId: plan.planId, intentId: plan.intentId, variables: new Map(), stepOutputs: new Map() }, options);
     return (await this.getWorkflow(workflowId)) ?? workflow;
+  }
+
+  /**
+   * Hold a workflow at an undo whose outcome is not known. It is held like a write with an unknown outcome:
+   * on the held list, resolved by a person (resolveUncertainStep), after which the remaining undos run.
+   */
+  private async holdAtUndo(workflow: WorkflowState, undoId: string, stepId: string, reason: string): Promise<void> {
+    const held = (workflow.checkpointData ?? {}) as Record<string, unknown>;
+    // What the workflow said before, for when the undos go on.
+    if (!('undoHeld' in held)) workflow.checkpointData = { ...held, undoHeld: { previousError: workflow.error ?? null } };
+    workflow.status = 'paused';
+    workflow.currentStepId = undoId;
+    workflow.error = `outcome_uncertain: whether the undo of ${stepId} happened is not known (${reason.replace(/^outcome_uncertain: /, '')}); the undos still to come wait`;
+    workflow.updatedAt = new Date().toISOString();
+    await this.persistWorkflow(workflow);
+    logStep(stepId, workflow.workflowId, 'compensation_outcome_uncertain', { reason });
   }
 
   /**
@@ -920,7 +992,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       );
     }
 
-    // An undo that was being sent when the engine stopped: whether it happened is not known, and it is said so.
+    // An undo that was being sent when the engine stopped: whether it happened is not known. The workflow is
+    // held at that undo, as when an undo's answer is lost.
     const undos = queryAll<{ attempt_id: string; workflow_id: string; step_id: string }>(
       "SELECT a.attempt_id, a.workflow_id, a.step_id FROM step_attempts a JOIN workflows w ON w.workflow_id = a.workflow_id WHERE a.state = 'running' AND w.status <> 'running'");
     for (const a of undos) {
@@ -928,9 +1001,18 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       if (this.aliveElsewhere(a.workflow_id)) { maybeAlive += 1; continue; }
       execute("UPDATE step_attempts SET state = 'uncertain', error_code = 'outcome_uncertain', ended_at = ? WHERE attempt_id = ?", [now, a.attempt_id]);
       logger.warn({ workflowId: a.workflow_id, stepId: a.step_id }, 'Found a step interrupted outside a running workflow; its outcome is not known');
+      const workflow = await this.getWorkflow(a.workflow_id);
+      if (workflow && a.step_id.endsWith(COMPENSATION_SUFFIX)) {
+        await this.holdAtUndo(workflow, a.step_id, a.step_id.slice(0, -COMPENSATION_SUFFIX.length), 'the engine stopped while it was being sent');
+      }
+    }
+    // Undoing, with nothing in flight: the engine stopped between two undos. The rest were not sent.
+    for (const row of queryAll<{ workflow_id: string }>("SELECT workflow_id FROM workflows WHERE status = 'compensating'")) {
+      if (this.runningWorkflows.has(row.workflow_id) || this.compensating.has(row.workflow_id)) continue;
+      if (this.aliveElsewhere(row.workflow_id)) { maybeAlive += 1; continue; }
       execute(
-        "UPDATE workflows SET error = COALESCE(error || '; ', '') || ?, updated_at = ? WHERE workflow_id = ?",
-        [`interrupted: the engine stopped while ${a.step_id} was being sent; whether it happened is not known`, now, a.workflow_id]);
+        "UPDATE workflows SET status = 'failed', error = COALESCE(error || ' | ', '') || ?, updated_at = ? WHERE workflow_id = ?",
+        ['compensation_incomplete: the engine stopped while undoing; undos with no completed attempt on record were not sent', now, row.workflow_id]);
     }
 
     if (this.recoveryTimer) { clearTimeout(this.recoveryTimer); this.recoveryTimer = null; }

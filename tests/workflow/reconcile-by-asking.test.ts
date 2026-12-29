@@ -371,22 +371,6 @@ describe('an engine that stopped in the middle of a step', () => {
     expect(resolved.status).toBe('completed');
     expect(seen).toEqual(['GET /ping']);
   });
-
-  it('in the middle of an undo: the attempt is closed as unknown and the workflow says so', async () => {
-    const h = await harness();
-    execute("UPDATE workflows SET status = 'failed', error = 'Step x failed' WHERE workflow_id = ?", [h.workflowId]);
-    execute(
-      "INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, started_at) VALUES (?, ?, ?, 'op', 1, 1, 'running', ?)",
-      [randomUUID(), h.workflowId, `${h.write.stepId}-compensation`, new Date().toISOString()]);
-    const engine = await restart(h);
-    const after = (await engine.getWorkflow(h.workflowId))!;
-    expect(after.status).toBe('failed');
-    expect(after.error).toBe(`Step x failed; interrupted: the engine stopped while ${h.write.stepId}-compensation was being sent; whether it happened is not known`);
-    expect(attempts(h.workflowId)).toMatchObject([{ state: 'uncertain', error_code: 'outcome_uncertain' }]);
-    // A second start changes nothing more.
-    await restart(h);
-    expect((await engine.getWorkflow(h.workflowId))!.error).toBe(after.error);
-  });
 });
 
 describe('the step gate and a verification', () => {

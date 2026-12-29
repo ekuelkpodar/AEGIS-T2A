@@ -15,7 +15,8 @@ import { existsSync, unlinkSync } from 'fs';
 import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, execute, queryAll, queryOne, runMigrations } from '../../src/core/database.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
-import { AttemptTakenOverError, WorkflowEngine } from '../../src/workflow/index.js';
+import { AttemptTakenOverError, NOT_HELD_UNCERTAIN, WorkflowEngine } from '../../src/workflow/index.js';
+import { listHeldWorkflows } from '../../src/workflow/held.js';
 import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
 
 const dbPath = join(tmpdir(), `aegis-step-attempts-${randomUUID()}.db`);
@@ -452,10 +453,121 @@ describe('undoing a step', () => {
     expect(failed.undoRows).toMatchObject([{ state: 'failed', error_code: null }]);
   });
 
-  it('an undo that throws is not undone, and its attempt has no known end', async () => {
+  it('an undo that throws has no known end: the workflow is held at it, not called "not undone"', async () => {
     const thrown = await failAtCharge(async () => { throw new Error('connection lost'); });
-    expect(thrown.state.error).toContain(`compensation_incomplete: not undone: ${thrown.reserveId} (connection lost)`);
+    // Until this change: failed, with "compensation_incomplete: not undone: <step> (connection lost)", and nothing to resolve.
+    expect(thrown.state).toMatchObject({ status: 'paused', currentStepId: `${thrown.reserveId}-compensation` });
+    expect(thrown.state.error).toBe(`outcome_uncertain: whether the undo of ${thrown.reserveId} happened is not known (connection lost); the undos still to come wait`);
     expect(thrown.undoRows).toMatchObject([{ state: 'uncertain', error_code: 'outcome_uncertain' }]);
+  });
+
+  /** Reserve a seat, reserve a room, then a charge that fails. The undos run room first, then seat. */
+  async function failAfterTwo(roomUndo: (call: number, s: PlanStep) => Promise<StepExecutionResult>, over: Partial<PlanStep['compensationAction']> = {}) {
+    const engine = new WorkflowEngine();
+    await engine.initialize();
+    const undoOf = (what: string) => ({ action: `release-${what}`, toolAdapter: 'http', parameters: {}, idempotencyKey: `undo-${what}-${Math.random()}`, ...over });
+    const plan = makePlan(
+      { action: 'reserve-seat', sideEffect: true, compensationAction: undoOf('seat') },
+      { action: 'reserve-room', sideEffect: true, compensationAction: undoOf('room') },
+      { action: 'charge', sideEffect: true },
+    );
+    const seen: string[] = [];
+    let roomUndos = 0;
+    engine.setStepExecutor(async (s) => {
+      seen.push(s.action);
+      if (s.action.startsWith('reserve')) return done(s.stepId);
+      if (s.action === 'charge') return { stepId: s.stepId, status: 'failed', outputs: {}, error: 'http_status_422', durationMs: 1, costIncurred: 0 };
+      if (s.action === 'release-room') { roomUndos += 1; return roomUndo(roomUndos, s); }
+      return done(s.stepId);
+    });
+    const workflow = await engine.createWorkflow(plan);
+    const state = await engine.startWorkflow(workflow.workflowId, plan);
+    const [seat, room] = plan.steps.map((st) => st.stepId);
+    const undos = () => queryAll<{ step_id: string; state: string; resolution: string | null; resolved_by: string | null }>(
+      "SELECT step_id, state, resolution, resolved_by FROM step_attempts WHERE workflow_id = ? AND step_id LIKE '%-compensation' ORDER BY started_at, attempt", [workflow.workflowId]);
+    return { engine, plan, workflowId: workflow.workflowId, state, seen, seat: seat!, room: room!, undos };
+  }
+  const lost = async () => { throw new Error('connection lost'); };
+
+  it('the undos still to come wait for an undo with no known end, and run once a person says it happened', async () => {
+    const h = await failAfterTwo(lost);
+    expect(h.state).toMatchObject({ status: 'paused', currentStepId: `${h.room}-compensation` });
+    expect(h.seen).toEqual(['reserve-seat', 'reserve-room', 'charge', 'release-room']); // the seat is not released yet
+    expect(listHeldWorkflows().find((w) => w.workflowId === h.workflowId)).toMatchObject({ stepId: `${h.room}-compensation`, attempt: 1 });
+
+    // Resuming or starting it again runs nothing: not the plan's steps, and not the undo.
+    expect((await h.engine.resumeWorkflow(h.workflowId, h.plan)).status).toBe('paused');
+    expect((await h.engine.startWorkflow(h.workflowId, h.plan)).status).toBe('paused');
+    expect(h.seen).toHaveLength(4);
+
+    const resolved = await h.engine.resolveUncertainStep(h.workflowId, h.plan, { happened: true, resolvedBy: 'bob', note: 'the room shows as free' });
+    expect(h.seen).toEqual(['reserve-seat', 'reserve-room', 'charge', 'release-room', 'release-seat']);
+    // The workflow is failed for the reason it failed, with everything undone.
+    expect(resolved).toMatchObject({ status: 'failed', error: 'http_status_422' });
+    expect(h.undos()).toEqual([
+      { step_id: `${h.room}-compensation`, state: 'completed', resolution: 'happened', resolved_by: 'bob' },
+      { step_id: `${h.seat}-compensation`, state: 'completed', resolution: null, resolved_by: null },
+    ]);
+    // It is settled: nothing more to resolve, and nothing is sent again.
+    await expect(h.engine.resolveUncertainStep(h.workflowId, h.plan, { happened: true, resolvedBy: 'bob', note: 'again' })).rejects.toThrow(NOT_HELD_UNCERTAIN);
+    expect(h.seen).toHaveLength(5);
+  });
+
+  it('"it did not happen": the other undos run, and the workflow says which step is still in place and who found that', async () => {
+    const h = await failAfterTwo(lost);
+    const resolved = await h.engine.resolveUncertainStep(h.workflowId, h.plan, { happened: false, resolvedBy: 'bob', note: 'the room is still booked' });
+    expect(h.seen).toEqual(['reserve-seat', 'reserve-room', 'charge', 'release-room', 'release-seat']); // the room's undo is not sent again
+    expect(resolved.status).toBe('failed');
+    expect(resolved.error).toBe(`http_status_422 | compensation_incomplete: not undone: ${h.room} (did not happen, as found by bob)`);
+    expect(h.undos()[0]).toEqual({ step_id: `${h.room}-compensation`, state: 'failed', resolution: 'did_not_happen', resolved_by: 'bob' });
+  });
+
+  it('an undo that reports an unknown outcome, or gives no answer within its time, is held the same way', async () => {
+    const reported = await failAfterTwo(async (_n, s) => ({ stepId: s.stepId, status: 'failed', outputs: {}, error: 'outcome_uncertain: socket hang up; the request may have been acted on', errorCode: 'outcome_uncertain', durationMs: 1, costIncurred: 0 }));
+    expect(reported.state.status).toBe('paused');
+    expect(reported.state.error).toBe(`outcome_uncertain: whether the undo of ${reported.room} happened is not known (socket hang up; the request may have been acted on); the undos still to come wait`);
+
+    const silent = await failAfterTwo(() => new Promise<StepExecutionResult>(() => { /* never answers */ }), { timeout: 30 });
+    expect(silent.state.status).toBe('paused');
+    expect(silent.state.error).toContain('timed out after 30ms');
+    expect(silent.seen).not.toContain('release-seat');
+  });
+
+  it('an undo known to have failed still does not stop the others', async () => {
+    const h = await failAfterTwo(async (_n, s) => ({ stepId: s.stepId, status: 'failed', outputs: {}, error: 'http_status_500', durationMs: 1, costIncurred: 0 }));
+    expect(h.seen).toEqual(['reserve-seat', 'reserve-room', 'charge', 'release-room', 'release-seat']);
+    expect(h.state).toMatchObject({ status: 'failed', error: `http_status_422 | compensation_incomplete: not undone: ${h.room} (http_status_500)` });
+  });
+
+  it('an engine that stopped while sending an undo: held at that undo when it starts again', async () => {
+    const h = await failAfterTwo(async (_n, s) => done(s.stepId));
+    // The state such an engine leaves behind, written as the engine writes it.
+    execute("UPDATE workflows SET status = 'compensating' WHERE workflow_id = ?", [h.workflowId]);
+    execute("UPDATE step_attempts SET state = 'running', ended_at = NULL, owner = NULL WHERE workflow_id = ? AND step_id = ?", [h.workflowId, `${h.room}-compensation`]);
+    // Its engine is gone: nothing of this workflow carries a live owner.
+    execute('UPDATE step_attempts SET owner = NULL WHERE workflow_id = ?', [h.workflowId]);
+    execute('DELETE FROM step_attempts WHERE workflow_id = ? AND step_id = ?', [h.workflowId, `${h.seat}-compensation`]);
+    const next = new WorkflowEngine();
+    await next.initialize();
+    const sent: string[] = [];
+    next.setStepExecutor(async (s) => { sent.push(s.action); return done(s.stepId); });
+    const held = (await next.getWorkflow(h.workflowId))!;
+    expect(held).toMatchObject({ status: 'paused', currentStepId: `${h.room}-compensation` });
+    expect(held.error).toBe(`outcome_uncertain: whether the undo of ${h.room} happened is not known (the engine stopped while it was being sent); the undos still to come wait`);
+    const resolved = await next.resolveUncertainStep(h.workflowId, h.plan, { happened: true, resolvedBy: 'bob', note: 'checked' });
+    expect(sent).toEqual(['release-seat']);
+    expect(resolved).toMatchObject({ status: 'failed', error: 'http_status_422' });
+  });
+
+  it('an engine that stopped between two undos: failed, and the workflow says the rest were not sent', async () => {
+    const h = await failAfterTwo(async (_n, s) => done(s.stepId));
+    execute("UPDATE workflows SET status = 'compensating' WHERE workflow_id = ?", [h.workflowId]);
+    execute("UPDATE step_attempts SET owner = NULL WHERE workflow_id = ?", [h.workflowId]);
+    const next = new WorkflowEngine();
+    await next.initialize();
+    expect(await next.getWorkflow(h.workflowId)).toMatchObject({
+      status: 'failed', error: 'http_status_422 | compensation_incomplete: the engine stopped while undoing; undos with no completed attempt on record were not sent',
+    });
   });
 
   it('an undo that completes leaves no such note, and is on record as an attempt', async () => {

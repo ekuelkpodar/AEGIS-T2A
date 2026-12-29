@@ -125,7 +125,12 @@ describe('native workflow engine', () => {
     const workflow2 = await failing.createWorkflow(plan2);
     workflow2.compensationStack = stack(plan2.steps[0]!.stepId) as never;
     await failing.compensate(workflow2, context(workflow2.workflowId, plan2), {});
-    expect((await failing.getWorkflow(workflow2.workflowId))!.error).toBe(`compensation_incomplete: not undone: ${plan2.steps[0]!.stepId} (provider said no)`);
+    // An undo that threw may have been taken: its outcome is not known, and the workflow is held at it (M4).
+    // Until that change this read `compensation_incomplete: not undone: <step> (provider said no)`.
+    expect(await failing.getWorkflow(workflow2.workflowId)).toMatchObject({
+      status: 'paused',
+      error: `outcome_uncertain: whether the undo of ${plan2.steps[0]!.stepId} happened is not known (provider said no); the undos still to come wait`,
+    });
 
     // An executor that works: no such note.
     const working = new WorkflowEngine();
