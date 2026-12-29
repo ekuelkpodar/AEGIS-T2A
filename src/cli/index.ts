@@ -264,6 +264,7 @@ program
         // Before anything is initialized: this needs only the directory.
         const report = verifyKeptCheckpoints(options.verifyCheckpoints, options.trustedKeys);
         console.log('Checkpoints:', report.checkpoints);
+        console.log('Tenants\' own checkpoints:', report.tenantCheckpoints, 'for', report.tenants, 'tenant(s)');
         console.log('Events covered by the newest:', report.eventsCovered ?? 'none');
         console.log('Taken between:', report.oldest ?? 'n/a', 'and', report.newest ?? 'n/a');
         console.log(`Public keys (${report.keys.source === 'given' ? 'given with --trusted-keys' : 'read from the directory'}) that signed them:`);

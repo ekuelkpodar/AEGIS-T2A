@@ -52,7 +52,7 @@ describe('keeping checkpoints of the audit ledger', () => {
   it('keeps one as the ledger grows, named by what it covers, and none when nothing was added', async () => {
     await add(3);
     const first = keepAuditCheckpoint(dir, new Date('2031-03-04T05:06:07.000Z'));
-    expect(first).toEqual({ outcome: 'kept', file: 'audit-checkpoint-000000000003-20310304T050607Z.json', eventCount: 3 });
+    expect(first).toEqual({ outcome: 'kept', file: 'audit-checkpoint-000000000003-20310304T050607Z.json', eventCount: 3, tenantCheckpoints: 0 });
     // What was kept is a checkpoint the existing check accepts.
     expect(checkAgainstCheckpoint(JSON.parse(readFileSync(join(dir, first.outcome === 'kept' ? first.file : ''), 'utf8')))).toEqual({ holds: true, problems: [], eventsSince: 0 });
 

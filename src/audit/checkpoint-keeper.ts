@@ -18,13 +18,14 @@ import { join } from 'node:path';
 import { getKeystore } from '../core/crypto.js';
 import { componentLogger } from '../core/logger.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
-import { checkAgainstCheckpoint, takeAuditCheckpoint, type AuditCheckpoint } from './checkpoint.js';
-import { CHECKPOINT_FILE as FILE } from './checkpoint-verify.js';
+import { queryAll } from '../core/database.js';
+import { checkAgainstCheckpoint, takeAuditCheckpoint, takeTenantCheckpoint, type AuditCheckpoint } from './checkpoint.js';
+import { CHECKPOINT_FILE as FILE, TENANT_CHECKPOINT_FILE, TENANTS_DIR, tenantDirName } from './checkpoint-verify.js';
 
 const logger = componentLogger('audit-checkpoints');
 
 export type KeepResult =
-  | { outcome: 'kept'; file: string; eventCount: number }
+  | { outcome: 'kept'; file: string; eventCount: number; tenantCheckpoints: number }
   | { outcome: 'nothing_new'; eventCount: number }
   | { outcome: 'ledger_does_not_hold'; against: string; problems: string[] }
   | { outcome: 'failed'; code: 'directory_unusable' | 'kept_checkpoint_unreadable' | 'write_failed' };
@@ -33,6 +34,32 @@ export type KeepResult =
 function newestKept(dir: string): string | null {
   const names = readdirSync(dir).filter((name) => FILE.test(name)).sort();
   return names.length > 0 ? names[names.length - 1]! : null;
+}
+
+/**
+ * For each tenant whose numbers have moved since its last kept checkpoint, one more, in a directory of that
+ * tenant's own (named by a hash of the tenant's id, which can hold any character). Returns how many were kept.
+ * One that cannot be written is left for the next round: the checkpoint of the whole ledger is already kept.
+ */
+function keepTenantCheckpoints(dir: string, now: Date): number {
+  let kept = 0;
+  const tenants = queryAll<{ tenant_id: string; top: number }>('SELECT tenant_id, MAX(tenant_seq) AS top FROM audit_events WHERE tenant_seq IS NOT NULL GROUP BY tenant_id');
+  for (const { tenant_id: tenantId, top } of tenants) {
+    try {
+      const own = join(dir, TENANTS_DIR, tenantDirName(tenantId));
+      mkdirSync(own, { recursive: true, mode: 0o750 });
+      const names = readdirSync(own).filter((name) => TENANT_CHECKPOINT_FILE.test(name)).sort();
+      const covered = names.length > 0 ? Number(TENANT_CHECKPOINT_FILE.exec(names[names.length - 1]!)![1]) : 0;
+      if (top <= covered) continue;
+      const checkpoint = takeTenantCheckpoint(tenantId, now);
+      const stamp = checkpoint.takenAt.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+      writeFileSync(join(own, `tenant-checkpoint-${String(checkpoint.tenantSeq).padStart(12, '0')}-${stamp}.json`), `${JSON.stringify(checkpoint, null, 2)}\n`, { flag: 'wx', mode: 0o640 });
+      kept++;
+    } catch {
+      logger.error('A tenant\'s audit checkpoint could not be kept; the next round tries again');
+    }
+  }
+  return kept;
 }
 
 /** One round: check against the newest kept checkpoint, then keep a new one if the ledger has grown. */
@@ -68,7 +95,7 @@ export function keepAuditCheckpoint(dir: string, now: Date = new Date()): KeepRe
     const keys = `${JSON.stringify(getKeystore().verificationKeys(), null, 2)}\n`;
     writeFileSync(join(dir, `verification-keys-${createHash('sha256').update(keys).digest('hex').slice(0, 12)}.json`), keys, { flag: 'wx', mode: 0o640 });
   } catch { /* already there, or not writable: the checkpoint itself is kept */ }
-  return { outcome: 'kept', file, eventCount: checkpoint.eventCount };
+  return { outcome: 'kept', file, eventCount: checkpoint.eventCount, tenantCheckpoints: keepTenantCheckpoints(dir, now) };
 }
 
 export interface CheckpointKeeper {
