@@ -979,9 +979,11 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       throw new Error('Workflow is not awaiting approval');
     }
 
-    workflow.status = 'pending';
-    workflow.updatedAt = new Date().toISOString();
-    await this.persistWorkflow(workflow);
+    // Only the status changes, and only if the workflow still waits: what was read above may be out of date
+    // (another process rejected or cancelled it meanwhile), and is not written back.
+    if (this.moveStatus(workflowId, ['awaiting_approval'], 'pending') === 0) {
+      throw new Error('Workflow is not awaiting approval');
+    }
 
     logWorkflow(workflowId, 'approved', { approverId });
   }
@@ -1001,10 +1003,11 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       throw new Error(`A workflow that is ${workflow.status} cannot be rejected`);
     }
 
-    workflow.status = 'cancelled';
-    workflow.error = `Rejected by ${approverId}: ${reason}`;
-    workflow.updatedAt = new Date().toISOString();
-    await this.persistWorkflow(workflow);
+    // As for an approval: a conditional change of the status and the note, not the workflow as read above.
+    if (this.moveStatus(workflowId, ['awaiting_approval', 'pending'], 'cancelled', `Rejected by ${approverId}: ${reason}`) === 0) {
+      const now = queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [workflowId])?.status;
+      throw new Error(`A workflow that is ${now ?? 'gone'} cannot be rejected`);
+    }
 
     logWorkflow(workflowId, 'rejected', { approverId, reason });
   }
@@ -1024,9 +1027,22 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     const workflow = await this.getWorkflow(workflowId);
     if (workflow && (workflow.status === 'running' || workflow.status === 'pending' || workflow.status === 'awaiting_approval')) {
       this.markCancelled(workflow);
-      await this.persistWorkflow(workflow);
-      logWorkflow(workflowId, 'cancelled', {});
+      // Only the status and the note, and only if the workflow is still one that can be cancelled: one that
+      // completed, failed or came to be held since it was read above stays as it is, with all it recorded.
+      if (this.moveStatus(workflowId, ['running', 'pending', 'awaiting_approval'], 'cancelled', workflow.error) === 1) {
+        logWorkflow(workflowId, 'cancelled', {});
+      }
     }
+  }
+
+  /**
+   * Changes a workflow's status if it is one of `from`, in one statement, and with it the note if one is given.
+   * Nothing else in the row is touched. Returns how many rows changed: 0 when the workflow has moved on.
+   */
+  private moveStatus(workflowId: string, from: WorkflowState['status'][], to: WorkflowState['status'], note?: string): number {
+    return execute(
+      `UPDATE workflows SET status = ?, error = COALESCE(?, error), updated_at = ? WHERE workflow_id = ? AND status IN (${from.map(() => '?').join(', ')})`,
+      [to, note ?? null, new Date().toISOString(), workflowId, ...from]).changes;
   }
 
   /**

@@ -9,7 +9,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { resetConfig } from '../../src/core/config.js';
 import { computePlanChecksum } from '../../src/core/crypto.js';
-import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
+import { closeDatabase, execute, queryOne, runMigrations } from '../../src/core/database.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
 import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
 import { explicitStateOf } from '../../src/workflow/explicit-state.js';
@@ -214,5 +214,53 @@ describe('cancelling', () => {
       await held.engine.cancelWorkflow(held.workflowId);
       expect(await held.engine.getWorkflow(held.workflowId)).toMatchObject({ status: 'paused', error });
     }
+  });
+});
+
+describe('a decision made from a reading of the workflow that is no longer true (another process wrote in between)', () => {
+  /** Makes `engine` read the workflow once as it was at this moment, whatever is stored by then. */
+  async function staleRead(engine: WorkflowEngine, workflowId: string) {
+    const asRead = (await engine.getWorkflow(workflowId))!;
+    const real = engine.getWorkflow.bind(engine);
+    let used = false;
+    engine.getWorkflow = async (id: string) => { if (!used && id === workflowId) { used = true; return structuredClone(asRead); } return real(id); };
+  }
+  const storedStatus = (workflowId: string) => queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [workflowId])!.status;
+
+  it('an approval does not bring back a workflow that was rejected meanwhile', async () => {
+    const a = await make({ planApproval: true });
+    const other = new WorkflowEngine();
+    await other.initialize();
+    await staleRead(a.engine, a.workflowId);
+    await other.rejectWorkflow(a.workflowId, 'approver-2', 'not now');
+    // Until this change the approval wrote the workflow back as it had read it: waiting to run, the rejection gone.
+    await expect(a.engine.approveWorkflow(a.workflowId, 'approver-1')).rejects.toThrow('Workflow is not awaiting approval');
+    expect(storedStatus(a.workflowId)).toBe('cancelled');
+    expect((await other.getWorkflow(a.workflowId))!.error).toBe('Rejected by approver-2: not now');
+  });
+
+  it('a rejection does not end a workflow that was approved and ran meanwhile', async () => {
+    const a = await make({ planApproval: true });
+    const other = new WorkflowEngine();
+    await other.initialize();
+    other.setStepExecutor(async (s) => ({ stepId: s.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 }));
+    await staleRead(a.engine, a.workflowId);
+    await other.approveWorkflow(a.workflowId, 'approver-2');
+    expect((await other.startWorkflow(a.workflowId, { ...a.plan, approvalRequired: false })).status).toBe('completed');
+    await expect(a.engine.rejectWorkflow(a.workflowId, 'approver-1', 'no')).rejects.toThrow('A workflow that is completed cannot be rejected');
+    const now = (await other.getWorkflow(a.workflowId))!;
+    expect([now.status, now.completedSteps.length, now.error]).toEqual(['completed', 3, undefined]);
+  });
+
+  it('a cancel does not rewrite a workflow that completed meanwhile', async () => {
+    const a = await make();
+    const other = new WorkflowEngine();
+    await other.initialize();
+    other.setStepExecutor(async (s) => ({ stepId: s.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 }));
+    await staleRead(a.engine, a.workflowId);
+    expect((await other.startWorkflow(a.workflowId, a.plan)).status).toBe('completed');
+    await a.engine.cancelWorkflow(a.workflowId);
+    const now = (await other.getWorkflow(a.workflowId))!;
+    expect([now.status, now.completedSteps.length]).toEqual(['completed', 3]);
   });
 });
