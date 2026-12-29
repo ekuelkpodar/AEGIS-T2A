@@ -452,7 +452,10 @@ engine that opened it (`owner`, a new id each time the process starts) and
 is open (migration 29). An engine that starts does not treat a workflow as
 interrupted while another engine has shown a sign of life on it, a
 heartbeat or a closed attempt, in the last 30 seconds; it looks again 30
-seconds later, and never at the workflows it is running itself. So a
+seconds later, and never at the workflows it is running itself. A run with
+no attempt at all yet counts as alive while its own row was written in the
+last 30 seconds: that is a run another engine claimed a moment ago and is
+about to send. So a
 restart within 30 seconds of a crash holds or fails the interrupted
 workflows about 30 seconds after it starts, not at once.
 
