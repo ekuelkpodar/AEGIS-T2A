@@ -464,8 +464,8 @@ matching the approved plan digest (`tests/release/evidence.test.ts`).
 
 Limits: the commit is what an administrator typed; nothing checks that the
 artifact was in fact built from it. It is not sent to the provider and not
-given to policy. Nothing yet compares it with a deployment read from a
-source host; that is the next step in [STATUS.md](./STATUS.md).
+given to policy. It is compared with a deployment read from the source
+host only when the release request names one (below).
 
 ## Comparing a deployment with the source commit
 
@@ -481,10 +481,47 @@ one asked for, is never a match, and nothing free-form from them (a
 description, a URL, a login, a state outside GitHub's documented list) is
 copied into the result.
 
-Maturity: **local integration tested**, and not wired in. Tests run it on
-what the two declared reads return from a local fixture. The release
-service does not call it, so no release is stopped by it and no evidence
-package holds its result yet.
+### A deployment named in the release request
+
+A release request may carry an optional `deploymentId`, a positive whole
+number (`aegis release request --deployment-id <number>`): a deployment on
+the target's source host that the requester says belongs to this release.
+It is a claim to be checked and gives no authority. It is kept in the plan
+as given, so the reviewer sees it, with what will be done with it, and it
+is under the plan digest; it is part of what makes two requests with one
+idempotency key the same request. A request without it builds exactly the
+plan it built before.
+
+When the release has been verified as running and healthy, and before the
+operation is marked `verified`, the release service compares:
+
+| The plan has | What happens | Recorded |
+|---|---|---|
+| no `deploymentId` | nothing is read | nothing |
+| a `deploymentId`, and the registry records no commit for the artifact or no repository for the target | nothing is read | `not_checked` (`no_source_commit`, `no_source_repository`) |
+| all three, and the installation has no reader | nothing is read | `not_checked` (`reader_not_configured`) |
+| all three, and a read is refused or fails | | `not_checked` (`read_refused`, `read_failed`) with a stable code, never text from the source host |
+| all three, and the two answers cannot be used | | `not_checked` (`deployment_unreadable`, `statuses_unreadable`, `wrong_deployment`) |
+| all three, and the deployment deployed the recorded commit | the operation is `verified` | `matches` |
+| all three, and it deployed another commit | the operation goes to `manual_review` with reason `deployment_differs`; the release is left in place and nothing is restored | `differs` |
+
+The result is a signed record of the operation (`deployment_checked`,
+after `verification_passed`) and is shown as `deploymentCheck` on the
+operation. `not_checked` never counts as a match and does not stop the
+release: the release itself was verified, and the record says the
+comparison was not made and why. The commit and the repository compared
+with are the registry's, as the approved plan holds them; only the
+deployment id comes from the requester. A release that is not healthy is
+recovered as before and no deployment is read. No database lock is held
+while the reads are made; if the process stops between the reads and the
+record, reconciling the operation makes the reads again.
+
+Limits: a deployment that does not exist yet when the release is requested
+cannot be named (the id is fixed when the plan is built and approved). A
+`matches` says that the named deployment deployed the recorded commit; it
+does not say that the running artifact was built from that commit, or that
+the deployment is the one that put the artifact in place. Maturity:
+**local integration tested** (`tests/release/deployment-comparison.test.ts`).
 
 ## The source repository of a target
 
