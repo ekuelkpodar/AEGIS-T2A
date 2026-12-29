@@ -104,7 +104,20 @@ administrator can reach.
   checks the ledger against it; `GET /audit/checkpoint` and
   `POST /audit/checkpoint/check` do the same for the installation's
   operators and refuse a tenant's administrator, since a checkpoint counts
-  every tenant's events. Nothing takes or stores checkpoints by itself yet.
+  every tenant's events. With `AEGIS_AUDIT_CHECKPOINT_DIR` set, the API
+  server keeps a checkpoint in that directory when it starts and then every
+  `AEGIS_AUDIT_CHECKPOINT_INTERVAL_MINUTES` (60 unless set), whenever the
+  ledger has grown; a file is named by the number of events it covers and
+  is never written over. Each round first checks the ledger against the
+  newest kept checkpoint. If the ledger no longer holds what that covers,
+  the round logs it, sets `aegis_audit_checkpoint_ledger_holds` to 0 on the
+  metrics page, and keeps no new checkpoint: one taken of a shortened
+  ledger would later vouch for it. The directory is only as independent as
+  where it is put: on the same disk as the database it guards against a
+  mistake, not against someone who can write both, who could also remove
+  the newest files there. A mount this process can add to and not change
+  is what makes it independent; nothing here sets one up, and nothing
+  sends a checkpoint anywhere. With no directory set, none are kept.
 - The event list is newest first by time; events of the same millisecond
   follow newest-written first, so paging neither repeats nor drops one.
 - The same holds for a tenant's registry events and a release's timeline:
