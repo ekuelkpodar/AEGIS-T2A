@@ -282,6 +282,8 @@ export const WorkflowStateSchema = z.object({
     compensationAction: CompensationActionSchema,
     executedAt: z.string().datetime().optional(),
     outputs: z.record(z.string(), z.unknown()).optional(),
+    /** Every step this one depends on, directly or through others. While this step is in place, those are not undone. */
+    dependsOn: z.array(prefixedId('stp')).optional(),
   })),
   checkpointData: z.record(z.string(), z.unknown()).optional(),
   approvalRequired: z.boolean(),

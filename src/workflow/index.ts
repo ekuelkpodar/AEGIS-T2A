@@ -351,6 +351,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
             compensationAction: step.compensationAction,
             executedAt: new Date().toISOString(),
             outputs: result.outputs,
+            dependsOn: this.allDependencies(step, plan.steps),
           });
         }
 
@@ -634,9 +635,22 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     // Execute compensations in reverse order
     const compensations = [...workflow.compensationStack].reverse();
     const notUndone: string[] = [];
+    // Steps that something still in place depends on, with what that is. They are not undone: undoing them
+    // would take away what a step that could not be undone still stands on.
+    const neededBy = new Map<string, string>();
+    const leftInPlace = (comp: { stepId: string; dependsOn?: string[] | undefined }, why: string): void => {
+      notUndone.push(`${comp.stepId} (${why})`);
+      for (const dependency of comp.dependsOn ?? []) if (!neededBy.has(dependency)) neededBy.set(dependency, comp.stepId);
+    };
 
     for (const comp of compensations) {
       const undoId = `${comp.stepId}-compensation`;
+      const dependant = neededBy.get(comp.stepId);
+      if (dependant !== undefined) {
+        leftInPlace(comp, `not sent: ${dependant} depends on it and is still in place`);
+        logStep(comp.stepId, workflow.workflowId, 'compensation_skipped', { dependant });
+        continue;
+      }
       // What is on record about this undo from an earlier pass (the workflow was held at an undo, or the engine
       // stopped). An undo that completed is not sent again; one known not to have been done is listed, not retried.
       const earlier = queryOne<{ state: string; error_code: string | null; resolution: string | null; resolved_by: string | null }>(
@@ -648,7 +662,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         return;
       }
       if (earlier) {
-        notUndone.push(`${comp.stepId} (${earlier.resolution === 'did_not_happen' ? `did not happen, as found by ${earlier.resolved_by}` : earlier.error_code ?? 'failed in an earlier pass'})`);
+        leftInPlace(comp, `${earlier.resolution === 'did_not_happen' ? `did not happen, as found by ${earlier.resolved_by}` : earlier.error_code ?? 'failed in an earlier pass'}`);
         continue;
       }
       let unknown: string | null = null;
@@ -724,9 +738,9 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
           await this.holdAtUndo(workflow, undoId, comp.stepId, unknown);
           return;
         }
-        notUndone.push(`${comp.stepId} (${error instanceof Error ? error.message : 'unknown error'})`);
+        leftInPlace(comp, error instanceof Error ? error.message : 'unknown error');
 
-        // An undo known not to have been done does not stop the others
+        // An undo known not to have been done does not stop the others, except those of the steps it depends on
       }
     }
 
@@ -1130,6 +1144,21 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
   /**
    * Topological sort of steps
    */
+  /** Every step `step` depends on, directly or through other steps. */
+  private allDependencies(step: PlanStep, steps: PlanStep[]): string[] {
+    const byId = new Map(steps.map((s) => [s.stepId, s]));
+    const found = new Set<string>();
+    const walk = (ids: string[]): void => {
+      for (const id of ids) {
+        if (found.has(id)) continue;
+        found.add(id);
+        walk(byId.get(id)?.dependencies ?? []);
+      }
+    };
+    walk(step.dependencies);
+    return [...found];
+  }
+
   private topologicalSort(steps: PlanStep[]): PlanStep[] {
     const result: PlanStep[] = [];
     const visited = new Set<string>();
