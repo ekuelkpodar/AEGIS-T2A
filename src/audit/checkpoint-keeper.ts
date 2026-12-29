@@ -12,14 +12,16 @@
  * write both; a mount that this process can add to and not change is what
  * makes it independent.
  */
+import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { getKeystore } from '../core/crypto.js';
 import { componentLogger } from '../core/logger.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
 import { checkAgainstCheckpoint, takeAuditCheckpoint, type AuditCheckpoint } from './checkpoint.js';
+import { CHECKPOINT_FILE as FILE } from './checkpoint-verify.js';
 
 const logger = componentLogger('audit-checkpoints');
-const FILE = /^audit-checkpoint-(\d{12})-\d{8}T\d{6}Z\.json$/;
 
 export type KeepResult =
   | { outcome: 'kept'; file: string; eventCount: number }
@@ -60,6 +62,12 @@ export function keepAuditCheckpoint(dir: string, now: Date = new Date()): KeepRe
   } catch {
     return { outcome: 'failed', code: 'write_failed' };
   }
+  // Beside it, the public keys a reader needs to check the signatures without this installation's key store.
+  // Named by their content, so a set already there is left as it is and a changed set (a rotation) is added.
+  try {
+    const keys = `${JSON.stringify(getKeystore().verificationKeys(), null, 2)}\n`;
+    writeFileSync(join(dir, `verification-keys-${createHash('sha256').update(keys).digest('hex').slice(0, 12)}.json`), keys, { flag: 'wx', mode: 0o640 });
+  } catch { /* already there, or not writable: the checkpoint itself is kept */ }
   return { outcome: 'kept', file, eventCount: checkpoint.eventCount };
 }
 

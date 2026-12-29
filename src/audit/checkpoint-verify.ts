@@ -1,0 +1,108 @@
+/**
+ * Checks a directory of kept audit checkpoints with public keys alone
+ * (Enterprise M5). It opens no database and no key store, so it can be run
+ * by someone who has only the directory: an auditor, or the operator on
+ * another machine.
+ *
+ * What it shows: each kept checkpoint was signed by a named key and is as
+ * it was signed, and the checkpoints are in order with no two that
+ * disagree. What it cannot show: that the ledger still holds what they
+ * cover. That needs the ledger (`aegis audit --against <file>`).
+ */
+import { createPublicKey, verify as cryptoVerify } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { canonicalJson, parseSignature } from '../core/crypto.js';
+import { computeKeyId, type VerificationKey } from '../core/keystore.js';
+import type { AuditCheckpoint } from './checkpoint.js';
+
+export const CHECKPOINT_FILE = /^audit-checkpoint-(\d{12})-(\d{8}T\d{6}Z)\.json$/;
+export const KEYS_FILE = /^verification-keys-[0-9a-f]{12}\.json$/;
+
+export interface KeptCheckpointsReport {
+  /** True when at least one checkpoint was found and nothing is wrong with any of them. */
+  ok: boolean;
+  checkpoints: number;
+  /** How many events the newest one covers, and when the oldest and newest were taken; null with none. */
+  eventsCovered: number | null;
+  oldest: string | null;
+  newest: string | null;
+  /** Where the public keys came from, and the ids of those that signed at least one checkpoint. */
+  keys: { source: 'given' | 'directory'; signedWith: string[] };
+  problems: string[];
+  /** What this check does not establish. Always present, for the reader. */
+  limits: string[];
+}
+
+function readKeys(files: string[], problems: string[]): Map<string, VerificationKey> {
+  const keys = new Map<string, VerificationKey>();
+  for (const file of files) {
+    let listed: unknown;
+    try { listed = JSON.parse(readFileSync(file, 'utf8')); } catch { problems.push(`A key file cannot be read as JSON: ${file}`); continue; }
+    if (!Array.isArray(listed)) { problems.push(`A key file is not a list of keys: ${file}`); continue; }
+    for (const key of listed as Array<Partial<VerificationKey>>) {
+      try {
+        if (typeof key?.key_id !== 'string' || typeof key.public_key_pem !== 'string' || (key.algorithm !== 'ed25519' && key.algorithm !== 'ecdsa-p256')) throw new Error('shape');
+        // A key's id is the hash of the key itself, so an id cannot be given to another key.
+        if (computeKeyId(createPublicKey(key.public_key_pem)) !== key.key_id) throw new Error('id');
+        keys.set(key.key_id, key as VerificationKey);
+      } catch {
+        problems.push(`A key in ${file} is not a usable public key, or its id is not the hash of the key`);
+      }
+    }
+  }
+  return keys;
+}
+
+export function verifyKeptCheckpoints(dir: string, trustedKeysFile?: string): KeptCheckpointsReport {
+  const problems: string[] = [];
+  const limits = ['This does not show that the ledger still holds what the checkpoints cover; check the ledger against the newest one for that (aegis audit --against <file>).'];
+  let names: string[];
+  try { names = readdirSync(dir).sort(); } catch {
+    return { ok: false, checkpoints: 0, eventsCovered: null, oldest: null, newest: null, keys: { source: trustedKeysFile ? 'given' : 'directory', signedWith: [] }, problems: ['The directory cannot be read'], limits };
+  }
+  const keys = readKeys(trustedKeysFile ? [trustedKeysFile] : names.filter((n) => KEYS_FILE.test(n)).map((n) => join(dir, n)), problems);
+  if (!trustedKeysFile) limits.push('The public keys were read from the same directory as the checkpoints: whoever can write there can replace both. Compare the key ids below with ones obtained another way, or give the keys with --trusted-keys.');
+  if (keys.size === 0) problems.push('No usable public key was found');
+
+  const signedWith = new Set<string>();
+  const read: AuditCheckpoint[] = [];
+  for (const name of names.filter((n) => CHECKPOINT_FILE.test(n))) {
+    let cp: Partial<AuditCheckpoint>;
+    try { cp = JSON.parse(readFileSync(join(dir, name), 'utf8')) as Partial<AuditCheckpoint>; } catch { problems.push(`${name}: cannot be read as JSON`); continue; }
+    if (!cp || cp.version !== 1 || !Number.isInteger(cp.eventCount) || typeof cp.headHash !== 'string' || typeof cp.takenAt !== 'string' || typeof cp.signature !== 'string'
+      || !(cp.lastEventId === null || typeof cp.lastEventId === 'string')) { problems.push(`${name}: is not an audit checkpoint`); continue; }
+    const [, count, stamp] = CHECKPOINT_FILE.exec(name)!;
+    if (Number(count) !== cp.eventCount || cp.takenAt.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') !== stamp) problems.push(`${name}: the file's name does not say what the checkpoint inside says`);
+    const body = canonicalJson({ version: cp.version, eventCount: cp.eventCount, lastEventId: cp.lastEventId, headHash: cp.headHash, takenAt: cp.takenAt });
+    const parsed = parseSignature(cp.signature);
+    const key = parsed ? keys.get(parsed.keyId) : undefined;
+    if (!parsed) problems.push(`${name}: the signature cannot be read`);
+    else if (!key) problems.push(`${name}: signed with a key that is not among the keys given (${parsed.keyId.slice(0, 16)}...)`);
+    else {
+      let good = false;
+      // Ed25519 signs the message itself; ECDSA P-256 signs its SHA-256.
+      try { good = cryptoVerify(key.algorithm === 'ed25519' ? null : 'sha256', Buffer.from(body), createPublicKey(key.public_key_pem), parsed.signature); } catch { good = false; }
+      if (good) signedWith.add(parsed.keyId); else problems.push(`${name}: the signature does not match: the checkpoint was changed after it was signed`);
+    }
+    read.push(cp as AuditCheckpoint);
+  }
+  // In order of what they cover: time must not run backwards, and two that cover the same number of events must agree.
+  const ordered = [...read].sort((a, b) => a.eventCount - b.eventCount || a.takenAt.localeCompare(b.takenAt));
+  for (let i = 1; i < ordered.length; i++) {
+    const [earlier, later] = [ordered[i - 1]!, ordered[i]!];
+    if (later.eventCount === earlier.eventCount && (later.headHash !== earlier.headHash || later.lastEventId !== earlier.lastEventId)) {
+      problems.push(`Two checkpoints cover ${later.eventCount} event(s) and name different last events: the ledger they were taken of was not the same`);
+    }
+    if (later.eventCount > earlier.eventCount && later.takenAt < earlier.takenAt) {
+      problems.push(`The checkpoint of ${later.eventCount} event(s) says it was taken before the one of ${earlier.eventCount}: a ledger does not shrink`);
+    }
+  }
+  if (read.length === 0 && !problems.some((p) => p.includes('checkpoint'))) problems.push('No checkpoint was found in the directory');
+  const times = read.map((c) => c.takenAt).sort();
+  return {
+    ok: problems.length === 0, checkpoints: read.length,
+    eventsCovered: ordered.length > 0 ? ordered[ordered.length - 1]!.eventCount : null, oldest: times[0] ?? null, newest: times[times.length - 1] ?? null,
+    keys: { source: trustedKeysFile ? 'given' : 'directory', signedWith: [...signedWith].sort() }, problems, limits,
+  };
+}

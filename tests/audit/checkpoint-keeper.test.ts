@@ -24,7 +24,7 @@ let n = 0;
 const add = async (count: number) => {
   for (let i = 0; i < count; i++) await ledger.record({ eventType: EventType.STEP_COMPLETED, workflowId: 'wfl-k', actorId: 'actor', actorType: ActorType.SYSTEM, action: `step_${n++}`, inputs: {}, success: true });
 };
-const kept = () => readdirSync(dir).sort();
+const kept = () => readdirSync(dir).filter((f) => f.startsWith('audit-checkpoint-')).sort();
 const shown = (series: string): number | undefined => {
   const line = getMetricsRegistry().renderPrometheus().split('\n').find((l) => l.startsWith(`${series} `));
   return line ? Number(line.slice(series.length + 1)) : undefined;
@@ -103,7 +103,7 @@ describe('keeping checkpoints of the audit ledger', () => {
     const fresh = mkdtempSync(join(tmpdir(), 'aegis-checkpoints-'));
     try {
       const other = startAuditCheckpointKeeper(join(fresh, 'made', 'on', 'demand'), 60, { timer: false });
-      expect(readdirSync(join(fresh, 'made', 'on', 'demand'))).toHaveLength(1);
+      expect(readdirSync(join(fresh, 'made', 'on', 'demand')).filter((f) => f.startsWith('audit-checkpoint-'))).toHaveLength(1);
       expect(shown('aegis_audit_checkpoint_ledger_holds')).toBe(1);
       expect(shown('aegis_audit_checkpoint_events_covered')).toBe(7);
       expect(other.tick()).toEqual({ outcome: 'nothing_new', eventCount: 7 });
