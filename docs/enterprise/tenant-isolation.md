@@ -101,8 +101,10 @@ administrator can reach.
   changed event and one removed from the middle, and does not show events
   removed from the end. A signed checkpoint kept outside the database does:
   `aegis audit --checkpoint` prints one, and `aegis audit --against <file>`
-  checks the ledger against it. Nothing takes or stores checkpoints by
-  itself yet.
+  checks the ledger against it; `GET /audit/checkpoint` and
+  `POST /audit/checkpoint/check` do the same for the installation's
+  operators and refuse a tenant's administrator, since a checkpoint counts
+  every tenant's events. Nothing takes or stores checkpoints by itself yet.
 - The event list is newest first by time; events of the same millisecond
   follow newest-written first, so paging neither repeats nor drops one.
 - The same holds for a tenant's registry events and a release's timeline:

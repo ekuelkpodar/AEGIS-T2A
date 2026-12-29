@@ -1002,6 +1002,8 @@ the test for each, and what is not.
 |--------|----------|-------------|
 | `GET` | `/api/v1/audit/events` | Query audit events |
 | `GET` | `/api/v1/audit/verify` | Verify chain integrity; `?from=<event id>&to=<event id>` checks a part of it |
+| `GET` | `/api/v1/audit/checkpoint` | A signed checkpoint of the whole ledger, to keep outside the database (installation operators with the `admin` role) |
+| `POST` | `/api/v1/audit/checkpoint/check` | Whether the ledger still holds everything a checkpoint covers; body `{ "checkpoint": … }` (same callers) |
 | `GET` | `/api/v1/audit/forensic/:workflowId` | Generate forensic report |
 | `POST` | `/api/v1/audit/replay` | Replay execution |
 
