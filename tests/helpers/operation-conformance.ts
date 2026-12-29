@@ -59,7 +59,7 @@ function exampleParameters(op: NamedOperation): { parameters: Record<string, unk
       // Tried in turn: short names, then the shapes ids commonly take (32 and 40 hex digits, a UUID, digits).
       const found = (p.enum ?? [
         'A-1', 'a1', 'example', '1', 'x', 'A', 'example-0001', 'a@example.com',
-        '0123456789abcdef0123456789abcdef', '0123456789abcdef0123456789abcdef01234567', '01234567-89ab-4def-8123-456789abcdef', '1234567890',
+        '0123456789abcdef0123456789abcdef', '0123456789abcdef0123456789abcdef01234567', '01234567-89ab-4def-8123-456789abcdef', '1234567890', 'C0123456789',
       ]).find((v) => v.length <= p.maxLength && (!whole || whole.test(v)));
       if (found === undefined) return { missing: name };
       parameters[name] = found;

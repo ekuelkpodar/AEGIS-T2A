@@ -1,0 +1,23 @@
+{
+  "operations": [
+    {
+      "id": "slack.post_message",
+      "description": "Post a plain-text message to one Slack channel",
+      "owner": "platform-operations",
+      "origin": "https://slack.com",
+      "method": "POST",
+      "path": "/api/chat.postMessage",
+      "effect": "write",
+      "dataClasses": ["notification-text"],
+      "providerIdempotency": false,
+      "timeoutMs": 10000,
+      "parameters": {
+        "channel": { "type": "string", "in": "body", "pattern": "C[A-Z0-9]{8,11}", "description": "A channel id, not a name" },
+        "text": { "type": "string", "in": "body", "maxLength": 3000 }
+      },
+      "success": { "field": "ok", "equals": true },
+      "credential": { "secret": "slack_bot_token", "header": "Authorization", "scheme": "Bearer" },
+      "receipt": { "field": "ts" }
+    }
+  ]
+}
