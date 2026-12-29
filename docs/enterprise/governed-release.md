@@ -444,6 +444,27 @@ drop triggers `operation_events_no_update`, `operation_events_no_delete`,
 the `schema_version` row for version 9. Rows mirrored into `intents` and
 `plans` for governed operations can be left in place.
 
+## The source commit of an artifact
+
+A tenant administrator may record, on an allowlisted artifact of a target,
+the source commit it was built from: an optional `commit` beside `version`
+and `digest`, a full 40-character lower-case commit id. The registry
+records the change in its event, with what was there before.
+
+When the registry records one, the release plan carries it as
+`sourceCommit`, the reviewer's summary shows it, and it is part of the
+plan digest the reviewer approves (and so of the evidence bundle, which
+holds the plan). It is taken from the registry when the plan is built; a
+request that tries to supply one is refused. If the commit recorded for
+the artifact is changed, removed or added after the plan was built, the
+release stops before anything is sent (`target_changed`). A plan for an
+artifact with no recorded commit is exactly as before.
+
+Limits: the commit is what an administrator typed; nothing checks that the
+artifact was in fact built from it. It is not sent to the provider and not
+given to policy. Nothing yet compares it with a deployment read from a
+source host; that is the next step in [STATUS.md](./STATUS.md).
+
 ## Connector capability matrix
 
 | Connector | Maturity | Reads | Writes | Idempotency | Reconciliation | Rollback | Contract test |

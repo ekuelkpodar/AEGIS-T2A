@@ -14,23 +14,19 @@ compliance.
 
 ## Exactly one next action
 
-**M4, a commit on the registry's allowlisted artifact.** The brief: "Read
-deployment status and associate a change record with a specific approved
-artifact." Read first: the release workflow's approved artifact is a
-version and a digest only (`src/release/types.ts`), checked against the
-target's `allowedArtifacts` in the tenant registry; no commit is recorded
-anywhere, and GitHub's deployment gives a commit SHA. The commit must come
-from the registry (server state), not from the request. Step 1 is done: an allowlisted
-artifact in the registry may carry an optional `commit` (a full
-40-character lower-case commit id), set by a tenant administrator through
-the existing target change and recorded in the registry's event with what
-was there before; it is not published to policy and nothing reads it yet.
-No migration was needed: the allowlist is a JSON column. Remaining, one
-slice each: (2) carry it into the release plan and
-its digest when present; (3) a deployment check in the release service
-that reads `github.get_deployment` and `github.list_deployment_statuses`
-(the fixture in tests), fails on a SHA that differs from the allowlisted
-commit, and writes both and the status into the evidence bundle.
+**M4, compare a deployment read from GitHub with the plan's source
+commit.** The brief: "Read deployment status and associate a change record
+with a specific approved artifact." Done so far: two GitHub deployment
+reads as declared operations (a local fixture only); an optional `commit`
+on an allowlisted artifact in the registry; the release plan carries it as
+`sourceCommit`, under the plan digest, and a change to it after approval
+stops the release. Remaining: a deployment check in the release service,
+off unless a target names a repository and a deployment, that reads
+`github.get_deployment` and `github.list_deployment_statuses` through the
+step gate (the fixture in tests), fails on a SHA that differs from
+`sourceCommit`, and writes the SHA, the latest status and the result into
+the evidence bundle. Decide first where a target names its repository
+(the registry's target, set by an administrator), and add it there.
 
 Needs the owner's decision, and blocks sending an idempotency key with a
 declared write: the operation id the engine stores per step
@@ -198,6 +194,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the GitHub deployment reads as declared operations (M4) | 98 | 1247 | 0 | 2 |
 | After fixed headers in a declaration (M4) | 98 | 1249 | 0 | 2 |
 | After a commit on an allowlisted artifact (M4) | 98 | 1250 | 0 | 2 |
+| After the source commit in the release plan (M4) | 98 | 1255 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
