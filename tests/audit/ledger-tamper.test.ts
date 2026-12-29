@@ -73,6 +73,6 @@ describe('after someone with write access to the file has removed the protection
     resetKeystore(); // the next use makes a new key; the three events left were signed with the old one
     const result = await new AuditLedger().verifyChain();
     expect(result.valid).toBe(false);
-    expect(result.errors).toEqual(ids.slice(0, 3).map((id) => `Signature does not verify at event ${id}: its stored fields were changed after it was written`));
+    expect(result.errors).toEqual(ids.slice(0, 3).map((id) => `Signature cannot be checked at event ${id}: the key that signed it is not in this key store`));
   });
 });

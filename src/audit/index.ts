@@ -8,7 +8,7 @@ import { AuditEvent, EventType, ActorType, RiskLevel } from '../core/types.js';
 import { generateEventId } from '../core/ids.js';
 import { componentLogger } from '../core/logger.js';
 import { execute, transaction, queryOne, queryAll } from '../core/database.js';
-import { signObject, hashObject, chainHash, verifyObjectSignature } from '../core/crypto.js';
+import { getKeystore, parseSignature, signObject, hashObject, chainHash, verifyObjectSignature } from '../core/crypto.js';
 
 const logger = componentLogger('audit');
 
@@ -382,10 +382,18 @@ export class AuditLedger {
 
     // The chain links signatures, so it shows a removed or reordered event but not an edited field.
     // Each event's own signature covers its fields: an event whose stored row no longer verifies was changed after it was written.
-    const altered = (row: { signature: string }): boolean => {
+    // An event signed with a key this key store does not hold is another matter: nothing here can check it. That is
+    // what a database restored without its key store looks like, and it is said as that, not as a changed event.
+    const heldKeys = new Set(getKeystore().verificationKeys().map((k) => k.key_id));
+    const notVerified = (row: { signature: string }): string | null => {
       const { signature, ...signed } = this.eventFromRow(row);
-      return !verifyObjectSignature(signed, signature);
+      if (verifyObjectSignature(signed, signature)) return null;
+      const keyId = parseSignature(signature)?.keyId;
+      return keyId !== undefined && !heldKeys.has(keyId)
+        ? 'Signature cannot be checked at event EVENT: the key that signed it is not in this key store'
+        : 'Signature does not verify at event EVENT: its stored fields were changed after it was written';
     };
+    const altered = (row: { signature: string; event_id: string }): string | null => notVerified(row)?.replace('EVENT', row.event_id) ?? null;
 
     // Each tenant's own numbers run 1, 2, 3, ... in the order written. Within a part of the chain, they run on
     // from the first one seen. Events from before numbering carry none and are passed over.
@@ -414,8 +422,9 @@ export class AuditLedger {
           if (own) errors.push(`Chain broken at event ${row.event_id}`);
           else elsewhere++;
         }
-        if (altered(row)) {
-          if (own) errors.push(`Signature does not verify at event ${row.event_id}: its stored fields were changed after it was written`);
+        const unverified = altered(row);
+        if (unverified) {
+          if (own) errors.push(unverified);
           else alteredElsewhere++;
         }
         const sequence = outOfSequence(row);
@@ -442,9 +451,8 @@ export class AuditLedger {
         );
       }
 
-      if (altered(row)) {
-        errors.push(`Signature does not verify at event ${row.event_id}: its stored fields were changed after it was written`);
-      }
+      const unverified = altered(row);
+      if (unverified) errors.push(unverified);
       const sequence = outOfSequence(row);
       if (sequence) errors.push(`Tenant ${row.tenant_id}'s events are not in sequence at event ${row.event_id}: ${sequence}`);
 
