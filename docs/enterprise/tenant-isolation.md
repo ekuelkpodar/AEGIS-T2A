@@ -181,9 +181,17 @@ administrator can reach.
   when, signed, and nothing about any other tenant. Kept by the tenant and
   given later with `--against`, it shows what the numbers alone cannot: a
   copy that stops short of the checkpoint's number has lost events from
-  its end. It shows nothing about events written after it was taken, and
-  the installation keeps no tenant checkpoints by itself: the tenant has
-  to fetch and keep them. From the command line, with a tenant member's
+  its end. It shows nothing about events written after it was taken.
+  Where the installation keeps checkpoints (`AEGIS_AUDIT_CHECKPOINT_DIR`),
+  each round that keeps one of the whole ledger also keeps one for every
+  tenant whose numbers have moved, under
+  `tenants/<hash of the tenant id>/tenant-checkpoint-<number>-<time>.json`
+  (the tenant's id never becomes part of a path), and
+  `aegis audit --verify-checkpoints <dir>` checks those as well: each
+  signed, in its own tenant's directory, named for what it signs, and
+  never going back. Those are kept by the installation, on the
+  installation's storage: a tenant who wants a checkpoint the installation
+  cannot change still has to fetch one and keep it. From the command line, with a tenant member's
   token: `aegis policy audit-export --out <file>` and
   `aegis policy audit-checkpoint --out <file>`; each writes a new file
   and refuses to write over one. A copy carries every public signing key
