@@ -278,6 +278,31 @@ is skipped whole, not passed.
 command or API for running it on an installation's own file. It does not
 go through the step gate or the policy, which have their own tests.
 
+## A GitHub example: reading a deployment
+
+[`samples/github-operations.example.json`](./samples/github-operations.example.json)
+declares two reads of `https://api.github.com` and no write:
+
+| Operation | Request |
+|---|---|
+| `github.get_deployment` | `GET /repos/{owner}/{repo}/deployments/{deploymentId}`: the commit a deployment deployed, its ref and environment |
+| `github.list_deployment_statuses` | `GET /repos/{owner}/{repo}/deployments/{deploymentId}/statuses` |
+
+`owner` and `repo` are held to patterns and `deploymentId` to an integer of
+1 or more, so a value cannot change which path is asked. The token is the
+secret `github_token`, sent as `Authorization: Bearer`.
+
+Maturity: **local integration tested**. `tests/executor/github-operations.test.ts`
+runs both through the executor against a local fixture that answers in
+the shape GitHub documents (cut to the fields used), and through the
+conformance check (12 checks pass, 2 do not apply). Nothing has been run
+against github.com. In particular it is not verified that GitHub accepts
+the request as this application sends it: a declaration cannot yet add
+fixed headers such as `Accept` or `X-GitHub-Api-Version`, and what
+`User-Agent` is sent was not checked. A token for it should be read-only
+(deployments: read) and limited to the repositories concerned. Nothing
+uses these reads yet: the release workflow does not call them.
+
 ## Limitations
 
 - A `verify` read can only confirm. An answer that says the write is not
