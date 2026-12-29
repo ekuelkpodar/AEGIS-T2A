@@ -95,6 +95,9 @@ administrator can reach.
   registered, is visible to nobody once the registry is in use. Audit events
   from before migration 16 carry no tenant: they appear in a tenant's event
   list by the older matching but are not in its count from `/audit/verify`.
+- The chain is checked in the order its events were written, not by their
+  timestamps, so a clock that steps back does not make it look broken.
+  Listing events (`/audit/events`) is still by timestamp.
 - `/audit/verify?from=<event id>&to=<event id>` checks the part of the chain
   between two events, both included. A tenant may name only its own events;
   another tenant's event reads as not found. For a part that does not start
