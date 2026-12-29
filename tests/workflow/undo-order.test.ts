@@ -85,6 +85,14 @@ describe('the order of undos', () => {
     expect(r.error).toContain('vm (not sent: attach depends on it and is still in place)');
   });
 
+  it('characterization: a completed write that has no undo does not hold back the undo of what it depends on', async () => {
+    // notify depends on order and cannot be undone. Whether order should then stay in place is the owner's decision
+    // (docs/enterprise/STATUS.md); today it is undone, and the workflow's error does not mention notify.
+    const r = await run([{ action: 'order' }, { action: 'notify', dependsOn: ['order'], undo: false }, { action: 'boom' }], ['boom']);
+    expect(r.sent).toEqual(['order', 'notify', 'boom', 'undo_order']);
+    expect(r.error).toBe(refused('boom'));
+  });
+
   it('a step that failed, or that has no dependants left in place, does not hold anything back', async () => {
     // boom depends on vm and failed: it is not in place, so vm is undone.
     const failed = await run([{ action: 'vm' }, { action: 'boom', dependsOn: ['vm'] }], ['boom']);
