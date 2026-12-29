@@ -18,6 +18,7 @@ import { canonicalJson, sha256 } from '../core/crypto.js';
 import { z } from 'zod';
 import { AnswerLostError, egressFetch } from './egress.js';
 import type { StepConnectorManifest } from './manifests.js';
+import type { PlanStep } from '../core/types.js';
 
 export const NAMED_OPERATION_PREFIX = 'op:';
 const MAX_OPERATIONS = 200;
@@ -68,6 +69,15 @@ const OperationSchema = z.object({
     field: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/),
     equals: z.union([z.string(), z.number(), z.boolean()]),
   }).strict().optional(),
+  /**
+   * For a write: a declared read that tells whether this write happened. It is asked when the write was sent
+   * and how it ended is not known. `parameters` gives each of the read's parameters the name of the parameter
+   * of this write whose value it takes. Only an answer that meets the read's own `success` counts as yes.
+   */
+  verify: z.object({
+    operation: z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/),
+    parameters: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/), z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)).default({}),
+  }).strict().optional(),
 }).strict();
 
 const FileSchema = z.object({ operations: z.array(OperationSchema).max(MAX_OPERATIONS) }).strict();
@@ -112,6 +122,28 @@ function problemWith(op: NamedOperation): string | null {
   return null;
 }
 
+/** What is wrong with an operation's `verify`, given the other operations of the same declaration, or null. */
+function verifyProblem(op: NamedOperation, all: NamedOperation[]): string | null {
+  if (!op.verify) return null;
+  if (op.effect !== 'write') return 'verify is for an operation with effect write';
+  const read = all.find((o) => o.id === op.verify!.operation);
+  if (!read) return `verify names ${op.verify.operation}, which is not declared`;
+  if (read.effect !== 'read') return `verify names ${read.id}, which is not a read`;
+  if (!read.success) return `verify names ${read.id}, which declares no success condition; without one any 2xx answer would count as "it happened"`;
+  for (const [name, from] of Object.entries(op.verify.parameters)) {
+    const target = read.parameters[name];
+    const source = op.parameters[from];
+    if (!target) return `verify gives ${read.id} a parameter ${name} that it does not declare`;
+    if (!source) return `verify takes ${name} from ${from}, which this operation does not declare`;
+    if (source.type !== target.type) return `verify takes ${name} (${target.type}) from ${from} (${source.type})`;
+    if (!source.required) return `verify takes ${name} from ${from}, which is not a required parameter`;
+  }
+  for (const [name, p] of Object.entries(read.parameters)) {
+    if (p.required && !(name in op.verify.parameters)) return `verify gives ${read.id} no value for its required parameter ${name}`;
+  }
+  return null;
+}
+
 /** Read and check a declaration. Throws with the operation and the reason; values are not echoed. */
 export function parseNamedOperations(input: unknown): NamedOperation[] {
   const parsed = FileSchema.safeParse(input);
@@ -125,6 +157,10 @@ export function parseNamedOperations(input: unknown): NamedOperation[] {
     if (seen.has(op.id)) throw new Error(`Connector operation ${op.id} is declared twice`);
     seen.add(op.id);
     const problem = problemWith(op);
+    if (problem) throw new Error(`Connector operation ${op.id}: ${problem}`);
+  }
+  for (const op of parsed.data.operations) {
+    const problem = verifyProblem(op, parsed.data.operations);
     if (problem) throw new Error(`Connector operation ${op.id}: ${problem}`);
   }
   return parsed.data.operations;
@@ -215,7 +251,9 @@ function manifestOf(op: NamedOperation): StepConnectorManifest {
     maturity: 'planned', executionModes: ['live'],
     allowedDestinations: `${op.method} ${op.origin}${op.path}, and only if the egress guard also allows that host`,
     dataClasses: op.dataClasses, requiredScopes: [],
-    reconciliation: op.providerIdempotency ? 'The provider is declared to deduplicate repeated writes; not checked here' : 'None: a request that timed out may or may not have been applied',
+    reconciliation: op.verify
+      ? `After a write whose outcome is not known, ${op.verify.operation} is asked; only an answer that meets its success condition counts as the write having happened`
+      : op.providerIdempotency ? 'The provider is declared to deduplicate repeated writes; not checked here' : 'None: a request that timed out may or may not have been applied',
     // The name of the secret and where it is sent. Never its value.
     ...(op.credential ? { credential: { secret: op.credential.secret, header: op.credential.header } } : {}),
     verification: op.success ? `The answer must be 2xx and its ${op.success.field} must equal the declared value` : 'The answer must be 2xx; the body is not checked',
@@ -263,10 +301,13 @@ function declaredNow(): NamedOperation[] {
 export function describeDeclaredOperations(): Array<{
   id: string; description: string; owner: string; effect: 'read' | 'write'; method: string; origin: string; path: string;
   usesCredential: boolean; dataClasses: string[]; parameters: string[]; digest: string;
+  /** The declared read that is asked whether this write happened when its outcome is not known, or null. */
+  verifiedBy: string | null;
 }> {
   return declaredNow().map((op) => ({
     id: op.id, description: op.description, owner: op.owner, effect: op.effect, method: op.method, origin: op.origin, path: op.path,
     usesCredential: op.credential !== undefined, dataClasses: op.dataClasses, parameters: Object.keys(op.parameters).sort(), digest: operationDigest(op),
+    verifiedBy: op.verify?.operation ?? null,
   })).sort((a, b) => a.id.localeCompare(b.id));
 }
 /** The declaration behind `op:<id>`, exact name only. */
@@ -276,6 +317,26 @@ export function namedOperation(toolAdapter: string): NamedOperation | undefined 
 /** The manifest for `op:<id>`, exact name only. */
 export function namedManifest(toolAdapter: string): StepConnectorManifest | undefined {
   return declared.get(toolAdapter)?.manifest;
+}
+export const VERIFY_SUFFIX = '-verify';
+/**
+ * The read that tells whether this step's write happened: a step of its own, built only from the write's
+ * declaration and the write step's parameters. Null when the step is not a named write that declares one.
+ * It is run like any other step, through the step gate, which builds it again from the stored plan.
+ */
+export function verifyStepFor(step: PlanStep): PlanStep | null {
+  const write = namedOperation(step.toolAdapter);
+  if (!write?.verify) return null;
+  const read = declared.get(`${NAMED_OPERATION_PREFIX}${write.verify.operation}`)?.operation;
+  if (!read || read.effect !== 'read' || !read.success) return null;
+  const parameters: Record<string, unknown> = {};
+  for (const [name, from] of Object.entries(write.verify.parameters)) parameters[name] = step.parameters?.[from];
+  return {
+    stepId: `${step.stepId}${VERIFY_SUFFIX}`, planId: step.planId, sequenceNumber: step.sequenceNumber,
+    action: 'verify', description: `Ask ${read.id} whether ${write.id} happened`, toolAdapter: adapterName(read), parameters,
+    sideEffect: false, dependencies: [], requiredCapabilities: step.requiredCapabilities, idempotencyKey: `${step.idempotencyKey}${VERIFY_SUFFIX}`,
+    estimatedCost: 0, estimatedDuration: 0, riskLevel: step.riskLevel, approvalRequired: step.approvalRequired, timeout: read.timeoutMs,
+  };
 }
 export function isNamedOperationAdapter(toolAdapter: string): boolean {
   return toolAdapter.startsWith(NAMED_OPERATION_PREFIX);

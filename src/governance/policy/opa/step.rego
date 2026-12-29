@@ -22,6 +22,9 @@
 #             with a credential unapproved)
 #   compensation: true when the step undoes a step of this plan that already
 #             ran (the gate has checked it is the undo the stored plan gives)
+#   verification: true when the step is the read a write's declaration gives
+#             for asking whether that write happened (the gate has checked it
+#             is that read, for a step of this plan). No rule uses it yet.
 #   approved: true when an approval for this workflow and plan is on record,
 #             signed, unexpired, from someone other than the requester
 #

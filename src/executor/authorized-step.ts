@@ -32,7 +32,7 @@ import { getMetricsRegistry } from '../observability/metrics.js';
 import { usableWorkflowApproval } from '../workflow/approval-records.js';
 import { getExecutor } from './index.js';
 import { isGenericWrite, operationFor } from './manifests.js';
-import { isNamedOperationAdapter, namedManifest, namedOperation, operationDigest } from './named-operations.js';
+import { VERIFY_SUFFIX, isNamedOperationAdapter, namedManifest, namedOperation, operationDigest, verifyStepFor } from './named-operations.js';
 import { getTenantPolicy } from '../release/tenant-policy.js';
 
 const logger = componentLogger('authorized-step');
@@ -44,7 +44,7 @@ const COMPENSATION_SUFFIX = '-compensation';
 type Refusal = { code: StepErrorCode; detail: string };
 /** What the stored state says about a step: a refusal, or the facts the policy is asked about. */
 /** `planned` is what the policy is asked about: the stored step, or for a compensation the stored undo of it. */
-type StoredCheck = { refusal: Refusal } | { refusal: null; planned: PlanStep; compensation: boolean; approved: boolean; tenantId: string | null };
+type StoredCheck = { refusal: Refusal } | { refusal: null; planned: PlanStep; compensation: boolean; verification: boolean; approved: boolean; tenantId: string | null };
 
 /** Why this step may not run by stored state alone, or null. The policy decision comes after this. */
 export function stepRefusal(step: PlanStep, context: ExecutionContext): Refusal | null {
@@ -65,6 +65,7 @@ function checkStored(step: PlanStep, context: ExecutionContext): StoredCheck {
   if (plan.intent_id !== context.intentId) return refuse('plan_mismatch', 'the workflow names a different intent than the plan');
 
   let stepNeedsApproval = false;
+  let isVerification = false;
   let plannedStep: PlanStep | null = null;
   if (step.stepId.endsWith(COMPENSATION_SUFFIX)) {
     const original = stored.find((s) => s.stepId === step.stepId.slice(0, -COMPENSATION_SUFFIX.length));
@@ -78,6 +79,18 @@ function checkStored(step: PlanStep, context: ExecutionContext): StoredCheck {
     }
     // An undo changes something by definition, and carries the risk level of the step it undoes.
     plannedStep = { ...original, action: undo.action, toolAdapter: undo.toolAdapter, parameters: undo.parameters ?? {}, sideEffect: true };
+  } else if (step.stepId.endsWith(VERIFY_SUFFIX) && !stored.some((s) => s.stepId === step.stepId)) {
+    // The read that tells whether a write of this plan happened. It is not in the plan; it is the one the
+    // write's declaration gives, built here from the stored step and compared with what was handed in.
+    const original = stored.find((s) => s.stepId === step.stepId.slice(0, -VERIFY_SUFFIX.length));
+    const expected = original ? verifyStepFor(original) : null;
+    if (!original || !expected) return refuse('plan_mismatch', 'the plan has no step whose operation declares this verification');
+    if (expected.action !== step.action || expected.toolAdapter !== step.toolAdapter || canonicalJson(expected.parameters) !== canonicalJson(step.parameters ?? {})) {
+      return refuse('plan_mismatch', 'this verification is not the one the write\'s declaration gives for that step');
+    }
+    stepNeedsApproval = original.approvalRequired === true;
+    plannedStep = expected;
+    isVerification = true;
   } else {
     const planned = stored.find((s) => s.stepId === step.stepId);
     if (!planned) return refuse('plan_mismatch', 'this step is not part of the stored plan');
@@ -111,7 +124,7 @@ function checkStored(step: PlanStep, context: ExecutionContext): StoredCheck {
     }
   }
   if (!plannedStep) return refuse('plan_mismatch', 'this step is not part of the stored plan');
-  return { refusal: null, planned: plannedStep, compensation: isCompensation, approved, tenantId: tenantId ?? null };
+  return { refusal: null, planned: plannedStep, compensation: isCompensation, verification: isVerification, approved, tenantId: tenantId ?? null };
 }
 
 export const STEP_POLICY_PATH = 'aegis.step.decision';
@@ -218,6 +231,7 @@ export function authorizedStepExecutor(run?: StepRunner, pdp?: PolicyDecisionPoi
         approved: stored.approved,
         ...operationFacts(planned.toolAdapter, stored.tenantId),
         ...(stored.compensation ? { compensation: true } : {}),
+        ...(stored.verification ? { verification: true } : {}),
       });
       getMetricsRegistry().inc('aegis_step_policy_decisions_total', 1);
       policyDecision = {
