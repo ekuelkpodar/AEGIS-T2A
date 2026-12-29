@@ -215,6 +215,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the route test of the registry's source fields (M4) | 99 | 1268 | 0 | 2 |
 | After fixed headers in an operation's description (M4) | 99 | 1268 | 0 | 2 |
 | After plan, deadline and approval on each attempt (M4) | 100 | 1271 | 0 | 2 |
+| After the explicit state of a workflow (M4) | 101 | 1291 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

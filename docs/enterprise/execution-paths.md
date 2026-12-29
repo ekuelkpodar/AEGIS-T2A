@@ -500,6 +500,46 @@ not it writes; nothing in the application uses it
 it is. Nothing is
 promised about a provider doing a write exactly once.
 
+### One explicit state for a workflow
+
+The stored status of a native workflow has eight values, and two of them
+hide differences that matter: `paused` covers a workflow a person paused
+and one held because a write's outcome is unknown, and `failed` covers a
+failure that was undone and one that left steps in place.
+`GET /workflows/:workflowId` therefore also returns `explicitState`,
+worked out from the status, the note the engine left and the attempts
+(`src/workflow/explicit-state.ts`). Nothing is stored for it and no stored
+status changes.
+
+| Explicit state | Stored status | When |
+|---|---|---|
+| `pending` | `pending` | created, not started |
+| `pending_review` | `awaiting_approval` | waiting for an approval |
+| `running` | `running` | |
+| `uncertain` | `paused` | a write or an undo was sent and whether it happened is not known |
+| `manual_review` | `paused` | a write completed and its audit record could not be written; a person resumes it |
+| `paused` | `paused` | any other pause |
+| `recovering` | `compensating` | the steps already done are being undone |
+| `recovered` | `failed` | at least one undo completed (or a person found that it happened) and none is recorded as left in place |
+| `partially_recovered` | `failed` | some undo completed and at least one step is recorded as still in place |
+| `failed` | `failed` | no undo completed: there was nothing to undo, or none succeeded |
+| `denied` | `failed` | an approver rejected it |
+| `canceled` | `cancelled` | |
+| `completed` | `completed` | |
+
+Of the states the brief lists, four have no counterpart here and are not
+reported: `reconciling` (asking the declared read happens inside one call
+and is not a stored state), `verifying` and `verified` (the native engine
+does not verify a completed workflow; `completed` means every step
+reported that it completed, no more), and `simulated`. The governed release
+service has its own states, including those four.
+
+Limits: `recovered` means the undos reported that they completed; nothing
+checks the provider afterwards. The state is read from the engine's note
+by its leading marker, so a workflow whose note was written by code before
+those markers existed is reported by its stored status alone. Native
+engine only.
+
 ### What an attempt says it was made under
 
 Each attempt also records, when it is opened (migration 32, three nullable
