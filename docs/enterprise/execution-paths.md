@@ -157,6 +157,17 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   step's own audit event carries `outcome_uncertain`, so the ledger shows
   when a workflow became held.
 
+**What counts as a write.** A step writes if the plan says so
+(`sideEffect`) or if the operation it calls is a write by its own manifest
+(`stepWrites` in `src/executor/manifests.ts`): a named operation declared
+`effect: write`, or a built-in adapter call its manifest classes as one.
+The plan can add caution, never remove it. Until this change the executor
+and the engine went by the plan's label alone, while the step gate already
+went by the manifest: a write the plan had labelled a read, whose answer
+was lost, failed the workflow and had earlier steps undone, and its
+attempt was not recorded as a write. The conformance check for declared
+operations found this.
+
 ### An undo whose outcome is not known (native engine)
 
 Undos run newest step first. Until this change an undo that threw was

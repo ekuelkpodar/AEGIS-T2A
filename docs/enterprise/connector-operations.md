@@ -214,6 +214,38 @@ declarer's to get right; nothing here can check it.
   must have enabled it too, and the policy is asked about it (the input
   carries `verification: true`; no shipped rule uses that).
 
+## Checking a declaration
+
+`tests/helpers/operation-conformance.ts` runs every operation of a
+declaration through the real executor, and every write through the native
+engine, against a loopback stand-in, and reports per operation:
+
+| Check | For |
+|---|---|
+| One request, to the declared method and path, carrying only declared query and body parameters, and no credential header when none is declared | every operation |
+| A parameter that is not declared is refused before anything is sent, and the refusal does not repeat its value | every operation |
+| A path value cannot leave its segment | operations with a string in the path |
+| An answer that is not 2xx fails the step | every operation |
+| A 2xx answer that does not meet `success` fails the step, without repeating what the provider sent | operations with `success` |
+| The credential is sent in the declared header and is not in the step's result or failure, even when the endpoint echoes it | operations with `credential` |
+| A read whose answer is lost is a failure, not an unknown outcome | reads |
+| A write whose answer is lost is sent once and holds the workflow, also when the plan does not label the step as a write | writes |
+| The declared `verify` read can confirm such a write | writes with `verify` |
+
+The declared origins are replaced by the stand-in's and every secret by a
+synthetic value in a temporary directory, so the check contacts no real
+provider and reads no real credential. It tells you what this application
+does with the declaration; it says nothing about the service behind the
+real origin. A check that does not apply is reported as skipped with the
+reason, and an operation whose `pattern` the check cannot find a value for
+is skipped whole, not passed.
+
+`tests/executor/operation-conformance.test.ts` runs it over
+[`samples/connector-operations.example.json`](./samples/connector-operations.example.json):
+17 checks pass and 6 do not apply. It is a test helper today; there is no
+command or API for running it on an installation's own file. It does not
+go through the step gate or the policy, which have their own tests.
+
 ## Limitations
 
 - A `verify` read can only confirm. An answer that says the write is not
