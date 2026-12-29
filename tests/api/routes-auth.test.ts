@@ -6,7 +6,8 @@
 import { listHeldWorkflows } from '../../src/workflow/held.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
 import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { getAuditLedger } from '../../src/audit/index.js';
 import { randomUUID } from 'crypto';
 import { existsSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
@@ -42,6 +43,7 @@ const MATRIX: Record<string, Role[]> = {
   'GET /workflows/:workflowId': ['operator', 'approver', 'assessor'],
   'POST /workflows/:workflowId/approve': ['approver'],
   'POST /workflows/:workflowId/resolve-step': ['approver'],
+  'POST /workflows/:workflowId/resume': ['operator'],
   'POST /workflows/:workflowId/cancel': ['operator'],
   'GET /audit/events': ['assessor'],
   'GET /audit/verify': ['assessor'],
@@ -409,6 +411,54 @@ describe('resolving a write whose outcome is not known', () => {
     expect(queryOne<{ action: string; step_id: string }>("SELECT action, step_id FROM audit_events WHERE workflow_id = ? AND action = 'resolve_uncertain_step'", [held.workflowId]))
       .toEqual({ action: 'resolve_uncertain_step', step_id: undoId });
     expect((await call('POST', path, { bearer: token('bob', ['approver']), body: { happened: true, note: 'second thoughts' } })).status).toBe(409);
+  });
+
+  it('a workflow held for a missing audit record is listed with its reason, cannot be resolved, and is resumed by an operator', async () => {
+    const held = await seedHeld('alice');
+    const now = new Date().toISOString();
+    // What the engine leaves when a write completed and its audit event could not be written.
+    execute("UPDATE workflows SET completed_steps = ?, error = ? WHERE workflow_id = ?",
+      [JSON.stringify([held.stepId]), `evidence_not_recorded: step ${held.stepId} completed and its audit record could not be written; nothing further is sent until it is, when this workflow is resumed`, held.workflowId]);
+    execute("UPDATE step_attempts SET state = 'completed', error_code = NULL WHERE workflow_id = ?", [held.workflowId]);
+    execute(
+      `INSERT INTO step_executions (execution_id, workflow_id, step_id, status, inputs, outputs, started_at, completed_at, duration_ms, cost_incurred)
+       VALUES (?, ?, ?, 'completed', '{"parameters":{},"dlpFindings":[]}', '{"ok":true}', ?, ?, 1, 0)`, [randomUUID(), held.workflowId, held.stepId, now, now]);
+    const other = await seedHeld('alice'); // held for an unknown outcome
+
+    const listed = (await call('GET', '/workflows/held', { bearer: token('bob', ['approver']) })).json.held as Array<{ workflowId: string; reason: string; attempt: number | null; heldSince: string }>;
+    expect(listed.find((w) => w.workflowId === held.workflowId)).toMatchObject({ reason: 'audit_record_missing', stepId: held.stepId, attempt: null });
+    expect(Date.parse(listed.find((w) => w.workflowId === held.workflowId)!.heldSince)).not.toBeNaN();
+    expect(listed.find((w) => w.workflowId === other.workflowId)).toMatchObject({ reason: 'unknown_outcome', attempt: 1 });
+    const page = await (await fetch(`${base}/api/v1/metrics`, { headers: { authorization: `Bearer ${token('root', ['admin'])}` } })).text();
+    expect(Number(/^aegis_workflows_audit_record_missing (\d+)$/m.exec(page)?.[1])).toBeGreaterThanOrEqual(1);
+
+    // There is no outcome to settle, and the plan is not run again while it is held.
+    const settle = await call('POST', `/workflows/${held.workflowId}/resolve-step`, { bearer: token('bob', ['approver']), body: { happened: true, note: 'looked' } });
+    expect([settle.status, settle.json.code]).toEqual([409, 'resume_instead']);
+    expect((await call('POST', `/plans/${held.planId}/execute`, { bearer: token('alice', ['operator']), body: {} })).json.code).toBe('plan_held');
+    // Resuming is for this kind of hold only, and not for an approver.
+    const path = `/workflows/${held.workflowId}/resume`;
+    expect((await call('POST', path, { bearer: token('bob', ['approver']), body: {} })).status).toBe(403);
+    expect((await call('POST', `/workflows/${other.workflowId}/resume`, { bearer: token('alice', ['operator']), body: {} })).json.code).toBe('not_resumable');
+    expect((await call('POST', '/workflows/wfl_nothing/resume', { bearer: token('alice', ['operator']), body: {} })).status).toBe(404);
+
+    // While the ledger cannot be written, nothing is done.
+    const ledger = getAuditLedger();
+    const spy = vi.spyOn(ledger, 'record').mockRejectedValue(new Error('disk full'));
+    const refused = await call('POST', path, { bearer: token('alice', ['operator']), body: {} });
+    spy.mockRestore();
+    expect([refused.status, refused.json.code]).toEqual([503, 'audit_unavailable']);
+    expect(queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [held.workflowId])?.status).toBe('paused');
+
+    const resumed = await call('POST', path, { bearer: token('alice', ['operator']), body: {} });
+    expect(resumed.status).toBe(200);
+    expect(resumed.json.workflow).toMatchObject({ status: 'completed', completedSteps: [held.stepId] });
+    expect(resumed.json.workflow.error).toBeUndefined();
+    // Who resumed it, then the record that was missing.
+    expect(queryAll<{ action: string; actor_id: string; event_type: string }>(
+      'SELECT action, actor_id, event_type FROM audit_events WHERE workflow_id = ? ORDER BY rowid', [held.workflowId]).slice(-2).map((e) => [e.event_type, e.action, e.actor_id]))
+      .toEqual([['workflow_resumed', 'resume_workflow', 'alice'], ['step_completed', 'charge', 'aegis-executor']]);
+    expect((await call('POST', path, { bearer: token('alice', ['operator']), body: {} })).json.code).toBe('not_resumable');
   });
 
   it('the list is cut to its limit after it is filtered, so newer held workflows of others do not hide the caller\'s', async () => {

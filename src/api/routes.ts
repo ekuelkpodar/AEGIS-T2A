@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { getGateway } from '../gateway/index.js';
 import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
-import { getWorkflowEngine, NOT_HELD_UNCERTAIN } from '../workflow/index.js';
+import { EVIDENCE_NOT_RECORDED, getWorkflowEngine, NOT_HELD_UNCERTAIN } from '../workflow/index.js';
 import { heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows } from '../workflow/held.js';
 import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
@@ -149,6 +149,7 @@ export function createRouter(auth: AuthSettings): Router {
     const heldNow = heldWorkflowStats();
     metrics.set('aegis_workflows_held', heldNow.held);
     metrics.set('aegis_workflows_held_oldest_seconds', heldNow.oldestSeconds);
+    metrics.set('aegis_workflows_audit_record_missing', heldNow.auditRecordMissing);
     res.setHeader('Content-Type', 'text/plain; version=0.0.4');
     res.send(metrics.renderPrometheus());
   });
@@ -422,7 +423,7 @@ export function createRouter(auth: AuthSettings): Router {
   router.get('/workflows/held', requireRole('approver'), (_req: Request, res: Response, next: NextFunction) => {
     try {
       const held = listHeldWorkflows((w) => visibleTo(principalOf(res), { intentId: w.intentId, planId: w.planId }))
-        .map((w) => ({ workflowId: w.workflowId, planId: w.planId, stepId: w.stepId, attempt: w.attempt, heldSince: w.heldSince, error: w.error }));
+        .map((w) => ({ workflowId: w.workflowId, planId: w.planId, reason: w.reason, stepId: w.stepId, attempt: w.attempt, heldSince: w.heldSince, error: w.error }));
       res.json({ held, count: held.length });
     } catch (error) {
       next(error);
@@ -582,6 +583,10 @@ export function createRouter(auth: AuthSettings): Router {
         res.status(409).json({ error: 'The plan of this workflow was not found; resolution refused' });
         return;
       }
+      if (workflow.status === 'paused' && workflow.error?.startsWith(`${EVIDENCE_NOT_RECORDED}:`)) {
+        res.status(409).json({ error: 'This workflow is held because the audit record of a completed write is missing, not because an outcome is unknown; resume it instead', code: 'resume_instead' });
+        return;
+      }
       if (!workflowEngine.resolveUncertainStep) {
         res.status(409).json({ error: 'This workflow engine does not hold workflows for a resolution', code: 'not_supported' });
         return;
@@ -598,6 +603,43 @@ export function createRouter(auth: AuthSettings): Router {
         }
         throw error;
       }
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Resume a workflow held because a completed write has no audit record yet. The engine writes that
+  // record first; while it cannot, the workflow stays held and nothing further is sent.
+  router.post('/workflows/:workflowId/resume', requireRole('operator'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const workflowEngine = getWorkflowEngine();
+      const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);
+      if (!workflow || !visibleTo(principalOf(res), { intentId: workflow.intentId, planId: workflow.planId })) {
+        res.status(404).json({ error: 'Workflow not found' });
+        return;
+      }
+      if (workflow.status !== 'paused' || !workflow.error?.startsWith(`${EVIDENCE_NOT_RECORDED}:`)) {
+        res.status(409).json({ error: 'Only a workflow held for a missing audit record can be resumed', code: 'not_resumable' });
+        return;
+      }
+      const plan = await getPlanner().getPlan(workflow.planId);
+      if (!plan || !workflowEngine.resumeWorkflow) {
+        res.status(409).json({ error: 'This workflow cannot be resumed here', code: 'not_supported' });
+        return;
+      }
+      // Who resumed it is on record before anything goes on. With the ledger still failing, nothing is done.
+      try {
+        await getAuditLedger().record({
+          eventType: EventType.WORKFLOW_RESUMED, workflowId: workflow.workflowId, intentId: workflow.intentId, planId: workflow.planId,
+          actorId: principalOf(res).sub, actorType: ActorType.USER, action: 'resume_workflow', inputs: { heldFor: EVIDENCE_NOT_RECORDED }, success: true,
+        });
+      } catch {
+        res.status(503).json({ error: 'The audit ledger cannot be written; the workflow stays held', code: 'audit_unavailable' });
+        return;
+      }
+      const executor = getExecutor();
+      workflowEngine.setStepExecutor(authorizedStepExecutor((step, ctx) => executor.executeStep(step, ctx)));
+      res.json({ workflow: await workflowEngine.resumeWorkflow(workflow.workflowId, plan) });
     } catch (error) {
       next(error);
     }

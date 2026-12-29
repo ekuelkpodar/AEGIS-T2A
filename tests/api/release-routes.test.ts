@@ -556,7 +556,7 @@ describe('tenant registry API (Enterprise M2)', () => {
 
     // The same through the CLI: listed for bob, and bob can say what he found. A choice has to be made.
     const run = async (sub: string, ...args: string[]) => {
-      process.env['AEGIS_TOKEN'] = issueDevToken(auth, 'test', { sub, roles: ['approver'] });
+      process.env['AEGIS_TOKEN'] = issueDevToken(auth, 'test', { sub, roles: ['approver', 'operator'] });
       process.env['AEGIS_API_URL'] = base;
       const out: string[] = [];
       const program = new Command().exitOverride();
@@ -566,6 +566,15 @@ describe('tenant registry API (Enterprise M2)', () => {
     };
     expect(await run('bob', 'list')).toContain(`${workflowId} at step ${stepId}, sent ${now}: outcome_uncertain: connection lost`);
     expect(await run('ada.admin', 'list')).not.toContain(workflowId);
+    // One held for a missing audit record is listed as to be resumed, and `held resume` resumes it.
+    const second = (await getWorkflowEngine().createWorkflow(plan)).workflowId;
+    execute("UPDATE workflows SET status = 'paused', current_step_id = ?, completed_steps = ?, error = 'evidence_not_recorded: no audit record' WHERE workflow_id = ?", [stepId, JSON.stringify([stepId]), second]);
+    execute(
+      `INSERT INTO step_executions (execution_id, workflow_id, step_id, status, inputs, outputs, started_at, completed_at, duration_ms, cost_incurred)
+       VALUES (?, ?, ?, 'completed', '{"parameters":{},"dlpFindings":[]}', '{}', ?, ?, 1, 0)`, [randomUUID(), second, stepId, now, now]);
+    expect(await run('bob', 'list')).toMatch(new RegExp(`${second} at step ${stepId}, held \\S+, to be resumed \\(aegis held resume\\): evidence_not_recorded: no audit record`));
+    expect(await run('alice', 'resume', second)).toBe('The workflow is now completed.');
+    expect(await run('bob', 'list')).not.toContain(second);
     await expect(run('bob', 'resolve', workflowId, '--note', 'checked')).rejects.toThrow(/exactly one/);
     await expect(run('bob', 'resolve', workflowId, '--happened', '--did-not-happen', '--note', 'checked')).rejects.toThrow(/exactly one/);
     await expect(run('alice', 'resolve', workflowId, '--did-not-happen', '--note', 'my own')).rejects.toThrow(/requester/);

@@ -226,9 +226,13 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
 
   const held = program.command('held').description('Workflows held because a write was sent and how it ended is not known');
   held.command('list').description('The held workflows of your tenant (role approver)').action(async () => {
-    const { held: rows } = await api('GET', '/workflows/held') as unknown as { held: { workflowId: string; stepId: string; attempt: number | null; heldSince: string | null; error: string }[] };
+    const { held: rows } = await api('GET', '/workflows/held') as unknown as { held: { workflowId: string; reason?: string; stepId: string; attempt: number | null; heldSince: string | null; error: string }[] };
     if (rows.length === 0) print('No workflow is held.');
-    for (const w of rows) print(`${w.workflowId} at step ${w.stepId}${w.heldSince ? `, sent ${w.heldSince}` : ''}: ${w.error}`);
+    for (const w of rows) {
+      print(w.reason === 'audit_record_missing'
+        ? `${w.workflowId} at step ${w.stepId}${w.heldSince ? `, held ${w.heldSince}` : ''}, to be resumed (aegis held resume): ${w.error}`
+        : `${w.workflowId} at step ${w.stepId}${w.heldSince ? `, sent ${w.heldSince}` : ''}: ${w.error}`);
+    }
   });
   held.command('resolve <workflowId>').description('Say what you found: the write happened (the rest of the plan runs) or it did not (the earlier steps are undone). Not for the requester.')
     .option('--happened', 'the write happened').option('--did-not-happen', 'the write did not happen')
@@ -237,6 +241,12 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
       if (Boolean(o.happened) === Boolean(o.didNotHappen)) throw new CliError('Give exactly one of --happened and --did-not-happen');
       const { workflow } = await api('POST', `/workflows/${encodeURIComponent(workflowId)}/resolve-step`, { happened: Boolean(o.happened), note: o.note }) as unknown as { workflow: { status: string; error?: string } };
       print(`Recorded. The workflow is now ${workflow.status}${workflow.error ? `: ${workflow.error}` : ''}.`);
+    });
+
+  held.command('resume <workflowId>').description('Resume a workflow held because the audit record of a completed write is missing; the record is written first (role operator)')
+    .action(async (workflowId: string) => {
+      const { workflow } = await api('POST', `/workflows/${encodeURIComponent(workflowId)}/resume`, {}) as unknown as { workflow: { status: string; error?: string } };
+      print(`The workflow is now ${workflow.status}${workflow.error ? `: ${workflow.error}` : ''}.`);
     });
 
   const delegation = program.command('delegation').description('Pass on, for a while, part of what you may do through an agent');
