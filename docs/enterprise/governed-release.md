@@ -497,8 +497,13 @@ target again without it removes it. Stored in a new nullable column
 (`release_targets.source_repository`, migration 31; rollback: drop the
 column and delete `schema_version` row 31).
 
-Limit: it is recorded and nothing else. Nothing reads the repository, and
-the release plan does not carry it yet.
+When the registry records one, the release plan carries it as
+`sourceRepository`, under the plan digest and in the reviewer's summary,
+taken from the registry and never from the request. If it is changed,
+removed or added after the plan was built, the release stops before
+anything is sent (`target_changed`).
+
+Limit: nothing reads the repository.
 
 ## Connector capability matrix
 
