@@ -5,6 +5,7 @@
  */
 
 import { AuditEvent, EventType, ActorType, RiskLevel } from '../core/types.js';
+import { redactText } from '../release/redact.js';
 import { generateEventId } from '../core/ids.js';
 import { componentLogger } from '../core/logger.js';
 import { execute, transaction, queryOne, queryAll } from '../core/database.js';
@@ -134,7 +135,8 @@ export class AuditLedger {
       outputsHash,
       success: input.success,
       errorCode: input.errorCode,
-      errorMessage: input.errorMessage,
+      // Whatever the caller did: no secret-looking text is signed into the ledger, where it could never be removed.
+      errorMessage: input.errorMessage === undefined ? undefined : redactText(input.errorMessage),
       riskLevel: input.riskLevel,
       costIncurred: input.costIncurred,
       durationMs: input.durationMs,

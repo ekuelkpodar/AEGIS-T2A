@@ -4,6 +4,7 @@
  * Orchestrates plan execution with checkpointing, retries, and compensation.
  */
 
+import { redactText } from '../release/redact.js';
 import {
   WorkflowState,
   WorkflowStatus,
@@ -400,6 +401,9 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       if (signal.aborted && (workflow.status as string) === 'cancelled') return;
 
       let result = await this.executeStep(step, context, options);
+      // An error's text comes from a tool or a remote service and can carry a credential. It is redacted here, once,
+      // before it reaches the workflow's stored state, the step's record, the log or the ledger.
+      if (result.error) result = { ...result, error: redactText(result.error) };
       // Looked at before this engine writes its own state again, which would otherwise write over the cancel.
       this.noteCancelFromElsewhere(workflow.workflowId);
       if (result.errorCode === 'outcome_uncertain') result = await this.reconcileByAsking(step, context, result);
