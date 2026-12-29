@@ -332,6 +332,9 @@ program
         console.log('Events holding secret-looking text:', new Set(report.matches.map((m) => m.eventId)).size);
         // Ids and field names only: the text itself is not printed.
         report.matches.forEach((m) => console.log(`  • ${m.eventId}: ${m.field}`));
+        console.log('Stored error texts holding secret-looking text (workflows, step executions):', report.storedErrors.length);
+        report.storedErrors.forEach((r) => console.log(`  • ${r.table}: ${r.id}`));
+        if (report.storedErrors.length > 0) process.exitCode = 1;
         if (report.matches.length > 0) {
           console.log('An event cannot be changed or removed. Treat each credential these events may hold as disclosed and rotate it (docs/enterprise/recovery.md).');
           process.exitCode = 1;

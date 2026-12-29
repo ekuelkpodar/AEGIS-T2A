@@ -63,6 +63,9 @@ describe('tables reached only by id', () => {
     "secrets/index.ts: SELECT COUNT(*) as count FROM ephemeral_credentials WHERE revoked = 0 AND expires_at > ?",
     "secrets/index.ts: SELECT COUNT(*) as count FROM ephemeral_credentials WHERE revoked = 1",
     // Housekeeping by expiry, for every tenant alike.
+    // The scan for secret-looking error text: every tenant's rows, for the installation's operator at the command
+    // line only (no route reaches it), and it gives out row ids, never a row's content.
+    "audit/secret-scan.ts: SELECT execution_id AS id, error FROM step_executions WHERE error IS NOT NULL ORDER BY execution_id",
     "secrets/index.ts: DELETE FROM ephemeral_credentials WHERE expires_at < ?",
     // By the id of one credential, or of one workflow.
     "secrets/index.ts: SELECT * FROM ephemeral_credentials WHERE credential_id = ?",
@@ -97,7 +100,7 @@ describe('tables reached only by id', () => {
     }
     // approval-records.ts reads the approvals of one workflow, by its id. workflow/index.ts reads one step's record of one
     // workflow, by both ids, to write the audit record a completed write is still missing.
-    expect(readers.sort()).toEqual(['secrets/index.ts: ephemeral_credentials x6', 'simulation/index.ts: simulations x1', 'workflow/approval-records.ts: approvals x1', 'workflow/index.ts: step_executions x1']);
+    expect(readers.sort()).toEqual(['audit/secret-scan.ts: step_executions x1', 'secrets/index.ts: ephemeral_credentials x6', 'simulation/index.ts: simulations x1', 'workflow/approval-records.ts: approvals x1', 'workflow/index.ts: step_executions x1']);
   });
 });
 

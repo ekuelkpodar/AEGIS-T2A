@@ -39,7 +39,7 @@ afterAll(() => {
 
 describe('scanning the ledger for secrets already in it', () => {
   it('a ledger written by this code has none: the error text was redacted as it was written', () => {
-    expect(scanLedgerForSecrets()).toEqual({ eventsScanned: 4, matches: [] });
+    expect(scanLedgerForSecrets()).toEqual({ eventsScanned: 4, matches: [], storedErrors: [] });
   });
 
   it('an event as earlier code wrote it is found, by id and field, without its text', () => {
@@ -47,7 +47,19 @@ describe('scanning the ledger for secrets already in it', () => {
     execute('DROP TRIGGER audit_events_no_update');
     execute('UPDATE audit_events SET error_message = ? WHERE event_id = ?', [`refused: Authorization: Bearer ${CANARY}xxxx`, ids[2]!]);
     const report = scanLedgerForSecrets();
-    expect(report).toEqual({ eventsScanned: 4, matches: [{ eventId: ids[2], field: 'errorMessage' }] });
+    expect(report).toEqual({ eventsScanned: 4, matches: [{ eventId: ids[2], field: 'errorMessage' }], storedErrors: [] });
+    expect(JSON.stringify(report).includes(CANARY)).toBe(false);
+  });
+
+  it('the same text in a workflow\'s and a step execution\'s stored error is found, by table and id', () => {
+    execute('PRAGMA foreign_keys = OFF'); // rows as earlier code left them, seeded without their intents and plans
+    const now = new Date().toISOString();
+    for (const [id, error] of [['wf-clean', 'connection reset'], ['wf-old', `refused: token: ${CANARY}`]] as const) {
+      execute(`INSERT INTO workflows (workflow_id, intent_id, plan_id, plan_version, status, error, updated_at) VALUES (?, 'int', 'plan', 1, 'failed', ?, ?)`, [id, error, now]);
+      execute(`INSERT INTO step_executions (execution_id, workflow_id, step_id, status, inputs, error, started_at) VALUES (?, ?, 'step', 'failed', '{}', ?, ?)`, [`exec-${id}`, id, error, now]);
+    }
+    const report = scanLedgerForSecrets();
+    expect(report.storedErrors).toEqual([{ table: 'workflows', id: 'wf-old' }, { table: 'step_executions', id: 'exec-wf-old' }]);
     expect(JSON.stringify(report).includes(CANARY)).toBe(false);
   });
 });
