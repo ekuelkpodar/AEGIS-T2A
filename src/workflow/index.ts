@@ -88,6 +88,17 @@ export interface WorkflowEngineAdapter {
 }
 
 /** Thrown by resolveUncertainStep when the workflow is not waiting on a write with an unknown outcome. */
+/**
+ * Thrown out of a running workflow when another engine found this engine's attempt abandoned and took the
+ * step over. This engine stops there and stores nothing more: the workflow's record is the other engine's.
+ */
+export class AttemptTakenOverError extends Error {
+  constructor(stepId: string) {
+    super(`The attempt at step ${stepId} was taken over by another engine; this engine stopped and recorded nothing more`);
+    this.name = 'AttemptTakenOverError';
+  }
+}
+
 export const NOT_HELD_UNCERTAIN = 'The workflow is not held at a step whose outcome is not known';
 
 export class WorkflowEngine implements WorkflowEngineAdapter {
@@ -95,6 +106,18 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
   private config = getConfig();
   private stepExecutor: StepExecutor | null = null;
   private runningWorkflows = new Map<string, AbortController>();
+  /** This engine, as written on the attempts it opens. A new one each time the process starts. */
+  private readonly engineId = generateId();
+  /** How often an open attempt says it is still being worked on, and how old that may be before it counts as abandoned. */
+  private heartbeatMs = 5_000;
+  private staleMs = 30_000;
+  private recoveryTimer: NodeJS.Timeout | null = null;
+
+  /** Set before `initialize`. For tests and for installations whose steps or pauses call for other values. */
+  setAttemptTiming(timing: { heartbeatMs?: number; staleMs?: number }): void {
+    if (timing.heartbeatMs !== undefined) this.heartbeatMs = timing.heartbeatMs;
+    if (timing.staleMs !== undefined) this.staleMs = timing.staleMs;
+  }
 
   /**
    * Initialize the workflow engine
@@ -413,6 +436,11 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         const earlier = queryOne<{ attempt: number; state: string }>(
           "SELECT attempt, state FROM step_attempts WHERE workflow_id = ? AND step_id = ? AND state IN ('running', 'uncertain', 'completed') ORDER BY attempt LIMIT 1",
           [context.workflowId, step.stepId]);
+        if (earlier?.state === 'running' && this.abandoned(context.workflowId, step.stepId)) {
+          // Its engine has not said it is alive for too long. How the attempt ended is then simply not known.
+          execute("UPDATE step_attempts SET state = 'uncertain', error_code = 'outcome_uncertain', ended_at = ? WHERE workflow_id = ? AND step_id = ? AND state = 'running'",
+            [new Date().toISOString(), context.workflowId, step.stepId]);
+        }
         if (earlier) {
           return uncertain(earlier.state === 'completed'
             ? `attempt ${earlier.attempt} at this step completed and the workflow did not record it`
@@ -428,19 +456,22 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         ]);
 
         // A code on a failed result means nothing was run (refused), except the one that says the outcome is not known.
-        this.closeAttempt(attemptId, result.status === 'completed' ? 'completed'
-          : result.errorCode === 'outcome_uncertain' ? 'uncertain' : result.errorCode ? 'refused' : 'failed', result.errorCode);
+        if (!this.closeAttempt(attemptId, result.status === 'completed' ? 'completed'
+          : result.errorCode === 'outcome_uncertain' ? 'uncertain' : result.errorCode ? 'refused' : 'failed', result.errorCode)) {
+          throw new AttemptTakenOverError(step.stepId);
+        }
         return result;
       } catch (error) {
+        if (error instanceof AttemptTakenOverError) throw error;
         lastError = error instanceof Error ? error.message : 'Unknown error';
 
         // The send may have been accepted before the error or the timeout. Sending a write again could do it twice.
         if (step.sideEffect) {
-          this.closeAttempt(attemptId, 'uncertain', 'outcome_uncertain');
+          if (!this.closeAttempt(attemptId, 'uncertain', 'outcome_uncertain')) throw new AttemptTakenOverError(step.stepId);
           logger.error({ stepId: step.stepId, attempt, error: lastError }, 'A step that writes ended without a known outcome; it is not sent again');
           return uncertain(lastError);
         }
-        this.closeAttempt(attemptId, 'failed');
+        if (!this.closeAttempt(attemptId, 'failed')) throw new AttemptTakenOverError(step.stepId);
 
         if (attempt < maxRetries) {
           const backoff = (step.retryPolicy?.backoffMs ?? 1000) *
@@ -470,16 +501,33 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
   private openAttempt(step: PlanStep, context: ExecutionContext): string {
     const attemptId = generateId();
     const operationId = createHash('sha256').update(`${context.planId}\n${step.stepId}\n${step.idempotencyKey}`).digest('hex');
+    const now = new Date().toISOString();
     execute(
-      `INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, started_at)
-       VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(attempt), 0) + 1 FROM step_attempts WHERE workflow_id = ? AND step_id = ?), ?, 'running', ?)`,
-      [attemptId, context.workflowId, step.stepId, operationId, context.workflowId, step.stepId, step.sideEffect ? 1 : 0, new Date().toISOString()],
+      `INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, started_at, owner, heartbeat_at)
+       VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(attempt), 0) + 1 FROM step_attempts WHERE workflow_id = ? AND step_id = ?), ?, 'running', ?, ?, ?)`,
+      [attemptId, context.workflowId, step.stepId, operationId, context.workflowId, step.stepId, step.sideEffect ? 1 : 0, now, this.engineId, now],
     );
+    // While the attempt is open, say so now and then: an engine that starts meanwhile can tell this one is alive.
+    const beat = setInterval(() => {
+      try {
+        execute("UPDATE step_attempts SET heartbeat_at = ? WHERE attempt_id = ? AND state = 'running'", [new Date().toISOString(), attemptId]);
+      } catch { /* the next beat, or the close, will say */ }
+    }, this.heartbeatMs);
+    beat.unref();
+    this.beats.set(attemptId, beat);
     return attemptId;
   }
+  private beats = new Map<string, NodeJS.Timeout>();
 
-  private closeAttempt(attemptId: string, state: 'completed' | 'failed' | 'refused' | 'uncertain', errorCode?: string): void {
-    execute('UPDATE step_attempts SET state = ?, error_code = ?, ended_at = ? WHERE attempt_id = ?', [state, errorCode ?? null, new Date().toISOString(), attemptId]);
+  /**
+   * Close an attempt this engine opened. False when it was no longer open: another engine found it abandoned
+   * and took the step over, and what this engine learned about it must not be acted on.
+   */
+  private closeAttempt(attemptId: string, state: 'completed' | 'failed' | 'refused' | 'uncertain', errorCode?: string): boolean {
+    const beat = this.beats.get(attemptId);
+    if (beat) { clearInterval(beat); this.beats.delete(attemptId); }
+    return execute("UPDATE step_attempts SET state = ?, error_code = ?, ended_at = ? WHERE attempt_id = ? AND state = 'running'",
+      [state, errorCode ?? null, new Date().toISOString(), attemptId]).changes > 0;
   }
 
   /**
@@ -831,7 +879,12 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       "SELECT workflow_id FROM workflows WHERE status = 'running'"
     );
 
+    let maybeAlive = 0;
     for (const row of interrupted) {
+      // This engine's own work is not interrupted work. Nor is another engine's that showed it was alive lately:
+      // that one is looked at again once its last sign of life is old enough.
+      if (this.runningWorkflows.has(row.workflow_id)) continue;
+      if (this.aliveElsewhere(row.workflow_id)) { maybeAlive += 1; continue; }
       // What was in flight when the engine stopped. A write that was being sent may have been acted on:
       // the workflow is held at that step, as for any write with an unknown outcome, and not called failed.
       const inFlight = queryAll<{ attempt_id: string; step_id: string; attempt: number; writes: number }>(
@@ -871,12 +924,39 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     const undos = queryAll<{ attempt_id: string; workflow_id: string; step_id: string }>(
       "SELECT a.attempt_id, a.workflow_id, a.step_id FROM step_attempts a JOIN workflows w ON w.workflow_id = a.workflow_id WHERE a.state = 'running' AND w.status <> 'running'");
     for (const a of undos) {
+      if (this.beats.has(a.attempt_id)) continue;
+      if (this.aliveElsewhere(a.workflow_id)) { maybeAlive += 1; continue; }
       execute("UPDATE step_attempts SET state = 'uncertain', error_code = 'outcome_uncertain', ended_at = ? WHERE attempt_id = ?", [now, a.attempt_id]);
       logger.warn({ workflowId: a.workflow_id, stepId: a.step_id }, 'Found a step interrupted outside a running workflow; its outcome is not known');
       execute(
         "UPDATE workflows SET error = COALESCE(error || '; ', '') || ?, updated_at = ? WHERE workflow_id = ?",
         [`interrupted: the engine stopped while ${a.step_id} was being sent; whether it happened is not known`, now, a.workflow_id]);
     }
+
+    if (this.recoveryTimer) { clearTimeout(this.recoveryTimer); this.recoveryTimer = null; }
+    if (maybeAlive > 0) {
+      this.recoveryTimer = setTimeout(() => {
+        this.recoveryTimer = null;
+        this.recoverInterruptedWorkflows().catch((error) => logger.error({ error }, 'Looking again at workflows that may have been interrupted failed'));
+      }, this.staleMs);
+      this.recoveryTimer.unref();
+    }
+  }
+
+  /** Whether another engine has worked on this workflow recently enough to count as alive. */
+  private aliveElsewhere(workflowId: string): boolean {
+    const cutoff = new Date(Date.now() - this.staleMs).toISOString();
+    return queryOne(
+      `SELECT 1 AS one FROM step_attempts WHERE workflow_id = ? AND owner IS NOT NULL AND owner <> ?
+         AND MAX(COALESCE(heartbeat_at, ''), COALESCE(ended_at, '')) > ? LIMIT 1`, [workflowId, this.engineId, cutoff]) !== undefined;
+  }
+
+  /** Whether the open attempt at this step belongs to an engine that has not said it is alive for too long. */
+  private abandoned(workflowId: string, stepId: string): boolean {
+    const cutoff = new Date(Date.now() - this.staleMs).toISOString();
+    return queryOne(
+      "SELECT 1 AS one FROM step_attempts WHERE workflow_id = ? AND step_id = ? AND state = 'running' AND owner IS NOT NULL AND owner <> ? AND heartbeat_at <= ? LIMIT 1",
+      [workflowId, stepId, this.engineId, cutoff]) !== undefined;
   }
 
   /** A writing step of this workflow with a completed attempt that the workflow does not list as completed. */

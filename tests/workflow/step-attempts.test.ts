@@ -13,9 +13,9 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { existsSync, unlinkSync } from 'fs';
 import { resetConfig } from '../../src/core/config.js';
-import { closeDatabase, execute, queryAll, runMigrations } from '../../src/core/database.js';
+import { closeDatabase, execute, queryAll, queryOne, runMigrations } from '../../src/core/database.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
-import { WorkflowEngine } from '../../src/workflow/index.js';
+import { AttemptTakenOverError, WorkflowEngine } from '../../src/workflow/index.js';
 import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
 
 const dbPath = join(tmpdir(), `aegis-step-attempts-${randomUUID()}.db`);
@@ -199,6 +199,115 @@ describe('a step that writes', () => {
     expect(results.map((r) => (r.status === 'fulfilled' ? r.value.status : `threw: ${(r.reason as Error).message}`)).sort()).toEqual(['completed', 'paused']);
     expect((await first.getWorkflow(workflow.workflowId))?.status).toBe('completed');
     expect(brief(workflow.workflowId)).toEqual([[1, 'completed', null]]);
+  });
+
+  /** An engine in the middle of a write: the executor has been called and has not answered. `answer()` lets it. */
+  async function midWrite(timing: { heartbeatMs?: number; staleMs?: number } = {}) {
+    const plan = makePlan({ sideEffect: true, timeout: 60_000 }, { sideEffect: false });
+    const first = new WorkflowEngine();
+    first.setAttemptTiming(timing);
+    await first.initialize();
+    let sends = 0;
+    let answer!: () => void;
+    const called = new Promise<void>((isCalled) => {
+      first.setStepExecutor((s) => {
+        if (!s.sideEffect) return Promise.resolve(done(s.stepId));
+        sends += 1;
+        isCalled();
+        return new Promise<StepExecutionResult>((resolve) => { answer = () => resolve(done(s.stepId)); });
+      });
+    });
+    const workflow = await first.createWorkflow(plan);
+    const running = first.startWorkflow(workflow.workflowId, plan);
+    await called;
+    return { first, plan, workflowId: workflow.workflowId, running, answer: () => answer(), sends: () => sends };
+  }
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it('an engine that starts while another is in the middle of a write leaves that workflow alone', async () => {
+    const a = await midWrite();
+    expect(queryOne<{ owner: string | null; heartbeat_at: string | null }>('SELECT owner, heartbeat_at FROM step_attempts WHERE workflow_id = ?', [a.workflowId]))
+      .toEqual({ owner: expect.stringMatching(/.+/), heartbeat_at: expect.stringMatching(/^\d{4}-/) });
+    const second = new WorkflowEngine();
+    await second.initialize();
+    expect((await second.getWorkflow(a.workflowId))?.status).toBe('running');
+    expect(brief(a.workflowId)).toEqual([[1, 'running', null]]);
+    a.answer();
+    expect((await a.running).status).toBe('completed');
+    expect(a.sends()).toBe(1);
+  });
+
+  it('an open attempt keeps saying it is alive, so a long step is not taken for an abandoned one', async () => {
+    const a = await midWrite({ heartbeatMs: 10 });
+    const beat = () => queryOne<{ heartbeat_at: string }>('SELECT heartbeat_at FROM step_attempts WHERE workflow_id = ?', [a.workflowId])!.heartbeat_at;
+    const before = beat();
+    await wait(60);
+    expect(beat() > before).toBe(true);
+    // Much longer than the age at which silence counts as abandoned, and still alive.
+    const second = new WorkflowEngine();
+    second.setAttemptTiming({ staleMs: 40 });
+    await second.initialize();
+    expect((await second.getWorkflow(a.workflowId))?.status).toBe('running');
+    a.answer();
+    expect((await a.running).status).toBe('completed');
+    // Closed attempts stop saying so.
+    const closed = queryAll<{ heartbeat_at: string }>('SELECT heartbeat_at FROM step_attempts WHERE workflow_id = ? ORDER BY attempt', [a.workflowId]).map((r) => r.heartbeat_at);
+    await wait(40);
+    expect(queryAll<{ heartbeat_at: string }>('SELECT heartbeat_at FROM step_attempts WHERE workflow_id = ? ORDER BY attempt', [a.workflowId]).map((r) => r.heartbeat_at)).toEqual(closed);
+  });
+
+  it('an engine that went silent is taken over: the workflow is held, and if the silent one comes back it stops without recording anything', async () => {
+    const a = await midWrite({ heartbeatMs: 60_000 }); // it will not say it is alive again
+    await wait(60);
+    const second = new WorkflowEngine();
+    second.setAttemptTiming({ staleMs: 40 });
+    await second.initialize();
+    const held = await second.getWorkflow(a.workflowId);
+    expect(held).toMatchObject({ status: 'paused', currentStepId: a.plan.steps[0]!.stepId });
+    expect(held?.error).toMatch(/^outcome_uncertain: the engine stopped while attempt 1 at this step was being sent/);
+    expect(brief(a.workflowId)).toEqual([[1, 'uncertain', 'outcome_uncertain']]);
+
+    // The first engine was only slow. Its answer arrives; it must not carry on with the plan or overwrite the record.
+    a.answer();
+    await expect(a.running).rejects.toThrow(AttemptTakenOverError);
+    expect(await second.getWorkflow(a.workflowId)).toMatchObject({ status: 'paused', completedSteps: [] });
+    expect(brief(a.workflowId)).toEqual([[1, 'uncertain', 'outcome_uncertain']]);
+    expect(a.sends()).toBe(1);
+  });
+
+  it('a workflow that may still be alive when an engine starts is looked at again once its silence is old enough', async () => {
+    const a = await midWrite({ heartbeatMs: 60_000 });
+    const second = new WorkflowEngine();
+    second.setAttemptTiming({ staleMs: 80 });
+    await second.initialize(); // the attempt was opened a moment ago: possibly alive
+    expect((await second.getWorkflow(a.workflowId))?.status).toBe('running');
+    for (let i = 0; i < 100 && (await second.getWorkflow(a.workflowId))?.status === 'running'; i++) await wait(20);
+    expect((await second.getWorkflow(a.workflowId))?.status).toBe('paused');
+    a.answer();
+    await expect(a.running).rejects.toThrow(AttemptTakenOverError);
+  });
+
+  it('an engine looking again does not take its own running workflow for an interrupted one', async () => {
+    // Another engine's silent workflow makes this engine look again later, while it is in the middle of its own write.
+    const silent = await midWrite({ heartbeatMs: 60_000 });
+    const plan = makePlan({ sideEffect: true, timeout: 60_000 });
+    const engine = new WorkflowEngine();
+    engine.setAttemptTiming({ staleMs: 60, heartbeatMs: 60_000 });
+    await engine.initialize();
+    let answer!: () => void;
+    const called = new Promise<void>((isCalled) => {
+      engine.setStepExecutor((s) => { isCalled(); return new Promise<StepExecutionResult>((resolve) => { answer = () => resolve(done(s.stepId)); }); });
+    });
+    const workflow = await engine.createWorkflow(plan);
+    const running = engine.startWorkflow(workflow.workflowId, plan);
+    await called;
+    for (let i = 0; i < 100 && (await engine.getWorkflow(silent.workflowId))?.status === 'running'; i++) await wait(20);
+    expect((await engine.getWorkflow(silent.workflowId))?.status).toBe('paused'); // it did look again
+    expect(brief(workflow.workflowId)).toEqual([[1, 'running', null]]); // and left its own alone
+    answer();
+    expect((await running).status).toBe('completed');
+    silent.answer();
+    await expect(silent.running).rejects.toThrow(AttemptTakenOverError);
   });
 
   it('another workflow of the same plan is a separate run and is sent', async () => {
