@@ -800,6 +800,33 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
+  // A tenant's own events with the public keys that signed them: the caller's tenant only, taken from the
+  // token and never from the request. It verifies elsewhere by each event's signature and the tenant's own
+  // numbers. Who took the copy is written to the ledger first, as an event of that tenant.
+  router.get('/tenant/audit/export', requireRole('admin', 'assessor'), async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const principal = principalOf(res);
+      const tenantId = callerTenant(principal);
+      if (!tenantId) {
+        res.status(403).json({ error: 'This copy is for a member of a tenant; the installation\'s administrators use /audit/export', code: 'no_tenant' });
+        return;
+      }
+      const file = buildAuditExport(new Date(), tenantId);
+      try {
+        await getAuditLedger().record({
+          eventType: EventType.AUDIT_EXPORTED, tenantId, actorId: principal.sub, actorType: ActorType.USER, action: 'export_tenant_audit_events',
+          inputs: { eventCount: file.eventCount, lastEventId: file.events[file.events.length - 1]?.eventId ?? null }, success: true,
+        });
+      } catch {
+        res.status(503).json({ error: 'The audit ledger cannot be written; no export was made', code: 'audit_unavailable' });
+        return;
+      }
+      res.json(file);
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // ==========================================================================
   // Registry
   // ==========================================================================

@@ -345,6 +345,29 @@ describe('governed release API, enabled', () => {
       expect((await call(who, roles, 'GET', '/audit/export')).status, who).toBe(403);
     }
     expect((await ledger.verifyChain()).eventsChecked).toBe(before + 1); // a refused request exports nothing and records no export
+
+    // A tenant's own copy: its events only, whoever asks from that tenant; it verifies by itself; and the
+    // taking of it is an event of that tenant.
+    const tenantCopy = await call('bob', ['assessor'], 'GET', '/tenant/audit/export');
+    expect(tenantCopy.status).toBe(200);
+    const copied = tenantCopy.json.events as Array<{ tenantId?: string; actorId: string }>;
+    expect(copied.length).toBeGreaterThan(0);
+    expect(new Set(copied.map((e) => e.tenantId))).toEqual(new Set([tenantCopy.json.tenantId]));
+    expect(copied.some((e) => e.actorId === 'mallory')).toBe(false);
+    const theirCopy = await call('mallory', ['assessor'], 'GET', '/tenant/audit/export');
+    expect(theirCopy.json.tenantId).not.toBe(tenantCopy.json.tenantId);
+    expect((theirCopy.json.events as Array<{ tenantId?: string }>).every((e) => e.tenantId === theirCopy.json.tenantId)).toBe(true);
+    const tenantFile = join(tmpdir(), `aegis-tenant-export-${randomUUID()}.json`);
+    writeFileSync(tenantFile, JSON.stringify(tenantCopy.json));
+    try {
+      expect(verifyAuditExport(tenantFile)).toMatchObject({ ok: true, events: copied.length, chainUnbroken: null, tenantSequence: { unbroken: true }, signatures: { failed: 0, unknownKey: 0 } });
+    } finally {
+      unlinkSync(tenantFile);
+    }
+    const taking = (await ledger.query({ limit: 2 })).map((e) => [e.eventType, e.actorId, e.action]);
+    expect(taking).toContainEqual(['audit_exported', 'bob', 'export_tenant_audit_events']);
+    expect((await call('bob', ['operator'], 'GET', '/tenant/audit/export')).status).toBe(403);
+    expect((await call('carol-not-registered', ['assessor'], 'GET', '/tenant/audit/export')).status).toBe(403);
     expect((await call('bob', ['assessor'], 'GET', `/audit/verify?from=${system.eventId}&from=x`)).status).toBe(400);
     expect((await call('carol-not-registered', ['assessor'], 'GET', '/audit/verify')).status).toBe(403);
     expect(mine.every((e) => ['alice', 'bob'].includes(e.actorId) || e.intentId === intentId)).toBe(true);

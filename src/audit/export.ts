@@ -7,11 +7,12 @@ import { getKeystore, parseSignature } from '../core/crypto.js';
 import { getAuditLedger } from './index.js';
 import type { AuditExportFile } from './export-verify.js';
 
-export function buildAuditExport(now: Date = new Date()): AuditExportFile {
-  const events = getAuditLedger().allInOrder();
+/** With a tenant: only the events stored as that tenant's. The installation's chain cannot be followed in such a copy; the tenant's own numbers can. */
+export function buildAuditExport(now: Date = new Date(), tenantId?: string): AuditExportFile {
+  const events = getAuditLedger().allInOrder(tenantId);
   const used = new Set(events.map((e) => parseSignature(e.signature)?.keyId));
   return {
-    version: 1, exportedAt: now.toISOString(), eventCount: events.length,
+    version: 1, exportedAt: now.toISOString(), ...(tenantId !== undefined ? { tenantId } : {}), eventCount: events.length,
     events: events as unknown as AuditExportFile['events'],
     // Only the keys that signed something here, retired ones included; never private material.
     publicKeys: getKeystore().verificationKeys().filter((k) => used.has(k.key_id)),

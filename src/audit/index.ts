@@ -530,9 +530,12 @@ export class AuditLedger {
     };
   }
 
-  /** Every event, in the order it was written, as the object its signature covers plus the signature. */
-  allInOrder(): AuditEvent[] {
-    return queryAll<Record<string, unknown>>('SELECT * FROM audit_events ORDER BY rowid ASC').map((row) => this.eventFromRow(row));
+  /** Every event (or, with a tenant, every event stored as that tenant's), in the order it was written, as the object its signature covers plus the signature. */
+  allInOrder(tenantId?: string): AuditEvent[] {
+    const rows = tenantId === undefined
+      ? queryAll<Record<string, unknown>>('SELECT * FROM audit_events ORDER BY rowid ASC')
+      : queryAll<Record<string, unknown>>('SELECT * FROM audit_events WHERE tenant_id = ? ORDER BY rowid ASC', [tenantId]);
+    return rows.map((row) => this.eventFromRow(row));
   }
 
   /**

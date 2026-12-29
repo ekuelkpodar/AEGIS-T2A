@@ -5,9 +5,12 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'crypto';
-import { existsSync, unlinkSync } from 'fs';
+import { existsSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { takeAuditCheckpoint } from '../../src/audit/checkpoint.js';
+import { buildAuditExport } from '../../src/audit/export.js';
+import { verifyAuditExport } from '../../src/audit/export-verify.js';
 import { AuditLedger } from '../../src/audit/index.js';
 import { resetConfig } from '../../src/core/config.js';
 import { resetKeystore } from '../../src/core/crypto.js';
@@ -60,6 +63,37 @@ describe('a sequence number for each tenant\'s audit events', () => {
     const event = await second.record({ eventType: EventType.STEP_COMPLETED, workflowId: 'wfl-s', actorId: 'actor', actorType: ActorType.SYSTEM, action: 'step', inputs: {}, success: true, tenantId: 'tenant-b' });
     ids['b']!.push(event.eventId);
     expect(event.tenantSeq).toBe(3);
+  });
+
+  it('a copy of one tenant\'s events verifies by itself, by signatures and the tenant\'s numbers; a missing event shows', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aegis-tenant-export-'));
+    try {
+      const write = (name: string, value: unknown): string => { const file = join(dir, name); writeFileSync(file, JSON.stringify(value)); return file; };
+      const copy = buildAuditExport(new Date(), 'tenant-a');
+      expect([copy.tenantId, copy.eventCount, copy.events.map((e) => e['tenantSeq'])]).toEqual(['tenant-a', 4, [1, 2, 3, 4]]);
+      expect(copy.events.every((e) => e['tenantId'] === 'tenant-a')).toBe(true);
+      const good = verifyAuditExport(write('a.json', copy));
+      expect(good).toMatchObject({ ok: true, events: 4, signatures: { verified: 4, failed: 0, unknownKey: 0 }, chainUnbroken: null, tenantSequence: { unbroken: true, numbered: 4, unnumbered: 0 } });
+      expect(good.limits.join(' ')).toMatch(/whether events are missing from its end is not shown/);
+
+      // The second event taken out: every signature that is left is good, and the numbers skip.
+      const cut = verifyAuditExport(write('cut.json', { ...copy, events: copy.events.filter((_, i) => i !== 1), eventCount: 3 }));
+      expect(cut).toMatchObject({ ok: false, signatures: { verified: 3, failed: 0 }, tenantSequence: { unbroken: false } });
+      expect(cut.problems.join(' ')).toMatch(/is number 3 where 2 was expected/);
+      // The last one taken out: not shown, as the report's limits say.
+      expect(verifyAuditExport(write('short.json', { ...copy, events: copy.events.slice(0, 3), eventCount: 3 })).ok).toBe(true);
+      // Another tenant's event slipped in, or the copy relabelled as another tenant's.
+      const other = buildAuditExport(new Date(), 'tenant-b');
+      expect(verifyAuditExport(write('mixed.json', { ...copy, events: [...copy.events, other.events[0]], eventCount: 5, publicKeys: copy.publicKeys })).problems.join(' ')).toMatch(/is not an event of tenant tenant-a/);
+      expect(verifyAuditExport(write('relabelled.json', { ...copy, tenantId: 'tenant-b' })).ok).toBe(false);
+      // A checkpoint is of the whole ledger and is refused for one tenant's copy, so that it cannot seem to vouch for it.
+      const withCheckpoint = verifyAuditExport(write('a2.json', copy), { checkpointFile: write('cp.json', takeAuditCheckpoint()) });
+      expect([withCheckpoint.ok, withCheckpoint.checkpoint]).toEqual([false, 'does_not_hold']);
+      // The copy of the whole ledger is unchanged in kind: no tenant, and the chain is followed.
+      expect(verifyAuditExport(write('all.json', buildAuditExport()))).toMatchObject({ ok: true, chainUnbroken: true, tenantSequence: null });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('the database refuses a number a tenant already has', () => {

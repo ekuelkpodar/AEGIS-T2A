@@ -19,6 +19,8 @@ import { checkpointBody, readVerificationKeys, usableKeys, verifyDetached } from
 export interface AuditExportFile {
   version: 1;
   exportedAt: string;
+  /** Present in a copy of one tenant's events only. */
+  tenantId?: string;
   eventCount: number;
   /** Events in the order they were written: each is the object its signature covers, plus `signature`. */
   events: Array<Record<string, unknown> & { eventId: string; signature: string; previousEventHash: string }>;
@@ -30,7 +32,10 @@ export interface AuditExportReport {
   ok: boolean;
   events: number;
   signatures: { verified: number; failed: number; unknownKey: number };
-  chainUnbroken: boolean;
+  /** Whether the events form one unbroken chain from the ledger's first. Null for one tenant's copy, where the chain cannot be followed. */
+  chainUnbroken: boolean | null;
+  /** For one tenant's copy: whether its numbered events run 1, 2, 3, ... with none missing, and how many events are from before numbering. Null otherwise. */
+  tenantSequence: { unbroken: boolean; numbered: number; unnumbered: number } | null;
   checkpoint: 'not_given' | 'holds' | 'does_not_hold';
   /** Events in the export written after the checkpoint; null with no checkpoint. */
   eventsSinceCheckpoint: number | null;
@@ -47,7 +52,7 @@ export function verifyAuditExport(file: string, options: { trustedKeysFile?: str
   const limits: string[] = [];
   const source = options.trustedKeysFile ? 'given' as const : 'export' as const;
   const failed = (problem: string): AuditExportReport => ({
-    ok: false, events: 0, signatures: { verified: 0, failed: 0, unknownKey: 0 }, chainUnbroken: false, checkpoint: 'not_given', eventsSinceCheckpoint: null,
+    ok: false, events: 0, signatures: { verified: 0, failed: 0, unknownKey: 0 }, chainUnbroken: false, tenantSequence: null, checkpoint: 'not_given', eventsSinceCheckpoint: null,
     keys: { source, signedWith: [] }, problems: [problem], limits,
   });
   let exported: Partial<AuditExportFile>;
@@ -68,6 +73,8 @@ export function verifyAuditExport(file: string, options: { trustedKeysFile?: str
   const signedWith = new Set<string>();
   let expected = GENESIS;
   let breaks = 0;
+  const tenant = typeof exported.tenantId === 'string' ? exported.tenantId : null;
+  const sequence = { unbroken: true, numbered: 0, unnumbered: 0 };
   const seen = new Set<string>();
   const note = (problem: string): void => { if (problems.length < MAX_LISTED) problems.push(problem); };
   for (const event of exported.events) {
@@ -80,14 +87,29 @@ export function verifyAuditExport(file: string, options: { trustedKeysFile?: str
     if (result.result === 'verified') { counts.verified++; signedWith.add(result.keyId); }
     else if (result.result === 'unknown_key') { counts.unknownKey++; note(`Event ${id}: signed with a key that is not among the keys given`); }
     else { counts.failed++; note(`Event ${id}: the signature does not match: the event was changed after it was written`); }
-    if (event.previousEventHash !== expected) { breaks++; note(`Event ${id}: does not follow the event before it: an event was removed, added or moved here`); }
+    if (tenant !== null) {
+      // One tenant's copy: other tenants' events are not in it, so the chain's links cannot be followed. The tenant's own numbers can.
+      if (event['tenantId'] !== tenant) { breaks++; note(`Event ${id}: is not an event of tenant ${tenant}`); }
+      const number = event['tenantSeq'];
+      if (number === undefined) {
+        // From before numbering. Such events can only come before the numbered ones.
+        if (sequence.numbered > 0) { breaks++; sequence.unbroken = false; note(`Event ${id}: carries no number and follows events that do`); }
+        sequence.unnumbered++;
+      } else {
+        if (number !== sequence.numbered + 1) { breaks++; sequence.unbroken = false; note(`Event ${id}: is number ${String(number)} where ${sequence.numbered + 1} was expected: an event is missing here, or was added or moved`); }
+        sequence.numbered = typeof number === 'number' ? number : sequence.numbered + 1;
+      }
+    } else if (event.previousEventHash !== expected) { breaks++; note(`Event ${id}: does not follow the event before it: an event was removed, added or moved here`); }
     expected = chainHash(event.previousEventHash, signature);
   }
   if (exported.eventCount !== exported.events.length) problems.push(`The export says it holds ${String(exported.eventCount)} event(s) and holds ${exported.events.length}`);
 
   let checkpoint: AuditExportReport['checkpoint'] = 'not_given';
   let eventsSinceCheckpoint: number | null = null;
-  if (options.checkpointFile) {
+  if (options.checkpointFile && tenant !== null) {
+    checkpoint = 'does_not_hold';
+    problems.push('A checkpoint covers the whole ledger and cannot be checked against one tenant\'s events');
+  } else if (options.checkpointFile) {
     checkpoint = 'does_not_hold';
     let cp: AuditCheckpoint | null = null;
     try { cp = JSON.parse(readFileSync(options.checkpointFile, 'utf8')) as AuditCheckpoint; } catch { problems.push('The checkpoint cannot be read as JSON'); }
@@ -109,13 +131,16 @@ export function verifyAuditExport(file: string, options: { trustedKeysFile?: str
         if (eventsSinceCheckpoint > 0) limits.push(`${eventsSinceCheckpoint} event(s) in the export were written after the checkpoint; whether any that followed them are missing is not shown.`);
       }
     }
+  } else if (tenant !== null) {
+    limits.push('This is a copy of one tenant\'s events: whether events are missing from its end is not shown, and the installation\'s chain cannot be followed in it.');
+    if (sequence.unnumbered > 0) limits.push(`${sequence.unnumbered} event(s) are from before events were numbered: whether any from that time are missing is not shown.`);
   } else {
     limits.push('No checkpoint was given: this does not show whether events are missing from the end of the export. Give a kept checkpoint taken at or after the export with --against.');
   }
   limits.push('An event holds hashes of what a step was given and returned, not the values; this check says nothing about those values.');
   return {
     ok: problems.length === 0 && counts.failed === 0 && counts.unknownKey === 0 && breaks === 0 && checkpoint !== 'does_not_hold',
-    events: exported.events.length, signatures: counts, chainUnbroken: breaks === 0, checkpoint, eventsSinceCheckpoint,
+    events: exported.events.length, signatures: counts, chainUnbroken: tenant !== null ? null : breaks === 0, tenantSequence: tenant !== null ? sequence : null, checkpoint, eventsSinceCheckpoint,
     keys: { source, signedWith: [...signedWith].sort() }, problems, limits,
   };
 }

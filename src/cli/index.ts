@@ -279,7 +279,11 @@ program
         const report = verifyAuditExport(options.verifyExport, { trustedKeysFile: options.trustedKeys, checkpointFile: options.against });
         console.log('Events:', report.events);
         console.log('Signatures verified:', report.signatures.verified, 'failed:', report.signatures.failed, 'by an unknown key:', report.signatures.unknownKey);
-        console.log('Chain unbroken:', report.chainUnbroken);
+        if (report.tenantSequence) {
+          console.log('One tenant\'s copy. Its numbers run with none missing:', report.tenantSequence.unbroken, `(${report.tenantSequence.numbered} numbered, ${report.tenantSequence.unnumbered} from before numbering)`);
+        } else {
+          console.log('Chain unbroken:', report.chainUnbroken);
+        }
         console.log('Checkpoint:', report.checkpoint === 'not_given' ? 'none given' : report.checkpoint === 'holds' ? 'the export holds everything it covers' : 'the export does NOT hold what it covers');
         console.log(`Public keys (${report.keys.source === 'given' ? 'given with --trusted-keys' : 'read from the export'}) that signed:`);
         report.keys.signedWith.forEach((id: string) => console.log(`  ${id}`));
