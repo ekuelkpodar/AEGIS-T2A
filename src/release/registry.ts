@@ -28,6 +28,7 @@ import { redact } from './redact.js';
 import {
   GENESIS_HASH, REGISTRY_ROLES, getPrincipal, holdsRole, upsertPrincipal, upsertTarget,
   type GovernedPrincipal, type ReleaseTarget,
+  sourceRepositoryOf,
 } from './store.js';
 import { ReleaseError } from './types.js';
 
@@ -77,6 +78,12 @@ export const TargetSchema = z.object({
   owner: name,
   accountableTeam: name,
   allowedArtifacts: z.array(AllowedArtifactSchema).max(200),
+  /** Where the target's source lives. The owner and name follow GitHub's own limits; nothing is read from it here. */
+  sourceRepository: z.object({
+    provider: z.literal('github'),
+    owner: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/),
+    repo: z.string().regex(/^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/),
+  }).strict().optional(),
   dependencies: z.array(z.object({
     service: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/), relation: z.string().min(1).max(40), owner: name,
     observedAt: z.string().datetime().nullable(),
@@ -635,6 +642,7 @@ export class TenantRegistry {
         adapterId: row['adapter_id'] as string, adapterVersion: row['adapter_version'] as string,
         allowedArtifacts: JSON.parse(row['allowed_artifacts'] as string) as ReleaseTarget['allowedArtifacts'],
         dependencies: JSON.parse(row['dependencies'] as string) as ReleaseTarget['dependencies'], synthetic: row['synthetic'] === 1,
+        ...sourceRepositoryOf(row),
       }));
   }
 
@@ -651,13 +659,15 @@ export class TenantRegistry {
         allowedArtifacts: t.allowedArtifacts,
         dependencies: t.dependencies.map((d) => ({ service: d.service, relation: d.relation, owner: d.owner, observedAt: d.observedAt ?? null })),
         synthetic: before?.synthetic ?? false,
+        ...(t.sourceRepository ? { sourceRepository: t.sourceRepository } : {}),
       };
       upsertTarget(target, at);
       record(me.tenantId, before ? 'target_updated' : 'target_registered', { id: me.principalId, type: 'user' },
         `${t.project}/${t.service}/${t.environment}`, {
           owner: t.owner, accountableTeam: t.accountableTeam, adapter: `${target.adapterId}@${target.adapterVersion}`,
           allowedArtifacts: t.allowedArtifacts,
-          ...(before ? { before: { owner: before.owner, allowedArtifacts: before.allowedArtifacts } } : {}),
+          ...(t.sourceRepository ? { sourceRepository: t.sourceRepository } : {}),
+          ...(before ? { before: { owner: before.owner, allowedArtifacts: before.allowedArtifacts, ...(before.sourceRepository ? { sourceRepository: before.sourceRepository } : {}) } } : {}),
         }, at);
       return target;
     });

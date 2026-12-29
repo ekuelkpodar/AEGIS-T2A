@@ -51,6 +51,14 @@ export interface ReleaseTarget {
   allowedArtifacts: { version: string; digest: string; commit?: string | undefined }[];
   dependencies: DependencyObservation[];
   synthetic: boolean;
+  /** Where the target's source lives, when the tenant recorded it. Set by an administrator in the registry. */
+  sourceRepository?: SourceRepository | undefined;
+}
+export interface SourceRepository { provider: 'github'; owner: string; repo: string }
+/** The stored column as a value: absent when nothing is recorded. */
+export function sourceRepositoryOf(row: Record<string, unknown>): { sourceRepository?: SourceRepository } {
+  const stored = row['source_repository'];
+  return typeof stored === 'string' ? { sourceRepository: JSON.parse(stored) as SourceRepository } : {};
 }
 
 export interface OperationRow {
@@ -157,15 +165,16 @@ export function upsertTarget(t: ReleaseTarget, at: string): void {
   execute(
     `INSERT INTO release_targets
        (tenant_id, project, service, environment, owner, accountable_team, adapter_id, adapter_version,
-        allowed_artifacts, dependencies, synthetic, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        allowed_artifacts, dependencies, synthetic, created_at, updated_at, source_repository)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(tenant_id, project, service, environment) DO UPDATE SET
        owner = excluded.owner, accountable_team = excluded.accountable_team, adapter_id = excluded.adapter_id,
        adapter_version = excluded.adapter_version, allowed_artifacts = excluded.allowed_artifacts,
-       dependencies = excluded.dependencies, updated_at = excluded.updated_at`,
+       dependencies = excluded.dependencies, updated_at = excluded.updated_at, source_repository = excluded.source_repository`,
     [
       t.tenantId, t.project, t.service, t.environment, t.owner, t.accountableTeam, t.adapterId, t.adapterVersion,
       JSON.stringify(t.allowedArtifacts), JSON.stringify(t.dependencies), t.synthetic ? 1 : 0, at, at,
+      t.sourceRepository ? JSON.stringify(t.sourceRepository) : null,
     ],
   );
 }
@@ -188,6 +197,7 @@ export function findTargets(tenantId: string, service: string, environment: stri
     allowedArtifacts: JSON.parse(row['allowed_artifacts'] as string) as ReleaseTarget['allowedArtifacts'],
     dependencies: JSON.parse(row['dependencies'] as string) as DependencyObservation[],
     synthetic: row['synthetic'] === 1,
+    ...sourceRepositoryOf(row),
   }));
 }
 

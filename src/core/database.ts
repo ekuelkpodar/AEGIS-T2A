@@ -1033,6 +1033,16 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE step_attempts ADD COLUMN provider_receipt TEXT;
     `,
   },
+  {
+    // Rollback: ALTER TABLE release_targets DROP COLUMN source_repository; then delete schema_version row 31.
+    // Version 30 code neither reads nor writes the column.
+    version: 31,
+    name: 'source_repository_on_release_targets',
+    sql: `
+      -- Where a target's source lives, when the tenant records it: JSON {provider, owner, repo}.
+      ALTER TABLE release_targets ADD COLUMN source_repository TEXT;
+    `,
+  },
 ];
 
 /**

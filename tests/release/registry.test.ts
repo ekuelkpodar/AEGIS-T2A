@@ -140,6 +140,28 @@ describe('every change is recorded', () => {
     expect(() => registry.putTarget(ADA, target({ allowedArtifacts: [{ ...ARTIFACTS.next, branch: 'main' }] }))).toThrow();
   });
 
+  it('a target may name its source repository; the change is recorded, and leaving it out removes it', () => {
+    const sourceRepository = { provider: 'github', owner: 'acme', repo: 'billing-api' };
+    registry.putTarget(ADA, target());
+    expect(registry.listTargets(ADA)[0]).not.toHaveProperty('sourceRepository');
+    registry.putTarget(ADA, target({ sourceRepository }));
+    expect(registry.listTargets(ADA)[0]!.sourceRepository).toEqual(sourceRepository);
+    registry.putTarget(ADA, target());
+    expect(registry.listTargets(ADA)[0]).not.toHaveProperty('sourceRepository');
+
+    const updates = registry.events(ADA).filter((e) => e.type === 'target_updated');
+    expect(updates[0]!.payload).toMatchObject({ sourceRepository });
+    expect(updates[0]!.payload['before']).not.toHaveProperty('sourceRepository');
+    expect(updates[1]!.payload).not.toHaveProperty('sourceRepository');
+    expect(updates[1]!.payload).toMatchObject({ before: { sourceRepository } });
+    expect(checkRegistryChain(registry.events(ADA))).toEqual([]);
+
+    // A name that could change which path is asked of the source host is refused.
+    for (const bad of [{ owner: 'acme/x' }, { owner: '-acme' }, { owner: '' }, { repo: '..' }, { repo: 'a/b' }, { repo: 'a b' }, { provider: 'gitlab' }, { url: 'https://example.com' }]) {
+      expect(() => registry.putTarget(ADA, target({ sourceRepository: { ...sourceRepository, ...bad } })), JSON.stringify(bad)).toThrow();
+    }
+  });
+
   it('events cannot be changed or deleted, and a change that cannot be recorded is not made', () => {
     expect(() => sql("UPDATE registry_events SET subject = 'x' WHERE tenant_id = 'northwind'")).toThrow(/append-only/);
     expect(() => sql("DELETE FROM registry_events WHERE tenant_id = 'northwind'")).toThrow(/append-only/);
