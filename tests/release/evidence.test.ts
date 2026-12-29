@@ -8,6 +8,8 @@ import { Keystore } from '../../src/core/keystore.js';
 import {
   evidenceDigest, exportReleaseEvidence, verifyReleaseEvidence, type ReleaseEvidencePackage,
 } from '../../src/release/index.js';
+import { findTargets, upsertTarget } from '../../src/release/store.js';
+import { ARTIFACTS } from '../helpers/release-fixture.js';
 import { ALICE, BOB, startHarness, type Harness } from '../helpers/release-harness.js';
 
 let h: Harness;
@@ -78,6 +80,33 @@ describe('verifyReleaseEvidence', () => {
     const truncated = copy(pkg);
     truncated.timeline.pop();
     expect(verifyReleaseEvidence(truncated, trusted()).integrity.problems).toContain('The record count does not match the timeline');
+  });
+
+  it('carries the source commit the registry recorded for the artifact, under the plan digest and the approval', async () => {
+    // The package made before any commit was recorded has none.
+    expect(pkg.plan).not.toHaveProperty('sourceCommit');
+
+    const commit = 'a84d88e7554fc1fa21bcbc4efae3c782a70d2b9d';
+    const [target] = findTargets('tenant-a', 'billing-api', 'staging');
+    upsertTarget({ ...target!, allowedArtifacts: target!.allowedArtifacts.map((a) => (a.version === ARTIFACTS.current.version ? { ...a, commit } : a)) }, h.clock.now.toISOString());
+    // The first release put 1.5.0 in place; this one goes back to the artifact that now has a commit.
+    const { operation } = await h.request({ artifact: ARTIFACTS.current });
+    await h.service.decide(BOB, operation.operationId, { decision: 'approved', planDigest: operation.planDigest });
+    expect(await h.service.execute(ALICE, operation.operationId)).toMatchObject({ state: 'verified' });
+
+    const withCommit = exportReleaseEvidence('tenant-a', operation.operationId, h.clock.now.toISOString())!;
+    expect(withCommit.plan.sourceCommit).toBe(commit);
+    expect(withCommit.approval!.planDigest).toBe(operation.planDigest);
+    const report = verifyReleaseEvidence(copy(withCommit), trusted());
+    expect([report.integrity.problems, report.signatures.problems]).toEqual([[], []]);
+
+    // Another commit, or none, in the exported plan no longer matches what was approved.
+    const other = copy(withCommit);
+    other.plan.sourceCommit = '0'.repeat(40);
+    expect(verifyReleaseEvidence(other, trusted()).integrity.problems).toContain('The plan does not match the plan digest');
+    const none = copy(withCommit);
+    delete none.plan.sourceCommit;
+    expect(verifyReleaseEvidence(none, trusted()).integrity.problems).toContain('The plan does not match the plan digest');
   });
 
   it('states that truncation with a rewritten count is not detectable here', () => {
