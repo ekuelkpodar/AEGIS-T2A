@@ -310,6 +310,20 @@ describe('governed release API, enabled', () => {
     expect((await call('bob', ['assessor'], 'GET', own)).json).toEqual({ valid: true, errors: [], eventsChecked: 1, range: { from: system.eventId, to: system.eventId, entryLinkChecked: false } });
     expect((await call('mallory', ['assessor'], 'GET', own)).json).toEqual({ valid: false, errors: ['Start event not found'], eventsChecked: 0 });
     expect((await call('bob', ['assessor'], 'GET', '/audit/verify?from=a%20b')).status).toBe(400);
+
+    // A checkpoint of the whole ledger counts every tenant's events: the installation's administrators only.
+    const taken = await call('root.operator', ['admin'], 'GET', '/audit/checkpoint');
+    expect(taken.status).toBe(200);
+    expect(taken.json.checkpoint).toMatchObject({ version: 1, eventCount: (await ledger.verifyChain()).eventsChecked });
+    const checked = await call('root.operator', ['admin'], 'POST', '/audit/checkpoint/check', { checkpoint: taken.json.checkpoint });
+    expect([checked.status, checked.json.holds, checked.json.problems]).toEqual([200, true, []]);
+    const changed = await call('root.operator', ['admin'], 'POST', '/audit/checkpoint/check', { checkpoint: { ...taken.json.checkpoint, eventCount: 1 } });
+    expect([changed.json.holds, changed.json.problems]).toEqual([false, ['The checkpoint was not signed with a key of this installation, or was changed after it was signed']]);
+    expect((await call('root.operator', ['admin'], 'POST', '/audit/checkpoint/check', {})).json).toEqual({ holds: false, problems: ['This is not an audit checkpoint'], eventsSince: 0 });
+    for (const [who, roles] of [['alice', ['admin']], ['bob', ['assessor']], ['root.operator', ['assessor']], ['root', ['admin']]] as Array<[string, Role[]]>) {
+      expect((await call(who, roles, 'GET', '/audit/checkpoint')).status, who).toBe(403);
+      expect((await call(who, roles, 'POST', '/audit/checkpoint/check', { checkpoint: taken.json.checkpoint })).status, who).toBe(403);
+    }
     expect((await call('bob', ['assessor'], 'GET', `/audit/verify?from=${system.eventId}&from=x`)).status).toBe(400);
     expect((await call('carol-not-registered', ['assessor'], 'GET', '/audit/verify')).status).toBe(403);
     expect(mine.every((e) => ['alice', 'bob'].includes(e.actorId) || e.intentId === intentId)).toBe(true);

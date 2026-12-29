@@ -47,6 +47,8 @@ const MATRIX: Record<string, Role[]> = {
   'POST /workflows/:workflowId/cancel': ['operator'],
   'GET /audit/events': ['assessor'],
   'GET /audit/verify': ['assessor'],
+  'GET /audit/checkpoint': ['admin'],
+  'POST /audit/checkpoint/check': ['admin'],
   'GET /registry/adapters': ['operator', 'approver'],
   'GET /registry/adapters/:adapterId': ['operator', 'approver'],
   'GET /integrations/tools': ['operator', 'approver'],

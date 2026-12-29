@@ -11,6 +11,7 @@ import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
 import { EVIDENCE_NOT_RECORDED, getWorkflowEngine, NOT_HELD_UNCERTAIN, PLAN_IN_PROGRESS } from '../workflow/index.js';
 import { explicitStateOf } from '../workflow/explicit-state.js';
+import { checkAgainstCheckpoint, takeAuditCheckpoint } from '../audit/checkpoint.js';
 import { attemptsOfWorkflow, heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows, runningWorkflowOfPlan } from '../workflow/held.js';
 import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
@@ -751,6 +752,25 @@ export function createRouter(auth: AuthSettings): Router {
       const result = await auditLedger.verifyChain(from, to, tenantId ?? undefined);
       // A tenant is not told how many events other tenants have.
       res.json(tenantId ? { valid: result.valid, errors: result.errors, eventsChecked: result.tenantEvents, ...(result.range ? { range: result.range } : {}) } : result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // A signed checkpoint of the whole ledger, to keep somewhere other than this database, and the check of the
+  // ledger against one kept earlier. Both count every tenant's events, so they are for the installation's
+  // own administrators and not for a tenant's.
+  router.get('/audit/checkpoint', requireRole('admin'), installationOnly, (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json({ checkpoint: takeAuditCheckpoint() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/audit/checkpoint/check', requireRole('admin'), installationOnly, (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json(checkAgainstCheckpoint((req.body as { checkpoint?: unknown } | undefined)?.checkpoint));
     } catch (error) {
       next(error);
     }
