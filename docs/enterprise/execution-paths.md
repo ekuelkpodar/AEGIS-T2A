@@ -157,6 +157,34 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   step's own audit event carries `outcome_uncertain`, so the ledger shows
   when a workflow became held.
 
+### An undo whose outcome is not known (native engine)
+
+Undos run newest step first. Until this change an undo that threw was
+listed as "not undone" and the next undo ran, though the first might have
+been taken. Now an undo that throws, reports `outcome_uncertain`, or gives
+no answer within its time (60 seconds unless the plan says otherwise; an
+undo had no time limit before) holds the workflow at that undo:
+
+- The workflow is `paused` at `<stepId>-compensation`, its error starts
+  `outcome_uncertain:`, and the undos still to come are not sent. It is on
+  the held list, cannot be rejected, and its plan cannot be run again.
+  Resuming or starting it runs nothing.
+- `POST /workflows/:id/resolve-step` (or `aegis held resolve`) settles it,
+  under the same rule as for a write: a second person, not the requester.
+  "It happened": the undo counts as done. "It did not": the step is listed
+  as still in place, with who found that; the undo is not sent again.
+  Either way the remaining undos then run, and the workflow ends `failed`
+  with the error it failed with.
+- An undo with a completed attempt on record is never sent again, and one
+  known to have failed or been refused in an earlier pass is listed, not
+  retried.
+- An undo known to have failed or been refused does not hold anything: the
+  others run, and the workflow says which step is still in place.
+
+No declared read is asked about an undo; only a person settles it. Tests:
+`tests/workflow/step-attempts.test.ts`, with stand-in executors; the route
+was not exercised with a workflow held at an undo.
+
 ### Asking the provider (native engine)
 
 A named write operation may declare a read that tells whether the write
@@ -202,9 +230,11 @@ no list showed. Now:
 - **A read was in flight, or nothing was**: `failed` with "Interrupted by
   system restart" as before; a read's open attempt is closed as `failed`
   (`interrupted`). Earlier steps are not undone.
-- **An undo was being sent** (the workflow had already failed): its attempt
-  becomes `uncertain`, and the workflow's error says that whether that undo
-  happened is not known. Nothing asks about it.
+- **An undo was being sent**: its attempt becomes `uncertain` and the
+  workflow is held at that undo (see below).
+- **The engine stopped between two undos**: the workflow is `failed`, and
+  its error says that undos with no completed attempt on record were not
+  sent. They are not sent later either.
 
 **Telling a stopped engine from a working one.** Each attempt carries the
 engine that opened it (`owner`, a new id each time the process starts) and
@@ -266,9 +296,10 @@ ends the workflow as failed with nothing undone and a note that what
 happened has to be checked by hand. That is tested by calling the function
 with stand-ins for Temporal (`tests/workflow/temporal-workflow-steps.test.ts`);
 it has not been run against a Temporal service, and its undo steps keep
-the five-attempt retry. An undo that did not complete is written on the
-workflow and nothing else follows from it: no one is alerted, and an undo
-whose own outcome is not known is listed as not undone, not held. `src/executor/resilient-executor.ts` tries a failed step again whether or
+the five-attempt retry. An undo known not to have been done is written on the
+workflow and nothing else follows from it: no one is alerted. An undo whose
+own outcome is not known holds the workflow (see "An undo whose outcome is
+not known"). `src/executor/resilient-executor.ts` tries a failed step again whether or
 not it writes; nothing in the application uses it
 (`tests/core/unreached-outbound.test.ts`), and it must not be wired in as
 it is. Nothing is
