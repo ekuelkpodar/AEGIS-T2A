@@ -9,7 +9,7 @@ import { existsSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { AuditLedger } from '../../src/audit/index.js';
-import { CLI_ACTOR, cliCancel, cliReject, cliReleaseFromWaiting } from '../../src/cli/workflow-actions.js';
+import { CLI_ACTOR, cliCancel, cliReject, cliReleaseFromWaiting, cliStatus } from '../../src/cli/workflow-actions.js';
 import { resetConfig } from '../../src/core/config.js';
 import { computePlanChecksum } from '../../src/core/crypto.js';
 import { closeDatabase, execute, queryAll, runMigrations } from '../../src/core/database.js';
@@ -83,6 +83,15 @@ describe('the workflow commands of the local command line', () => {
     expect(await cliCancel(ended.engine, ledger, ended.workflowId)).toEqual({ changed: false, lines: ['Nothing was changed: the workflow is cancelled'] });
     expect(eventsOf(workflowId)).toHaveLength(1);
     expect(eventsOf(ended.workflowId).map((e) => e.action)).toEqual(['reject_workflow_cli']);
+  });
+
+  it('status prints the workflow as stored and adds its explicit state', async () => {
+    const { engine, workflowId } = await waiting();
+    const stored = (await engine.getWorkflow(workflowId))!;
+    expect(await cliStatus(engine, workflowId)).toEqual({ ...stored, explicitState: 'pending_review' });
+    await cliReject(engine, ledger, workflowId, 'no');
+    expect(await cliStatus(engine, workflowId)).toMatchObject({ status: 'cancelled', explicitState: 'denied' });
+    await expect(cliStatus(engine, 'wfl_missing')).rejects.toThrow('Workflow not found: wfl_missing');
   });
 
   it('a workflow that does not exist is an error, and nothing is recorded', async () => {

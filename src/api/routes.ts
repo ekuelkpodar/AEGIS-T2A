@@ -424,7 +424,11 @@ export function createRouter(auth: AuthSettings): Router {
   router.get('/workflows/held', requireRole('approver'), (_req: Request, res: Response, next: NextFunction) => {
     try {
       const held = listHeldWorkflows((w) => visibleTo(principalOf(res), { intentId: w.intentId, planId: w.planId }))
-        .map((w) => ({ workflowId: w.workflowId, planId: w.planId, reason: w.reason, stepId: w.stepId, attempt: w.attempt, heldSince: w.heldSince, error: w.error }));
+        .map((w) => ({
+          workflowId: w.workflowId, planId: w.planId, reason: w.reason, stepId: w.stepId, attempt: w.attempt, heldSince: w.heldSince, error: w.error,
+          // The same word the single-workflow answer gives: `uncertain` or `manual_review`.
+          explicitState: explicitStateOf({ status: 'paused', error: w.error }, []),
+        }));
       res.json({ held, count: held.length });
     } catch (error) {
       next(error);

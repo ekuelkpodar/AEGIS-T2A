@@ -13,7 +13,7 @@ import { bootstrapKeystore, Keystore, KeystoreError, resolveKek } from '../core/
 import { issueDevToken, resolveAuthSettings, ROLES, type Role } from '../api/auth.js';
 import { writeFileSync } from 'node:fs';
 import { registerReleaseCommands } from './release.js';
-import { cliCancel, cliReject, cliReleaseFromWaiting } from './workflow-actions.js';
+import { cliCancel, cliReject, cliReleaseFromWaiting, cliStatus } from './workflow-actions.js';
 import { loadCatalog, CatalogValidationError } from '../compliance/catalog.js';
 import { checkRuleMappings, computeGaps, formatGapReport } from '../compliance/catalog-gaps.js';
 import { listRegoRules } from '../compliance/rego-rules.js';
@@ -200,12 +200,7 @@ program
             console.error('Workflow ID required');
             process.exit(1);
           }
-          const workflow = await workflowEngine.getWorkflow(workflowId);
-          if (!workflow) {
-            console.error('Workflow not found');
-            process.exit(1);
-          }
-          console.log(JSON.stringify(workflow, null, 2));
+          console.log(JSON.stringify(await cliStatus(workflowEngine, workflowId), null, 2));
           break;
         }
 

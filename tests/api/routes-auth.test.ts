@@ -480,9 +480,9 @@ describe('resolving a write whose outcome is not known', () => {
     const other = await seedHeld('alice'); // held for an unknown outcome
 
     const listed = (await call('GET', '/workflows/held', { bearer: token('bob', ['approver']) })).json.held as Array<{ workflowId: string; reason: string; attempt: number | null; heldSince: string }>;
-    expect(listed.find((w) => w.workflowId === held.workflowId)).toMatchObject({ reason: 'audit_record_missing', stepId: held.stepId, attempt: null });
+    expect(listed.find((w) => w.workflowId === held.workflowId)).toMatchObject({ reason: 'audit_record_missing', stepId: held.stepId, attempt: null, explicitState: 'manual_review' });
     expect(Date.parse(listed.find((w) => w.workflowId === held.workflowId)!.heldSince)).not.toBeNaN();
-    expect(listed.find((w) => w.workflowId === other.workflowId)).toMatchObject({ reason: 'unknown_outcome', attempt: 1 });
+    expect(listed.find((w) => w.workflowId === other.workflowId)).toMatchObject({ reason: 'unknown_outcome', attempt: 1, explicitState: 'uncertain' });
     const page = await (await fetch(`${base}/api/v1/metrics`, { headers: { authorization: `Bearer ${token('root', ['admin'])}` } })).text();
     expect(Number(/^aegis_workflows_audit_record_missing (\d+)$/m.exec(page)?.[1])).toBeGreaterThanOrEqual(1);
 

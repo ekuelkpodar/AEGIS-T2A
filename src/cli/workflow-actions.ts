@@ -10,6 +10,8 @@
  */
 import type { AuditLedger } from '../audit/index.js';
 import { ActorType, EventType } from '../core/types.js';
+import { explicitStateOf } from '../workflow/explicit-state.js';
+import { attemptsOfWorkflow } from '../workflow/held.js';
 import type { WorkflowEngine } from '../workflow/index.js';
 
 export const CLI_ACTOR = 'cli-user';
@@ -24,6 +26,13 @@ async function statusOf(engine: Engine, workflowId: string): Promise<string> {
   const workflow = await engine.getWorkflow(workflowId);
   if (!workflow) throw new Error(`Workflow not found: ${workflowId}`);
   return workflow.status;
+}
+
+/** What `aegis workflow status` prints: the workflow as stored, and the one explicit state the API gives for it. */
+export async function cliStatus(engine: Engine, workflowId: string): Promise<Record<string, unknown>> {
+  const workflow = await engine.getWorkflow(workflowId);
+  if (!workflow) throw new Error(`Workflow not found: ${workflowId}`);
+  return { ...workflow, explicitState: explicitStateOf(workflow, attemptsOfWorkflow(workflowId)) };
 }
 
 /** Releases a workflow from waiting. It is not an approval and none is recorded. */
