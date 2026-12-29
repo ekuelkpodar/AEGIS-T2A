@@ -289,7 +289,8 @@ events at all. Now:
   `evidence_not_recorded:`). The step record and the attempt already say it
   completed. Resuming the workflow first writes the missing event from the
   stored step record; while that fails the workflow stays held and nothing
-  further is sent.
+  further is sent. The event is written by the resume that claimed the run,
+  so two resumes at the same moment write it once.
 - **Reads** are not held back by the ledger, as before.
 - Each failure to write a step's audit event adds to
   `aegis_audit_record_failures_total`.
