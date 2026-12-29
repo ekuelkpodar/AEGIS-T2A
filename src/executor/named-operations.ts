@@ -64,11 +64,15 @@ const OperationSchema = z.object({
     /** A scheme word placed before the value, such as Bearer. */
     scheme: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,15}$/).optional(),
   }).strict().optional(),
-  /** A 2xx answer counts only if this field of its JSON body has this value. */
+  /**
+   * A 2xx answer counts only if this field of its JSON body has this value (`equals`), or is a list with at
+   * least one item (`notEmpty`): the second is for a lookup that answers 200 with an empty list when nothing matches.
+   */
   success: z.object({
     field: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/),
-    equals: z.union([z.string(), z.number(), z.boolean()]),
-  }).strict().optional(),
+    equals: z.union([z.string(), z.number(), z.boolean()]).optional(),
+    notEmpty: z.literal(true).optional(),
+  }).strict().refine((s) => (s.equals !== undefined) !== (s.notEmpty === true), 'success takes exactly one of equals and notEmpty').optional(),
   /**
    * For a write: a declared read that tells whether this write happened. It is asked when the write was sent
    * and how it ended is not known. `parameters` gives each of the read's parameters the name of the parameter
@@ -285,7 +289,9 @@ function manifestOf(op: NamedOperation): StepConnectorManifest {
       : op.providerIdempotency ? 'The provider is declared to deduplicate repeated writes; not checked here' : 'None: a request that timed out may or may not have been applied',
     // The name of the secret and where it is sent. Never its value.
     ...(op.credential ? { credential: { secret: op.credential.secret, header: op.credential.header } } : {}),
-    verification: op.success ? `The answer must be 2xx and its ${op.success.field} must equal the declared value` : 'The answer must be 2xx; the body is not checked',
+    verification: !op.success ? 'The answer must be 2xx; the body is not checked'
+      : op.success.notEmpty ? `The answer must be 2xx and its ${op.success.field} must be a list with at least one item`
+        : `The answer must be 2xx and its ${op.success.field} must equal the declared value`,
     compensation: 'Only what the plan gives as the step\'s compensation action',
     contractTests: [],
     operations: [{
@@ -425,8 +431,8 @@ export async function runNamedOperation(op: NamedOperation, parameters: Record<s
     for (const key of op.success.field.split('.')) {
       found = found !== null && typeof found === 'object' && !Array.isArray(found) ? (found as Record<string, unknown>)[key] : undefined;
     }
-    if (found !== op.success.equals) {
-      throw new Error(`application_error: ${op.id} was answered with HTTP ${response.status}, but ${op.success.field} in its answer is not the declared success value; the step is not complete`);
+    if (op.success.notEmpty ? !(Array.isArray(found) && found.length > 0) : found !== op.success.equals) {
+      throw new Error(`application_error: ${op.id} was answered with HTTP ${response.status}, but ${op.success.field} in its answer is not ${op.success.notEmpty ? 'a list with at least one item' : 'the declared success value'}; the step is not complete`);
     }
   }
   const outputs = { status: response.status, statusText: response.statusText, headers: withoutCredential(response.headers, secret), body: parsedBody, operation: op.id };

@@ -42,6 +42,8 @@ beforeAll(async () => {
       if (req.method === 'POST' && req.url === '/api/now/table/incident') {
         return json(201, { result: { sys_id: SYS_ID, number: 'INC0010001', state: '1', ...(body as Record<string, unknown>) } });
       }
+      if (req.method === 'GET' && req.url === '/api/now/table/incident?correlation_id=aegis-0001-synthetic') return json(200, { result: [{ sys_id: SYS_ID, number: 'INC0010001' }] });
+      if (req.method === 'GET' && req.url?.startsWith('/api/now/table/incident?correlation_id=')) return json(200, { result: [] });
       if (req.method === 'GET' && req.url === `/api/now/table/incident/${SYS_ID}`) return json(200, { result: { sys_id: SYS_ID, number: 'INC0010001', state: '1', short_description: 'Disk almost full' } });
       return json(404, { error: { message: 'No Record found' }, status: 'failure' });
     });
@@ -69,11 +71,13 @@ const stepOf = (toolAdapter: string, parameters: Record<string, unknown>, writes
 const context = { workflowId: 'wfl_x', planId: 'pln_x', intentId: 'int_x', variables: new Map(), stepOutputs: new Map() };
 
 describe('the sample declaration of ServiceNow incident operations', () => {
-  it('declares one write with a receipt and one read, and no verify read', () => {
+  it('declares one write with a receipt and a verify read, and two reads', () => {
     const operations = parseNamedOperations(sample());
-    expect(operations.map((o) => [o.id, o.effect, o.method, o.receipt?.field ?? null, o.verify ?? null])).toEqual([
-      ['servicenow.create_incident', 'write', 'POST', 'result.sys_id', null], ['servicenow.get_incident', 'read', 'GET', null, null],
+    expect(operations.map((o) => [o.id, o.effect, o.method, o.receipt?.field ?? null, o.verify?.operation ?? null])).toEqual([
+      ['servicenow.create_incident', 'write', 'POST', 'result.sys_id', 'servicenow.find_incident'], ['servicenow.get_incident', 'read', 'GET', null, null],
+      ['servicenow.find_incident', 'read', 'GET', null, null],
     ]);
+    expect(operations[2]!.success).toEqual({ field: 'result', notEmpty: true });
   });
 
   it('passes the conformance check', async () => {
@@ -82,11 +86,12 @@ describe('the sample declaration of ServiceNow incident operations', () => {
     // Both operations are checked: none is passed over for want of an example value.
     expect(lines.filter((l) => l.includes('every check'))).toEqual([]);
     expect(lines).toContain('PASS servicenow.get_incident: a path value cannot leave its segment');
-    expect([lines.filter((l) => l.startsWith('PASS')).length, lines.filter((l) => l.startsWith('SKIP')).length]).toEqual([15, 4]);
+    expect([lines.filter((l) => l.startsWith('PASS')).length, lines.filter((l) => l.startsWith('SKIP')).length]).toEqual([23, 4]);
     expect(lines).toContain('PASS servicenow.create_incident: the declared receipt is kept with the attempt, and nothing else of the answer is');
     expect(lines).toContain('PASS servicenow.create_incident: the declared fixed headers are sent as declared');
-    // No read is declared that could tell whether a lost write happened: such a write waits for a person.
-    expect(lines.some((l) => l.startsWith('SKIP servicenow.create_incident: the declared verify read can confirm a write whose answer was lost'))).toBe(true);
+    // A create whose answer is lost is settled by looking the incident up by the correlation id the plan chose.
+    expect(lines).toContain('PASS servicenow.create_incident: the declared verify read can confirm a write whose answer was lost');
+    expect(lines).toContain('PASS servicenow.find_incident: a 2xx answer that does not meet the success condition fails the step');
   });
 
   it('against the fixture: opens an incident with the declared fields only, and reads it back by its sys_id', async () => {
@@ -109,6 +114,12 @@ describe('the sample declaration of ServiceNow incident operations', () => {
     expect(read.status, read.error).toBe('completed');
     expect((read.outputs['body'] as { result: { number: string } }).result.number).toBe('INC0010001');
     expect(JSON.stringify([created, read])).not.toContain(TOKEN);
+
+    // The lookup: a list with the incident counts as found; an empty list is a 200 that does not.
+    const found = await executor.executeStep(stepOf('op:servicenow.find_incident', { correlation_id: 'aegis-0001-synthetic' }, false), context);
+    expect(found.status, found.error).toBe('completed');
+    const none = await executor.executeStep(stepOf('op:servicenow.find_incident', { correlation_id: 'aegis-9999-synthetic' }, false), context);
+    expect(none).toMatchObject({ status: 'failed', error: expect.stringMatching(/^application_error: .*result in its answer is not a list with at least one item/) });
 
     // A field the declaration does not name, a value outside its list, or a sys_id of another shape is not sent.
     const before = seen.length;

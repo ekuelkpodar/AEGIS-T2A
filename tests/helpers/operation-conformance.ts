@@ -41,9 +41,12 @@ const setPath = (target: Record<string, unknown>, dotted: string, value: unknown
   at[keys[keys.length - 1]!] = value;
   return target;
 };
+/** A value for the success field that meets the condition, or one that does not. */
+const successValue = (op: NamedOperation, meets: boolean, wrong: string): unknown =>
+  (op.success!.notEmpty ? (meets ? [{ found: true }] : []) : (meets ? op.success!.equals : wrong));
 /** A body that meets the operation's success condition, or one that does not. */
 const answerBody = (op: NamedOperation, meets: boolean, wrong: string): Record<string, unknown> =>
-  (op.success ? setPath({}, op.success.field, meets ? op.success.equals : wrong) : { ok: true });
+  (op.success ? setPath({}, op.success.field, successValue(op, meets, wrong)) : { ok: true });
 
 /** A value each declared parameter accepts, or the name of one for which none was found. */
 function exampleParameters(op: NamedOperation): { parameters: Record<string, unknown> } | { missing: string } {
@@ -273,7 +276,7 @@ export async function checkOperationConformance(declaration: unknown): Promise<C
         const other = `other-${randomUUID()}`;
         const body = setPath({ ...answerBody(op, true, wrong), unrelated: other }, op.receipt!.field, reference);
         // The success condition may share a parent with the receipt: put it back if setting the receipt replaced it.
-        if (op.success) setPath(body, op.success.field, op.success.equals);
+        if (op.success) setPath(body, op.success.field, successValue(op, true, wrong));
         const { state, receipts } = await runWorkflow(op, parameters, () => ({ status: 200, body }));
         if (state.status !== 'completed') return `the workflow ended ${state.status}: ${state.error}`;
         if (receipts.length !== 1 || receipts[0] === null) return 'no receipt was kept';

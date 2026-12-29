@@ -162,6 +162,9 @@ describe('a declaration', () => {
     // `headers` is a known key since fixed headers were added; a credential in it is refused all the same.
     ['a fixed header that carries a credential', { headers: { authorization: 'x' } }, /headers must not set authorization/],
     ['a method that is not known', { method: 'TRACE' }, /operations\.0\.method/],
+    ['a success condition with both tests', { success: { field: 'result', equals: 'ok', notEmpty: true } }, /exactly one of equals and notEmpty/],
+    ['a success condition with neither test', { success: { field: 'result' } }, /exactly one of equals and notEmpty/],
+    ['a success condition that asks for an empty list', { success: { field: 'result', notEmpty: false } }, /operations\.0\.success/],
   ])('is refused for %s', (_name, over, message) => {
     expect(() => parseNamedOperations(one(over))).toThrow(message);
   });

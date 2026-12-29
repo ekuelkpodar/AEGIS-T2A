@@ -8,22 +8,67 @@
       "method": "POST",
       "path": "/api/now/table/incident",
       "effect": "write",
-      "dataClasses": ["ticket-text"],
+      "dataClasses": [
+        "ticket-text"
+      ],
       "providerIdempotency": false,
       "timeoutMs": 15000,
       "parameters": {
-        "short_description": { "type": "string", "in": "body", "maxLength": 160 },
-        "description": { "type": "string", "in": "body", "maxLength": 4000, "required": false },
-        "urgency": { "type": "string", "in": "body", "enum": ["1", "2", "3"], "required": false },
-        "impact": { "type": "string", "in": "body", "enum": ["1", "2", "3"], "required": false },
+        "short_description": {
+          "type": "string",
+          "in": "body",
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "in": "body",
+          "maxLength": 4000,
+          "required": false
+        },
+        "urgency": {
+          "type": "string",
+          "in": "body",
+          "enum": [
+            "1",
+            "2",
+            "3"
+          ],
+          "required": false
+        },
+        "impact": {
+          "type": "string",
+          "in": "body",
+          "enum": [
+            "1",
+            "2",
+            "3"
+          ],
+          "required": false
+        },
         "correlation_id": {
-          "type": "string", "in": "body", "pattern": "[A-Za-z0-9-]{8,64}",
+          "type": "string",
+          "in": "body",
+          "pattern": "[A-Za-z0-9-]{8,64}",
           "description": "A reference the plan chooses, so a person can find the incident if the answer is lost"
         }
       },
-      "headers": { "Accept": "application/json" },
-      "credential": { "secret": "servicenow_token", "header": "Authorization", "scheme": "Bearer" },
-      "receipt": { "field": "result.sys_id" }
+      "headers": {
+        "Accept": "application/json"
+      },
+      "credential": {
+        "secret": "servicenow_token",
+        "header": "Authorization",
+        "scheme": "Bearer"
+      },
+      "receipt": {
+        "field": "result.sys_id"
+      },
+      "verify": {
+        "operation": "servicenow.find_incident",
+        "parameters": {
+          "correlation_id": "correlation_id"
+        }
+      }
     },
     {
       "id": "servicenow.get_incident",
@@ -33,13 +78,57 @@
       "method": "GET",
       "path": "/api/now/table/incident/{sysId}",
       "effect": "read",
-      "dataClasses": ["ticket-text"],
+      "dataClasses": [
+        "ticket-text"
+      ],
       "timeoutMs": 10000,
       "parameters": {
-        "sysId": { "type": "string", "in": "path", "pattern": "[0-9a-f]{32}" }
+        "sysId": {
+          "type": "string",
+          "in": "path",
+          "pattern": "[0-9a-f]{32}"
+        }
       },
-      "headers": { "Accept": "application/json" },
-      "credential": { "secret": "servicenow_token", "header": "Authorization", "scheme": "Bearer" }
+      "headers": {
+        "Accept": "application/json"
+      },
+      "credential": {
+        "secret": "servicenow_token",
+        "header": "Authorization",
+        "scheme": "Bearer"
+      }
+    },
+    {
+      "id": "servicenow.find_incident",
+      "description": "The incidents that carry a given correlation id; an empty list when there is none",
+      "owner": "service-desk",
+      "origin": "https://example.service-now.com",
+      "method": "GET",
+      "path": "/api/now/table/incident",
+      "effect": "read",
+      "dataClasses": [
+        "ticket-text"
+      ],
+      "timeoutMs": 10000,
+      "parameters": {
+        "correlation_id": {
+          "type": "string",
+          "in": "query",
+          "pattern": "[A-Za-z0-9-]{8,64}"
+        }
+      },
+      "success": {
+        "field": "result",
+        "notEmpty": true
+      },
+      "headers": {
+        "Accept": "application/json"
+      },
+      "credential": {
+        "secret": "servicenow_token",
+        "header": "Authorization",
+        "scheme": "Bearer"
+      }
     }
   ]
 }
