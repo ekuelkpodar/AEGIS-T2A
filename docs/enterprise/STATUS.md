@@ -14,15 +14,14 @@ compliance.
 
 ## Exactly one next action
 
-**M4, cancelling a workflow that is held or in flight.** The brief's
-states include "canceled", and its exit tests name competing actions.
-Show with tests what `POST /workflows/:id/cancel` does today to (a) a
-workflow held for an unknown outcome, (b) one held at an undo, (c) one
-held for a missing audit record, (d) one waiting for approval after
-earlier steps ran: is the open attempt left without an end, are completed
-steps undone or left, and can the workflow still be resolved afterwards.
-Fix what the tests show; a held write must not lose its hold by being
-cancelled.
+**M4, undos ordered by dependency.** The brief: "Compensation is
+separately authorized, idempotent where possible, verified and ordered by
+dependency." Today the native engine undoes completed steps newest first.
+Show with a test whether that order respects `dependencies` when steps
+were declared out of dependency order (a step listed before one it
+depends on), and whether an undo is sent for a step whose dependant's
+undo failed. If a dependant's undo failed or is not known, the steps it
+depends on must not be undone after it; fix what the test shows.
 
 Needs the owner's decision: whether a plan whose workflow has completed or
 failed may be run again through `POST /plans/:planId/execute`. Today it
@@ -164,6 +163,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After a write waits for its audit record (M4/M5) | 92 | 1215 | 0 | 2 |
 | After workflows held for a missing audit record are listed and resumed | 92 | 1216 | 0 | 2 |
 | After reads are retried only for failures that may pass (M4) | 93 | 1222 | 0 | 2 |
+| After cancelling is defined for every workflow state (M4) | 94 | 1228 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

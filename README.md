@@ -990,7 +990,7 @@ the test for each, and what is not.
 | `POST` | `/api/v1/plans/:id/execute` | Execute plan |
 | `GET` | `/api/v1/workflows/:id` | Get workflow status |
 | `POST` | `/api/v1/workflows/:id/approve` | Approve or reject a workflow that is waiting for approval |
-| `POST` | `/api/v1/workflows/:id/cancel` | Cancel workflow |
+| `POST` | `/api/v1/workflows/:id/cancel` | Cancel a workflow that has not started, waits for approval or is running; nothing is undone. Refused for a held or ended one |
 | `GET` | `/api/v1/workflows/held` | Workflows held because a write was sent and its outcome is not known (your tenant's) |
 | `POST` | `/api/v1/workflows/:id/resolve-step` | Record what a second person found about such a write: it happened, or it did not |
 | `POST` | `/api/v1/workflows/:id/resume` | Resume a workflow held because the audit record of a completed write is missing; the record is written first |
@@ -1178,7 +1178,7 @@ npm test -- tests/security/enterprise-security.test.ts
 npm test -- tests/security/phase2-components.test.ts
 ```
 
-> **Test status (measured 2026-12-28):** TypeScript 1222 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
+> **Test status (measured 2026-12-28):** TypeScript 1228 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
 
 ---
 

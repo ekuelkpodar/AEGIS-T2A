@@ -157,6 +157,32 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   step's own audit event carries `outcome_uncertain`, so the ledger shows
   when a workflow became held.
 
+### Cancelling a workflow (native engine)
+
+Cancelling stops what has not been sent. It undoes nothing, and it does not
+dismiss a held workflow. `POST /api/v1/workflows/:workflowId/cancel` (role
+`operator`):
+
+| The workflow is | Cancelling it |
+|---|---|
+| Not started, or waiting for approval | Cancelled. It can no longer be approved or started. Until this change nothing happened: it kept waiting and could be approved and run later |
+| Running | The step in flight finishes; nothing after it is sent; then it is cancelled. If that step was the last one, the workflow completes instead |
+| Held (unknown outcome, at an undo, or audit record missing) | Refused, 409 `held`. It is settled or resumed |
+| Completed, failed, already cancelled, or being undone | Refused, 409 `not_cancellable` |
+| Not found, or another tenant's | 404 |
+
+A cancelled workflow whose earlier steps ran says so in its error:
+`cancelled: N step(s) already done were left in place, not undone: <ids>`.
+Who cancelled it is written to the audit ledger (`workflow_cancelled`,
+action `cancel_workflow`) before the workflow is changed. Until this change
+the route answered 200 for any workflow, changed or not, and recorded
+nothing.
+
+Limits. There is no "cancel and undo". The workflow shows as cancelled as
+soon as the call returns, while the step in flight may still be running.
+The Temporal engine's cancel is not changed. Tests:
+`tests/workflow/cancel.test.ts`, `tests/api/routes-auth.test.ts`.
+
 ### What is sent again (native engine)
 
 A write is never sent again by the engine. A read is, within the step's
