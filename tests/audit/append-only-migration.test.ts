@@ -46,7 +46,10 @@ describe('migration 33, the append-only audit table', () => {
   it('the rollback written beside it takes the protection away and loses no event', async () => {
     execute('DROP TRIGGER audit_events_no_update');
     execute('DROP TRIGGER audit_events_no_delete');
-    execute('DELETE FROM schema_version WHERE version = 33');
+    // Migrations are applied from the highest recorded version on, so a rollback of 33 comes after the
+    // rollback of every later one. Those create things only if they are not there, so here it is enough
+    // to forget that they were applied.
+    execute('DELETE FROM schema_version WHERE version >= 33');
     expect([applied(), triggers()]).toEqual([0, []]);
     expect(await ledger.verifyChain()).toEqual({ valid: true, errors: [], eventsChecked: 1 });
     // As under version 32: nothing stops the update, and verification is what shows it.

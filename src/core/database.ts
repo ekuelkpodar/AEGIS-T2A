@@ -1072,6 +1072,68 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
         BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END;
     `,
   },
+  {
+    // Rollback: DROP TRIGGER workflow_outbox_on_insert; DROP TRIGGER workflow_outbox_on_status; DROP TABLE
+    // workflow_outbox_consumed; DROP TABLE workflow_outbox; then delete schema_version row 34. Nothing else
+    // reads these tables, so version 33 code runs unchanged without them.
+    version: 34,
+    name: 'workflow_outbox',
+    sql: `
+      -- One row for each change of a workflow's stored status, written by the statement that makes the change
+      -- and so in its transaction: the change and its announcement are stored together or not at all.
+      CREATE TABLE IF NOT EXISTS workflow_outbox (
+        outbox_id TEXT PRIMARY KEY,          -- <workflow id>:<seq>; stable, and what a consumer dedupes on
+        workflow_id TEXT NOT NULL,
+        tenant_id TEXT,
+        seq INTEGER NOT NULL,                -- 1, 2, 3 ... within the workflow
+        topic TEXT NOT NULL,
+        payload TEXT NOT NULL,               -- JSON; ids, statuses and a time only, no error text
+        created_at TEXT NOT NULL,
+        -- Delivery. A consumer holds a row for a short time; the attempt number is its fencing token.
+        claimed_by TEXT,
+        claimed_until TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        delivered_at TEXT,
+        last_error TEXT,
+        UNIQUE (workflow_id, seq)
+      );
+      CREATE INDEX IF NOT EXISTS idx_workflow_outbox_undelivered ON workflow_outbox (created_at) WHERE delivered_at IS NULL;
+
+      -- What a named consumer has already acted on, so that a row delivered twice is acted on once.
+      CREATE TABLE IF NOT EXISTS workflow_outbox_consumed (
+        consumer TEXT NOT NULL,
+        outbox_id TEXT NOT NULL,
+        consumed_at TEXT NOT NULL,
+        PRIMARY KEY (consumer, outbox_id)
+      );
+
+      -- A row is added when the stored status is not the one announced last for that workflow. The engine
+      -- stores a workflow with INSERT OR REPLACE at every checkpoint, so "changed" cannot be told from the
+      -- statement; it is told from the outbox itself.
+      CREATE TRIGGER IF NOT EXISTS workflow_outbox_on_insert AFTER INSERT ON workflows
+        WHEN NEW.status IS NOT (SELECT json_extract(payload, '$.status') FROM workflow_outbox WHERE workflow_id = NEW.workflow_id ORDER BY seq DESC LIMIT 1)
+        BEGIN
+          INSERT INTO workflow_outbox (outbox_id, workflow_id, tenant_id, seq, topic, payload, created_at)
+          SELECT NEW.workflow_id || ':' || n.seq, NEW.workflow_id, NEW.tenant_id, n.seq, 'workflow.status',
+                 json_object('workflowId', NEW.workflow_id, 'planId', NEW.plan_id, 'intentId', NEW.intent_id, 'status', NEW.status,
+                             'previousStatus', (SELECT json_extract(payload, '$.status') FROM workflow_outbox WHERE workflow_id = NEW.workflow_id ORDER BY seq DESC LIMIT 1),
+                             'currentStepId', NEW.current_step_id, 'at', NEW.updated_at),
+                 NEW.updated_at
+          FROM (SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM workflow_outbox WHERE workflow_id = NEW.workflow_id) n;
+        END;
+      CREATE TRIGGER IF NOT EXISTS workflow_outbox_on_status AFTER UPDATE OF status ON workflows
+        WHEN NEW.status IS NOT (SELECT json_extract(payload, '$.status') FROM workflow_outbox WHERE workflow_id = NEW.workflow_id ORDER BY seq DESC LIMIT 1)
+        BEGIN
+          INSERT INTO workflow_outbox (outbox_id, workflow_id, tenant_id, seq, topic, payload, created_at)
+          SELECT NEW.workflow_id || ':' || n.seq, NEW.workflow_id, NEW.tenant_id, n.seq, 'workflow.status',
+                 json_object('workflowId', NEW.workflow_id, 'planId', NEW.plan_id, 'intentId', NEW.intent_id, 'status', NEW.status,
+                             'previousStatus', (SELECT json_extract(payload, '$.status') FROM workflow_outbox WHERE workflow_id = NEW.workflow_id ORDER BY seq DESC LIMIT 1),
+                             'currentStepId', NEW.current_step_id, 'at', NEW.updated_at),
+                 NEW.updated_at
+          FROM (SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM workflow_outbox WHERE workflow_id = NEW.workflow_id) n;
+        END;
+    `,
+  },
 ];
 
 /**
