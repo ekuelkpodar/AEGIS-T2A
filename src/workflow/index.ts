@@ -20,6 +20,7 @@ import { componentLogger, logWorkflow, logStep } from '../core/logger.js';
 import { usableWorkflowApproval } from './approval-records.js';
 import { verifyStepFor } from '../executor/named-operations.js';
 import { stepWrites } from '../executor/manifests.js';
+import { RETRY_WINDOW_MS, backoffMs, isTransient } from './retry.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
 import { getConfig } from '../core/config.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
@@ -518,6 +519,15 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
           : result.errorCode === 'outcome_uncertain' ? 'uncertain' : result.errorCode ? 'refused' : 'failed', result.errorCode)) {
           throw new AttemptTakenOverError(step.stepId);
         }
+        // A read that reported a failure which may pass by itself is asked again, within the step's retries.
+        if (!stepWrites(step) && result.status === 'failed' && !result.errorCode && isTransient(result.error)
+          && attempt < maxRetries && Date.now() - startTime < RETRY_WINDOW_MS) {
+          lastError = result.error;
+          const backoff = backoffMs(attempt, step.retryPolicy);
+          logger.warn({ stepId: step.stepId, attempt, backoff, error: lastError }, 'A read failed in a way that may pass; retrying');
+          await this.sleep(backoff);
+          continue;
+        }
         return result;
       } catch (error) {
         if (error instanceof AttemptTakenOverError) throw error;
@@ -531,9 +541,11 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         }
         if (!this.closeAttempt(attemptId, 'failed')) throw new AttemptTakenOverError(step.stepId);
 
+        // Only a failure that may pass by itself is tried again: an error in this program would fail the same way.
+        if (!isTransient(lastError) || Date.now() - startTime >= RETRY_WINDOW_MS) break;
+
         if (attempt < maxRetries) {
-          const backoff = (step.retryPolicy?.backoffMs ?? 1000) *
-            Math.pow(step.retryPolicy?.backoffMultiplier ?? 2, attempt);
+          const backoff = backoffMs(attempt, step.retryPolicy);
 
           logger.warn(
             { stepId: step.stepId, attempt, backoff, error: lastError },
