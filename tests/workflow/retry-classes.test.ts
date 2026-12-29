@@ -3,7 +3,7 @@
  * bounded backoff, jitter and deadlines. No blind retry for non-idempotent
  * writes."
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import { existsSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
@@ -14,7 +14,7 @@ import { closeDatabase, execute, queryAll, runMigrations } from '../../src/core/
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
 import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
 import { WorkflowEngine } from '../../src/workflow/index.js';
-import { MAX_BACKOFF_MS, backoffMs, isTransient } from '../../src/workflow/retry.js';
+import { MAX_BACKOFF_MS, RETRY_WINDOW_MS, backoffMs, isTransient } from '../../src/workflow/retry.js';
 
 const dbPath = join(tmpdir(), `aegis-retry-${randomUUID()}.db`);
 beforeAll(() => { process.env['DATABASE_PATH'] = dbPath; resetConfig(); runMigrations(); });
@@ -22,7 +22,7 @@ afterAll(() => { closeDatabase(); if (existsSync(dbPath)) unlinkSync(dbPath); de
 
 type Outcome = 'ok' | { fail: string; code?: StepExecutionResult['errorCode'] } | { throw: string };
 /** One step, run with an executor that gives `outcomes` in turn (the last one repeats). */
-async function run(outcomes: Outcome[], options: { writes?: boolean; maxRetries?: number } = {}) {
+async function run(outcomes: Outcome[], options: { writes?: boolean; maxRetries?: number; onCall?: (call: number) => void } = {}) {
   const now = new Date().toISOString();
   const planId = generatePlanId();
   const intentId = generateIntentId();
@@ -45,6 +45,7 @@ async function run(outcomes: Outcome[], options: { writes?: boolean; maxRetries?
   engine.setStepExecutor(async (s): Promise<StepExecutionResult> => {
     const outcome = outcomes[Math.min(calls, outcomes.length - 1)]!;
     calls += 1;
+    options.onCall?.(calls);
     if (outcome === 'ok') return { stepId: s.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 };
     if ('throw' in outcome) throw new Error(outcome.throw);
     return { stepId: s.stepId, status: 'failed', outputs: {}, error: outcome.fail, ...(outcome.code ? { errorCode: outcome.code } : {}), durationMs: 1, costIncurred: 0 };
@@ -90,6 +91,29 @@ describe('what the native engine sends again', () => {
   it('never a write, whatever it reports', async () => {
     expect(brief(await run([{ fail: 'http_status_503: answered with HTTP 503' }, 'ok'], { writes: true }))).toBe('failed calls=1 failed');
     expect(brief(await run([{ throw: 'socket hang up' }, 'ok'], { writes: true }))).toBe('paused calls=1 uncertain');
+  });
+});
+
+describe('the time all tries of one step may take', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  /** The clock the engine reads jumps ahead by `ms` during the first try; nothing really waits. */
+  const jumpDuringFirstTry = (ms: number) => {
+    const real = Date.now.bind(Date);
+    let ahead = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => real() + ahead);
+    return (call: number) => { if (call === 1) ahead = ms; };
+  };
+
+  it.each([
+    ['reported by the executor', { fail: 'http_status_503: the service is unavailable' }],
+    ['thrown by the executor', { throw: 'connection reset' }],
+  ] as const)('a failure %s is not tried again once the window has passed, whatever retries are left', async (_name, failure) => {
+    const late = await run([failure, 'ok'], { maxRetries: 3, onCall: jumpDuringFirstTry(RETRY_WINDOW_MS) });
+    expect(brief(late)).toBe('failed calls=1 failed');
+    vi.restoreAllMocks();
+    // Just inside the window the same failure is tried again and the step completes.
+    const inTime = await run([failure, 'ok'], { maxRetries: 3, onCall: jumpDuringFirstTry(RETRY_WINDOW_MS - 60_000) });
+    expect(brief(inTime)).toBe('completed calls=2 failed,completed');
   });
 });
 
