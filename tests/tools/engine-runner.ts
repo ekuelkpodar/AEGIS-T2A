@@ -26,6 +26,8 @@ async function main(): Promise<void> {
   await engine.initialize();
   engine.setStepExecutor(async (step) => {
     execute('INSERT INTO test_sends (runner, step_id, at) VALUES (?, ?, ?)', [name, step.stepId, new Date().toISOString()]);
+    // RUNNER_HANG: the service has the request and never answers; the test kills this process meanwhile.
+    if (process.env['RUNNER_HANG']) await new Promise((resolve) => setTimeout(resolve, 600_000));
     await new Promise((resolve) => setTimeout(resolve, 60));
     return { stepId: step.stepId, status: 'completed', outputs: { ok: true }, durationMs: 60, costIncurred: 0 };
   });

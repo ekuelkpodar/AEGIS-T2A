@@ -1,7 +1,9 @@
 /**
  * Enterprise M4 exit scenario "competing workers", with real processes: two
  * engines in two operating-system processes start the same workflow at the
- * same instant. The write must be sent once.
+ * same instant. The write must be sent once. Also here, because they need
+ * real processes too: two people resolving one held workflow at once, and a
+ * process killed in the middle of a write.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn } from 'child_process';
@@ -80,7 +82,8 @@ describe('two processes start the same workflow at the same instant', () => {
     }
     expect(sendsPerRound).toEqual(Array.from({ length: ROUNDS }, () => 1));
     // One process ran it to the end. The other was told the workflow is not its to start, and changed nothing.
-    expect(outcomes).toEqual(Array.from({ length: ROUNDS }, () => 'completed / threw: Workflow is already running -> completed'));
+    // (On a slow machine the second may arrive after the first has finished, and is then told it has completed.)
+    for (const outcome of outcomes) expect(outcome, outcomes.join(' | ')).toMatch(/^completed \/ threw: Workflow (is already running|has already completed) -> completed$/);
   }, 240_000);
 });
 
@@ -130,4 +133,42 @@ describe('two people resolve the same held workflow at the same instant, one eac
     }
     for (const line of seen) expect(line, seen.join(' | ')).toMatch(/^(went on|undone), 1 refused, 1 resolution\(s\) on record$/);
   }, 240_000);
+});
+
+describe('a process is killed after its write was handed over and before any answer', () => {
+  it('the next engine holds the workflow at that step and does not send the write again', async () => {
+    const { workflowId, stepId } = await stored();
+    const child = spawn(join(root, 'node_modules/.bin/tsx'), [join(root, 'tests/tools/engine-runner.ts'), workflowId, 'doomed', '0'], {
+      cwd: root, env: { ...process.env, DATABASE_PATH: dbPath, LOG_LEVEL: 'fatal', RUNNER_HANG: '1' }, stdio: 'ignore', detached: true,
+    });
+    const closed = new Promise<NodeJS.Signals | null>((resolve) => { child.on('close', (_code, signal) => resolve(signal)); });
+    const sends = () => queryAll('SELECT 1 FROM test_sends WHERE step_id = ?', [stepId]).length;
+    for (let i = 0; i < 400 && sends() === 0; i++) await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(sends()).toBe(1);
+    // No warning and no chance to write anything down: the whole process group, as a power cut would.
+    process.kill(-child.pid!, 'SIGKILL');
+    expect(await closed).toBe('SIGKILL');
+    expect(queryAll<{ state: string }>('SELECT state FROM step_attempts WHERE workflow_id = ?', [workflowId])).toEqual([{ state: 'running' }]);
+
+    // An engine that starts once the dead one has been silent for long enough.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const next = new WorkflowEngine();
+    next.setAttemptTiming({ staleMs: 60 });
+    await next.initialize();
+    let sentByNext = 0;
+    next.setStepExecutor(async (s) => { sentByNext += 1; return { stepId: s.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 }; });
+    const held = (await next.getWorkflow(workflowId))!;
+    expect(held).toMatchObject({ status: 'paused', currentStepId: stepId });
+    expect(held.error).toMatch(/^outcome_uncertain: the engine stopped while attempt 1 at this step was being sent/);
+    expect(queryAll<{ state: string; error_code: string }>('SELECT state, error_code FROM step_attempts WHERE workflow_id = ?', [workflowId])).toEqual([{ state: 'uncertain', error_code: 'outcome_uncertain' }]);
+
+    // Starting it again sends nothing; a person who checked says it happened, and the workflow completes.
+    const row = queryAll<Record<string, string>>('SELECT * FROM plans WHERE plan_id = ?', [held.planId])[0]!;
+    const plan = { planId: row['plan_id'], intentId: row['intent_id'], version: 1, createdAt: row['created_at'], updatedAt: row['updated_at'], steps: JSON.parse(row['steps']!) as PlanStep[],
+      totalEstimatedCost: 0, totalEstimatedDuration: 1, riskLevel: 'low', approvalRequired: false, checksum: row['checksum'] } as PlanManifest;
+    expect((await next.startWorkflow(workflowId, plan)).status).toBe('paused');
+    expect([sentByNext, sends()]).toEqual([0, 1]);
+    expect((await next.resolveUncertainStep(workflowId, plan, { happened: true, resolvedBy: 'operator-1', note: 'the record is there' })).status).toBe('completed');
+    expect([sentByNext, sends()]).toEqual([0, 1]);
+  }, 60_000);
 });

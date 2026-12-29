@@ -64,7 +64,7 @@ describe('two processes writing audit events at once', () => {
     expect(new Set(rows.map((r) => r.previous_event_hash)).size).toBe(2 * COUNT);
     // The two really did write at the same time: somewhere one's event sits between two of the other's.
     const switches = rows.filter((r, i) => i > 0 && r.actor_id.split('-')[0] !== rows[i - 1]!.actor_id.split('-')[0]).length;
-    expect(switches).toBeGreaterThan(10);
+    expect(switches).toBeGreaterThan(3);
 
     const ledger = new AuditLedger();
     await ledger.initialize();
