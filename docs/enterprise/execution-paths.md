@@ -582,7 +582,7 @@ against a Temporal service.
 | Approval expiry | `tests/workflow/changes-while-held.test.ts` (the approval ran out); `tests/release/acceptance.test.ts` (a plan past its expiry cannot be approved) | Covered |
 | Connector unavailability | `tests/workflow/retry-classes.test.ts` (a read is tried again for a 502, 503, 504, a timeout or a lost connection, within its retries; a write never) | Covered, with the 5-minute limit on all tries of a step |
 | Failed compensation | `tests/workflow/step-attempts.test.ts` (an undo that is refused or fails is written as not undone; an undo known to have failed does not stop the others); `tests/workflow/undo-order.test.ts` | Covered |
-| Uncertain provider state | `tests/workflow/step-attempts.test.ts` (after a write whose outcome is not known; an undo with no known end); `tests/workflow/reconcile-by-asking.test.ts` | Covered |
+| Uncertain provider state | `tests/workflow/step-attempts.test.ts` (after a write whose outcome is not known; an undo with no known end); `tests/workflow/reconcile-by-asking.test.ts` | Covered. Two people resolving the same held step at the same instant, in two processes and in opposite ways: the first is taken, the second refused (`tests/workflow/competing-processes.test.ts`) |
 | Actual Temporal workers against a disposable Temporal service | none | Not covered: there is no Temporal service here, and `@temporalio/testing` is not a dependency (adding it needs the owner's approval) |
 
 ## Behind the connection test gate
