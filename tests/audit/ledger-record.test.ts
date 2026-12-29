@@ -159,4 +159,20 @@ describe('AuditLedger.record', () => {
       vi.useRealTimers();
     }
   });
+
+  it('two ledgers writing to one database build one chain, not two', async () => {
+    // As when the API and a worker each hold a ledger. Each used to chain to the last event it had written itself.
+    const api = new AuditLedger();
+    const worker = new AuditLedger();
+    await api.initialize();
+    await worker.initialize();
+    const record = (l: AuditLedger, who: string) => l.record({
+      eventType: EventType.APPROVAL_GRANTED, workflowId: 'wfl-two', actorId: who, actorType: ActorType.USER, action: 'approve_workflow', inputs: {}, success: true,
+    });
+    const written = [await record(api, 'api-1'), await record(worker, 'worker-1'), await record(worker, 'worker-2'), await record(api, 'api-2')];
+    // Each event follows the one written just before it, whoever wrote that.
+    expect(new Set(written.map((e) => e.previousEventHash)).size).toBe(4);
+    expect(await api.verifyChain(written[0]!.eventId, written[3]!.eventId)).toMatchObject({ valid: true, errors: [], eventsChecked: 4 });
+    expect(await worker.verifyChain()).toMatchObject({ valid: true, errors: [] });
+  });
 });
