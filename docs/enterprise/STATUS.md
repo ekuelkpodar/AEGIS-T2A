@@ -85,6 +85,7 @@ enterprise isolation is not claimed. Also open in M3: declarations a tenant writ
 | Source commit of an allowlisted artifact in the registry and the release plan; a target's source repository | Local integration tested | `src/release/registry.ts`, `src/release/service.ts`, `tests/release/registry.test.ts`, `tests/release/evidence.test.ts` |
 | Comparing a deployment with the plan's source commit (not wired into a release) | Local integration tested | `src/release/deployment-check.ts`, `tests/release/deployment-check.test.ts` |
 | GitHub deployment reads as declared operations (two reads, no write; a local fixture, never github.com) | Local integration tested | `docs/enterprise/samples/github-operations.example.json`, `tests/executor/github-operations.test.ts` |
+| ServiceNow incident operations as declared operations (create with a receipt, read; a local fixture, never an instance) | Local integration tested | `docs/enterprise/samples/servicenow-operations.example.json`, `tests/executor/servicenow-operations.test.ts` |
 | The same rules for writes and undos in the Temporal workflow function | Simulated (stand-ins for Temporal; not run against a Temporal service) | `tests/workflow/temporal-workflow-steps.test.ts` |
 | Builder trail: each file written and each `docker` command run is an audit event | Local integration tested (stand-in model, no Docker) | `tests/api/builder-audit.test.ts` |
 | Handler capability classification | n/a | `src/executor/capabilities.ts`, `tests/executor/handler-capabilities.test.ts` |
@@ -216,6 +217,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After fixed headers in an operation's description (M4) | 99 | 1268 | 0 | 2 |
 | After plan, deadline and approval on each attempt (M4) | 100 | 1271 | 0 | 2 |
 | After the explicit state of a workflow (M4) | 101 | 1291 | 0 | 2 |
+| After the ServiceNow incident operations (M4) | 102 | 1294 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

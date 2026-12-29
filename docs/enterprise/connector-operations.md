@@ -309,6 +309,37 @@ has to fix it. A token for it should be read-only
 (deployments: read) and limited to the repositories concerned. Nothing
 uses these reads yet: the release workflow does not call them.
 
+## A ServiceNow example: opening and reading an incident
+
+[`samples/servicenow-operations.example.json`](./samples/servicenow-operations.example.json)
+declares two operations on the incident table of ServiceNow's Table API:
+
+| Operation | Request |
+|---|---|
+| `servicenow.create_incident` | `POST /api/now/table/incident` with `short_description`, a `correlation_id` the plan chooses, and optionally `description`, `urgency` and `impact` (each `1`, `2` or `3`). A write; the receipt is `result.sys_id` |
+| `servicenow.get_incident` | `GET /api/now/table/incident/{sysId}`, where `sysId` is 32 lower-case hex digits |
+
+Only the declared fields can be sent: a plan cannot set `assigned_to`, the
+record's class or any other column. The origin in the sample
+(`https://example.service-now.com`) is a placeholder for an instance's own
+address. The token is the secret `servicenow_token`, sent as
+`Authorization: Bearer`.
+
+Maturity: **local integration tested**. `tests/executor/servicenow-operations.test.ts`
+runs both through the executor against a local fixture, and through the
+conformance check (15 checks pass, 4 do not apply). The fixture's answers
+were written from the Table API's documented shape (`{"result": {...}}`,
+201 for a created record) as recalled, not copied from an instance.
+Nothing has been run against ServiceNow, so the paths, the field names and
+bearer-token access are unverified there.
+
+Limits. No `verify` read is declared, so a create whose answer is lost is
+held for a person: looking an incident up by `correlation_id` returns a
+list, and a declaration's success condition cannot test a list yet. The
+`correlation_id` is there so that person can find it. There is no update,
+close or comment operation. Jira is not covered: its create call takes
+nested fields, which a declaration's flat body parameters cannot express.
+
 ## Limitations
 
 - A `verify` read can only confirm. An answer that says the write is not
