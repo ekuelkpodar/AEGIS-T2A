@@ -199,6 +199,8 @@ dismiss a held workflow. `POST /api/v1/workflows/:workflowId/cancel` (role
 |---|---|
 | Not started, or waiting for approval | Cancelled. It can no longer be approved or started. Until this change nothing happened: it kept waiting and could be approved and run later |
 | Running | The step in flight finishes; nothing after it is sent; then it is cancelled. If that step was the last one, the workflow completes instead |
+| Running, and the step in flight then fails | Cancelled, not failed. Earlier steps are not undone: a failure after a cancel does not start their undos. The error names the steps left in place and the step that failed. Until this change the failure started the undos and the workflow ended as failed |
+| Running, and a read is being asked again after a failure that may pass | The read is not asked again. Until this change it was asked up to its retry limit after the cancel |
 | Held (unknown outcome, at an undo, or audit record missing) | Refused, 409 `held`. It is settled or resumed |
 | Completed, failed, already cancelled, or being undone | Refused, 409 `not_cancellable` |
 | Not found, or another tenant's | 404 |
