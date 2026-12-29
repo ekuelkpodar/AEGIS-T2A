@@ -261,6 +261,7 @@ engine, against a loopback stand-in, and reports per operation:
 | The credential is sent in the declared header and is not in the step's result or failure, even when the endpoint echoes it | operations with `credential` |
 | A read whose answer is lost is a failure, not an unknown outcome | reads |
 | A write whose answer is lost is sent once and holds the workflow, also when the plan does not label the step as a write | writes |
+| The declared `receipt` is kept with the attempt, and nothing else of the answer is | writes with `receipt` |
 | The declared `verify` read can confirm such a write | writes with `verify` |
 
 The declared origins are replaced by the stand-in's and every secret by a
@@ -273,7 +274,7 @@ is skipped whole, not passed.
 
 `tests/executor/operation-conformance.test.ts` runs it over
 [`samples/connector-operations.example.json`](./samples/connector-operations.example.json):
-17 checks pass and 6 do not apply. It is a test helper today; there is no
+17 checks pass and 7 do not apply (the sample declares no `receipt`; a copy that does is checked too). It is a test helper today; there is no
 command or API for running it on an installation's own file. It does not
 go through the step gate or the policy, which have their own tests.
 

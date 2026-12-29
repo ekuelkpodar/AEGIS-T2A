@@ -14,17 +14,25 @@ compliance.
 
 ## Exactly one next action
 
-**M4, send the engine's operation id with a declared write, and let the
-`verify` read ask by it.** A `verify` read takes its parameters from the
-write's own parameters, so the plan has to choose a reference before the
-write; the receipt cannot help when the answer was lost. What can is the
-stable operation id the engine already stores per workflow and step
-(`step_attempts.operation_id`), not the plan's `idempotencyKey` (a plan
-run twice would repeat it). Steps: (1) hand the operation id to the
-handler through the execution context; (2) a declared write may name
-`idempotencyHeader`, and the id is sent in it; (3) a `verify` parameter
-may take `$operationId` as its source, in `verifyStepFor` and in the
-gate's check of the verify step; (4) add both to the conformance check.
+**M4, a GitHub connector as declared operations against a local protocol
+fixture.** The brief: "one GitHub connector against a disposable test
+repository or local protocol fixture. Read deployment status and associate
+a change record with a specific approved artifact." Start read-only:
+declare `github.get_deployment` and `github.list_deployment_statuses`
+(GET, fixed origin, owner/repo/id as path parameters with patterns, a
+token credential) in a sample declaration, run them through the
+conformance check against a loopback fixture that answers in GitHub's
+shape, and record in the release evidence which commit SHA the deployment
+status was read for. No call to github.com, and no write operation yet.
+
+Needs the owner's decision, and blocks sending an idempotency key with a
+declared write: the operation id the engine stores per step
+(`step_attempts.operation_id`) is made from the plan, the step and the
+plan's own key, not from the workflow, so two runs of one plan share it.
+Sent to a provider as an idempotency key it would make a second run of
+the plan a no-op there. Whether that is wanted depends on the decision
+below about running a plan again; until then no key is sent, and the
+`verify` read still takes its parameters from the write's own.
 
 Needs the owner's decision: whether a completed write that has no undo
 should hold back the undo of the steps it depends on (as a write whose
@@ -60,7 +68,7 @@ enterprise isolation is not claimed. Also open in M3: declarations a tenant writ
 | Measured model usage per tenant and day (tokens as reported; no cost) | Local integration tested | `src/providers/llm/usage.ts`, `GET /tenant/model-usage` |
 | Step attempts; a write is sent once; a workflow whose write has an unknown outcome is held for a second person's recorded resolution; undo results are checked (native engine) | Local integration tested (loopback stand-ins) | `tests/workflow/step-attempts.test.ts`, `tests/executor/lost-answer.test.ts` |
 | A named write may declare a read that is asked, through the step gate, whether the write happened; only a "yes" moves a held workflow on (native engine) | Local integration tested (loopback stand-in; no real provider asked) | `tests/workflow/reconcile-by-asking.test.ts` |
-| Conformance check for declared operations (a test helper; 9 checks per operation, against a loopback stand-in) | Local integration tested | `tests/helpers/operation-conformance.ts`, `tests/executor/operation-conformance.test.ts` |
+| Conformance check for declared operations (a test helper; 10 checks per operation, against a loopback stand-in) | Local integration tested | `tests/helpers/operation-conformance.ts`, `tests/executor/operation-conformance.test.ts` |
 | The same rules for writes and undos in the Temporal workflow function | Simulated (stand-ins for Temporal; not run against a Temporal service) | `tests/workflow/temporal-workflow-steps.test.ts` |
 | Builder trail: each file written and each `docker` command run is an audit event | Local integration tested (stand-in model, no Docker) | `tests/api/builder-audit.test.ts` |
 | Handler capability classification | n/a | `src/executor/capabilities.ts`, `tests/executor/handler-capabilities.test.ts` |
@@ -178,6 +186,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After a declared write's provider receipt is kept (M4) | 96 | 1238 | 0 | 2 |
 | After a workflow is shown with its attempts (M4) | 96 | 1239 | 0 | 2 |
 | After the tests of revocation during retry (M4) | 97 | 1243 | 0 | 2 |
+| After the conformance check covers a declared receipt (M4) | 97 | 1244 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -213,7 +222,7 @@ change it; the governed release path does not use it.
 | M1 governed release | A5 (approval carries a verified approver, bound to the plan), A7 (approvals API and minimal UI) for this workflow only; E1/E2 in miniature (append-only, hash-linked, signed records with an offline verifier, per operation) | Done for one workflow, local integration |
 | M2 identity, agent registry, tenants | A8 (suspension), F9 follow-up | In progress. Done: registry API and CLI, agent and tenant suspension blocking an approved release, change events, registry facts published to OPA and looked up by the policy, roles held in the registry (token and registry must both grant a role), retiring principals, a second administrator for removing the admin role or retiring a user, agent credentials (optional per agent), registry records in the evidence package, the agent record and lifecycle (registered, approved, active; review dates; inventory-only; autonomy ceiling; budget). scoped delegation grants (expiry, two levels, revocation that carries down, effective scope by intersection). sign-in through one OpenID Connect provider with a local test issuer (local integration tested; not tried against a real provider). tenant scoping of records of processing, intents, plans, simulations, workflows and audit events. a separate installation-operator duty for installation settings, and registry role checks on the older routes. the separate duties the brief names (operator, approver, policy author, auditor as `assessor`, tenant administrator, plus installation operator), with a tenant policy that only a policy author proposes and someone else approves. the tenant written on intents, plans, workflows and audit events, and per-tenant release counters. The separate governance proxy is closed to all but installation operators and agents holding its tokens (not tenant-scoped; see `tenant-isolation.md`). Not done, from the brief's M2: a run against Temporal (see `tenant-isolation.md`; isolation is not claimed), enforcement of approved models and data classes, sign-in tried against a real OpenID Connect provider, agent credentials tied to workload identity |
 | M3 single execution boundary | A1, A2, A6 | In progress. Slices 1–2 done: no made-up success when there is no step executor (native engine and Temporal activity), incomplete compensation recorded on the workflow, stand-in handlers refused (`simulation_only`), missing handlers typed (`capability_unavailable`), no adapter substitution after authorization; slice 3: one gate before every workflow step (stored plan and checksum, intent not denied, tenant active), used by the API, CLI, channels and the Temporal worker, with a test that fails on a call site that skips it; slice 4: workflow approvals recorded, signed, bound to the plan's checksum and a 24-hour expiry, and required at the gate; slice 5: a policy decision per step (`aegis.step`), fail closed. slice 6: the decision and any refusal code written on the step's signed audit event. slice 7: the planner's prompt names the adapters that act and a plan warns about each step that cannot. slice 8: every policy names its revision in each decision, and the step's audit event records it. slice 9: an `http` or `webhook` answer outside 2xx fails the step. slice 10: manifests for `http` and `webhook` (operations, parameter schema, effect), parameters validated just before use, and the operation's own effect put to the policy. slice 11: `REQUIRE_APPROVAL` is accepted from a policy as a spelling of `AWAIT_APPROVAL`. slice 12: a write through a generic adapter needs a recorded approval. slice 13: the step policy's rules are listed by `GET /policy/rules`, and the end-to-end test (real application, real OPA) checks the decision recorded on a step's audit event. slice 14: a workflow held for approval at a step waits there and resumes once approved, without undoing or repeating earlier steps. slice 15: undoing a step is put to the policy too (not held for approval; a deny or no answer stops it). slice 16: a step held for approval is recorded in the audit log as `approval_requested`, not `step_failed`. slice 17: `zapier` is listed in the manifests at *planned* maturity as one write that can reach anywhere, so a Zapier step waits for a recorded approval. slice 18: the CLI says that it records no approval, the entry points that do are listed in `execution-paths.md`, and a test fails if another file starts writing approval records. slice 19: the approve route answers with the approval as recorded (plan checksum, expiry) and its audit event's hash covers them. slice 20: named operations an installation declares (`op:<id>`: fixed origin, method and path, typed parameters, an optional declared success value that catches a 2xx carrying an application error), offered to the planner by name and decided by policy as writes with a fixed destination. slice 21: a named operation can authenticate with a secret read from a mounted file on each call (ADR 0002); the value is kept out of plans, parameters, policy requests, outputs, logs, audit events and the database, each tested. slice 22: the step policy is told what a named operation carries, from its declaration, and holds a credentialed write for approval unless the plan's tenant trusts that operation by name (a two-person tenant policy change). slice 23: an ALLOW can carry obligations (`max_output_bytes` on reads, `hash_outputs` for operations declared with a sensitive data class); the gate meets them, records them on the audit event, and does not run a step under one it does not know. slice 24: the cloud connection tests are behind their own gate, with an `aegis.connect` decision and an audit event per attempt. slice 25: the channel test no longer reports unchecked credentials as a success, and the SSH port test keeps the egress address rules. slice 26: the Docker API and Kubernetes API tests go through the egress guard. Then: the app builder records an audit event before a build and on a stop; the `zapier` adapter has a contract test against a loopback stand-in (still `planned`: not run against Zapier). Then: every prompt sent for intent parsing, planning or a build is decided by the new `aegis.model` policy and recorded (`execution-paths.md`, "Behind the model call gate"); stand-in providers only, no real model endpoint contacted. Not done, from the brief's M3: declarations per tenant with a review step; a contract test for `zapier`; a run against Temporal; the paths listed as not behind the gate in `execution-paths.md` |
-| M4 durable workflows and connectors | A5, E4 | In progress (native engine: attempts, hold, resolution, reconcile by asking, interrupted writes held at start-up, attempt owner and heartbeat, hold at an undo, conformance check; no outbox, leases, conformance suite or Temporal run) |
+| M4 durable workflows and connectors | A5, E4 | In progress (native engine: attempts, hold, resolution, reconcile by asking, interrupted writes held at start-up, attempt owner and heartbeat, hold at an undo, conformance check for declared operations, audit record before a write, classified retries, cancel rules, undo order by dependency, provider receipt; no outbox, leases, GitHub connector or Temporal run) |
 | M5 evidence and compliance | E1–E9 | One slice only: audit verification now checks each event's signature as well as the chain links. Otherwise not started; M1's per-operation timeline should be folded into the E1 store, not kept as a second ledger |
 | M6–M10 | WS3, WS4, WS5, benchmarks | Not started |
 
