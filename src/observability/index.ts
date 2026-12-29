@@ -23,6 +23,21 @@ const REDACTION_PATTERNS: Array<{ name: string; pattern: RegExp }> = [
   { name: 'email', pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g },
 ];
 
+/**
+ * Query parameters whose values are taken out of the URLs that automatic HTTP instrumentation puts on spans, for
+ * requests this program makes and requests it receives. The instrumentation's own list covers a few signed-URL
+ * names only.
+ */
+export const REDACTED_QUERY_PARAMS = [
+  'token', 'access_token', 'refresh_token', 'id_token', 'api_key', 'apikey', 'api-key', 'key', 'password', 'passwd', 'pwd', 'secret', 'client_secret',
+  'code', 'auth', 'authorization', 'credential', 'sig', 'signature', 'Signature', 'AWSAccessKeyId', 'X-Amz-Signature', 'X-Amz-Credential', 'X-Amz-Security-Token', 'X-Goog-Signature',
+];
+
+/** How automatic instrumentation is set up; exported so that a test starts tracing the way the program does. */
+export function autoInstrumentationOptions(): Parameters<typeof getNodeAutoInstrumentations>[0] {
+  return { '@opentelemetry/instrumentation-http': { redactedQueryParams: REDACTED_QUERY_PARAMS, redactedQueryParamsServer: REDACTED_QUERY_PARAMS } };
+}
+
 export function initializeObservability(): void {
   if (sdk) return;
 
@@ -48,7 +63,7 @@ export function initializeObservability(): void {
   sdk = new NodeSDK({
     resource,
     traceExporter,
-    instrumentations: [getNodeAutoInstrumentations()],
+    instrumentations: [getNodeAutoInstrumentations(autoInstrumentationOptions())],
   });
 
   sdk.start();
