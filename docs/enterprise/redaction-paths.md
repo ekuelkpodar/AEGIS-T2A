@@ -22,7 +22,7 @@ that the path leaks.
 | A credential's value in the release service | the value | the service's contract answers | `tests/contracts/release-service.contract.test.ts` |
 | Logs | a failed step's error, an Error object, a field with a secret-looking name, a nested header, a nested field in a list, the message itself | everything a separate process writes to its output, in the development and the production log format | `tests/security/log-canary.test.ts` |
 | Traces | not established in this slice: `tests/observability/span-attributes.test.ts` tests which attributes a span may carry; whether it plants a secret was not read | | |
-| API error answers | none found for an unexpected error's text | | |
+| API error answers | the text of an error a route raised on purpose, of a tenant-scope refusal, of a validation error that quotes what was sent, and of an unexpected error | the HTTP answer | `tests/security/api-error-canary.test.ts` |
 | Step outputs kept in a workflow's state | none: a later step may need an output, so what may be kept is a design question, not only a redaction | | |
 
 ## What the first row found
@@ -48,6 +48,16 @@ A number under such a name (a count of tokens) is left, as is any object
 that is not a plain object or a list (those go to the serializers, as
 before). Fields bound to a child logger when it is made (ids, a component
 name) are not passed through it.
+
+## The API error answers row
+
+An unexpected error's text was never put in an answer, and still is not
+("Internal server error" and the request id). The text of the other three
+kinds was put in the answer as given (read from the code; not measured
+before the change): it is now redacted first (`src/api/server.ts`). A
+validation error quotes what the caller sent, so this mostly kept a
+caller's own secret from being echoed and logged; an error a route
+raises can also carry what a remote service said.
 
 Limits: redaction is by pattern (key words followed by a value, bearer
 tokens, AWS access key ids, PEM private keys, JWTs). A secret that does
