@@ -118,6 +118,17 @@ administrator can reach.
   the newest files there. A mount this process can add to and not change
   is what makes it independent; nothing here sets one up, and nothing
   sends a checkpoint anywhere. With no directory set, none are kept.
+  Beside the checkpoints the server writes the installation's public
+  signing keys (`verification-keys-<hash>.json`; never a private key).
+  `aegis audit --verify-checkpoints <dir>` checks such a directory with
+  public keys alone: it opens no database and no key store, so it runs on
+  another machine. It says whether each checkpoint is as it was signed, by
+  which key, and whether they are in order with no two that disagree, and
+  exits 1 if not. A key's id is the hash of the key, and the check refuses
+  a key whose id is not. It does not show that the ledger still holds what
+  the checkpoints cover (that is `--against`, with the ledger), and with
+  keys read from the same directory it shows consistency, not who signed:
+  `--trusted-keys <file>` takes the keys from somewhere else.
 - The event list is newest first by time; events of the same millisecond
   follow newest-written first, so paging neither repeats nor drops one.
 - The same holds for a tenant's registry events and a release's timeline:
