@@ -14,14 +14,13 @@ compliance.
 
 ## Exactly one next action
 
-**M4, the durable outbox for audit and evidence events.** The brief asks
-for a "durable outbox and deduplicated consumers using existing storage
-first", and M5 says "if mandatory evidence cannot be persisted before
-dispatch, block the write". Start with a characterization test: make the
-audit ledger's write fail (a closed or read-only database handle for
-`audit_events`) while a write step runs, and record what the native engine
-does today: is the write sent, and is the failure visible anywhere. Then
-decide the smallest change from what the test shows.
+**M4/M5, make a workflow held for a missing audit record visible.** Such
+a workflow is `paused` with an error starting `evidence_not_recorded:`,
+but it is not in `GET /workflows/held`, not in the held gauges, and the
+`aegis held` command does not show it. Add it to the list with its own
+reason (so the list tells "unknown outcome, a person must settle it" from
+"audit record missing, resume it"), and make `resolve-step` refuse it with
+a message that says to resume instead.
 
 Needs the owner's decision: whether a plan whose workflow has completed or
 failed may be run again through `POST /plans/:planId/execute`. Today it
@@ -160,6 +159,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the conformance check for declared operations (M4) | 90 | 1204 | 0 | 2 |
 | After refused steps are recorded redacted | 90 | 1205 | 0 | 2 |
 | After the tests of what changes while a workflow is held (M4) | 91 | 1210 | 0 | 2 |
+| After a write waits for its audit record (M4/M5) | 92 | 1215 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

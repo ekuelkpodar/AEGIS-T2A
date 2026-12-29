@@ -157,6 +157,40 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   step's own audit event carries `outcome_uncertain`, so the ledger shows
   when a workflow became held.
 
+### A write and its audit record (native engine)
+
+Until this change a step's audit event was written after the step, and a
+failure to write it was logged and nothing else: a test with a failing
+ledger showed two writes sent and the workflow completed with no audit
+events at all. Now:
+
+- **Before a write is handed to the executor**, the engine writes a signed
+  `step_started` event (no parameter values, only the hash of the step's
+  idempotency key). If that cannot be written the write is not sent: the
+  step fails with `evidence_unavailable`, its attempt is closed as refused,
+  and the workflow fails. The same holds for each undo, so an undo that
+  cannot be recorded first is listed as not undone.
+- **`step_started` does not say the write was sent.** The step gate may
+  still refuse the step, or hold it for approval; the step's next event
+  says how it ended.
+- **After a write completed, if its `step_completed` event cannot be
+  written**, the workflow is held (`paused`, error starting
+  `evidence_not_recorded:`). The step record and the attempt already say it
+  completed. Resuming the workflow first writes the missing event from the
+  stored step record; while that fails the workflow stays held and nothing
+  further is sent.
+- **Reads** are not held back by the ledger, as before.
+- Each failure to write a step's audit event adds to
+  `aegis_audit_record_failures_total`.
+
+Limits. A workflow held this way is not in `GET /workflows/held` (that
+list is for unknown outcomes) and has no alert of its own beyond the
+counter. A failed or uncertain write whose event cannot be written is not
+held for that reason. The event written on resume carries the time it was
+written, not the time the step ran. This is not an outbox: there is no
+separate queue of events to deliver, and the Temporal engine does none of
+it. Tests: `tests/workflow/evidence-before-send.test.ts`.
+
 ### What changes while a workflow is held (native engine)
 
 A held workflow can wait for days. When it goes on, each remaining step and
