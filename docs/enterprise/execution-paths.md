@@ -314,6 +314,47 @@ written, not the time the step ran. This is not an outbox: there is no
 separate queue of events to deliver, and the Temporal engine does none of
 it. Tests: `tests/workflow/evidence-before-send.test.ts`.
 
+### The workflow outbox
+
+Each change of a workflow's stored status adds a row to `workflow_outbox`
+in the transaction that makes the change (two database triggers,
+migration 34; [ADR 0003](./adr/0003-workflow-outbox-in-the-application-database.md)).
+It covers every way a status changes: the engine's own checkpoints, the
+claim of a run, approve, reject, cancel, and a change made by another
+process. A checkpoint that leaves the status as it was adds nothing.
+
+A row holds the workflow, plan and intent ids, the status, the status
+before it, the current step id and a time. It never holds error text,
+parameters or outputs. Its id, `<workflow id>:<seq>`, is stable.
+
+`src/workflow/outbox.ts` hands rows to a consumer:
+
+| Property | How |
+|---|---|
+| At least once | a row is handed out again when its holder's lease (30 s by default) ends without a report |
+| In order within a workflow | a row is not handed out while an earlier row of the same workflow is undelivered; other workflows go on |
+| No lock while working | taking a row and reporting it are two short transactions; the consumer's work is between them |
+| Fencing | the attempt number goes with the row; a holder whose lease ran out, another attempt number, or another owner cannot mark it delivered or failed |
+| A failing receiver | the row waits 1 s, 2 s, 4 s ... at most 5 minutes between attempts, with a stable code recorded and no text |
+| Acting once | `consumeOnce(consumer, row, effect)` stores the mark and a database effect in one transaction |
+
+Not promised: exactly-once delivery to anything outside the database. A
+receiver there can get a row twice and must dedupe on its id.
+
+Tests: `tests/workflow/outbox.test.ts` drives the real engine and the
+rules above with a set clock;
+`tests/workflow/outbox-several-processes.test.ts` runs three consumer
+processes over 200 rows and kills one with SIGKILL while it holds a row:
+every row is acted on once, in order within its workflow, and the held row
+goes to another consumer after its lease.
+
+Limits. Nothing consumes the outbox in the running application yet: this
+is the mechanism and its tests. Only status changes are announced, so a
+workflow that stays `paused` while the reason for its hold changes
+announces nothing. Rows are never removed. Workflows stored before
+migration 34 announce their next change with no status before it. The
+Temporal engine has not been run with it.
+
 ### What changes while a workflow is held (native engine)
 
 A held workflow can wait for days. When it goes on, each remaining step and
