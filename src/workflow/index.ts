@@ -18,6 +18,7 @@ import { getAuditLedger } from '../audit/index.js';
 import { generateWorkflowId, generateId } from '../core/ids.js';
 import { componentLogger, logWorkflow, logStep } from '../core/logger.js';
 import { usableWorkflowApproval } from './approval-records.js';
+import { verifyStepFor } from '../executor/named-operations.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
 import { getConfig } from '../core/config.js';
 import { TemporalWorkflowEngine } from './temporal/engine.js';
@@ -270,7 +271,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       workflow.updatedAt = new Date().toISOString();
       await this.persistWorkflow(workflow);
 
-      const result = await this.executeStep(step, context, options);
+      let result = await this.executeStep(step, context, options);
+      if (result.errorCode === 'outcome_uncertain') result = await this.reconcileByAsking(step, context, result);
 
       // Record step execution
       await this.recordStepExecution(workflow.workflowId, step.stepId, result);
@@ -645,6 +647,51 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     await this.persistWorkflow(workflow);
     await this.compensate(workflow, { workflowId, planId: plan.planId, intentId: plan.intentId, variables: new Map(), stepOutputs: new Map() }, options);
     return (await this.getWorkflow(workflowId)) ?? workflow;
+  }
+
+  /**
+   * A write was sent and how it ended is not known. If its operation declares a read that tells whether it
+   * happened, that read is run as a step of its own, through the same step executor (and so the same gate).
+   * Only a completed read counts: then the write is recorded as having happened and the plan goes on.
+   * Anything else, a "no" included, leaves the outcome unknown and the workflow held for a person: a write
+   * that is still on its way would look the same as one that never arrived.
+   * Not tried while the earlier attempt may still be running in another engine.
+   */
+  private async reconcileByAsking(step: PlanStep, context: ExecutionContext, unknown: StepExecutionResult): Promise<StepExecutionResult> {
+    const verify = verifyStepFor(step);
+    if (!verify || !this.stepExecutor) return unknown;
+    const open = queryOne<{ attempt_id: string; state: string }>(
+      "SELECT attempt_id, state FROM step_attempts WHERE workflow_id = ? AND step_id = ? AND state IN ('running', 'uncertain') ORDER BY attempt LIMIT 1",
+      [context.workflowId, step.stepId]);
+    if (!open || open.state !== 'uncertain') return unknown;
+
+    const started = Date.now();
+    const attemptId = this.openAttempt(verify, context);
+    let asked: StepExecutionResult;
+    try {
+      asked = await Promise.race([this.stepExecutor(verify, context), this.timeout(verify.timeout, verify.stepId)]);
+    } catch (error) {
+      asked = { stepId: verify.stepId, status: 'failed', outputs: {}, error: error instanceof Error ? error.message : 'the read failed', durationMs: Date.now() - started, costIncurred: 0 };
+    }
+    this.closeAttempt(attemptId, asked.status === 'completed' ? 'completed' : asked.errorCode ? 'refused' : 'failed', asked.errorCode);
+    await this.recordStepExecution(context.workflowId, verify.stepId, asked);
+    await this.auditStep(verify, context, asked);
+
+    if (asked.status !== 'completed') {
+      const why = asked.errorCode ?? 'it did not confirm the write';
+      logger.warn({ stepId: step.stepId, verify: verify.toolAdapter, why }, 'The read that tells whether a write happened did not confirm it; the workflow is held');
+      return { ...unknown, error: `${unknown.error}; ${verify.toolAdapter} was asked and did not confirm it (${why})` };
+    }
+    const at = new Date().toISOString();
+    execute(
+      "UPDATE step_attempts SET state = 'completed', resolution = 'happened', resolved_by = ?, resolved_at = ?, resolution_note = ? WHERE attempt_id = ?",
+      [`verify:${verify.toolAdapter}`, at, `${verify.toolAdapter} confirmed the write`, open.attempt_id]);
+    logger.info({ stepId: step.stepId, verify: verify.toolAdapter }, 'A write with an unknown outcome was confirmed by its declared read');
+    // The write's own answer was lost; what is known of it is that the read confirmed it.
+    return {
+      stepId: step.stepId, status: 'completed', outputs: { outcome: 'confirmed_after_unknown', confirmedBy: verify.toolAdapter },
+      durationMs: unknown.durationMs + (Date.now() - started), costIncurred: 0,
+    };
   }
 
   /**
