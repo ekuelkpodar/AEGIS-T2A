@@ -1,0 +1,45 @@
+{
+  "operations": [
+    {
+      "id": "servicenow.create_incident",
+      "description": "Open an incident in ServiceNow through the Table API",
+      "owner": "service-desk",
+      "origin": "https://example.service-now.com",
+      "method": "POST",
+      "path": "/api/now/table/incident",
+      "effect": "write",
+      "dataClasses": ["ticket-text"],
+      "providerIdempotency": false,
+      "timeoutMs": 15000,
+      "parameters": {
+        "short_description": { "type": "string", "in": "body", "maxLength": 160 },
+        "description": { "type": "string", "in": "body", "maxLength": 4000, "required": false },
+        "urgency": { "type": "string", "in": "body", "enum": ["1", "2", "3"], "required": false },
+        "impact": { "type": "string", "in": "body", "enum": ["1", "2", "3"], "required": false },
+        "correlation_id": {
+          "type": "string", "in": "body", "pattern": "[A-Za-z0-9-]{8,64}",
+          "description": "A reference the plan chooses, so a person can find the incident if the answer is lost"
+        }
+      },
+      "headers": { "Accept": "application/json" },
+      "credential": { "secret": "servicenow_token", "header": "Authorization", "scheme": "Bearer" },
+      "receipt": { "field": "result.sys_id" }
+    },
+    {
+      "id": "servicenow.get_incident",
+      "description": "One incident by its sys_id",
+      "owner": "service-desk",
+      "origin": "https://example.service-now.com",
+      "method": "GET",
+      "path": "/api/now/table/incident/{sysId}",
+      "effect": "read",
+      "dataClasses": ["ticket-text"],
+      "timeoutMs": 10000,
+      "parameters": {
+        "sysId": { "type": "string", "in": "path", "pattern": "[0-9a-f]{32}" }
+      },
+      "headers": { "Accept": "application/json" },
+      "credential": { "secret": "servicenow_token", "header": "Authorization", "scheme": "Bearer" }
+    }
+  ]
+}
