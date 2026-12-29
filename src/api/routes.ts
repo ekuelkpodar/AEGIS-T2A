@@ -649,11 +649,25 @@ export function createRouter(auth: AuthSettings): Router {
     try {
       const workflowEngine = getWorkflowEngine();
       const existing = await workflowEngine.getWorkflow(req.params['workflowId']!);
-      if (existing && !visibleTo(principalOf(res), { intentId: existing.intentId, planId: existing.planId })) {
+      if (!existing || !visibleTo(principalOf(res), { intentId: existing.intentId, planId: existing.planId })) {
         // Another tenant's workflow gets the answer a missing one gets.
         res.status(404).json({ error: 'Workflow not found' });
         return;
       }
+      // A held workflow is settled or resumed, not dismissed; one that has ended stays as it ended.
+      if (existing.status === 'paused') {
+        res.status(409).json({ error: 'A held workflow cannot be cancelled: settle what holds it (resolve-step), or resume it', code: 'held' });
+        return;
+      }
+      if (existing.status !== 'running' && existing.status !== 'pending' && existing.status !== 'awaiting_approval') {
+        res.status(409).json({ error: `A workflow that is ${existing.status} cannot be cancelled`, code: 'not_cancellable' });
+        return;
+      }
+      // Who cancelled it is on record first.
+      await getAuditLedger().record({
+        eventType: EventType.WORKFLOW_CANCELLED, workflowId: existing.workflowId, intentId: existing.intentId, planId: existing.planId,
+        actorId: principalOf(res).sub, actorType: ActorType.USER, action: 'cancel_workflow', inputs: { status: existing.status, completedSteps: existing.completedSteps.length }, success: true,
+      });
       await workflowEngine.cancelWorkflow(req.params['workflowId']!);
 
       const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);

@@ -1,0 +1,127 @@
+/**
+ * Enterprise M4: cancelling a workflow. Cancelling stops what has not been
+ * sent. It undoes nothing, and it does not dismiss a held workflow.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'crypto';
+import { existsSync, unlinkSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { resetConfig } from '../../src/core/config.js';
+import { computePlanChecksum } from '../../src/core/crypto.js';
+import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
+import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
+import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
+import { WORKFLOW_ENDED, WorkflowEngine } from '../../src/workflow/index.js';
+
+const dbPath = join(tmpdir(), `aegis-cancel-${randomUUID()}.db`);
+beforeAll(() => { process.env['DATABASE_PATH'] = dbPath; resetConfig(); runMigrations(); });
+afterAll(() => { closeDatabase(); if (existsSync(dbPath)) unlinkSync(dbPath); delete process.env['DATABASE_PATH']; resetConfig(); });
+
+/** Three writes with undos. `approvalAt` marks one step as needing approval; `planApproval` the whole plan. */
+async function make(options: { approvalAt?: number; planApproval?: boolean } = {}) {
+  const now = new Date().toISOString();
+  const planId = generatePlanId();
+  const intentId = generateIntentId();
+  const steps: PlanStep[] = ['first', 'second', 'third'].map((action, i) => ({
+    stepId: generateStepId(), planId, sequenceNumber: i, action, description: action, toolAdapter: 'capture', parameters: {}, sideEffect: true, dependencies: [],
+    requiredCapabilities: [], idempotencyKey: `idem-${planId}-${i}`, estimatedCost: 0, estimatedDuration: 1, riskLevel: 'low', approvalRequired: options.approvalAt === i, timeout: 2000,
+    compensationAction: { action: `undo_${action}`, toolAdapter: 'capture', parameters: {}, idempotencyKey: `undo-${planId}-${i}` },
+  }));
+  const plan: PlanManifest = { planId, intentId, version: 1, createdAt: now, updatedAt: now, steps, totalEstimatedCost: 0, totalEstimatedDuration: 1, riskLevel: 'low', approvalRequired: options.planApproval === true, checksum: '' };
+  plan.checksum = computePlanChecksum(plan);
+  execute(
+    `INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at)
+     VALUES (?, 'user-1', 'test', '{}', 'low', 'internal', '{}', 'approved', 0.9, ?, ?)`, [intentId, now, now]);
+  execute(
+    `INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at)
+     VALUES (?, ?, 1, ?, 0, 1, 'low', ?, ?, ?, ?)`, [planId, intentId, JSON.stringify(steps), options.planApproval ? 1 : 0, plan.checksum, now, now]);
+  const sent: string[] = [];
+  /** Set to make the next step wait until released. */
+  const gate: { wait?: Promise<void>; entered?: () => void } = {};
+  const engine = new WorkflowEngine();
+  await engine.initialize();
+  engine.setStepExecutor(async (s): Promise<StepExecutionResult> => {
+    sent.push(s.action);
+    gate.entered?.();
+    if (gate.wait) await gate.wait;
+    return { stepId: s.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 };
+  });
+  const workflow = await engine.createWorkflow(plan);
+  return { engine, plan, workflowId: workflow.workflowId, sent, gate, ids: steps.map((s) => s.stepId) };
+}
+
+describe('cancelling', () => {
+  it('a workflow that waits for approval and has sent nothing: it is cancelled, and can no longer be approved or started', async () => {
+    const a = await make({ planApproval: true });
+    expect((await a.engine.getWorkflow(a.workflowId))!.status).toBe('awaiting_approval');
+    // Until this change cancelling did nothing here: the workflow kept waiting and could be approved and run later.
+    await a.engine.cancelWorkflow(a.workflowId);
+    const state = (await a.engine.getWorkflow(a.workflowId))!;
+    expect(state.status).toBe('cancelled');
+    expect(state.error).toBeUndefined();
+    await expect(a.engine.approveWorkflow(a.workflowId, 'approver-1')).rejects.toThrow('Workflow is not awaiting approval');
+    await expect(a.engine.startWorkflow(a.workflowId, a.plan)).rejects.toThrow(WORKFLOW_ENDED);
+    expect(a.sent).toEqual([]);
+  });
+
+  it('one that waits for approval after earlier steps ran: cancelled, and it says which steps stay done; nothing is undone', async () => {
+    const a = await make({ approvalAt: 1 });
+    expect((await a.engine.startWorkflow(a.workflowId, a.plan)).status).toBe('awaiting_approval');
+    await a.engine.cancelWorkflow(a.workflowId);
+    const state = (await a.engine.getWorkflow(a.workflowId))!;
+    expect(state).toMatchObject({ status: 'cancelled', completedSteps: [a.ids[0]] });
+    expect(state.error).toBe(`cancelled: 1 step(s) already done were left in place, not undone: ${a.ids[0]}`);
+    expect(a.sent).toEqual(['first']);
+    await expect(a.engine.startWorkflow(a.workflowId, a.plan)).rejects.toThrow(WORKFLOW_ENDED);
+  });
+
+  it('one that is running: the step in flight finishes, nothing after it is sent, and it says which steps stay done', async () => {
+    const a = await make();
+    let release!: () => void;
+    a.gate.wait = new Promise<void>((resolve) => { release = resolve; });
+    const entered = new Promise<void>((resolve) => { a.gate.entered = resolve; });
+    const running = a.engine.startWorkflow(a.workflowId, a.plan);
+    await entered;
+    await a.engine.cancelWorkflow(a.workflowId);
+    release();
+    const state = await running;
+    expect(a.sent).toEqual(['first']);
+    expect(state).toMatchObject({ status: 'cancelled', completedSteps: [a.ids[0]] });
+    expect(state.error).toBe(`cancelled: 1 step(s) already done were left in place, not undone: ${a.ids[0]}`);
+  });
+
+  it('cancelled while its last step is in flight: every step was sent, so it completes', async () => {
+    const a = await make();
+    let release!: () => void;
+    let calls = 0;
+    const lastEntered = new Promise<void>((resolve) => { a.gate.entered = () => { calls += 1; if (calls === 3) resolve(); }; });
+    const running = a.engine.startWorkflow(a.workflowId, a.plan);
+    // Let the first two steps through; hold the third.
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const original = a.gate.entered!;
+    a.gate.entered = () => { original(); if (calls === 3) a.gate.wait = hold; };
+    await lastEntered;
+    await a.engine.cancelWorkflow(a.workflowId);
+    release();
+    const state = await running;
+    expect(a.sent).toEqual(['first', 'second', 'third']);
+    expect(state.status).toBe('completed');
+    expect(state.completedSteps).toEqual(a.ids);
+    expect(state.error).toBeUndefined();
+  });
+
+  it('one that has ended, or is held: nothing changes', async () => {
+    const done = await make();
+    expect((await done.engine.startWorkflow(done.workflowId, done.plan)).status).toBe('completed');
+    await done.engine.cancelWorkflow(done.workflowId);
+    expect((await done.engine.getWorkflow(done.workflowId))!.status).toBe('completed');
+
+    for (const error of ['outcome_uncertain: connection lost', 'evidence_not_recorded: no audit record']) {
+      const held = await make();
+      execute("UPDATE workflows SET status = 'paused', current_step_id = ?, error = ? WHERE workflow_id = ?", [held.ids[0], error, held.workflowId]);
+      await held.engine.cancelWorkflow(held.workflowId);
+      expect(await held.engine.getWorkflow(held.workflowId)).toMatchObject({ status: 'paused', error });
+    }
+  });
+});

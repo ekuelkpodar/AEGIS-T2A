@@ -291,8 +291,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     for (const step of executionOrder) {
       // Check for cancellation
       if (signal.aborted) {
-        workflow.status = 'cancelled';
-        workflow.updatedAt = new Date().toISOString();
+        this.markCancelled(workflow);
         await this.persistWorkflow(workflow);
         return;
       }
@@ -940,14 +939,24 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       controller.abort();
     }
 
+    // A workflow that has not started, or waits for an approval, is cancelled too: otherwise it could still be
+    // approved and run later. A held workflow is not: what holds it is settled or resumed, not dismissed.
+    // One that has ended stays as it ended.
     const workflow = await this.getWorkflow(workflowId);
-    if (workflow && workflow.status === 'running') {
-      workflow.status = 'cancelled';
-      workflow.updatedAt = new Date().toISOString();
+    if (workflow && (workflow.status === 'running' || workflow.status === 'pending' || workflow.status === 'awaiting_approval')) {
+      this.markCancelled(workflow);
       await this.persistWorkflow(workflow);
+      logWorkflow(workflowId, 'cancelled', {});
     }
+  }
 
-    logWorkflow(workflowId, 'cancelled', {});
+  /** Cancelled: nothing further is sent. Nothing is undone, so the workflow says which steps stay done. */
+  private markCancelled(workflow: WorkflowState): void {
+    workflow.status = 'cancelled';
+    workflow.updatedAt = new Date().toISOString();
+    if (workflow.completedSteps.length > 0) {
+      workflow.error = `cancelled: ${workflow.completedSteps.length} step(s) already done were left in place, not undone: ${workflow.completedSteps.join(', ')}`;
+    }
   }
 
   /**

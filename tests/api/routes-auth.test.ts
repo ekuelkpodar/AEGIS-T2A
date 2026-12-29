@@ -413,6 +413,28 @@ describe('resolving a write whose outcome is not known', () => {
     expect((await call('POST', path, { bearer: token('bob', ['approver']), body: { happened: true, note: 'second thoughts' } })).status).toBe(409);
   });
 
+  it('cancelling: a waiting workflow is cancelled and who did is recorded; a held or ended one is refused', async () => {
+    const operator = { bearer: token('alice', ['operator']), body: {} };
+    const held = await seedHeld('alice');
+    const refused = await call('POST', `/workflows/${held.workflowId}/cancel`, operator);
+    expect([refused.status, refused.json.code]).toEqual([409, 'held']);
+    expect(queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [held.workflowId])?.status).toBe('paused');
+
+    const waiting = await seedHeld('alice');
+    execute("UPDATE workflows SET status = 'awaiting_approval', error = NULL WHERE workflow_id = ?", [waiting.workflowId]);
+    const cancelled = await call('POST', `/workflows/${waiting.workflowId}/cancel`, operator);
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.json.workflow.status).toBe('cancelled');
+    expect(queryAll<{ action: string; actor_id: string; event_type: string }>(
+      "SELECT action, actor_id, event_type FROM audit_events WHERE workflow_id = ? AND action = 'cancel_workflow'", [waiting.workflowId]))
+      .toEqual([{ action: 'cancel_workflow', actor_id: 'alice', event_type: 'workflow_cancelled' }]);
+    // It can no longer be approved, and cancelling it again changes nothing.
+    expect((await call('POST', `/workflows/${waiting.workflowId}/approve`, { bearer: token('bob', ['approver']), body: { decision: 'approved', rationale: 'late' } })).json.code).toBe('not_awaiting_approval');
+    const again = await call('POST', `/workflows/${waiting.workflowId}/cancel`, operator);
+    expect([again.status, again.json.code]).toEqual([409, 'not_cancellable']);
+    expect((await call('POST', '/workflows/wfl_nothing/cancel', operator)).status).toBe(404);
+  });
+
   it('a workflow held for a missing audit record is listed with its reason, cannot be resolved, and is resumed by an operator', async () => {
     const held = await seedHeld('alice');
     const now = new Date().toISOString();

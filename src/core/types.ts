@@ -115,6 +115,8 @@ export const EventType = {
   WORKFLOW_RESUMED: 'workflow_resumed',
   WORKFLOW_COMPLETED: 'workflow_completed',
   WORKFLOW_FAILED: 'workflow_failed',
+  /** A person cancelled a workflow: nothing further is sent, and nothing is undone. */
+  WORKFLOW_CANCELLED: 'workflow_cancelled',
   STEP_STARTED: 'step_started',
   STEP_COMPLETED: 'step_completed',
   STEP_FAILED: 'step_failed',
