@@ -1,0 +1,72 @@
+# Recovery: what to copy, and what to check after a restore
+
+Maturity: a procedure and a tested check. No backup tooling ships with
+AEGIS, nothing here is scheduled, and where copies are kept is the
+owner's to decide (see `STATUS.md`).
+
+## What an installation consists of
+
+| What | Where | Without it |
+|---|---|---|
+| The database | `DATABASE_PATH` (SQLite, with its `-wal` and `-shm` files while open) | Everything is gone: the ledger, plans, workflows, tenants, policies, holds |
+| The key store | `AEGIS_KEYSTORE_DIR`, opened with `AEGIS_KEK` | No stored signature can be checked by the installation, and nothing new is signed with the old keys. The key-encryption key is not in the directory: keep it where the directory's copies are not |
+| Kept checkpoints | `AEGIS_AUDIT_CHECKPOINT_DIR` | A restored ledger cannot be shown to be complete |
+| Public keys handed out | `aegis keys export` | Outside verifiers still have theirs; a new export only repeats what the key store says |
+
+The checkpoint directory is what tells a restored ledger from a complete
+one, so it must not live only inside the same backup as the database: a
+restore that takes both back to the same moment has nothing to be
+compared with.
+
+## Taking a copy
+
+Copy the database as it is at one moment. With the server stopped, copy
+the database file (after a clean stop there is no `-wal` file). With it
+running, use SQLite's own snapshot (`VACUUM INTO '<new file>'`, or the
+`sqlite3` tool's `.backup`); copying the file alone while it is being
+written can give a copy that is not whole. Copy the key store directory,
+and keep `AEGIS_KEK` apart from it.
+
+## After a restore, before serving anyone
+
+1. `aegis audit --verify`. The ledger's chain and every signature. Exit 0
+   and `Valid: true` say the restored ledger is whole *as far as it
+   goes*. A ledger restored from an old copy passes this.
+2. `aegis audit --against <newest kept checkpoint>`. This is the step
+   that shows loss. `Holds: true` with a count of events written after
+   the checkpoint: nothing the checkpoint covers is missing. `Holds:
+   false` and exit 1: the restored ledger is short of the checkpoint, and
+   the message says how many events it holds against how many the
+   checkpoint covers. Events written after the newest kept checkpoint and
+   before the failure cannot be shown either way; the checkpoint interval
+   (`AEGIS_AUDIT_CHECKPOINT_INTERVAL_MINUTES`, default 60) is the most
+   that can be lost without it showing.
+3. `aegis audit --verify-checkpoints <dir>`. The kept checkpoints
+   themselves, with public keys alone; it needs neither the database nor
+   the key store, and can be run somewhere else entirely.
+
+If step 1 reports for every event that "the key that signed it is not in
+this key store", the database was restored without its key store, or with
+another installation's: restore the key store that belongs to it. This is
+reported apart from an event that was changed after it was written.
+
+If step 2 does not hold, do not start the server on that database as if
+it were complete. What was lost is evidence; decide with whoever owns the
+records before any new event is appended after the gap.
+
+## What this does not cover
+
+- Workflows that were running at the moment of the copy: on start, the
+  engine's own recovery takes them over (see `execution-paths.md`); a
+  write sent after the copy was taken is not known to the restored
+  database and is not reconciled by anything here.
+- Legal holds are rows in the database and come back with it; a hold
+  placed after the copy was taken is lost with everything else after it.
+- Temporal's own store, Vault and OPA bundles, where those are used.
+
+Tested in `tests/cli/recovery.test.ts`, with the real command against
+copies of a database taken at two moments: a current copy holds (two
+events after the checkpoint are counted), an early copy verifies by
+itself and fails against the kept checkpoint, a restore without the key
+store is reported as that, and the kept checkpoints verify with no
+database and no key store.

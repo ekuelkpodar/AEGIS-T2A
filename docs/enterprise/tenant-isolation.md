@@ -235,6 +235,11 @@ administrator can reach.
   built: how long each kind of record is kept (nothing else is removed
   today), backups and restoring from them. A hold stops this program's
   removals, not someone with the database file.
+- What to copy and what to check after a restore is in
+  [recovery.md](./recovery.md). Ledger verification now tells an event
+  signed with a key the key store does not hold ("cannot be checked")
+  from one changed after it was written; before, a database restored
+  without its key store had every event reported as changed.
 - Rotating the signing key (`aegis keys rotate`) does not unsettle what was
   signed before. Each signature names its key by id, and a retired key's
   public half stays in the key store. With the key rotated twice in the
