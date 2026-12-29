@@ -149,6 +149,21 @@ administrator can reach.
   `audit_exported` event naming who took the copy and how far it went; if
   that cannot be written, it answers 503 and hands out nothing. The event
   is not in the copy it records.
+- Each tenant's events carry the tenant's own count, `tenantSeq`: 1, 2,
+  3, ... in the order written (migration 36,
+  [ADR 0004](./adr/0004-a-sequence-number-for-each-tenants-audit-events.md)).
+  It is inside what the event's signature covers, is given out under the
+  ledger's write lock, and the database refuses a number a tenant already
+  has. Verification of the whole ledger, and of a tenant's view of it,
+  reports a gap, a repeat or a step back: a tenant is told at which of its
+  own events its numbers skip, and other tenants only that something is
+  wrong outside theirs. With four processes appending 1,000 events for two
+  tenants at once, each tenant's 500 are numbered 1 to 500
+  (`tests/audit/two-processes.test.ts`). Events of no tenant, and every
+  event from before migration 36, carry no number. Not yet built on it: a
+  copy of one tenant's events that verifies by itself. Rolling the
+  migration back is only safe on a ledger with no numbered event, since
+  older code does not put the number back when it verifies.
 - Rotating the signing key (`aegis keys rotate`) does not unsettle what was
   signed before. Each signature names its key by id, and a retired key's
   public half stays in the key store. With the key rotated twice in the
