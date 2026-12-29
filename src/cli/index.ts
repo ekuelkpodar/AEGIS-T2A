@@ -8,12 +8,13 @@
 import { Command } from 'commander';
 import { getConfig } from '../core/config.js';
 import { runMigrations } from '../core/database.js';
-import { setKeystore } from '../core/crypto.js';
+import { getKeystore, parseSignature, setKeystore } from '../core/crypto.js';
 import { bootstrapKeystore, Keystore, KeystoreError, resolveKek } from '../core/keystore.js';
 import { issueDevToken, resolveAuthSettings, ROLES, type Role } from '../api/auth.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { checkAgainstCheckpoint, takeAuditCheckpoint } from '../audit/checkpoint.js';
 import { verifyKeptCheckpoints } from '../audit/checkpoint-verify.js';
+import { verifyAuditExport } from '../audit/export-verify.js';
 import { registerReleaseCommands } from './release.js';
 import { cliCancel, cliReject, cliReleaseFromWaiting, cliStatus } from './workflow-actions.js';
 import { loadCatalog, CatalogValidationError } from '../compliance/catalog.js';
@@ -253,7 +254,9 @@ program
   .option('--checkpoint', 'Print a signed checkpoint of the audit ledger, to keep somewhere other than the database')
   .option('--against <file>', 'Check that the ledger still holds everything a checkpoint kept earlier covers')
   .option('--verify-checkpoints <dir>', 'Check a directory of kept checkpoints with public keys alone; opens no database or key store')
-  .option('--trusted-keys <file>', 'With --verify-checkpoints: the public keys to trust, instead of those kept in the directory')
+  .option('--trusted-keys <file>', 'With --verify-checkpoints or --verify-export: the public keys to trust, instead of those kept beside what is checked')
+  .option('--export <file>', 'Write every audit event, in order, with the public keys that signed them, to a new file')
+  .option('--verify-export <file>', 'Check an export with public keys alone (and against a checkpoint given with --against); opens no database or key store')
   .action(async (options) => {
     try {
       if (options.verifyCheckpoints) {
@@ -271,9 +274,34 @@ program
         if (!report.ok) process.exitCode = 1;
         return;
       }
+      if (options.verifyExport) {
+        const report = verifyAuditExport(options.verifyExport, { trustedKeysFile: options.trustedKeys, checkpointFile: options.against });
+        console.log('Events:', report.events);
+        console.log('Signatures verified:', report.signatures.verified, 'failed:', report.signatures.failed, 'by an unknown key:', report.signatures.unknownKey);
+        console.log('Chain unbroken:', report.chainUnbroken);
+        console.log('Checkpoint:', report.checkpoint === 'not_given' ? 'none given' : report.checkpoint === 'holds' ? 'the export holds everything it covers' : 'the export does NOT hold what it covers');
+        console.log(`Public keys (${report.keys.source === 'given' ? 'given with --trusted-keys' : 'read from the export'}) that signed:`);
+        report.keys.signedWith.forEach((id: string) => console.log(`  ${id}`));
+        console.log('Verified:', report.ok);
+        report.problems.forEach((p: string) => console.log(`  • ${p}`));
+        console.log('Not established by this check:');
+        report.limits.forEach((l: string) => console.log(`  - ${l}`));
+        if (!report.ok) process.exitCode = 1;
+        return;
+      }
       await initializeAll();
 
       const auditLedger = getAuditLedger();
+
+      if (options.export) {
+        const events = auditLedger.allInOrder();
+        const used = new Set(events.map((e) => parseSignature(e.signature)?.keyId));
+        const file = { version: 1, exportedAt: new Date().toISOString(), eventCount: events.length, events, publicKeys: getKeystore().verificationKeys().filter((k) => used.has(k.key_id)) };
+        // A new file only: an export is not written over another.
+        writeFileSync(options.export, `${JSON.stringify(file)}\n`, { flag: 'wx', mode: 0o640 });
+        console.log(`Exported ${events.length} event(s) and ${file.publicKeys.length} public key(s) to ${options.export}`);
+        return;
+      }
 
 
       if (options.checkpoint) {

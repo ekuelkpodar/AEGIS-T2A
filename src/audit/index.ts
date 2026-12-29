@@ -501,6 +501,11 @@ export class AuditLedger {
     };
   }
 
+  /** Every event, in the order it was written, as the object its signature covers plus the signature. */
+  allInOrder(): AuditEvent[] {
+    return queryAll<Record<string, unknown>>('SELECT * FROM audit_events ORDER BY rowid ASC').map((row) => this.eventFromRow(row));
+  }
+
   /**
    * Export audit trail for compliance
    */

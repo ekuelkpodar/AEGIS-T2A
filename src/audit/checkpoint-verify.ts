@@ -34,24 +34,50 @@ export interface KeptCheckpointsReport {
   limits: string[];
 }
 
-function readKeys(files: string[], problems: string[]): Map<string, VerificationKey> {
+/** The usable public keys of a list, by id. A key's id is the hash of the key itself, so an id cannot be given to another key. */
+export function usableKeys(listed: unknown, where: string, problems: string[], into: Map<string, VerificationKey> = new Map()): Map<string, VerificationKey> {
+  if (!Array.isArray(listed)) { problems.push(`The keys in ${where} are not a list of keys`); return into; }
+  for (const key of listed as Array<Partial<VerificationKey>>) {
+    try {
+      if (typeof key?.key_id !== 'string' || typeof key.public_key_pem !== 'string' || (key.algorithm !== 'ed25519' && key.algorithm !== 'ecdsa-p256')) throw new Error('shape');
+      if (computeKeyId(createPublicKey(key.public_key_pem)) !== key.key_id) throw new Error('id');
+      into.set(key.key_id, key as VerificationKey);
+    } catch {
+      problems.push(`A key in ${where} is not a usable public key, or its id is not the hash of the key`);
+    }
+  }
+  return into;
+}
+
+export function readVerificationKeys(files: string[], problems: string[]): Map<string, VerificationKey> {
   const keys = new Map<string, VerificationKey>();
   for (const file of files) {
     let listed: unknown;
     try { listed = JSON.parse(readFileSync(file, 'utf8')); } catch { problems.push(`A key file cannot be read as JSON: ${file}`); continue; }
-    if (!Array.isArray(listed)) { problems.push(`A key file is not a list of keys: ${file}`); continue; }
-    for (const key of listed as Array<Partial<VerificationKey>>) {
-      try {
-        if (typeof key?.key_id !== 'string' || typeof key.public_key_pem !== 'string' || (key.algorithm !== 'ed25519' && key.algorithm !== 'ecdsa-p256')) throw new Error('shape');
-        // A key's id is the hash of the key itself, so an id cannot be given to another key.
-        if (computeKeyId(createPublicKey(key.public_key_pem)) !== key.key_id) throw new Error('id');
-        keys.set(key.key_id, key as VerificationKey);
-      } catch {
-        problems.push(`A key in ${file} is not a usable public key, or its id is not the hash of the key`);
-      }
-    }
+    usableKeys(listed, file, problems, keys);
   }
   return keys;
+}
+
+/** The part of a checkpoint its signature covers, as it was signed. */
+export function checkpointBody(cp: AuditCheckpoint): string {
+  return canonicalJson({ version: cp.version, eventCount: cp.eventCount, lastEventId: cp.lastEventId, headHash: cp.headHash, takenAt: cp.takenAt });
+}
+
+/** One signature checked against a set of public keys, with nothing but the keys. */
+export function verifyDetached(body: string, signature: string, keys: Map<string, VerificationKey>):
+  { result: 'unreadable' } | { result: 'unknown_key' | 'verified' | 'failed'; keyId: string } {
+  const parsed = parseSignature(signature);
+  if (!parsed) return { result: 'unreadable' };
+  const key = keys.get(parsed.keyId);
+  if (!key) return { result: 'unknown_key', keyId: parsed.keyId };
+  try {
+    // Ed25519 signs the message itself; ECDSA P-256 signs its SHA-256.
+    const good = cryptoVerify(key.algorithm === 'ed25519' ? null : 'sha256', Buffer.from(body), createPublicKey(key.public_key_pem), parsed.signature);
+    return { result: good ? 'verified' : 'failed', keyId: parsed.keyId };
+  } catch {
+    return { result: 'failed', keyId: parsed.keyId };
+  }
 }
 
 export function verifyKeptCheckpoints(dir: string, trustedKeysFile?: string): KeptCheckpointsReport {
@@ -61,7 +87,7 @@ export function verifyKeptCheckpoints(dir: string, trustedKeysFile?: string): Ke
   try { names = readdirSync(dir).sort(); } catch {
     return { ok: false, checkpoints: 0, eventsCovered: null, oldest: null, newest: null, keys: { source: trustedKeysFile ? 'given' : 'directory', signedWith: [] }, problems: ['The directory cannot be read'], limits };
   }
-  const keys = readKeys(trustedKeysFile ? [trustedKeysFile] : names.filter((n) => KEYS_FILE.test(n)).map((n) => join(dir, n)), problems);
+  const keys = readVerificationKeys(trustedKeysFile ? [trustedKeysFile] : names.filter((n) => KEYS_FILE.test(n)).map((n) => join(dir, n)), problems);
   if (!trustedKeysFile) limits.push('The public keys were read from the same directory as the checkpoints: whoever can write there can replace both. Compare the key ids below with ones obtained another way, or give the keys with --trusted-keys.');
   if (keys.size === 0) problems.push('No usable public key was found');
 
@@ -74,17 +100,11 @@ export function verifyKeptCheckpoints(dir: string, trustedKeysFile?: string): Ke
       || !(cp.lastEventId === null || typeof cp.lastEventId === 'string')) { problems.push(`${name}: is not an audit checkpoint`); continue; }
     const [, count, stamp] = CHECKPOINT_FILE.exec(name)!;
     if (Number(count) !== cp.eventCount || cp.takenAt.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') !== stamp) problems.push(`${name}: the file's name does not say what the checkpoint inside says`);
-    const body = canonicalJson({ version: cp.version, eventCount: cp.eventCount, lastEventId: cp.lastEventId, headHash: cp.headHash, takenAt: cp.takenAt });
-    const parsed = parseSignature(cp.signature);
-    const key = parsed ? keys.get(parsed.keyId) : undefined;
-    if (!parsed) problems.push(`${name}: the signature cannot be read`);
-    else if (!key) problems.push(`${name}: signed with a key that is not among the keys given (${parsed.keyId.slice(0, 16)}...)`);
-    else {
-      let good = false;
-      // Ed25519 signs the message itself; ECDSA P-256 signs its SHA-256.
-      try { good = cryptoVerify(key.algorithm === 'ed25519' ? null : 'sha256', Buffer.from(body), createPublicKey(key.public_key_pem), parsed.signature); } catch { good = false; }
-      if (good) signedWith.add(parsed.keyId); else problems.push(`${name}: the signature does not match: the checkpoint was changed after it was signed`);
-    }
+    const signed = verifyDetached(checkpointBody(cp as AuditCheckpoint), cp.signature, keys);
+    if (signed.result === 'unreadable') problems.push(`${name}: the signature cannot be read`);
+    else if (signed.result === 'unknown_key') problems.push(`${name}: signed with a key that is not among the keys given (${signed.keyId.slice(0, 16)}...)`);
+    else if (signed.result === 'verified') signedWith.add(signed.keyId);
+    else problems.push(`${name}: the signature does not match: the checkpoint was changed after it was signed`);
     read.push(cp as AuditCheckpoint);
   }
   // In order of what they cover: time must not run backwards, and two that cover the same number of events must agree.
