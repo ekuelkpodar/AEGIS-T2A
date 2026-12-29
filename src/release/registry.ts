@@ -64,13 +64,19 @@ const ApproveAgentSchema = z.object({
 const IssueCredentialSchema = z.object({
   ttlMinutes: z.number().int().min(1).max(AGENT_CREDENTIAL_MAX_TTL_MS / 60_000).optional(),
 }).strict();
+/**
+ * An artifact a target accepts. `commit` is the source commit it was built from, when the tenant records one:
+ * it is what a deployment read from a source host can be compared with. It is set here, by an administrator,
+ * and never taken from a release request.
+ */
+export const AllowedArtifactSchema = ArtifactSchema.extend({ commit: z.string().regex(/^[0-9a-f]{40}$/, 'must be a full 40-character lower-case commit id').optional() }).strict();
 export const TargetSchema = z.object({
   project: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
   service: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
   environment: z.enum(['development', 'staging', 'production']),
   owner: name,
   accountableTeam: name,
-  allowedArtifacts: z.array(ArtifactSchema).max(200),
+  allowedArtifacts: z.array(AllowedArtifactSchema).max(200),
   dependencies: z.array(z.object({
     service: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/), relation: z.string().min(1).max(40), owner: name,
     observedAt: z.string().datetime().nullable(),

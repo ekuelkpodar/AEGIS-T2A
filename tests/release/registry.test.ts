@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execute as sql } from '../../src/core/database.js';
 import { getKeystore, verifySignature } from '../../src/core/crypto.js';
 import {
-  TenantRegistry, bootstrapTenant, checkRegistryChain, getPrincipal, getTenant, listRegistryEvents, setTenantStatus,
+  TenantRegistry, bootstrapTenant, checkRegistryChain, getPrincipal, getTenant, listRegistryEvents, registrySnapshot, setTenantStatus,
 } from '../../src/release/index.js';
 import { ARTIFACTS } from '../helpers/release-fixture.js';
 import { ALICE, BOB, startHarness, type Harness } from '../helpers/release-harness.js';
@@ -118,6 +118,26 @@ describe('every change is recorded', () => {
     edited[5] = { ...edited[5]!, subject: 'someone-else' };
     expect(checkRegistryChain(edited)).toEqual(['record 6: content does not match its hash']);
     expect(checkRegistryChain(events.filter((e) => e.seq !== 3)).length).toBeGreaterThan(0);
+  });
+
+  it('an allowlisted artifact may carry the commit it was built from; it is recorded, and not published to policy', () => {
+    const commit = 'a84d88e7554fc1fa21bcbc4efae3c782a70d2b9d';
+    registry.putTarget(ADA, target());
+    registry.putTarget(ADA, target({ allowedArtifacts: [ARTIFACTS.current, { ...ARTIFACTS.next, commit }] }));
+    const stored = registry.listTargets(ADA).find((t) => t.service === 'billing-api')!;
+    expect(stored.allowedArtifacts).toEqual([ARTIFACTS.current, { ...ARTIFACTS.next, commit }]);
+    // The change is in the registry's own record, with what was there before.
+    const updated = registry.events(ADA).filter((e) => e.type === 'target_updated').pop()!;
+    expect(updated.payload).toMatchObject({ allowedArtifacts: [ARTIFACTS.current, { ...ARTIFACTS.next, commit }], before: { allowedArtifacts: [ARTIFACTS.current, ARTIFACTS.next] } });
+    expect(checkRegistryChain(registry.events(ADA))).toEqual([]);
+    // What policy is given is the version and digest, as before.
+    expect(JSON.stringify(registrySnapshot('northwind').targets)).not.toContain(commit);
+
+    // Only a full lower-case commit id, and nothing else beside it.
+    for (const bad of ['a84d88e', commit.toUpperCase(), `${commit}0`, 'main', '']) {
+      expect(() => registry.putTarget(ADA, target({ allowedArtifacts: [{ ...ARTIFACTS.next, commit: bad }] })), bad).toThrow();
+    }
+    expect(() => registry.putTarget(ADA, target({ allowedArtifacts: [{ ...ARTIFACTS.next, branch: 'main' }] }))).toThrow();
   });
 
   it('events cannot be changed or deleted, and a change that cannot be recorded is not made', () => {

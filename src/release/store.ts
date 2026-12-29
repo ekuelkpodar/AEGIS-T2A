@@ -47,7 +47,8 @@ export interface ReleaseTarget {
   accountableTeam: string;
   adapterId: string;
   adapterVersion: string;
-  allowedArtifacts: { version: string; digest: string }[];
+  /** `commit`: the source commit the artifact was built from, when the tenant recorded one. */
+  allowedArtifacts: { version: string; digest: string; commit?: string | undefined }[];
   dependencies: DependencyObservation[];
   synthetic: boolean;
 }
