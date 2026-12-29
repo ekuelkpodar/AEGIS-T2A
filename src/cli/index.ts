@@ -8,12 +8,13 @@
 import { Command } from 'commander';
 import { getConfig } from '../core/config.js';
 import { runMigrations } from '../core/database.js';
-import { getKeystore, parseSignature, setKeystore } from '../core/crypto.js';
+import { setKeystore } from '../core/crypto.js';
 import { bootstrapKeystore, Keystore, KeystoreError, resolveKek } from '../core/keystore.js';
 import { issueDevToken, resolveAuthSettings, ROLES, type Role } from '../api/auth.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { checkAgainstCheckpoint, takeAuditCheckpoint } from '../audit/checkpoint.js';
 import { verifyKeptCheckpoints } from '../audit/checkpoint-verify.js';
+import { buildAuditExport } from '../audit/export.js';
 import { verifyAuditExport } from '../audit/export-verify.js';
 import { registerReleaseCommands } from './release.js';
 import { cliCancel, cliReject, cliReleaseFromWaiting, cliStatus } from './workflow-actions.js';
@@ -294,12 +295,10 @@ program
       const auditLedger = getAuditLedger();
 
       if (options.export) {
-        const events = auditLedger.allInOrder();
-        const used = new Set(events.map((e) => parseSignature(e.signature)?.keyId));
-        const file = { version: 1, exportedAt: new Date().toISOString(), eventCount: events.length, events, publicKeys: getKeystore().verificationKeys().filter((k) => used.has(k.key_id)) };
+        const file = buildAuditExport();
         // A new file only: an export is not written over another.
         writeFileSync(options.export, `${JSON.stringify(file)}\n`, { flag: 'wx', mode: 0o640 });
-        console.log(`Exported ${events.length} event(s) and ${file.publicKeys.length} public key(s) to ${options.export}`);
+        console.log(`Exported ${file.eventCount} event(s) and ${file.publicKeys.length} public key(s) to ${options.export}`);
         return;
       }
 
