@@ -856,6 +856,43 @@ describe('aegis release CLI, as a client of the API', () => {
     }
   });
 
+  it('a tenant fetches its copy and its checkpoint from the command line, and checks one against the other offline', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aegis-tenant-audit-cli-'));
+    const policy = async (...args: string[]): Promise<string> => {
+      const token = issueDevToken(auth, 'test', { sub: 'alice', roles: ['admin'] });
+      process.env['AEGIS_TOKEN'] = token;
+      process.env['AEGIS_API_URL'] = base;
+      const out: string[] = [];
+      const program = new Command().exitOverride();
+      registerReleaseCommands(program, (line) => out.push(line));
+      try { await program.parseAsync(['policy', ...args], { from: 'user' }); } finally { delete process.env['AEGIS_TOKEN']; delete process.env['AEGIS_API_URL']; }
+      expect(out.join('\n')).not.toContain(token);
+      return out.join('\n');
+    };
+    try {
+      const [first, checkpoint, second] = [join(dir, 'first.json'), join(dir, 'checkpoint.json'), join(dir, 'second.json')];
+      expect(await policy('audit-export', '--out', first)).toMatch(/^Wrote \d+ event\(s\) of tenant \S+ to /);
+      expect(await policy('audit-checkpoint', '--out', checkpoint)).toMatch(/Wrote the checkpoint of tenant \S+ at event number \d+/);
+      expect(await policy('audit-export', '--out', second)).toMatch(/^Wrote/);
+      // A file that is there is not written over, and says so.
+      const kept = readFileSync(first, 'utf8');
+      await expect(policy('audit-export', '--out', first)).rejects.toThrow(/exists already; nothing was written/);
+      expect(readFileSync(first, 'utf8')).toBe(kept);
+      expect(kept).not.toMatch(/PRIVATE|private_key|wrapped/);
+
+      // The copy taken after the checkpoint reaches it. The one taken before does not: its own taking was
+      // recorded after it was made, so it is one event short of what the checkpoint names.
+      expect(verifyAuditExport(second, { checkpointFile: checkpoint })).toMatchObject({ ok: true, checkpoint: 'holds', chainUnbroken: null, tenantSequence: { unbroken: true } });
+      const early = verifyAuditExport(first, { checkpointFile: checkpoint });
+      expect([early.ok, early.checkpoint]).toEqual([false, 'does_not_hold']);
+      expect(early.problems.join(' ')).toMatch(/events are missing from the end of the copy/);
+      // By itself the early copy is whole as far as it goes.
+      expect(verifyAuditExport(first).ok).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('says what to do when there is no token or no server', async () => {
     const program = new Command().exitOverride();
     registerReleaseCommands(program, () => undefined);

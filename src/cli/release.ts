@@ -194,6 +194,26 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
       print(`${u.day} ${u.provider}:${u.model} ${u.purpose}: ${u.calls} call(s), ${u.inputTokens} input and ${u.outputTokens} output tokens${u.unreportedCalls ? `; ${u.unreportedCalls} call(s) reported no counts and add none` : ''}`);
     }
   });
+  // A new file each time, never over one: a copy or checkpoint that was kept is not replaced by a later one.
+  const keep = (file: string, value: unknown): void => {
+    try {
+      writeFileSync(file, `${JSON.stringify(value)}\n`, { flag: 'wx', mode: 0o640 });
+    } catch (error) {
+      throw new CliError((error as NodeJS.ErrnoException).code === 'EEXIST' ? `${file} exists already; nothing was written. Choose a new file name.` : `Could not write ${file}`);
+    }
+  };
+  policy.command('audit-export').description('A copy of your tenant\'s audit events with the public keys that signed them; check it with: aegis audit --verify-export <file>')
+    .requiredOption('--out <file>', 'A new file to write the copy to').action(async (o: { out: string }) => {
+      const copy = await api('GET', '/tenant/audit/export') as unknown as { tenantId: string; eventCount: number };
+      keep(o.out, copy);
+      print(`Wrote ${copy.eventCount} event(s) of tenant ${copy.tenantId} to ${o.out}. The taking of this copy is now itself on the ledger.`);
+    });
+  policy.command('audit-checkpoint').description('A signed note of how far your tenant\'s events have gone, to keep and to check a later copy against (--against)')
+    .requiredOption('--out <file>', 'A new file to write the checkpoint to').action(async (o: { out: string }) => {
+      const { checkpoint } = await api('GET', '/tenant/audit/checkpoint') as unknown as { checkpoint: { tenantId: string; tenantSeq: number; takenAt: string } };
+      keep(o.out, checkpoint);
+      print(`Wrote the checkpoint of tenant ${checkpoint.tenantId} at event number ${checkpoint.tenantSeq} (${checkpoint.takenAt}) to ${o.out}. Keep it somewhere this installation cannot change.`);
+    });
   policy.command('operations').description('The named operations this installation declares, and which of them your tenant has enabled').action(async () => {
     const { operations } = await api('GET', '/tenant/operations') as unknown as { operations: { id: string; description: string; effect: string; method: string; origin: string; path: string; usesCredential: boolean; digest: string; enabled: boolean; reviewed: boolean }[] };
     if (operations.length === 0) print('This installation declares no named operations.');
