@@ -14,15 +14,17 @@ compliance.
 
 ## Exactly one next action
 
-**M4, fixed request headers in a declaration.** GitHub asks clients to
-send `Accept: application/vnd.github+json` and `X-GitHub-Api-Version`, and
-refuses requests without a `User-Agent`; a declaration cannot add fixed
-headers today. Add an optional `headers` map to a declared operation
-(names and values from a strict pattern, never `Authorization`, `Cookie`,
-`Host` or the credential's header; part of the digest), find out with a
-test what `User-Agent` the egress sends now, add the headers to the GitHub
-sample and to the conformance check. After that: associate a deployment
-status read with the approved artifact in the release evidence.
+**M4, tie a deployment status read to the approved artifact in the
+release evidence.** The brief: "Read deployment status and associate a
+change record with a specific approved artifact." The governed release
+workflow records an approved artifact digest; the GitHub reads return the
+commit SHA a deployment deployed and its latest status. Add a release
+step that calls `github.get_deployment` and
+`github.list_deployment_statuses` (against the fixture in tests), compares
+the deployment's SHA with the commit of the approved artifact, and writes
+both and the status into the evidence bundle; a mismatch fails the step.
+Start by reading how the release workflow names the approved artifact and
+whether it records a commit at all.
 
 Needs the owner's decision, and blocks sending an idempotency key with a
 declared write: the operation id the engine stores per step
@@ -67,7 +69,7 @@ enterprise isolation is not claimed. Also open in M3: declarations a tenant writ
 | Measured model usage per tenant and day (tokens as reported; no cost) | Local integration tested | `src/providers/llm/usage.ts`, `GET /tenant/model-usage` |
 | Step attempts; a write is sent once; a workflow whose write has an unknown outcome is held for a second person's recorded resolution; undo results are checked (native engine) | Local integration tested (loopback stand-ins) | `tests/workflow/step-attempts.test.ts`, `tests/executor/lost-answer.test.ts` |
 | A named write may declare a read that is asked, through the step gate, whether the write happened; only a "yes" moves a held workflow on (native engine) | Local integration tested (loopback stand-in; no real provider asked) | `tests/workflow/reconcile-by-asking.test.ts` |
-| Conformance check for declared operations (a test helper; 10 checks per operation, against a loopback stand-in) | Local integration tested | `tests/helpers/operation-conformance.ts`, `tests/executor/operation-conformance.test.ts` |
+| Conformance check for declared operations (a test helper; 11 checks per operation, against a loopback stand-in) | Local integration tested | `tests/helpers/operation-conformance.ts`, `tests/executor/operation-conformance.test.ts` |
 | GitHub deployment reads as declared operations (two reads, no write; a local fixture, never github.com) | Local integration tested | `docs/enterprise/samples/github-operations.example.json`, `tests/executor/github-operations.test.ts` |
 | The same rules for writes and undos in the Temporal workflow function | Simulated (stand-ins for Temporal; not run against a Temporal service) | `tests/workflow/temporal-workflow-steps.test.ts` |
 | Builder trail: each file written and each `docker` command run is an audit event | Local integration tested (stand-in model, no Docker) | `tests/api/builder-audit.test.ts` |
@@ -188,6 +190,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the tests of revocation during retry (M4) | 97 | 1243 | 0 | 2 |
 | After the conformance check covers a declared receipt (M4) | 97 | 1244 | 0 | 2 |
 | After the GitHub deployment reads as declared operations (M4) | 98 | 1247 | 0 | 2 |
+| After fixed headers in a declaration (M4) | 98 | 1249 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

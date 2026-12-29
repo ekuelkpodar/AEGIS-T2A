@@ -48,6 +48,7 @@ Each operation:
 | `success` | Optional. `field` (a dotted path into the JSON answer) and `equals`. A 2xx answer whose field is not that value fails the step |
 | `verify` | Optional, for a `write`. `operation` (the id of a declared `read` that has a `success` condition) and `parameters` (for each of that read's parameters, the name of the parameter of this write whose value it takes). See "Asking whether a write happened" |
 | `receipt` | Optional, for a `write`. `field`: the dotted path, in the answer's JSON body, of the provider's own reference for what was done. Kept with the step attempt; see "The provider's receipt" |
+| `headers` | Optional. Up to 10 headers sent with every request of the operation, the same each time (an API version, an `Accept` type, a `User-Agent`). Names are letters, digits and hyphens; values are 1 to 200 printable ASCII characters. Not allowed: `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `Host`, `Content-Type`, `Content-Length`, the other headers the transport sets, and the credential's own header. Part of the digest |
 | `credential` | Optional. `secret` (a name), `header` (default `Authorization`), `scheme` (a word placed before the value, such as `Bearer`). See below |
 | `timeoutMs` | How long the request may take (default 30000) |
 | `dataClasses`, `providerIdempotency` | Recorded in the manifest. Not enforced here |
@@ -255,6 +256,7 @@ engine, against a loopback stand-in, and reports per operation:
 |---|---|
 | One request, to the declared method and path, carrying only declared query and body parameters, and no credential header when none is declared | every operation |
 | A parameter that is not declared is refused before anything is sent, and the refusal does not repeat its value | every operation |
+| The declared fixed `headers` are sent as declared | operations with `headers` |
 | A path value cannot leave its segment | operations with a string in the path |
 | An answer that is not 2xx fails the step | every operation |
 | A 2xx answer that does not meet `success` fails the step, without repeating what the provider sent | operations with `success` |
@@ -274,7 +276,7 @@ is skipped whole, not passed.
 
 `tests/executor/operation-conformance.test.ts` runs it over
 [`samples/connector-operations.example.json`](./samples/connector-operations.example.json):
-17 checks pass and 7 do not apply (the sample declares no `receipt`; a copy that does is checked too). It is a test helper today; there is no
+17 checks pass and 10 do not apply (the sample declares no `receipt` and no `headers`; a copy with a receipt is checked too). It is a test helper today; there is no
 command or API for running it on an installation's own file. It does not
 go through the step gate or the policy, which have their own tests.
 
@@ -290,16 +292,17 @@ declares two reads of `https://api.github.com` and no write:
 
 `owner` and `repo` are held to patterns and `deploymentId` to an integer of
 1 or more, so a value cannot change which path is asked. The token is the
-secret `github_token`, sent as `Authorization: Bearer`.
+secret `github_token`, sent as `Authorization: Bearer`. Each request also
+carries three fixed headers: `Accept: application/vnd.github+json`,
+`X-GitHub-Api-Version: 2022-11-28` and `User-Agent: aegis-t2a`.
 
 Maturity: **local integration tested**. `tests/executor/github-operations.test.ts`
 runs both through the executor against a local fixture that answers in
 the shape GitHub documents (cut to the fields used), and through the
-conformance check (12 checks pass, 2 do not apply). Nothing has been run
-against github.com. In particular it is not verified that GitHub accepts
-the request as this application sends it: a declaration cannot yet add
-fixed headers such as `Accept` or `X-GitHub-Api-Version`, and what
-`User-Agent` is sent was not checked. A token for it should be read-only
+conformance check (14 checks pass, 2 do not apply). Nothing has been run
+against github.com, so it is not verified that GitHub accepts the request
+as this application sends it; the fixture checks only that the token and
+the three headers arrive as declared. A token for it should be read-only
 (deployments: read) and limited to the repositories concerned. Nothing
 uses these reads yet: the release workflow does not call them.
 
