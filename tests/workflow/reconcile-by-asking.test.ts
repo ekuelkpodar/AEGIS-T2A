@@ -352,8 +352,22 @@ describe('an engine that stopped in the middle of a step', () => {
 
   it('between steps, with nothing in flight: failed as before', async () => {
     const h = await harness();
-    execute("UPDATE workflows SET status = 'running' WHERE workflow_id = ?", [h.workflowId]);
+    execute("UPDATE workflows SET status = 'running', updated_at = ? WHERE workflow_id = ?", [new Date(Date.now() - 120_000).toISOString(), h.workflowId]);
     const engine = await restart(h);
+    expect(await engine.getWorkflow(h.workflowId)).toMatchObject({ status: 'failed', error: 'Interrupted by system restart' });
+  });
+
+  it('a run claimed a moment ago with no attempt yet may be another engine about to send: left alone, and failed only once it has been silent', async () => {
+    // Between the claim of a run and its first attempt there is no attempt to show. Until this change an engine
+    // that started in that instant (any `aegis` command starts one) called the run interrupted and failed it,
+    // while the engine that had claimed it went on to send its steps.
+    const h = await harness();
+    execute("UPDATE workflows SET status = 'running', updated_at = ? WHERE workflow_id = ?", [new Date().toISOString(), h.workflowId]);
+    const engine = new WorkflowEngine();
+    engine.setAttemptTiming({ staleMs: 150 });
+    await engine.initialize();
+    expect((await engine.getWorkflow(h.workflowId))!.status).toBe('running');
+    for (let i = 0; i < 100 && (await engine.getWorkflow(h.workflowId))!.status === 'running'; i++) await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await engine.getWorkflow(h.workflowId)).toMatchObject({ status: 'failed', error: 'Interrupted by system restart' });
   });
 

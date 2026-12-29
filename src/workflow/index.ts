@@ -1221,6 +1221,11 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
   /** Whether another engine has worked on this workflow recently enough to count as alive. */
   private aliveElsewhere(workflowId: string): boolean {
     const cutoff = new Date(Date.now() - this.staleMs).toISOString();
+    // A run that was claimed a moment ago and has not opened its first attempt yet has no attempt to show.
+    // Its own row, written when it was claimed, is the sign of life then.
+    if (queryOne(
+      `SELECT 1 AS one FROM workflows w WHERE w.workflow_id = ? AND w.status = 'running' AND w.updated_at > ?
+          AND NOT EXISTS (SELECT 1 FROM step_attempts a WHERE a.workflow_id = w.workflow_id)`, [workflowId, cutoff]) !== undefined) return true;
     return queryOne(
       `SELECT 1 AS one FROM step_attempts WHERE workflow_id = ? AND owner IS NOT NULL AND owner <> ?
          AND MAX(COALESCE(heartbeat_at, ''), COALESCE(ended_at, '')) > ? LIMIT 1`, [workflowId, this.engineId, cutoff]) !== undefined;
