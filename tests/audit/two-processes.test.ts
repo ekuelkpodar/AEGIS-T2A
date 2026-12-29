@@ -1,6 +1,8 @@
 /**
- * Two operating-system processes writing audit events to one database file
- * at the same time, as the API and a worker do. They must build one chain.
+ * Several operating-system processes writing audit events to one database
+ * file at the same time, as the API and a worker do. They must build one
+ * chain. The second test is the 1,000 concurrent appends the enterprise
+ * brief asks for (M5): four processes, 250 events each.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn } from 'child_process';
@@ -68,4 +70,27 @@ describe('two processes writing audit events at once', () => {
     await ledger.initialize();
     expect(await ledger.verifyChain()).toEqual({ valid: true, errors: [], eventsChecked: 2 * COUNT });
   }, 60_000);
+
+  it('1,000 appends from four processes at once: no gap, no fork, and the chain verifies', async () => {
+    const before = queryAll<{ n: number }>('SELECT COUNT(*) AS n FROM audit_events')[0]!.n;
+    const EACH = 250;
+    const names = ['north', 'south', 'east', 'west'];
+    const startAt = Date.now() + 3000;
+    const results = await Promise.all(names.map((name) => writer(name, EACH, startAt)));
+    expect(results.map((r) => r.code), results.map((r) => r.stderr).join('\n')).toEqual([0, 0, 0, 0]);
+
+    const rows = queryAll<{ actor_id: string; previous_event_hash: string }>('SELECT actor_id, previous_event_hash FROM audit_events ORDER BY rowid');
+    const added = rows.slice(before);
+    // No gap: every one of the 1,000 was written, and each writer's own events are all there, in its order.
+    expect(added).toHaveLength(names.length * EACH);
+    for (const name of names) {
+      expect(added.filter((r) => r.actor_id.startsWith(`${name}-`)).map((r) => r.actor_id)).toEqual(Array.from({ length: EACH }, (_, i) => `${name}-${i}`));
+    }
+    // No fork: no two events anywhere in the table claim the same predecessor.
+    expect(new Set(rows.map((r) => r.previous_event_hash)).size).toBe(rows.length);
+
+    const ledger = new AuditLedger();
+    await ledger.initialize();
+    expect(await ledger.verifyChain()).toEqual({ valid: true, errors: [], eventsChecked: rows.length });
+  }, 90_000);
 });
