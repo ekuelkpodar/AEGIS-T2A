@@ -3,23 +3,23 @@ AEGIS governed release demonstration (local integration; synthetic data; loopbac
 
   Scenario: healthy
     riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review
-    plan sha256:d5c441e0511e..., policy aegis.release rev 2026-12-27.3: AWAIT_APPROVAL (release-require-independent-approval)
+    plan sha256:3239c883171e..., policy aegis.release rev 2026-12-27.3: AWAIT_APPROVAL (release-require-independent-approval)
       Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)
       Change version: 1.4.2 -> 1.5.0
       Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
       Change revision: 1 -> 2
-      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-29T07:47:12.336Z)
+      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-29T07:58:54.822Z)
       Verify: version 1.5.0 is running and healthy within 1000 ms
       If unhealthy: restore 1.4.2
       Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted
       Recovery limitation: Runs only if nobody else has released to the service since this deploy
       Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0
       Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0
-      Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-29T08:47:12.336Z
+      Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-29T08:58:54.822Z
       Unchanged: configuration, data, other services and other environments
     PASS  planning and simulation wrote nothing to the provider: 0 write request(s)
     PASS  the plan is in the reviewer's inbox: 1 reviewable
-    sam.reviewer approved the plan digest (approval expires 2026-12-29T08:02:12.356Z)
+    sam.reviewer approved the plan digest (approval expires 2026-12-29T08:13:54.852Z)
     PASS  the decision wrote nothing to the provider: 0 write request(s)
     execute -> verified
     PASS  executing again has no second effect: verified, 1 applied change(s)
@@ -34,19 +34,19 @@ AEGIS governed release demonstration (local integration; synthetic data; loopbac
 
   Scenario: denied
     riley.requester asked readonly-agent to deploy billing-api 1.5.0 to staging -> denied
-    plan sha256:0ecee14d79db..., policy aegis.release rev 2026-12-27.3: DENY (release-deny-agent-out-of-scope)
+    plan sha256:317f24becdba..., policy aegis.release rev 2026-12-27.3: DENY (release-deny-agent-out-of-scope)
       Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)
       Change version: 1.4.2 -> 1.5.0
       Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
       Change revision: 1 -> 2
-      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-29T07:47:13.635Z)
+      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-29T07:58:56.300Z)
       Verify: version 1.5.0 is running and healthy within 1000 ms
       If unhealthy: restore 1.4.2
       Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted
       Recovery limitation: Runs only if nobody else has released to the service since this deploy
       Requested by riley.requester through agent readonly-agent, using adapter release-service@1.0.0
       Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0
-      Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-29T08:47:13.635Z
+      Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-29T08:58:56.300Z
       Unchanged: configuration, data, other services and other environments
     PASS  planning and simulation wrote nothing to the provider: 0 write request(s)
     PASS  policy denied the request: denied / policy_denied: release-deny-agent-out-of-scope: The agent holds no scope for this action on this service and environment
@@ -62,23 +62,23 @@ AEGIS governed release demonstration (local integration; synthetic data; loopbac
 
   Scenario: expired
     riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review
-    plan sha256:fa5ecfc1e189..., policy aegis.release rev 2026-12-27.3: AWAIT_APPROVAL (release-require-independent-approval)
+    plan sha256:327236753896..., policy aegis.release rev 2026-12-27.3: AWAIT_APPROVAL (release-require-independent-approval)
       Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)
       Change version: 1.4.2 -> 1.5.0
       Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
       Change revision: 1 -> 2
-      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-29T07:47:14.946Z)
+      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-29T07:58:57.778Z)
       Verify: version 1.5.0 is running and healthy within 1000 ms
       If unhealthy: restore 1.4.2
       Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted
       Recovery limitation: Runs only if nobody else has released to the service since this deploy
       Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0
       Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0
-      Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-29T08:47:14.946Z
+      Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-29T08:58:57.778Z
       Unchanged: configuration, data, other services and other environments
     PASS  planning and simulation wrote nothing to the provider: 0 write request(s)
     PASS  the plan is in the reviewer's inbox: 1 reviewable
-    sam.reviewer approved the plan digest (approval expires 2026-12-29T07:47:15.966Z)
+    sam.reviewer approved the plan digest (approval expires 2026-12-29T07:58:58.799Z)
     PASS  the decision wrote nothing to the provider: 0 write request(s)
     waiting 1.3 s for the 1 s approval to expire
     execute -> denied (approval_expired)
@@ -95,19 +95,19 @@ AEGIS governed release demonstration (local integration; synthetic data; loopbac
 
   Scenario: self-review
     riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review
-    plan sha256:73d49a8e7d4c..., policy aegis.release rev 2026-12-27.3: AWAIT_APPROVAL (release-require-independent-approval)
+    plan sha256:b265b8bffa63..., policy aegis.release rev 2026-12-27.3: AWAIT_APPROVAL (release-require-independent-approval)
       Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)
       Change version: 1.4.2 -> 1.5.0
       Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
       Change revision: 1 -> 2
-      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-29T07:47:17.774Z)
+      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-29T07:59:00.768Z)
       Verify: version 1.5.0 is running and healthy within 1000 ms
       If unhealthy: restore 1.4.2
       Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted
       Recovery limitation: Runs only if nobody else has released to the service since this deploy
       Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0
       Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0
-      Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-29T08:47:17.774Z
+      Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-29T08:59:00.768Z
       Unchanged: configuration, data, other services and other environments
     PASS  planning and simulation wrote nothing to the provider: 0 write request(s)
     PASS  the requester cannot approve their own plan: HTTP 403 self_review
@@ -123,23 +123,23 @@ AEGIS governed release demonstration (local integration; synthetic data; loopbac
 
   Scenario: timeout-after-accept
     riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review
-    plan sha256:7b11c7d2e7e5..., policy aegis.release rev 2026-12-27.3: AWAIT_APPROVAL (release-require-independent-approval)
+    plan sha256:42ba86ed6df0..., policy aegis.release rev 2026-12-27.3: AWAIT_APPROVAL (release-require-independent-approval)
       Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)
       Change version: 1.4.2 -> 1.5.0
       Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
       Change revision: 1 -> 2
-      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-29T07:47:18.950Z)
+      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-29T07:59:02.070Z)
       Verify: version 1.5.0 is running and healthy within 1000 ms
       If unhealthy: restore 1.4.2
       Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted
       Recovery limitation: Runs only if nobody else has released to the service since this deploy
       Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0
       Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0
-      Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-29T08:47:18.950Z
+      Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-29T08:59:02.070Z
       Unchanged: configuration, data, other services and other environments
     PASS  planning and simulation wrote nothing to the provider: 0 write request(s)
     PASS  the plan is in the reviewer's inbox: 1 reviewable
-    sam.reviewer approved the plan digest (approval expires 2026-12-29T08:02:18.967Z)
+    sam.reviewer approved the plan digest (approval expires 2026-12-29T08:14:02.087Z)
     PASS  the decision wrote nothing to the provider: 0 write request(s)
     execute -> verified
     PASS  executing again has no second effect: verified, 1 applied change(s)
@@ -155,23 +155,23 @@ AEGIS governed release demonstration (local integration; synthetic data; loopbac
 
   Scenario: failed-health
     riley.requester asked release-agent to deploy billing-api 1.5.0 to staging -> pending_review
-    plan sha256:91a0513ae858..., policy aegis.release rev 2026-12-27.3: AWAIT_APPROVAL (release-require-independent-approval)
+    plan sha256:d62edabe6779..., policy aegis.release rev 2026-12-27.3: AWAIT_APPROVAL (release-require-independent-approval)
       Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)
       Change version: 1.4.2 -> 1.5.0
       Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
       Change revision: 1 -> 2
-      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-29T07:47:21.071Z)
+      Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-29T07:59:04.154Z)
       Verify: version 1.5.0 is running and healthy within 1000 ms
       If unhealthy: restore 1.4.2
       Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted
       Recovery limitation: Runs only if nobody else has released to the service since this deploy
       Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0
       Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0
-      Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-29T08:47:21.071Z
+      Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-29T08:59:04.154Z
       Unchanged: configuration, data, other services and other environments
     PASS  planning and simulation wrote nothing to the provider: 0 write request(s)
     PASS  the plan is in the reviewer's inbox: 1 reviewable
-    sam.reviewer approved the plan digest (approval expires 2026-12-29T08:02:21.091Z)
+    sam.reviewer approved the plan digest (approval expires 2026-12-29T08:14:04.171Z)
     PASS  the decision wrote nothing to the provider: 0 write request(s)
     execute -> recovered
     PASS  executing again has no second effect: recovered, 2 applied change(s)

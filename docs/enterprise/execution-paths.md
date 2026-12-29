@@ -182,8 +182,17 @@ undo had no time limit before) holds the workflow at that undo:
   others run, and the workflow says which step is still in place.
 
 No declared read is asked about an undo; only a person settles it. Tests:
-`tests/workflow/step-attempts.test.ts`, with stand-in executors; the route
-was not exercised with a workflow held at an undo.
+`tests/workflow/step-attempts.test.ts`, with stand-in executors, and
+`tests/api/routes-auth.test.ts` for the list and the resolve route with a
+workflow held at an undo.
+
+**A workflow that has ended is not started again.** `startWorkflow` now
+refuses a workflow that is `failed`, `cancelled` or `compensating`, with
+an error that starts "A workflow that has ended cannot be started again";
+nothing is sent. Before, it would have sent the step that failed and
+those after it, although the earlier steps had been undone. No route did
+that; a caller of the engine could. To run a plan again, execute it again
+as a new workflow.
 
 ### Asking the provider (native engine)
 

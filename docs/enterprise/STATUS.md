@@ -14,13 +14,16 @@ compliance.
 
 ## Exactly one next action
 
-**M4, a failed workflow is not run again.** `startWorkflow` refuses a
-workflow that is running or completed, but not one that is `failed`,
-`cancelled` or `compensating`: started again, it would run the failed step
-and those after it although the earlier steps have been undone. No route
-does this today; a library caller can. Refuse it with a stable error, and
-pin with a test that no step is sent. Then the API's resolve route with a
-workflow held at an undo, which has only been tested at the engine.
+**M4, a conformance check for declared operations.** What a named
+operation must do is tested operation by operation, in several test files.
+Write it once as a reusable check that takes a declaration and a loopback
+stand-in and reports, per operation: the request goes only to the declared
+destination; undeclared parameters are refused before anything is sent; a
+credential is not in what comes back; a write whose answer is lost is an
+unknown outcome and is not sent again; a declared `verify` read can
+confirm and cannot rule out. Start by running it over
+`samples/connector-operations.example.json` with its origins pointed at
+the stand-in.
 
 Needs the owner's decision: whether a plan whose workflow has completed or
 failed may be run again through `POST /plans/:planId/execute`. Today it
@@ -154,6 +157,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After interrupted writes are held at start-up (M4) | 89 | 1188 | 0 | 2 |
 | After attempt owners and heartbeats (M4) | 89 | 1193 | 0 | 2 |
 | After a workflow is held at an undo with an unknown outcome (M4) | 89 | 1198 | 0 | 2 |
+| After an ended workflow is not started again (M4) | 89 | 1200 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -176,7 +180,7 @@ change it; the governed release path does not use it.
 | An approved workflow re-paused at a step that itself required approval, so it could never finish | `src/workflow/index.ts` | `tests/executor/authorized-step.test.ts` | **Closed in M3 slice 4** for the native engine: a recorded approval for the workflow and plan covers its steps |
 | `workflow approve` in the CLI approves as `cli-user` with no authentication | `src/cli/index.ts` | — | Open → M3. The new `aegis release` commands go through the API |
 | `AuditLedger.verifyChain` checks only `previous_event_hash` linkage, ignores its range arguments, rechecks no content or signature | `src/audit/index.ts` | — | Open → M5 / PLAN E2, E7 |
-| Compensation in the local engine is unverified and continues on failure | `src/workflow/index.ts` | — | Open → M4 |
+| Compensation in the local engine is unverified and continues on failure | `src/workflow/index.ts` | — | Partly closed (M4): an undo's result is checked, one with an unknown outcome holds the workflow, a completed one is not repeated. What an undo did at the provider is still not verified |
 | `src/governance/` was excluded from type checking and had 5 type errors | `tsconfig.json` | `tests/governance/governance-compiles.test.ts` | Fixed in M0 |
 | README quick start named scripts that do not exist | `README.md` | — | Fixed in M0 |
 | JWT principals carry `sub` and `roles` only; there is no tenant claim | `src/api/auth.ts` | `tests/release/registry.test.ts` | Tenant comes from `governed_principals`, now managed through the tenant registry. Roles still come from the token, not the registry (open, M2) |
