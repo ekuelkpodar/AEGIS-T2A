@@ -167,6 +167,9 @@ const ConfigSchema = z.object({
   connectorOperationsFile: z.string().optional(),
   // The directory whose files are the secrets named operations authenticate with, one file per secret name (ADR 0002).
   connectorSecretsDir: z.string().optional(),
+  // Where signed checkpoints of the audit ledger are kept on a timer. Unset: none are kept automatically.
+  auditCheckpointDir: z.string().optional(),
+  auditCheckpointIntervalMinutes: z.coerce.number().int().min(1).max(1440).default(60),
   sandboxBlockedPaths: z.array(z.string()).default([]),
   sandboxReadOnlyPaths: z.array(z.string()).default([]),
   sandboxMaxPayloadBytes: z.coerce.number().int().positive().default(64 * 1024),
@@ -281,6 +284,8 @@ function loadConfig(): Config {
     sandboxAllowedDomains: parseCsv(process.env['SANDBOX_ALLOWED_DOMAINS']),
     connectorOperationsFile: process.env['AEGIS_CONNECTOR_OPERATIONS_FILE'] || undefined,
     connectorSecretsDir: process.env['AEGIS_CONNECTOR_SECRETS_DIR'] || undefined,
+    auditCheckpointDir: process.env['AEGIS_AUDIT_CHECKPOINT_DIR'] || undefined,
+    auditCheckpointIntervalMinutes: process.env['AEGIS_AUDIT_CHECKPOINT_INTERVAL_MINUTES'] || undefined,
     sandboxBlockedPaths: parseCsv(process.env['SANDBOX_BLOCKED_PATHS']),
     sandboxReadOnlyPaths: parseCsv(process.env['SANDBOX_READONLY_PATHS']),
     sandboxMaxPayloadBytes: process.env['SANDBOX_MAX_PAYLOAD_BYTES'],

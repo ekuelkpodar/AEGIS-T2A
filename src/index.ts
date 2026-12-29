@@ -152,10 +152,16 @@ async function main(): Promise<void> {
     const { startOutboxMetricsConsumer } = await import('./workflow/outbox-metrics.js');
     const outboxConsumer = startOutboxMetricsConsumer();
 
+    // Signed checkpoints of the audit ledger, kept in a directory on a timer when one is configured.
+    const checkpointKeeper = config.auditCheckpointDir
+      ? (await import('./audit/checkpoint-keeper.js')).startAuditCheckpointKeeper(config.auditCheckpointDir, config.auditCheckpointIntervalMinutes)
+      : null;
+
     // Graceful shutdown
     const shutdown = async (signal: string) => {
       logger.info({ signal }, 'Received shutdown signal');
       await outboxConsumer.stop();
+      checkpointKeeper?.stop();
 
       httpServer.close(() => {
         logger.info('HTTP server closed');
