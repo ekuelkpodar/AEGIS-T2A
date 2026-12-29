@@ -302,7 +302,10 @@ the shape GitHub documents (cut to the fields used), and through the
 conformance check (14 checks pass, 2 do not apply). Nothing has been run
 against github.com, so it is not verified that GitHub accepts the request
 as this application sends it; the fixture checks only that the token and
-the three headers arrive as declared. A token for it should be read-only
+the three headers arrive as declared. Measured against the fixture: an
+operation that fixes no headers sends no `User-Agent`, `Accept` or API
+version header at all, so a declaration for a service that expects one
+has to fix it. A token for it should be read-only
 (deployments: read) and limited to the repositories concerned. Nothing
 uses these reads yet: the release workflow does not call them.
 

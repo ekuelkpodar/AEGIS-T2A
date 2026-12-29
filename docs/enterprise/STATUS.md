@@ -14,17 +14,20 @@ compliance.
 
 ## Exactly one next action
 
-**M4, tie a deployment status read to the approved artifact in the
-release evidence.** The brief: "Read deployment status and associate a
-change record with a specific approved artifact." The governed release
-workflow records an approved artifact digest; the GitHub reads return the
-commit SHA a deployment deployed and its latest status. Add a release
-step that calls `github.get_deployment` and
-`github.list_deployment_statuses` (against the fixture in tests), compares
-the deployment's SHA with the commit of the approved artifact, and writes
-both and the status into the evidence bundle; a mismatch fails the step.
-Start by reading how the release workflow names the approved artifact and
-whether it records a commit at all.
+**M4, a commit on the registry's allowlisted artifact.** The brief: "Read
+deployment status and associate a change record with a specific approved
+artifact." Read first: the release workflow's approved artifact is a
+version and a digest only (`src/release/types.ts`), checked against the
+target's `allowedArtifacts` in the tenant registry; no commit is recorded
+anywhere, and GitHub's deployment gives a commit SHA. The commit must come
+from the registry (server state), not from the request. Steps, one slice
+each: (1) an optional 40-hex `commit` on an allowlisted artifact in the
+registry, set through the existing two-person registry change, with a
+migration and its rollback note; (2) carry it into the release plan and
+its digest when present; (3) a deployment check in the release service
+that reads `github.get_deployment` and `github.list_deployment_statuses`
+(the fixture in tests), fails on a SHA that differs from the allowlisted
+commit, and writes both and the status into the evidence bundle.
 
 Needs the owner's decision, and blocks sending an idempotency key with a
 declared write: the operation id the engine stores per step
