@@ -1164,6 +1164,25 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_events_tenant_seq ON audit_events(tenant_id, tenant_seq) WHERE tenant_seq IS NOT NULL;
     `,
   },
+  {
+    // Rollback: DROP TABLE legal_holds; then delete schema_version row 37. Version 36 code runs unchanged
+    // and purges as before, so a hold in force stops being respected
+    // (docs/enterprise/adr/0005-legal-holds-and-what-is-removed.md).
+    version: 37,
+    name: 'legal_holds',
+    sql: `
+      CREATE TABLE IF NOT EXISTS legal_holds (
+        hold_id TEXT PRIMARY KEY,
+        tenant_id TEXT,                      -- NULL: the whole installation
+        reason TEXT NOT NULL,
+        placed_by TEXT NOT NULL,
+        placed_at TEXT NOT NULL,
+        released_by TEXT,
+        released_at TEXT                     -- NULL while the hold is in force; a hold is never deleted
+      );
+      CREATE INDEX IF NOT EXISTS idx_legal_holds_active ON legal_holds(tenant_id) WHERE released_at IS NULL;
+    `,
+  },
 ];
 
 /**

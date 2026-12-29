@@ -139,6 +139,8 @@ export const EventType = {
   MODEL_CALLED: 'model_called',
   /** An installation operator took a copy of the whole audit ledger (Enterprise M5). */
   AUDIT_EXPORTED: 'audit_exported',
+  LEGAL_HOLD_PLACED: 'legal_hold_placed',
+  LEGAL_HOLD_RELEASED: 'legal_hold_released',
 } as const;
 
 export type EventType = typeof EventType[keyof typeof EventType];

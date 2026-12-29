@@ -13,6 +13,7 @@ import { EVIDENCE_NOT_RECORDED, getWorkflowEngine, NOT_HELD_UNCERTAIN, PLAN_IN_P
 import { explicitStateOf } from '../workflow/explicit-state.js';
 import { setOutboxGauges } from '../workflow/outbox-metrics.js';
 import { checkAgainstCheckpoint, takeAuditCheckpoint, takeTenantCheckpoint } from '../audit/checkpoint.js';
+import { LegalHoldError, listLegalHolds, placeLegalHold, releaseLegalHold } from '../audit/legal-hold.js';
 import { buildAuditExport } from '../audit/export.js';
 import { attemptsOfWorkflow, heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows, runningWorkflowOfPlan } from '../workflow/held.js';
 import { getAuditLedger } from '../audit/index.js';
@@ -797,6 +798,40 @@ export function createRouter(auth: AuthSettings): Router {
       res.json(file);
     } catch (error) {
       next(error);
+    }
+  });
+
+  // Legal holds: placed and released by the installation's administrators, on one tenant or (no tenantId) on
+  // the whole installation. The tenantId in the body says what is held; it gives the caller nothing.
+  router.get('/audit/holds', requireRole('admin'), installationOnly, (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json({ holds: listLegalHolds() });
+    } catch (error) {
+      next(error);
+    }
+  });
+  const holdProblem = (error: unknown, res: Response): boolean => {
+    if (!(error instanceof LegalHoldError)) return false;
+    res.status(error.code === 'not_found' ? 404 : error.code === 'invalid' ? 400 : 409).json({ error: error.message, code: error.code });
+    return true;
+  };
+  router.post('/audit/holds', requireRole('admin'), installationOnly, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const body = z.object({ tenantId: z.string().min(1).max(128).optional(), reason: z.string().min(1).max(500) }).strict().safeParse(req.body);
+      if (!body.success) {
+        res.status(400).json({ error: 'A hold needs a reason, and may name one tenant', code: 'invalid' });
+        return;
+      }
+      res.status(201).json({ hold: await placeLegalHold({ tenantId: body.data.tenantId ?? null, reason: body.data.reason, by: principalOf(res).sub }) });
+    } catch (error) {
+      if (!holdProblem(error, res)) next(error);
+    }
+  });
+  router.post('/audit/holds/:holdId/release', requireRole('admin'), installationOnly, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json({ hold: await releaseLegalHold(String(req.params['holdId']), principalOf(res).sub) });
+    } catch (error) {
+      if (!holdProblem(error, res)) next(error);
     }
   });
 

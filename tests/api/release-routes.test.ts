@@ -346,6 +346,24 @@ describe('governed release API, enabled', () => {
     }
     expect((await ledger.verifyChain()).eventsChecked).toBe(before + 1); // a refused request exports nothing and records no export
 
+    // Legal holds: the installation's administrators place and release them; a tenant's administrator cannot,
+    // and naming a tenant in the body gives nobody anything.
+    for (const [who, roles] of [['alice', ['admin']], ['mallory', ['admin']], ['nobody.known', ['admin']]] as [string, Role[]][]) {
+      expect((await call(who, roles, 'POST', '/audit/holds', { reason: 'mine' })).status, who).toBe(403);
+      expect((await call(who, roles, 'GET', '/audit/holds')).status, who).toBe(403);
+    }
+    expect((await call('root.operator', ['admin'], 'POST', '/audit/holds', {})).status).toBe(400);
+    expect((await call('root.operator', ['admin'], 'POST', '/audit/holds', { reason: 'x', placedBy: 'someone.else' })).status).toBe(400);
+    const placed = await call('root.operator', ['admin'], 'POST', '/audit/holds', { reason: 'Matter 12' });
+    expect([placed.status, placed.json.hold.tenantId, placed.json.hold.placedBy, placed.json.hold.releasedAt]).toEqual([201, null, 'root.operator', null]);
+    expect((await call('root.operator', ['admin'], 'GET', '/audit/holds')).json.holds.map((h: { holdId: string }) => h.holdId)).toEqual([placed.json.hold.holdId]);
+    expect((await call('alice', ['admin'], 'POST', `/audit/holds/${placed.json.hold.holdId}/release`)).status).toBe(403);
+    const released = await call('root.operator', ['admin'], 'POST', `/audit/holds/${placed.json.hold.holdId}/release`);
+    expect([released.status, released.json.hold.releasedBy]).toEqual([200, 'root.operator']);
+    expect((await call('root.operator', ['admin'], 'POST', `/audit/holds/${placed.json.hold.holdId}/release`)).status).toBe(409);
+    expect((await call('root.operator', ['admin'], 'POST', '/audit/holds/hold_nope/release')).status).toBe(404);
+    expect((await ledger.query({ limit: 2 })).map((e) => e.eventType).sort()).toEqual(['legal_hold_placed', 'legal_hold_released']);
+
     // A tenant's own copy: its events only, whoever asks from that tenant; it verifies by itself; and the
     // taking of it is an event of that tenant.
     const tenantCopy = await call('bob', ['assessor'], 'GET', '/tenant/audit/export');

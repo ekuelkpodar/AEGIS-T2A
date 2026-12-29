@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { unlinkSync, existsSync } from 'fs';
 import { resetConfig } from '../../src/core/config.js';
-import { execute, queryOne } from '../../src/core/database.js';
+import { execute, queryOne, runMigrations } from '../../src/core/database.js';
 import {
   savePlanPayload,
   loadPlanPayload,
@@ -35,6 +35,8 @@ describe('Temporal payload store', () => {
   beforeAll(() => {
     process.env['DATABASE_PATH'] = dbPath;
     resetConfig();
+    // The store asks whether a legal hold covers a payload's plan, so it needs the schema the program runs with.
+    runMigrations();
     execute(`CREATE TABLE IF NOT EXISTS workflow_payloads (
       payload_id TEXT PRIMARY KEY,
       plan_id TEXT NOT NULL,

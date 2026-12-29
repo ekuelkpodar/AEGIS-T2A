@@ -2,6 +2,7 @@
  * Workflow Payload Store (Claim-Check Pattern)
  */
 
+import { notHeldSql } from '../../audit/legal-hold.js';
 import { execute, queryOne } from '../../core/database.js';
 import { generateId } from '../../core/ids.js';
 import type { PlanManifest } from '../../core/types.js';
@@ -15,6 +16,9 @@ export interface PayloadRecord {
   createdAt: string;
   expiresAt?: string;
 }
+
+/** A payload is its plan's tenant's. */
+const NOT_HELD = notHeldSql('(SELECT p.tenant_id FROM plans p WHERE p.plan_id = workflow_payloads.plan_id)');
 
 export function savePlanPayload(
   plan: PlanManifest,
@@ -62,7 +66,8 @@ export function loadPlanPayload(payloadId: string): PlanManifest | null {
   if (!row) return null;
 
   if (row.expiresAt && new Date(row.expiresAt).getTime() <= Date.now()) {
-    execute(`DELETE FROM workflow_payloads WHERE payload_id = ?`, [payloadId]);
+    // Expired either way; under a legal hold the row is only not removed.
+    execute(`DELETE FROM workflow_payloads WHERE payload_id = ? AND ${NOT_HELD}`, [payloadId]);
     return null;
   }
 
@@ -70,12 +75,12 @@ export function loadPlanPayload(payloadId: string): PlanManifest | null {
 }
 
 /**
- * Delete all expired payloads. Returns the number of rows removed.
+ * Delete all expired payloads that no legal hold covers. Returns the number of rows removed.
  * Intended to run on a periodic maintenance schedule.
  */
 export function purgeExpiredPayloads(): number {
   const result = execute(
-    `DELETE FROM workflow_payloads WHERE expires_at IS NOT NULL AND expires_at <= ?`,
+    `DELETE FROM workflow_payloads WHERE expires_at IS NOT NULL AND expires_at <= ? AND ${NOT_HELD}`,
     [new Date().toISOString()]
   );
   return Number(result.changes ?? 0);

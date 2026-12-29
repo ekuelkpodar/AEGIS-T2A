@@ -18,6 +18,7 @@
  *    write once, however often the row is handed out. An effect outside the
  *    database can still happen twice; its receiver must dedupe on the row id.
  */
+import { notHeldSql } from '../audit/legal-hold.js';
 import { execute, queryOne, transaction } from '../core/database.js';
 
 export interface OutboxEvent {
@@ -130,12 +131,13 @@ export function outboxBacklog(now: Date = new Date()): { undelivered: number; ol
 /**
  * Remove delivered rows older than `before`, with the marks consumers kept for them. The newest row of each
  * workflow always stays: it is what says which status was announced last, and its number is what the next
- * row's stable id follows from. Returns how many rows went.
+ * row's stable id follows from. Rows under a legal hold stay. Returns how many rows went.
  */
 export function purgeDeliveredOutbox(before: Date): number {
   return transaction(() => {
     const old = `delivered_at IS NOT NULL AND delivered_at < ?
-      AND seq < (SELECT MAX(l.seq) FROM workflow_outbox l WHERE l.workflow_id = workflow_outbox.workflow_id)`;
+      AND seq < (SELECT MAX(l.seq) FROM workflow_outbox l WHERE l.workflow_id = workflow_outbox.workflow_id)
+      AND ${notHeldSql('workflow_outbox.tenant_id')}`;
     execute(`DELETE FROM workflow_outbox_consumed WHERE outbox_id IN (SELECT outbox_id FROM workflow_outbox WHERE ${old})`, [before.toISOString()]);
     return execute(`DELETE FROM workflow_outbox WHERE ${old}`, [before.toISOString()]).changes;
   });
