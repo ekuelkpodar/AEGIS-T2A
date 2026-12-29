@@ -144,6 +144,11 @@ administrator can reach.
   checkpoint covers fails. The same caution about keys read from the file
   itself applies, and `--trusted-keys` answers it. The export is one JSON
   document built in memory; a very large ledger has not been tried.
+  `GET /api/v1/audit/export` gives the same file to the installation's
+  administrators and refuses a tenant's. Before it answers it writes an
+  `audit_exported` event naming who took the copy and how far it went; if
+  that cannot be written, it answers 503 and hands out nothing. The event
+  is not in the copy it records.
 - Rotating the signing key (`aegis keys rotate`) does not unsettle what was
   signed before. Each signature names its key by id, and a retired key's
   public half stays in the key store. With the key rotated twice in the
