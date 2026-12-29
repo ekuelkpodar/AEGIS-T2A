@@ -95,4 +95,5 @@ Limits: redaction is by pattern (key words followed by a value, bearer
 tokens, AWS access key ids, PEM private keys, JWTs). A secret that does
 not look like one of these is not found. Events written before this
 change are not rewritten; an installation that ran earlier code may hold
-such text in its ledger.
+such text in its ledger; `aegis audit --scan-secrets` lists those events
+(see `recovery.md`).

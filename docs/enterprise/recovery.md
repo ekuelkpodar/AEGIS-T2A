@@ -54,6 +54,19 @@ If step 2 does not hold, do not start the server on that database as if
 it were complete. What was lost is evidence; decide with whoever owns the
 records before any new event is appended after the gap.
 
+## Secret-looking text already in the ledger
+
+`aegis audit --scan-secrets` reads every event's stored text through the
+redaction patterns and lists the events that match, by id and field
+name, never the text; exit 1 if any does. Earlier code signed a failed
+step's error text into the ledger as given
+(`redaction-paths.md`), so an installation that ran it may have such
+events. An event cannot be changed or removed. For each match: read the
+event where access to it is controlled, treat any credential in it as
+disclosed, and rotate that credential. Exports of the ledger taken
+before carry the same text. The scan finds what the patterns find and
+no more.
+
 ## What this does not cover
 
 - Workflows that were running at the moment of the copy: on start, the
