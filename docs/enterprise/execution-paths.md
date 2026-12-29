@@ -206,10 +206,34 @@ no list showed. Now:
   becomes `uncertain`, and the workflow's error says that whether that undo
   happened is not known. Nothing asks about it.
 
-This assumes what the engine has always assumed: one engine per database.
-A second engine started on the same database while the first is working
-treats the first one's steps as interrupted. The tests write the state a
-stopped engine leaves behind; no engine process is killed in them.
+**Telling a stopped engine from a working one.** Each attempt carries the
+engine that opened it (`owner`, a new id each time the process starts) and
+`heartbeat_at`, which that engine renews every 5 seconds while the attempt
+is open (migration 29). An engine that starts does not treat a workflow as
+interrupted while another engine has shown a sign of life on it, a
+heartbeat or a closed attempt, in the last 30 seconds; it looks again 30
+seconds later, and never at the workflows it is running itself. So a
+restart within 30 seconds of a crash holds or fails the interrupted
+workflows about 30 seconds after it starts, not at once.
+
+If an engine was only slow, silent for more than 30 seconds, and comes
+back after another engine has taken its step over, it finds its attempt
+no longer open. It then stops that workflow where it is and stores
+nothing more (`AttemptTakenOverError`); the record is the other engine's.
+The API call that was running the workflow fails with that error.
+
+The same age decides the other case: a write attempt still `running`
+under an engine that has been silent that long is treated as an unknown
+outcome when the step is next reached, and its declared read is asked.
+
+Not covered: a workflow marked `running` with no attempt on record yet,
+and attempts written before migration 29 (no owner), are treated as
+interrupted as before. The two ages are fixed in the code
+(`setAttemptTiming` changes them for a test); they are not settings.
+Liveness is read from one shared SQLite file and the clocks of the
+processes using it. The tests write the state a stopped engine leaves
+behind, or hold a real engine in the middle of a step; no engine process
+is killed in them (`tests/workflow/step-attempts.test.ts`).
 
 Tests: `tests/workflow/reconcile-by-asking.test.ts`, against a loopback
 stand-in. No real provider has been asked.
@@ -225,9 +249,10 @@ integration with its own client (Zapier, the cloud SDK stand-ins) reports a
 lost answer as an ordinary failure unless the step's own timeout passes
 first. An answer that arrived whole and says the write failed is believed. Two engines started on the same workflow at once send a write once: the
 one that comes second sees the open attempt and sends nothing
-(`tests/workflow/step-attempts.test.ts`). There is no lease, so it cannot
-tell that the other engine is alive; it reports the workflow as held, and
-which engine's state is stored last decides what the record says. Outside that hold, two workflows of the same
+(`tests/workflow/step-attempts.test.ts`). It reports the workflow as held while the other engine is still at the
+step, and which engine's state is stored last decides what the record
+says: the heartbeat keeps a second engine from taking a live step over, it
+does not make two engines share one workflow. Outside that hold, two workflows of the same
 plan are separate runs: a plan whose workflow completed or failed can be
 run again and its writes are sent again, and only the shared operation id
 shows the repeat. The CLI's local `workflow` commands do not make the
