@@ -67,6 +67,10 @@ disclosed, and rotate that credential. Exports of the ledger taken
 before carry the same text. The scan finds what the patterns find and
 no more.
 
+The same command lists the workflows and step executions whose stored
+error text matches, by table and id. Those rows can be corrected, but
+nothing here rewrites them yet (`STATUS.md`).
+
 ## What this does not cover
 
 - Workflows that were running at the moment of the copy: on start, the
