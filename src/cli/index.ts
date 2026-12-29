@@ -257,6 +257,7 @@ program
   .option('--verify-checkpoints <dir>', 'Check a directory of kept checkpoints with public keys alone; opens no database or key store')
   .option('--trusted-keys <file>', 'With --verify-checkpoints or --verify-export: the public keys to trust, instead of those kept beside what is checked')
   .option('--export <file>', 'Write every audit event, in order, with the public keys that signed them, to a new file')
+  .option('--scan-secrets', 'List the events whose stored text looks like it holds a secret (ids and field names only)')
   .option('--verify-export <file>', 'Check an export with public keys alone (and against a checkpoint given with --against); opens no database or key store')
   .action(async (options) => {
     try {
@@ -321,6 +322,20 @@ program
         console.log('Events written after the checkpoint (not covered by it):', check.eventsSince);
         check.problems.forEach((p: string) => console.log(`  • ${p}`));
         if (!check.holds) process.exitCode = 1;
+        return;
+      }
+
+      if (options.scanSecrets) {
+        const { scanLedgerForSecrets } = await import('../audit/secret-scan.js');
+        const report = scanLedgerForSecrets();
+        console.log('Events scanned:', report.eventsScanned);
+        console.log('Events holding secret-looking text:', new Set(report.matches.map((m) => m.eventId)).size);
+        // Ids and field names only: the text itself is not printed.
+        report.matches.forEach((m) => console.log(`  • ${m.eventId}: ${m.field}`));
+        if (report.matches.length > 0) {
+          console.log('An event cannot be changed or removed. Treat each credential these events may hold as disclosed and rotate it (docs/enterprise/recovery.md).');
+          process.exitCode = 1;
+        }
         return;
       }
 
