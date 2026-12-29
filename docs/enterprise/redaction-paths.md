@@ -1,0 +1,43 @@
+# Redaction, path by path, and the test that plants a canary on it
+
+Maturity: an inventory with gaps named. The brief: "Apply redaction
+before persistence and emission across logs, errors, traces, retries,
+dead letters, approval views and exports ... Verify using synthetic
+canary strings. Never log the canaries in reports."
+
+A canary is a made-up secret planted on a path; the test then looks for
+it where it must not be. "None" below means no such test was found, not
+that the path leaks.
+
+| Path | Canary planted in | Looked for in | Test |
+|---|---|---|---|
+| Errors: a failed step's error text (a tool's or a remote service's words) | the step's error, as an answer and as a thrown error | every table of the database by name, the workflow as read back, an export of the ledger | `tests/security/stored-error-canary.test.ts` |
+| Retries and dead letters: the workflow outbox | a failed step's error; a consumer's failure text | the outbox rows, `last_error` | `tests/workflow/outbox.test.ts` |
+| Model calls | the prompt and the reply | the ledger | `tests/providers/governed-model-calls.test.ts` |
+| Connection tests (cloud, on-premises, channels) | every credential field | the answer, the ledger | `tests/api/cloud-routes.test.ts` |
+| Approval views and evidence: a release request's note, a review's reason, the running token | the note, the reason | the operation's records and its evidence export | `tests/release/acceptance.test.ts` |
+| Registry: the reason given for a status change | the reason | the registry's events | `tests/release/registry.test.ts` |
+| A rejection's reason from the command line | the reason | the workflow's audit events | `tests/cli/workflow-actions.test.ts` |
+| What a deployment provider says | description, payload, creator, status | the check's result | `tests/release/deployment-check.test.ts` |
+| A credential's value in the release service | the value | the service's contract answers | `tests/contracts/release-service.contract.test.ts` |
+| Logs | none | | none found: no test reads what the logger wrote |
+| Traces | not established in this slice: `tests/observability/span-attributes.test.ts` tests which attributes a span may carry; whether it plants a secret was not read | | |
+| API error answers | none found for an unexpected error's text | | |
+| Step outputs kept in a workflow's state | none: a later step may need an output, so what may be kept is a design question, not only a redaction | | |
+
+## What the first row found
+
+Before this slice a failed step's error text was stored as given. With
+three synthetic secrets in it (a `password=`, a `token:` and a `Bearer`
+value) they were found in `audit_events`, `step_executions` and
+`workflows`. In the ledger that is permanent: events are never changed
+or removed. Now the text is redacted once where a step's result enters
+the engine (`src/workflow/index.ts`), and again by the ledger for any
+error message it is given (`src/audit/index.ts`), with the patterns the
+release service already used (`src/release/redact.ts`).
+
+Limits: redaction is by pattern (key words followed by a value, bearer
+tokens, AWS access key ids, PEM private keys, JWTs). A secret that does
+not look like one of these is not found. Events written before this
+change are not rewritten; an installation that ran earlier code may hold
+such text in its ledger.
