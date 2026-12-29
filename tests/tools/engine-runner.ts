@@ -1,0 +1,39 @@
+/**
+ * Used by tests/workflow/competing-processes.test.ts: one process with its own
+ * workflow engine that starts a workflow already stored in the database
+ * named in DATABASE_PATH. Each time its executor is handed a step it adds a
+ * row to the test's `test_sends` table, waits, and answers "done".
+ *   tsx tests/tools/engine-runner.ts <workflowId> <name> <start at, ms since the epoch>
+ * Prints one line: the status it ended with, or what it threw.
+ */
+process.env['LOG_LEVEL'] ??= 'fatal';
+
+async function main(): Promise<void> {
+  const [workflowId, name, startAt] = [process.argv[2]!, process.argv[3]!, Number(process.argv[4] ?? '0')];
+  const { execute, queryOne } = await import('../../src/core/database.js');
+  const { WorkflowEngine } = await import('../../src/workflow/index.js');
+  type Plan = import('../../src/core/types.js').PlanManifest;
+  const row = queryOne<Record<string, string | number>>(
+    'SELECT p.* FROM plans p JOIN workflows w ON w.plan_id = p.plan_id WHERE w.workflow_id = ?', [workflowId]);
+  if (!row) throw new Error('no such workflow');
+  const plan = {
+    planId: row['plan_id'], intentId: row['intent_id'], version: row['version'], createdAt: row['created_at'], updatedAt: row['updated_at'],
+    steps: JSON.parse(row['steps'] as string), totalEstimatedCost: 0, totalEstimatedDuration: 1, riskLevel: 'low', approvalRequired: false, checksum: row['checksum'],
+  } as unknown as Plan;
+  const engine = new WorkflowEngine();
+  await engine.initialize();
+  engine.setStepExecutor(async (step) => {
+    execute('INSERT INTO test_sends (runner, step_id, at) VALUES (?, ?, ?)', [name, step.stepId, new Date().toISOString()]);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    return { stepId: step.stepId, status: 'completed', outputs: { ok: true }, durationMs: 60, costIncurred: 0 };
+  });
+  while (Date.now() < startAt) { /* spin: both runners should reach the engine in the same instant */ }
+  let line: string;
+  try { line = (await engine.startWorkflow(workflowId, plan)).status; } catch (error) { line = `threw: ${error instanceof Error ? error.message : 'unknown'}`; }
+  console.log(`RESULT ${line}`);
+}
+
+main().then(() => process.exit(0), (error: unknown) => {
+  console.error(error instanceof Error ? error.message : 'the runner failed');
+  process.exit(1);
+});

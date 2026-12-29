@@ -511,23 +511,29 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         if (this.runningWorkflows.get(context.workflowId)?.signal.aborted) break;
       }
       // A step that writes is not sent while an earlier send of it in this workflow has no known end, or ended well.
-      if (stepWrites(step)) {
-        const earlier = queryOne<{ attempt: number; state: string }>(
-          "SELECT attempt, state FROM step_attempts WHERE workflow_id = ? AND step_id = ? AND state IN ('running', 'uncertain', 'completed') ORDER BY attempt LIMIT 1",
-          [context.workflowId, step.stepId]);
-        if (earlier?.state === 'running' && this.abandoned(context.workflowId, step.stepId)) {
-          // Its engine has not said it is alive for too long. How the attempt ended is then simply not known.
-          execute("UPDATE step_attempts SET state = 'uncertain', error_code = 'outcome_uncertain', ended_at = ? WHERE workflow_id = ? AND step_id = ? AND state = 'running'",
-            [new Date().toISOString(), context.workflowId, step.stepId]);
+      // Looking for that earlier send and writing this attempt down happen under one write lock: two engines in
+      // two processes that look at the same instant would otherwise both find nothing, and both send.
+      const claim = transaction((): { attemptId: string } | { earlier: { attempt: number; state: string } } => {
+        if (stepWrites(step)) {
+          const earlier = queryOne<{ attempt: number; state: string }>(
+            "SELECT attempt, state FROM step_attempts WHERE workflow_id = ? AND step_id = ? AND state IN ('running', 'uncertain', 'completed') ORDER BY attempt LIMIT 1",
+            [context.workflowId, step.stepId]);
+          if (earlier?.state === 'running' && this.abandoned(context.workflowId, step.stepId)) {
+            // Its engine has not said it is alive for too long. How the attempt ended is then simply not known.
+            execute("UPDATE step_attempts SET state = 'uncertain', error_code = 'outcome_uncertain', ended_at = ? WHERE workflow_id = ? AND step_id = ? AND state = 'running'",
+              [new Date().toISOString(), context.workflowId, step.stepId]);
+          }
+          if (earlier) return { earlier };
         }
-        if (earlier) {
-          return uncertain(earlier.state === 'completed'
-            ? `attempt ${earlier.attempt} at this step completed and the workflow did not record it`
-            : `how attempt ${earlier.attempt} at this step ended is not known`);
-        }
+        // The attempt is written down before the step is sent. A step that cannot be written down is not sent.
+        return { attemptId: this.openAttempt(step, context) };
+      });
+      if ('earlier' in claim) {
+        return uncertain(claim.earlier.state === 'completed'
+          ? `attempt ${claim.earlier.attempt} at this step completed and the workflow did not record it`
+          : `how attempt ${claim.earlier.attempt} at this step ended is not known`);
       }
-      // The attempt is written down before the step is sent. A step that cannot be written down is not sent.
-      const attemptId = this.openAttempt(step, context);
+      const attemptId = claim.attemptId;
       // So is the signed audit record that a write is about to be sent.
       if (stepWrites(step) && !(await this.evidenceBeforeSend(step, context))) {
         this.closeAttempt(attemptId, 'refused', 'evidence_unavailable');
