@@ -16,6 +16,7 @@ import { AttemptTakenOverError, RunTakenOverError } from '../workflow/index.js';
 import { getConfig } from '../core/config.js';
 import { componentLogger, requestLogger } from '../core/logger.js';
 import { generateId } from '../core/ids.js';
+import { redactText } from '../release/redact.js';
 
 const logger = componentLogger('server');
 
@@ -60,13 +61,18 @@ function loggingMiddleware(req: Request, res: Response, next: NextFunction): voi
   next();
 }
 
-function errorHandler(err: Error, req: Request, res: Response, _next: NextFunction): void {
+/**
+ * Turns an error into an answer. An error's text can carry what a tool or a remote service said, or what the
+ * caller sent, so it is redacted before it is put in an answer; an unexpected error's text is never put in one.
+ * Exported for its test.
+ */
+export function errorHandler(err: Error, req: Request, res: Response, _next: NextFunction): void {
   const requestId = req.headers['x-request-id'] as string;
 
   if (err instanceof ApiError) {
     logger.warn({ requestId, error: err.message, code: err.code }, 'API error');
     res.status(err.statusCode).json({
-      error: err.message,
+      error: redactText(err.message),
       code: err.code,
       requestId,
     });
@@ -75,7 +81,7 @@ function errorHandler(err: Error, req: Request, res: Response, _next: NextFuncti
 
   if (err instanceof TenancyError) {
     logger.warn({ requestId, code: err.code }, 'Tenant scope refused');
-    res.status(err.status).json({ error: err.message, code: err.code, requestId });
+    res.status(err.status).json({ error: redactText(err.message), code: err.code, requestId });
     return;
   }
 
@@ -95,7 +101,7 @@ function errorHandler(err: Error, req: Request, res: Response, _next: NextFuncti
     logger.warn({ requestId, error: err.message }, 'Validation error');
     res.status(400).json({
       error: 'Validation error',
-      details: err.message,
+      details: redactText(err.message),
       requestId,
     });
     return;
