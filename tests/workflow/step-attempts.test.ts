@@ -196,9 +196,10 @@ describe('a step that writes', () => {
     const results = await Promise.allSettled([first.startWorkflow(workflow.workflowId, plan), second.startWorkflow(workflow.workflowId, plan)]);
     expect(sends).toBe(1);
     expect(attempts(workflow.workflowId).filter((a) => a.state === 'completed')).toHaveLength(1);
-    // The engine that came second saw the first one's open attempt and sent nothing. It reports the workflow as
-    // held, though the first engine's write completed: there is no lease that tells it the other is alive.
-    expect(results.map((r) => (r.status === 'fulfilled' ? r.value.status : `threw: ${(r.reason as Error).message}`)).sort()).toEqual(['completed', 'paused']);
+    // The engine that came second did not get the run: it is told so, sends nothing and changes nothing. Until the
+    // run was claimed in one statement it went on, found the first one's open attempt and reported the workflow as
+    // held, though the first engine's write completed.
+    expect(results.map((r) => (r.status === 'fulfilled' ? r.value.status : `threw: ${(r.reason as Error).message}`)).sort()).toEqual(['completed', 'threw: Workflow is already running']);
     expect((await first.getWorkflow(workflow.workflowId))?.status).toBe('completed');
     expect(brief(workflow.workflowId)).toEqual([[1, 'completed', null]]);
   });

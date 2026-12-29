@@ -241,8 +241,19 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
     try {
       // Update status to running
+      // The run is claimed in one statement: the stored status changes to running only if it is still what was
+      // read above. Of two engines that start the same workflow at the same instant, one gets it; the other is
+      // told so and changes nothing.
+      const startedAt = new Date().toISOString();
+      const claimed = execute('UPDATE workflows SET status = ?, started_at = ?, updated_at = ? WHERE workflow_id = ? AND status = ?',
+        ['running', startedAt, startedAt, workflowId, workflow.status]).changes === 1;
+      if (!claimed) {
+        const now = queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [workflowId])?.status;
+        throw new Error(now === 'running' ? 'Workflow is already running' : now === 'completed' ? 'Workflow has already completed'
+          : `Workflow changed while it was being started: it is ${now ?? 'gone'}`);
+      }
       workflow.status = 'running';
-      workflow.startedAt = new Date().toISOString();
+      workflow.startedAt = startedAt;
       workflow.updatedAt = workflow.startedAt;
       await this.persistWorkflow(workflow);
 

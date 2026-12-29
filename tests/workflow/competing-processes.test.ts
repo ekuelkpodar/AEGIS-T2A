@@ -66,6 +66,7 @@ describe('two processes start the same workflow at the same instant', () => {
   it('the write is handed to an executor once, and one completed attempt is on record', async () => {
     const ROUNDS = Number(process.env['COMPETING_ROUNDS'] ?? '3');
     const sendsPerRound: number[] = [];
+    const outcomes: string[] = [];
     for (let round = 0; round < ROUNDS; round++) {
       const { workflowId, stepId } = await stored();
       const startAt = Date.now() + 2500;
@@ -74,7 +75,11 @@ describe('two processes start the same workflow at the same instant', () => {
       sendsPerRound.push(queryAll('SELECT 1 FROM test_sends WHERE step_id = ?', [stepId]).length);
       const completed = queryAll("SELECT 1 FROM step_attempts WHERE workflow_id = ? AND state = 'completed'", [workflowId]).length;
       expect(completed, `round ${round}: ${results.map((r) => r.result).join(' / ')}`).toBeLessThanOrEqual(1);
+      const storedStatus = queryAll<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [workflowId])[0]!.status;
+      outcomes.push(`${results.map((r) => r.result).sort().join(' / ')} -> ${storedStatus}`);
     }
     expect(sendsPerRound).toEqual(Array.from({ length: ROUNDS }, () => 1));
+    // One process ran it to the end. The other was told the workflow is not its to start, and changed nothing.
+    expect(outcomes).toEqual(Array.from({ length: ROUNDS }, () => 'completed / threw: Workflow is already running -> completed'));
   }, 240_000);
 });
