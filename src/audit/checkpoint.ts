@@ -1,0 +1,83 @@
+/**
+ * Signed checkpoints of the audit ledger (Enterprise M5).
+ *
+ * Verifying the chain shows a changed event and one removed from the middle.
+ * It cannot show events removed from the end: the shorter chain is whole.
+ * A checkpoint says how far the ledger went at a moment: how many events it
+ * held, which was the last, and the chain hash after it. Kept somewhere other
+ * than the database, it lets a later check say "the ledger still holds
+ * everything it held then, in the same order".
+ *
+ * A checkpoint is signed with the installation's key, so it shows that this
+ * installation made it. It does not by itself show who holds that key.
+ */
+import { chainHash, signObject, verifyObjectSignature } from '../core/crypto.js';
+import { queryOne, transaction } from '../core/database.js';
+
+export interface AuditCheckpoint {
+  version: 1;
+  /** How many events the ledger held. */
+  eventCount: number;
+  /** The event written last, or null for an empty ledger. */
+  lastEventId: string | null;
+  /** The chain hash after that event: what the next event names as its predecessor. */
+  headHash: string;
+  takenAt: string;
+  signature: string;
+}
+
+const EMPTY_HEAD = '0'.repeat(64);
+type Row = { event_id: string; previous_event_hash: string; signature: string };
+
+/** The ledger as it is now, counted and read under one write lock so that no event lands in between. */
+export function takeAuditCheckpoint(now: Date = new Date()): AuditCheckpoint {
+  const body = transaction(() => {
+    const eventCount = queryOne<{ n: number }>('SELECT COUNT(*) AS n FROM audit_events')!.n;
+    const last = queryOne<Row>('SELECT event_id, previous_event_hash, signature FROM audit_events ORDER BY rowid DESC LIMIT 1');
+    return {
+      version: 1 as const, eventCount, lastEventId: last?.event_id ?? null,
+      headHash: last ? chainHash(last.previous_event_hash, last.signature) : EMPTY_HEAD, takenAt: now.toISOString(),
+    };
+  });
+  return { ...body, signature: signObject(body) };
+}
+
+export interface CheckpointCheck {
+  /** True when the ledger still holds, in the same place, everything the checkpoint covers. */
+  holds: boolean;
+  problems: string[];
+  /** Events written after the checkpoint. They are not covered by it. */
+  eventsSince: number;
+}
+
+/**
+ * Whether the ledger still holds what it held when the checkpoint was taken. This is about completeness up
+ * to the checkpoint only. Whether each event is unchanged is what verifying the chain says.
+ */
+export function checkAgainstCheckpoint(input: unknown): CheckpointCheck {
+  const cp = input as Partial<AuditCheckpoint> | null;
+  if (!cp || typeof cp !== 'object' || cp.version !== 1 || !Number.isInteger(cp.eventCount) || (cp.eventCount as number) < 0
+    || typeof cp.headHash !== 'string' || typeof cp.takenAt !== 'string' || typeof cp.signature !== 'string'
+    || !(cp.lastEventId === null || typeof cp.lastEventId === 'string')) {
+    return { holds: false, problems: ['This is not an audit checkpoint'], eventsSince: 0 };
+  }
+  const { signature, ...body } = cp as AuditCheckpoint;
+  const canonical = { version: body.version, eventCount: body.eventCount, lastEventId: body.lastEventId, headHash: body.headHash, takenAt: body.takenAt };
+  if (!verifyObjectSignature(canonical, signature)) {
+    return { holds: false, problems: ['The checkpoint was not signed with a key of this installation, or was changed after it was signed'], eventsSince: 0 };
+  }
+  const count = queryOne<{ n: number }>('SELECT COUNT(*) AS n FROM audit_events')!.n;
+  if (count < body.eventCount) {
+    return { holds: false, problems: [`The ledger holds ${count} event(s) and held ${body.eventCount} when the checkpoint was taken: events have been removed`], eventsSince: 0 };
+  }
+  const eventsSince = count - body.eventCount;
+  if (body.eventCount === 0) return { holds: true, problems: [], eventsSince };
+  const at = queryOne<Row>('SELECT event_id, previous_event_hash, signature FROM audit_events ORDER BY rowid ASC LIMIT 1 OFFSET ?', [body.eventCount - 1]);
+  if (!at || at.event_id !== body.lastEventId || chainHash(at.previous_event_hash, at.signature) !== body.headHash) {
+    return {
+      holds: false, eventsSince,
+      problems: [`Event number ${body.eventCount} is not the one the checkpoint names: events from before the checkpoint were removed, added or changed`],
+    };
+  }
+  return { holds: true, problems: [], eventsSince };
+}

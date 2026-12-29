@@ -11,7 +11,8 @@ import { runMigrations } from '../core/database.js';
 import { setKeystore } from '../core/crypto.js';
 import { bootstrapKeystore, Keystore, KeystoreError, resolveKek } from '../core/keystore.js';
 import { issueDevToken, resolveAuthSettings, ROLES, type Role } from '../api/auth.js';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { checkAgainstCheckpoint, takeAuditCheckpoint } from '../audit/checkpoint.js';
 import { registerReleaseCommands } from './release.js';
 import { cliCancel, cliReject, cliReleaseFromWaiting, cliStatus } from './workflow-actions.js';
 import { loadCatalog, CatalogValidationError } from '../compliance/catalog.js';
@@ -248,11 +249,29 @@ program
   .option('-w, --workflow <workflowId>', 'Filter by workflow ID')
   .option('-i, --intent <intentId>', 'Filter by intent ID')
   .option('--verify', 'Verify audit chain integrity')
+  .option('--checkpoint', 'Print a signed checkpoint of the audit ledger, to keep somewhere other than the database')
+  .option('--against <file>', 'Check that the ledger still holds everything a checkpoint kept earlier covers')
   .action(async (options) => {
     try {
       await initializeAll();
 
       const auditLedger = getAuditLedger();
+
+
+      if (options.checkpoint) {
+        // Only the checkpoint goes to standard output, so that it can be redirected to a file.
+        console.log(JSON.stringify(takeAuditCheckpoint(), null, 2));
+        return;
+      }
+
+      if (options.against) {
+        const check = checkAgainstCheckpoint(JSON.parse(readFileSync(options.against, 'utf8')));
+        console.log('Holds:', check.holds);
+        console.log('Events written after the checkpoint (not covered by it):', check.eventsSince);
+        check.problems.forEach((p: string) => console.log(`  • ${p}`));
+        if (!check.holds) process.exitCode = 1;
+        return;
+      }
 
       if (options.verify) {
         console.log('Verifying audit chain...');
