@@ -10,6 +10,7 @@ import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 import { getConfig } from '../core/config.js';
 import { componentLogger } from '../core/logger.js';
+import { redactText } from '../release/redact.js';
 
 const logger = componentLogger('observability');
 
@@ -77,8 +78,12 @@ export async function withSpan<T>(
       span.setStatus({ code: SpanStatusCode.OK });
       return result;
     } catch (error) {
-      span.recordException(error as Error);
-      span.setStatus({ code: SpanStatusCode.ERROR, message: (error as Error).message });
+      // An error's text can carry what a tool or a remote service said. A span leaves the process, so the text
+      // is redacted first; the stack repeats the message and is redacted with it.
+      const thrown = error instanceof Error ? error : new Error(String(error));
+      const message = redact(thrown.message);
+      span.recordException({ name: thrown.name, message, ...(thrown.stack ? { stack: redact(thrown.stack) } : {}) });
+      span.setStatus({ code: SpanStatusCode.ERROR, message });
       throw error;
     } finally {
       span.end();
@@ -119,5 +124,6 @@ function redact(value: string): string {
   for (const pattern of REDACTION_PATTERNS) {
     redacted = redacted.replace(pattern.pattern, `[REDACTED:${pattern.name}]`);
   }
-  return redacted;
+  // And what those patterns leave: bearer tokens, short values after a secret-looking word, access key ids, JWTs.
+  return redactText(redacted);
 }
