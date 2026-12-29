@@ -9,9 +9,9 @@ import { z } from 'zod';
 import { getGateway } from '../gateway/index.js';
 import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
-import { EVIDENCE_NOT_RECORDED, getWorkflowEngine, NOT_HELD_UNCERTAIN } from '../workflow/index.js';
+import { EVIDENCE_NOT_RECORDED, getWorkflowEngine, NOT_HELD_UNCERTAIN, PLAN_IN_PROGRESS } from '../workflow/index.js';
 import { explicitStateOf } from '../workflow/explicit-state.js';
-import { attemptsOfWorkflow, heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows } from '../workflow/held.js';
+import { attemptsOfWorkflow, heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows, runningWorkflowOfPlan } from '../workflow/held.js';
 import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
 import { getExecutor } from '../executor/index.js';
@@ -388,6 +388,14 @@ export function createRouter(auth: AuthSettings): Router {
         return;
       }
 
+      // One workflow of a plan runs at a time: a second request while the first is running would send the
+      // plan's writes again. This look is for a clear answer; the rule itself is kept where the run is claimed.
+      const runningId = runningWorkflowOfPlan(plan.planId);
+      if (runningId) {
+        res.status(409).json({ error: `Workflow ${runningId} of this plan is running. Wait for it to end before running the plan again.`, code: PLAN_IN_PROGRESS, workflowId: runningId });
+        return;
+      }
+
       const workflowEngine = getWorkflowEngine();
       const workflow = await workflowEngine.createWorkflow(plan);
 
@@ -408,7 +416,18 @@ export function createRouter(auth: AuthSettings): Router {
       if (!workflow.approvalRequired) {
         const executor = getExecutor();
         workflowEngine.setStepExecutor(authorizedStepExecutor((step, ctx) => executor.executeStep(step, ctx)));
-        await workflowEngine.startWorkflow(workflow.workflowId, plan);
+        try {
+          await workflowEngine.startWorkflow(workflow.workflowId, plan);
+        } catch (error) {
+          // Another request for the same plan got there first, between the look above and the claim. The
+          // workflow made for this request sent nothing; it is cancelled so that it cannot be started later.
+          if (error instanceof Error && error.message.startsWith(`${PLAN_IN_PROGRESS}:`)) {
+            await workflowEngine.cancelWorkflow(workflow.workflowId);
+            res.status(409).json({ error: 'Another workflow of this plan is running. Wait for it to end before running the plan again.', code: PLAN_IN_PROGRESS, cancelledWorkflowId: workflow.workflowId });
+            return;
+          }
+          throw error;
+        }
       }
 
       const updated = await workflowEngine.getWorkflow(workflow.workflowId);
@@ -471,6 +490,16 @@ export function createRouter(auth: AuthSettings): Router {
       }
 
       const auditLedger = getAuditLedger();
+
+      // An approval starts the workflow. While another workflow of the same plan is running it could not start,
+      // so the approval is not taken now: nothing is recorded, and it can be given once the other has ended.
+      if (body.decision === 'approved') {
+        const runningId = runningWorkflowOfPlan(workflow.planId, workflow.workflowId);
+        if (runningId) {
+          res.status(409).json({ error: `Workflow ${runningId} of the same plan is running. Approve this one once it has ended.`, code: PLAN_IN_PROGRESS, workflowId: runningId });
+          return;
+        }
+      }
 
       // Separation of duties: nobody approves their own request. If the
       // requester cannot be determined, refuse rather than guess.

@@ -356,6 +356,13 @@ describe('resolving a write whose outcome is not known', () => {
        VALUES (?, ?, 1, '[]', 0, 0, 'high', 1, 'test-checksum', ?, ?)`, [plan.planId, intentId, now, now]);
     return (await getWorkflowEngine().createWorkflow(plan)).workflowId;
   }
+  /** Another workflow of the same plan as `workflowId`, waiting for approval. */
+  async function seedSecondWorkflowOf(workflowId: string): Promise<string> {
+    const row = queryOne<Record<string, string>>('SELECT p.* FROM plans p JOIN workflows w ON w.plan_id = p.plan_id WHERE w.workflow_id = ?', [workflowId])!;
+    const plan = { planId: row['plan_id'], intentId: row['intent_id'], version: 1, createdAt: row['created_at'], updatedAt: row['updated_at'], steps: [], totalEstimatedCost: 0,
+      totalEstimatedDuration: 0, riskLevel: 'high', approvalRequired: true, checksum: row['checksum'] } as PlanManifest;
+    return (await getWorkflowEngine().createWorkflow(plan)).workflowId;
+  }
   async function seedHeld(requester: string): Promise<{ workflowId: string; stepId: string; planId: string }> {
     const now = new Date().toISOString();
     const intentId = generateIntentId();
@@ -443,6 +450,30 @@ describe('resolving a write whose outcome is not known', () => {
     await call('POST', `/workflows/${held.workflowId}/resolve-step`, { ...bob, body: { happened: false, note: 'nothing on the provider side' } });
     const after = (await call('GET', `/workflows/${held.workflowId}`, bob)).json.attempts as Array<Record<string, unknown>>;
     expect(after.find((a) => a['stepId'] === held.stepId)).toMatchObject({ state: 'failed', resolution: 'did_not_happen', resolvedBy: 'bob', resolutionNote: 'nothing on the provider side' });
+  });
+
+  it('one workflow of a plan runs at a time: a second run, and an approval that would start one, are refused meanwhile', async () => {
+    const first = await seedWorkflow('alice');
+    const planId = queryOne<{ plan_id: string }>('SELECT plan_id FROM workflows WHERE workflow_id = ?', [first])!.plan_id;
+    const second = queryOne<{ workflow_id: string }>('SELECT workflow_id FROM workflows WHERE workflow_id = ?', [await seedSecondWorkflowOf(first)])!.workflow_id;
+    // The first is running (in another instance of the API, say).
+    execute("UPDATE workflows SET status = 'running' WHERE workflow_id = ?", [first]);
+
+    const rerun = await call('POST', `/plans/${planId}/execute`, { bearer: token('alice', ['operator']), body: {} });
+    expect([rerun.status, rerun.json.code, rerun.json.workflowId]).toEqual([409, 'plan_in_progress', first]);
+    expect(queryOne<{ n: number }>('SELECT COUNT(*) AS n FROM workflows WHERE plan_id = ?', [planId])!.n).toBe(2);
+
+    const approve = await call('POST', `/workflows/${second}/approve`, { bearer: token('bob', ['approver']), body: { decision: 'approved', rationale: 'ok' } });
+    expect([approve.status, approve.json.code, approve.json.workflowId]).toEqual([409, 'plan_in_progress', first]);
+    expect(queryAll('SELECT 1 FROM approvals WHERE workflow_id = ?', [second])).toEqual([]);
+    expect(queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [second])!.status).toBe('awaiting_approval');
+
+    // Once the first has ended, the approval is no longer refused for this reason. (This fixture's intent is
+    // not one the gateway knows, so the approval then stops at the next check, who the requester is.)
+    execute("UPDATE workflows SET status = 'completed' WHERE workflow_id = ?", [first]);
+    const later = await call('POST', `/workflows/${second}/approve`, { bearer: token('bob', ['approver']), body: { decision: 'approved', rationale: 'ok' } });
+    expect(later.json.code).toBeUndefined();
+    expect(later.json.error).toBe('Cannot determine who requested this workflow; approval refused');
   });
 
   it('cancelling: a waiting workflow is cancelled and who did is recorded; a held or ended one is refused', async () => {

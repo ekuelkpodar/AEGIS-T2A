@@ -110,6 +110,8 @@ export const EVIDENCE_NOT_RECORDED = 'evidence_not_recorded';
 const EVIDENCE_UNAVAILABLE = 'evidence_unavailable: the audit record that a write is about to be sent could not be written';
 export const WORKFLOW_ENDED = 'A workflow that has ended cannot be started again';
 
+/** Starts the message of the error thrown when another workflow of the same plan is running. */
+export const PLAN_IN_PROGRESS = 'plan_in_progress';
 export const NOT_HELD_UNCERTAIN = 'The workflow is not held at a step whose outcome is not known';
 
 export class WorkflowEngine implements WorkflowEngineAdapter {
@@ -245,10 +247,18 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       // read above. Of two engines that start the same workflow at the same instant, one gets it; the other is
       // told so and changes nothing.
       const startedAt = new Date().toISOString();
-      const claimed = execute('UPDATE workflows SET status = ?, started_at = ?, updated_at = ? WHERE workflow_id = ? AND status = ?',
+      // The same statement refuses the run while another workflow of the same plan is running or being undone:
+      // two requests to run one plan at the same moment would otherwise each send the plan's writes.
+      const IN_PROGRESS = "o.plan_id = workflows.plan_id AND o.workflow_id <> workflows.workflow_id AND o.status IN ('running', 'compensating')";
+      const claimed = execute(
+        `UPDATE workflows SET status = ?, started_at = ?, updated_at = ? WHERE workflow_id = ? AND status = ?
+            AND NOT EXISTS (SELECT 1 FROM workflows o WHERE ${IN_PROGRESS})`,
         ['running', startedAt, startedAt, workflowId, workflow.status]).changes === 1;
       if (!claimed) {
+        const other = queryOne<{ workflow_id: string }>(
+          `SELECT o.workflow_id FROM workflows o JOIN workflows ON workflows.workflow_id = ? WHERE ${IN_PROGRESS} LIMIT 1`, [workflowId])?.workflow_id;
         const now = queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [workflowId])?.status;
+        if (other && now === workflow.status) throw new Error(`${PLAN_IN_PROGRESS}: workflow ${other} of this plan is running`);
         throw new Error(now === 'running' ? 'Workflow is already running' : now === 'completed' ? 'Workflow has already completed'
           : `Workflow changed while it was being started: it is ${now ?? 'gone'}`);
       }

@@ -43,6 +43,13 @@ export function listHeldWorkflows(visible: (w: HeldWorkflow) => boolean = () => 
   }).filter(visible).slice(0, limit);
 }
 
+/** The id of a workflow of this plan that is running or being undone, if there is one. Only one runs at a time. */
+export function runningWorkflowOfPlan(planId: string, except?: string): string | null {
+  return queryOne<{ workflow_id: string }>(
+    "SELECT workflow_id FROM workflows WHERE plan_id = ? AND workflow_id <> ? AND status IN ('running', 'compensating') LIMIT 1", [planId, except ?? ''],
+  )?.workflow_id ?? null;
+}
+
 /** The id of a workflow of this plan that is held, for either reason, if there is one. */
 export function heldWorkflowOfPlan(planId: string): string | null {
   return queryOne<{ workflow_id: string }>(

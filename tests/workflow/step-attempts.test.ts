@@ -15,7 +15,7 @@ import { existsSync, unlinkSync } from 'fs';
 import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, execute, queryAll, queryOne, runMigrations } from '../../src/core/database.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
-import { AttemptTakenOverError, NOT_HELD_UNCERTAIN, WORKFLOW_ENDED, WorkflowEngine } from '../../src/workflow/index.js';
+import { AttemptTakenOverError, NOT_HELD_UNCERTAIN, PLAN_IN_PROGRESS, WORKFLOW_ENDED, WorkflowEngine } from '../../src/workflow/index.js';
 import { listHeldWorkflows } from '../../src/workflow/held.js';
 import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
 
@@ -311,6 +311,29 @@ describe('a step that writes', () => {
     expect((await running).status).toBe('completed');
     silent.answer();
     await expect(silent.running).rejects.toThrow(AttemptTakenOverError);
+  });
+
+  it('two workflows of the same plan started at once: one runs, the other is refused and sends nothing', async () => {
+    const plan = makePlan({ sideEffect: true });
+    let sends = 0;
+    const executor = async (s: PlanStep) => { sends += 1; await new Promise((resolve) => setTimeout(resolve, 40)); return done(s.stepId); };
+    const first = new WorkflowEngine();
+    const second = new WorkflowEngine();
+    await first.initialize();
+    await second.initialize();
+    first.setStepExecutor(executor);
+    second.setStepExecutor(executor);
+    // Two requests to run the plan, each given its own workflow, as two instances of the API would.
+    const one = await first.createWorkflow(plan);
+    const two = await second.createWorkflow(plan);
+    const results = await Promise.allSettled([first.startWorkflow(one.workflowId, plan), second.startWorkflow(two.workflowId, plan)]);
+    // Until this change both ran, and the plan's write was sent twice.
+    expect(sends).toBe(1);
+    expect(results.map((r) => (r.status === 'fulfilled' ? r.value.status : `threw: ${(r.reason as Error).message}`)))
+      .toEqual(['completed', `threw: ${PLAN_IN_PROGRESS}: workflow ${one.workflowId} of this plan is running`]);
+    // The refused one was not started and nothing was recorded for it.
+    expect((await second.getWorkflow(two.workflowId))?.status).toBe('pending');
+    expect(attempts(two.workflowId)).toEqual([]);
   });
 
   it('another workflow of the same plan is a separate run and is sent', async () => {
