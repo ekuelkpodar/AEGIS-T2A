@@ -8,6 +8,7 @@
 import { getConfig } from '../core/config.js';
 import { getPolicyDecisionPoint } from '../core/pdp.js';
 import { HttpReleaseServiceAdapter, RELEASE_ADAPTER_ID, type ReleaseAdapter } from './adapter.js';
+import { gatedDeploymentReader } from './deployment-read.js';
 import { GovernedReleaseService } from './service.js';
 import { ReleaseError } from './types.js';
 
@@ -28,6 +29,9 @@ export function getReleaseService(): GovernedReleaseService {
       pdp: getPolicyDecisionPoint(),
       approvalTtlMs: config.releaseApprovalTtlSeconds * 1000,
       verification: { windowMs: config.releaseVerifyWindowMs, intervalMs: 250 },
+      // A deployment named in a request is read through the two operations the installation declares for it.
+      // Where they are not declared, or the tenant has not enabled them, the record says the read was refused.
+      readDeployment: gatedDeploymentReader(),
       adapterFor: (target) => {
         if (target.adapterId !== RELEASE_ADAPTER_ID || !config.releaseServiceUrl || !config.releaseServiceToken) {
           throw new ReleaseError('capability_unavailable', 503, `No ${target.adapterId} adapter is configured on this system`);

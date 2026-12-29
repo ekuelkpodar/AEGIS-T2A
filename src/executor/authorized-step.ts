@@ -196,6 +196,60 @@ function operationFacts(toolAdapter: string, tenantId: string | null): Record<st
 /** The step policy's rule catalog, for listing. */
 export const STEP_CATALOG_PATH = 'aegis.step.catalog';
 
+type Refuse = (refusal: Refusal, policyDecision?: StepExecutionResult['policyDecision']) => StepExecutionResult;
+const refuser = (step: PlanStep, context: ExecutionContext, started: number): Refuse => (refusal, policyDecision) => {
+  getMetricsRegistry().inc('aegis_step_authorization_refused_total', 1);
+  logger.error({ stepId: step.stepId, workflowId: context.workflowId, code: refusal.code }, 'Step refused before execution');
+  return {
+    stepId: step.stepId, status: 'failed', outputs: {}, error: `${refusal.code}: ${refusal.detail}; nothing was run`,
+    errorCode: refusal.code, durationMs: Date.now() - started, costIncurred: 0, ...(policyDecision ? { policyDecision } : {}),
+  };
+};
+
+/**
+ * The policy question and what follows from its answer, the same for every door: ask aegis.step about
+ * `planned`, refuse on anything but ALLOW, run `step`, then meet the obligations the ALLOW came with.
+ */
+async function decideThenRun(
+  planned: PlanStep, facts: { approved: boolean; tenantId: string | null; compensation: boolean; verification: boolean },
+  step: PlanStep, context: ExecutionContext, refused: Refuse, run?: StepRunner, pdp?: PolicyDecisionPoint,
+): Promise<StepExecutionResult> {
+  let policyDecision: StepExecutionResult['policyDecision'];
+  let obligations: StepObligation[] = [];
+  {
+    const decision = await (pdp ?? getPolicyDecisionPoint()).decide(STEP_POLICY_PATH, {
+      // The effect is the operation's own where a manifest gives one: a writing call is a write, whatever the plan labels it.
+      step: {
+        tool_adapter: planned.toolAdapter, action: planned.action, risk_level: planned.riskLevel,
+        side_effect: planned.sideEffect || operationFor(planned.toolAdapter, planned.parameters ?? {})?.effect === 'write',
+        generic_write: isGenericWrite(planned.toolAdapter, planned.parameters ?? {}),
+      },
+      approved: facts.approved,
+      ...operationFacts(planned.toolAdapter, facts.tenantId),
+      ...(facts.compensation ? { compensation: true } : {}),
+      ...(facts.verification ? { verification: true } : {}),
+    });
+    getMetricsRegistry().inc('aegis_step_policy_decisions_total', 1);
+    policyDecision = {
+      policyId: decision.policyId, ...(decision.policyRevision ? { policyRevision: decision.policyRevision } : {}),
+      ruleId: decision.ruleId, outcome: decision.outcome,
+    };
+    const read = decision.outcome === 'ALLOW' && !decision.failure ? readObligations(decision.result?.['obligations']) : { obligations: [] };
+    if ('unsupported' in read) {
+      return refused({ code: 'obligation_unsupported', detail: `policy rule ${decision.ruleId} allows this step only under a condition that cannot be met here (${read.unsupported})` }, policyDecision);
+    }
+    obligations = read.obligations;
+    if (obligations.length > 0) policyDecision = { ...policyDecision, obligations: obligations.map((o) => o.id).sort() };
+    if (decision.failure) {
+      return refused({ code: 'policy_unavailable', detail: `no usable policy decision for this step (${decision.failure.kind})` }, policyDecision);
+    }
+    if (decision.outcome === 'AWAIT_APPROVAL') return refused({ code: 'approval_required', detail: `policy rule ${decision.ruleId}: ${decision.reason}` }, policyDecision);
+    if (decision.outcome !== 'ALLOW') return refused({ code: 'policy_denied', detail: `policy rule ${decision.ruleId}: ${decision.reason}` }, policyDecision);
+  }
+  const result = meetObligations(await (run ?? ((s, c) => getExecutor().executeStep(s, c)))(step, context), obligations);
+  return policyDecision ? { ...result, policyDecision } : result;
+}
+
 /**
  * Wrap a step runner so that no step reaches it unless the stored state allows it and the policy
  * decision point says ALLOW for this step. The policy is asked about the step as stored, with the
@@ -205,52 +259,31 @@ export const STEP_CATALOG_PATH = 'aegis.step.catalog';
  */
 export function authorizedStepExecutor(run?: StepRunner, pdp?: PolicyDecisionPoint): StepRunner {
   return async (step, context) => {
-    const started = Date.now();
-    const refused = (refusal: Refusal, policyDecision?: StepExecutionResult['policyDecision']): StepExecutionResult => {
-      getMetricsRegistry().inc('aegis_step_authorization_refused_total', 1);
-      logger.error({ stepId: step.stepId, workflowId: context.workflowId, code: refusal.code }, 'Step refused before execution');
-      return {
-        stepId: step.stepId, status: 'failed', outputs: {}, error: `${refusal.code}: ${refusal.detail}; nothing was run`,
-        errorCode: refusal.code, durationMs: Date.now() - started, costIncurred: 0, ...(policyDecision ? { policyDecision } : {}),
-      };
-    };
+    const refused = refuser(step, context, Date.now());
     const stored = checkStored(step, context);
     if (!('planned' in stored)) return refused(stored.refusal);
-
-    let policyDecision: StepExecutionResult['policyDecision'];
-    let obligations: StepObligation[] = [];
-    {
-      const planned = stored.planned;
-      const decision = await (pdp ?? getPolicyDecisionPoint()).decide(STEP_POLICY_PATH, {
-        // The effect is the operation's own where a manifest gives one: a writing call is a write, whatever the plan labels it.
-        step: {
-          tool_adapter: planned.toolAdapter, action: planned.action, risk_level: planned.riskLevel,
-          side_effect: planned.sideEffect || operationFor(planned.toolAdapter, planned.parameters ?? {})?.effect === 'write',
-          generic_write: isGenericWrite(planned.toolAdapter, planned.parameters ?? {}),
-        },
-        approved: stored.approved,
-        ...operationFacts(planned.toolAdapter, stored.tenantId),
-        ...(stored.compensation ? { compensation: true } : {}),
-        ...(stored.verification ? { verification: true } : {}),
-      });
-      getMetricsRegistry().inc('aegis_step_policy_decisions_total', 1);
-      policyDecision = {
-        policyId: decision.policyId, ...(decision.policyRevision ? { policyRevision: decision.policyRevision } : {}),
-        ruleId: decision.ruleId, outcome: decision.outcome,
-      };
-      const read = decision.outcome === 'ALLOW' && !decision.failure ? readObligations(decision.result?.['obligations']) : { obligations: [] };
-      if ('unsupported' in read) {
-        return refused({ code: 'obligation_unsupported', detail: `policy rule ${decision.ruleId} allows this step only under a condition that cannot be met here (${read.unsupported})` }, policyDecision);
-      }
-      obligations = read.obligations;
-      if (obligations.length > 0) policyDecision = { ...policyDecision, obligations: obligations.map((o) => o.id).sort() };
-      if (decision.failure) {
-        return refused({ code: 'policy_unavailable', detail: `no usable policy decision for this step (${decision.failure.kind})` }, policyDecision);
-      }
-      if (decision.outcome === 'AWAIT_APPROVAL') return refused({ code: 'approval_required', detail: `policy rule ${decision.ruleId}: ${decision.reason}` }, policyDecision);
-      if (decision.outcome !== 'ALLOW') return refused({ code: 'policy_denied', detail: `policy rule ${decision.ruleId}: ${decision.reason}` }, policyDecision);
-    }
-    const result = meetObligations(await (run ?? ((s, c) => getExecutor().executeStep(s, c)))(step, context), obligations);
-    return policyDecision ? { ...result, policyDecision } : result;
+    return decideThenRun(stored.planned, stored, step, context, refused, run, pdp);
   };
+}
+
+/**
+ * A declared read made for a governed operation, outside a stored workflow plan. The caller has made its own
+ * stored checks (the governed release path does); this adds what the step gate adds for a named operation:
+ * the tenant is active, and aegis.step is asked with the operation's declaration and the tenant's own list
+ * of enabled operations and reviewed digests, then its obligations are met. It can only read: anything but a
+ * declared operation whose effect is `read` is refused here, whatever the policy would say.
+ */
+export async function authorizedDeclaredRead(
+  step: PlanStep, context: ExecutionContext, facts: { tenantId: string; approved: boolean }, run?: StepRunner, pdp?: PolicyDecisionPoint,
+): Promise<StepExecutionResult> {
+  const refused = refuser(step, context, Date.now());
+  const declaration = namedOperation(step.toolAdapter);
+  if (!isNamedOperationAdapter(step.toolAdapter) || !declaration) {
+    return refused({ code: 'capability_unavailable', detail: 'this installation declares no such operation' });
+  }
+  if (declaration.effect !== 'read') return refused({ code: 'policy_denied', detail: 'only a declared read may be made this way' });
+  const tenant = queryOne<{ status: string }>('SELECT status FROM tenants WHERE tenant_id = ?', [facts.tenantId]);
+  if (tenant && tenant.status !== 'active') return refused({ code: 'tenant_not_active', detail: 'the tenant this read is made for is not active' });
+  const planned: PlanStep = { ...step, sideEffect: false };
+  return decideThenRun(planned, { approved: facts.approved, tenantId: facts.tenantId, compensation: false, verification: false }, planned, context, refused, run, pdp);
 }
