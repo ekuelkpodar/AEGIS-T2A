@@ -92,6 +92,17 @@ export interface WorkflowEngineAdapter {
 
 /** Thrown by resolveUncertainStep when the workflow is not waiting on a write with an unknown outcome. */
 /**
+ * Thrown out of a running workflow when another engine took the run for interrupted while this one stalled
+ * between steps. This engine stops there: it sends nothing more and does not write its state over the other's.
+ */
+export class RunTakenOverError extends Error {
+  constructor(workflowId: string) {
+    super(`The run of workflow ${workflowId} was taken over by another engine; this engine stopped and recorded nothing more`);
+    this.name = 'RunTakenOverError';
+  }
+}
+
+/**
  * Thrown out of a running workflow when another engine found this engine's attempt abandoned and took the
  * step over. This engine stops there and stores nothing more: the workflow's record is the other engine's.
  */
@@ -119,6 +130,24 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
   private config = getConfig();
   private stepExecutor: StepExecutor | null = null;
   private runningWorkflows = new Map<string, AbortController>();
+  /** The fencing token of each run this engine holds: the number its claim raised `workflow_runs.token` to. */
+  private runTokens = new Map<string, number>();
+
+  /** Raise a workflow's fencing token: whoever held the run before can no longer write its state. Returns the new number. */
+  private raiseRunToken(workflowId: string): number {
+    return queryOne<{ token: number }>(
+      `INSERT INTO workflow_runs (workflow_id, token, owner, raised_at) VALUES (?, 1, ?, ?)
+       ON CONFLICT(workflow_id) DO UPDATE SET token = token + 1, owner = excluded.owner, raised_at = excluded.raised_at
+       RETURNING token`, [workflowId, this.engineId, new Date().toISOString()])!.token;
+  }
+
+  /** Throws when this engine holds a run of the workflow and its token is no longer the stored one. Call inside the transaction that writes. */
+  private assertRunHeld(workflowId: string): void {
+    const held = this.runTokens.get(workflowId);
+    if (held === undefined) return;
+    const stored = queryOne<{ token: number }>('SELECT token FROM workflow_runs WHERE workflow_id = ?', [workflowId])?.token;
+    if (stored !== held) throw new RunTakenOverError(workflowId);
+  }
   /** This engine, as written on the attempts it opens. A new one each time the process starts. */
   private readonly engineId = generateId();
   /** How often an open attempt says it is still being worked on, and how old that may be before it counts as abandoned. */
@@ -250,10 +279,15 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       // The same statement refuses the run while another workflow of the same plan is running or being undone:
       // two requests to run one plan at the same moment would otherwise each send the plan's writes.
       const IN_PROGRESS = "o.plan_id = workflows.plan_id AND o.workflow_id <> workflows.workflow_id AND o.status IN ('running', 'compensating')";
-      const claimed = execute(
-        `UPDATE workflows SET status = ?, started_at = ?, updated_at = ? WHERE workflow_id = ? AND status = ?
-            AND NOT EXISTS (SELECT 1 FROM workflows o WHERE ${IN_PROGRESS})`,
-        ['running', startedAt, startedAt, workflowId, workflow.status]).changes === 1;
+      // With the claim, in its transaction, the run's fencing token is raised and kept by this engine.
+      const claimed = transaction(() => {
+        const got = execute(
+          `UPDATE workflows SET status = ?, started_at = ?, updated_at = ? WHERE workflow_id = ? AND status = ?
+              AND NOT EXISTS (SELECT 1 FROM workflows o WHERE ${IN_PROGRESS})`,
+          ['running', startedAt, startedAt, workflowId, workflow.status]).changes === 1;
+        if (got) this.runTokens.set(workflowId, this.raiseRunToken(workflowId));
+        return got;
+      });
       if (!claimed) {
         const other = queryOne<{ workflow_id: string }>(
           `SELECT o.workflow_id FROM workflows o JOIN workflows ON workflows.workflow_id = ? WHERE ${IN_PROGRESS} LIMIT 1`, [workflowId])?.workflow_id;
@@ -283,6 +317,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       return await this.getWorkflow(workflowId) ?? workflow;
     } finally {
       this.runningWorkflows.delete(workflowId);
+      this.runTokens.delete(workflowId);
     }
   }
 
@@ -543,6 +578,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       // Looking for that earlier send and writing this attempt down happen under one write lock: two engines in
       // two processes that look at the same instant would otherwise both find nothing, and both send.
       const claim = transaction((): { attemptId: string } | { earlier: { attempt: number; state: string } } => {
+        // Not sent by an engine whose run was taken over since it last looked.
+        this.assertRunHeld(context.workflowId);
         if (stepWrites(step)) {
           const earlier = queryOne<{ attempt: number; state: string }>(
             "SELECT attempt, state FROM step_attempts WHERE workflow_id = ? AND step_id = ? AND state IN ('running', 'uncertain', 'completed') ORDER BY attempt LIMIT 1",
@@ -1158,6 +1195,9 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       // that one is looked at again once its last sign of life is old enough.
       if (this.runningWorkflows.has(row.workflow_id)) continue;
       if (this.aliveElsewhere(row.workflow_id)) { maybeAlive += 1; continue; }
+      // From here the run is this engine's to end or hold. Should its engine only have stalled, it finds the
+      // token changed at its next write and stops.
+      this.raiseRunToken(row.workflow_id);
       // What was in flight when the engine stopped. A write that was being sent may have been acted on:
       // the workflow is held at that step, as for any write with an unknown outcome, and not called failed.
       const inFlight = queryAll<{ attempt_id: string; step_id: string; attempt: number; writes: number }>(
@@ -1200,6 +1240,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     for (const a of undos) {
       if (this.beats.has(a.attempt_id)) continue;
       if (this.aliveElsewhere(a.workflow_id)) { maybeAlive += 1; continue; }
+      this.raiseRunToken(a.workflow_id);
       execute("UPDATE step_attempts SET state = 'uncertain', error_code = 'outcome_uncertain', ended_at = ? WHERE attempt_id = ?", [now, a.attempt_id]);
       logger.warn({ workflowId: a.workflow_id, stepId: a.step_id }, 'Found a step interrupted outside a running workflow; its outcome is not known');
       const workflow = await this.getWorkflow(a.workflow_id);
@@ -1211,6 +1252,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     for (const row of queryAll<{ workflow_id: string }>("SELECT workflow_id FROM workflows WHERE status = 'compensating'")) {
       if (this.runningWorkflows.has(row.workflow_id) || this.compensating.has(row.workflow_id)) continue;
       if (this.aliveElsewhere(row.workflow_id)) { maybeAlive += 1; continue; }
+      this.raiseRunToken(row.workflow_id);
       execute(
         "UPDATE workflows SET status = 'failed', error = COALESCE(error || ' | ', '') || ?, updated_at = ? WHERE workflow_id = ?",
         ['compensation_incomplete: the engine stopped while undoing; undos with no completed attempt on record were not sent', now, row.workflow_id]);
@@ -1348,6 +1390,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     // The stored status is read and the state written under one write lock. A run that is about to write
     // `running` over a `cancelled` it has not seen (a cancel given to another engine) takes the cancel instead.
     transaction(() => {
+      // A run that another engine took over while this one stalled writes nothing.
+      this.assertRunHeld(workflow.workflowId);
       const controller = this.runningWorkflows.get(workflow.workflowId);
       // Only a cancel this run has not seen yet: one it has seen is already being acted on by the step loop.
       if (workflow.status === 'running' && controller && !controller.signal.aborted) {

@@ -1134,6 +1134,22 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
         END;
     `,
   },
+  {
+    // Rollback: DROP TABLE workflow_runs; then delete schema_version row 35. Version 34 code runs unchanged
+    // without it; runs are then no longer fenced.
+    version: 35,
+    name: 'workflow_runs',
+    sql: `
+      -- The fencing token of a workflow's run. Raised by each claim of a run and by each engine that takes a
+      -- run over as interrupted. An engine writes the workflow's state only while the number is the one it got.
+      CREATE TABLE IF NOT EXISTS workflow_runs (
+        workflow_id TEXT PRIMARY KEY,
+        token INTEGER NOT NULL,
+        owner TEXT NOT NULL,                 -- the engine that raised it last
+        raised_at TEXT NOT NULL
+      );
+    `,
+  },
 ];
 
 /**
