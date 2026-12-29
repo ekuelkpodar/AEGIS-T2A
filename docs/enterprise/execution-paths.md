@@ -157,6 +157,27 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   step's own audit event carries `outcome_uncertain`, so the ledger shows
   when a workflow became held.
 
+### The order of undos (native engine)
+
+Steps run in dependency order, and undos run in the reverse of the order
+the steps ran, so a step is undone before the steps it depends on, also
+when the plan lists them the other way round.
+
+A step whose undo was not done (it failed, was refused, or a person found
+it did not happen) is still in place. The steps it depends on, directly or
+through other steps (reads included), are then not undone either: their
+undos are not sent, and each is listed in the workflow's error as
+`<step> (not sent: <dependant> depends on it and is still in place)`.
+Undos of unrelated steps still run. Until this change the engine went on
+to undo a step although one that depends on it could not be undone.
+
+Limits. This goes by the `dependencies` the plan declares; a dependency the
+plan does not declare is not known to the engine. A write that has no undo
+at all does not hold back the undo of what it depends on. Workflows whose
+undo list was stored before this change carry no dependencies and are
+undone as before. The Temporal engine is not changed. Tests:
+`tests/workflow/undo-order.test.ts`.
+
 ### Cancelling a workflow (native engine)
 
 Cancelling stops what has not been sent. It undoes nothing, and it does not

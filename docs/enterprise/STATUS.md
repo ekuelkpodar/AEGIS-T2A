@@ -14,14 +14,13 @@ compliance.
 
 ## Exactly one next action
 
-**M4, undos ordered by dependency.** The brief: "Compensation is
-separately authorized, idempotent where possible, verified and ordered by
-dependency." Today the native engine undoes completed steps newest first.
-Show with a test whether that order respects `dependencies` when steps
-were declared out of dependency order (a step listed before one it
-depends on), and whether an undo is sent for a step whose dependant's
-undo failed. If a dependant's undo failed or is not known, the steps it
-depends on must not be undone after it; fix what the test shows.
+**M4, a write with no undo that others depend on.** A completed write
+that declares no undo stays in place when a later step fails, yet the
+steps it depends on are still undone (see "The order of undos" in
+`execution-paths.md`). Show it with a test (vm <- attach, attach has no
+undo, a later step fails: `undo_vm` is sent today), then treat such a
+write like one whose undo failed: what it depends on is not undone, and
+the workflow's error names it as left in place for want of an undo.
 
 Needs the owner's decision: whether a plan whose workflow has completed or
 failed may be run again through `POST /plans/:planId/execute`. Today it
@@ -164,6 +163,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After workflows held for a missing audit record are listed and resumed | 92 | 1216 | 0 | 2 |
 | After reads are retried only for failures that may pass (M4) | 93 | 1222 | 0 | 2 |
 | After cancelling is defined for every workflow state (M4) | 94 | 1228 | 0 | 2 |
+| After an undo is not sent while a dependant is still in place (M4) | 95 | 1233 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
