@@ -1011,6 +1011,18 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE step_attempts ADD COLUMN resolution_note TEXT;
     `,
   },
+  {
+    // Rollback: the columns can stay (version 28 code ignores them) or be dropped with
+    // ALTER TABLE step_attempts DROP COLUMN ...; then delete schema_version row 29. Under version 28
+    // code an engine that starts treats every running workflow as interrupted, whoever is running it.
+    version: 29,
+    name: 'owner_on_step_attempts',
+    sql: `
+      -- Which engine opened the attempt, and when it last said it was still at it.
+      ALTER TABLE step_attempts ADD COLUMN owner TEXT;
+      ALTER TABLE step_attempts ADD COLUMN heartbeat_at TEXT;
+    `,
+  },
 ];
 
 /**
