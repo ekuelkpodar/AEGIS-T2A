@@ -214,6 +214,11 @@ action `cancel_workflow`) before the workflow is changed. Until this change
 the route answered 200 for any workflow, changed or not, and recorded
 nothing.
 
+Approving, rejecting and cancelling each change the status in one
+conditional statement and nothing else in the workflow's row, so a decision
+made from a reading that another process has since overtaken is refused, or
+does nothing, and does not write old state back.
+
 Limits. There is no "cancel and undo". The workflow shows as cancelled as
 soon as the call returns, while the step in flight may still be running.
 The Temporal engine's cancel is not changed. Tests:
