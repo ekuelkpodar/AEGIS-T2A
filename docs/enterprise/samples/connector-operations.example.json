@@ -47,6 +47,12 @@
           "in": "path",
           "minimum": 1
         },
+        "ref": {
+          "type": "string",
+          "in": "body",
+          "pattern": "[A-Za-z0-9-]{8,64}",
+          "description": "A reference the plan chooses for this note; the verify read looks it up"
+        },
         "text": {
           "type": "string",
           "in": "body",
@@ -61,6 +67,47 @@
       "success": {
         "field": "result.status",
         "equals": "accepted"
+      },
+      "credential": {
+        "secret": "orders_api_token",
+        "header": "Authorization",
+        "scheme": "Bearer"
+      },
+      "verify": {
+        "operation": "orders.get_note",
+        "parameters": {
+          "orderId": "orderId",
+          "ref": "ref"
+        }
+      }
+    },
+    {
+      "id": "orders.get_note",
+      "description": "Whether an order has the note with this reference",
+      "owner": "order-desk",
+      "origin": "https://orders.example.com",
+      "method": "GET",
+      "path": "/v1/orders/{orderId}/notes/{ref}",
+      "effect": "read",
+      "dataClasses": [
+        "order-notes"
+      ],
+      "timeoutMs": 10000,
+      "parameters": {
+        "orderId": {
+          "type": "integer",
+          "in": "path",
+          "minimum": 1
+        },
+        "ref": {
+          "type": "string",
+          "in": "path",
+          "pattern": "[A-Za-z0-9-]{8,64}"
+        }
+      },
+      "success": {
+        "field": "found",
+        "equals": true
       },
       "credential": {
         "secret": "orders_api_token",
