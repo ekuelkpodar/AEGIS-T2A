@@ -20,10 +20,13 @@ artifact." Read first: the release workflow's approved artifact is a
 version and a digest only (`src/release/types.ts`), checked against the
 target's `allowedArtifacts` in the tenant registry; no commit is recorded
 anywhere, and GitHub's deployment gives a commit SHA. The commit must come
-from the registry (server state), not from the request. Steps, one slice
-each: (1) an optional 40-hex `commit` on an allowlisted artifact in the
-registry, set through the existing two-person registry change, with a
-migration and its rollback note; (2) carry it into the release plan and
+from the registry (server state), not from the request. Step 1 is done: an allowlisted
+artifact in the registry may carry an optional `commit` (a full
+40-character lower-case commit id), set by a tenant administrator through
+the existing target change and recorded in the registry's event with what
+was there before; it is not published to policy and nothing reads it yet.
+No migration was needed: the allowlist is a JSON column. Remaining, one
+slice each: (2) carry it into the release plan and
 its digest when present; (3) a deployment check in the release service
 that reads `github.get_deployment` and `github.list_deployment_statuses`
 (the fixture in tests), fails on a SHA that differs from the allowlisted
@@ -194,6 +197,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the conformance check covers a declared receipt (M4) | 97 | 1244 | 0 | 2 |
 | After the GitHub deployment reads as declared operations (M4) | 98 | 1247 | 0 | 2 |
 | After fixed headers in a declaration (M4) | 98 | 1249 | 0 | 2 |
+| After a commit on an allowlisted artifact (M4) | 98 | 1250 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
