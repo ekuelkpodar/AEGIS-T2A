@@ -458,7 +458,9 @@ holds the plan). It is taken from the registry when the plan is built; a
 request that tries to supply one is refused. If the commit recorded for
 the artifact is changed, removed or added after the plan was built, the
 release stops before anything is sent (`target_changed`). A plan for an
-artifact with no recorded commit is exactly as before.
+artifact with no recorded commit is exactly as before. The offline verifier
+reports an exported package whose plan has another commit, or none, as not
+matching the approved plan digest (`tests/release/evidence.test.ts`).
 
 Limits: the commit is what an administrator typed; nothing checks that the
 artifact was in fact built from it. It is not sent to the provider and not
