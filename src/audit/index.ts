@@ -76,7 +76,8 @@ export class AuditLedger {
 
     // Load last event hash for chain continuity
     const lastEvent = queryOne<{ previous_event_hash: string; signature: string }>(
-      'SELECT previous_event_hash, signature FROM audit_events ORDER BY timestamp DESC LIMIT 1'
+      // The event written last, not the one with the latest time: a clock that stepped back must not fork the chain.
+      'SELECT previous_event_hash, signature FROM audit_events ORDER BY rowid DESC LIMIT 1'
     );
 
     if (lastEvent) {
@@ -328,7 +329,9 @@ export class AuditLedger {
     range?: { from: string; to: string; entryLinkChecked: boolean };
   }> {
     const errors: string[] = [];
-    const sql = 'SELECT * FROM audit_events ORDER BY timestamp ASC';
+    // In the order the events were written, which is the order the chain was built in. Their timestamps can
+    // repeat within a millisecond and can step back with the clock; rows are only ever added, so rowid cannot.
+    const sql = 'SELECT * FROM audit_events ORDER BY rowid ASC';
 
     const all = queryAll<{
       event_id: string;

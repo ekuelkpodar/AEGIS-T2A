@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import { existsSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
@@ -128,5 +128,35 @@ describe('AuditLedger.record', () => {
     expect(await ledger.verifyChain(e1, e3, 'acme')).toEqual({ valid: false, errors: ['Start event not found'], eventsChecked: 0, tenantEvents: 0 });
     expect(await ledger.verifyChain(e3, e3, 'acme')).toMatchObject({ valid: true, eventsChecked: 1, tenantEvents: 1, range: { from: e3, to: e3 } });
     expect(e0).toBeDefined();
+  });
+
+  it('keeps the chain in the order events were written, also when the clock steps back or two events share a millisecond', async () => {
+    const ledger = new AuditLedger();
+    await ledger.initialize();
+    const record = (l: AuditLedger, n: number) => l.record({
+      eventType: EventType.APPROVAL_GRANTED, workflowId: 'wfl-clock', actorId: `user-${n}`, actorType: ActorType.USER, action: 'approve_workflow', inputs: { n }, success: true,
+    });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2030-01-01T12:00:00.000Z'));
+      const a = await record(ledger, 1);
+      const b = await record(ledger, 2); // the same millisecond
+      vi.setSystemTime(new Date('2030-01-01T11:00:00.000Z')); // the clock was set back an hour
+      const c = await record(ledger, 3);
+      expect([a.timestamp === b.timestamp, c.timestamp < a.timestamp]).toEqual([true, true]);
+
+      // Read in time order, c would come before a and the chain would look broken though nothing was touched.
+      expect(await ledger.verifyChain()).toMatchObject({ valid: true, errors: [] });
+      expect(await ledger.verifyChain(a.eventId, c.eventId)).toMatchObject({ valid: true, eventsChecked: 3 });
+
+      // A ledger started now continues from the event written last, not from the one with the latest time.
+      const restarted = new AuditLedger();
+      await restarted.initialize();
+      const d = await record(restarted, 4);
+      expect(d.previousEventHash).not.toBe(b.previousEventHash);
+      expect(await restarted.verifyChain()).toMatchObject({ valid: true, errors: [] });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
