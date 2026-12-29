@@ -155,6 +155,25 @@ describe('cancelling', () => {
     expect((await other.getWorkflow(a.workflowId))!.status).toBe('cancelled');
   });
 
+  it('a cancel from another engine that lands just before the running one writes its state is not written over', async () => {
+    const a = await make();
+    const other = new WorkflowEngine();
+    await other.initialize();
+    // After the first step has returned and the running engine has looked at the stored status, and before it
+    // next writes its own state: the narrowest place for a cancel to land.
+    const internals = a.engine as unknown as { recordStepExecution: (...args: unknown[]) => Promise<void> };
+    const original = internals.recordStepExecution.bind(a.engine);
+    let cancelled = false;
+    internals.recordStepExecution = async (...args: unknown[]) => {
+      if (!cancelled) { cancelled = true; await other.cancelWorkflow(a.workflowId); }
+      return original(...args);
+    };
+    const state = await a.engine.startWorkflow(a.workflowId, a.plan);
+    expect(a.sent).toEqual(['first']);
+    expect(state).toMatchObject({ status: 'cancelled', completedSteps: [a.ids[0]] });
+    expect(state.error).toBe(`cancelled: 1 step(s) already done were left in place, not undone: ${a.ids[0]}`);
+  });
+
   it('the same failure without a cancel still undoes the earlier step', async () => {
     const a = await make();
     a.gate.failAction = 'second';

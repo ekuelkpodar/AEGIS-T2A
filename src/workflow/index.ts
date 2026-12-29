@@ -21,7 +21,7 @@ import { usableWorkflowApproval } from './approval-records.js';
 import { MAX_RECEIPT_REFERENCE, verifyStepFor } from '../executor/named-operations.js';
 import { stepWrites } from '../executor/manifests.js';
 import { RETRY_WINDOW_MS, backoffMs, isTransient } from './retry.js';
-import { execute, queryOne, queryAll } from '../core/database.js';
+import { execute, getDatabase, queryOne, queryAll } from '../core/database.js';
 import { getConfig } from '../core/config.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
 import { TemporalWorkflowEngine } from './temporal/engine.js';
@@ -332,6 +332,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       workflow.currentStepId = step.stepId;
       workflow.updatedAt = new Date().toISOString();
       await this.persistWorkflow(workflow);
+      // That write found the workflow cancelled by another engine: the step is not sent.
+      if (signal.aborted && (workflow.status as string) === 'cancelled') return;
 
       let result = await this.executeStep(step, context, options);
       // Looked at before this engine writes its own state again, which would otherwise write over the cancel.
@@ -1282,30 +1284,43 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
    * Persist workflow to database
    */
   private async persistWorkflow(workflow: WorkflowState): Promise<void> {
-    execute(
-      `INSERT OR REPLACE INTO workflows
-       (workflow_id, intent_id, plan_id, plan_version, status, current_step_id,
-        completed_steps, failed_steps, compensation_stack, checkpoint_data,
-        error, started_at, updated_at, completed_at, tenant_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT tenant_id FROM intents WHERE intent_id = ?))`,
-      [
-        workflow.workflowId,
-        workflow.intentId,
-        workflow.planId,
-        workflow.planVersion,
-        workflow.status,
-        workflow.currentStepId ?? null,
-        JSON.stringify(workflow.completedSteps),
-        JSON.stringify(workflow.failedSteps),
-        JSON.stringify(workflow.compensationStack),
-        workflow.checkpointData ? JSON.stringify(workflow.checkpointData) : null,
-        workflow.error ?? null,
-        workflow.startedAt ?? null,
-        workflow.updatedAt,
-        workflow.completedAt ?? null,
-        workflow.intentId,
-      ]
-    );
+    // The stored status is read and the state written under one write lock. A run that is about to write
+    // `running` over a `cancelled` it has not seen (a cancel given to another engine) takes the cancel instead.
+    getDatabase().transaction(() => {
+      const controller = this.runningWorkflows.get(workflow.workflowId);
+      // Only a cancel this run has not seen yet: one it has seen is already being acted on by the step loop.
+      if (workflow.status === 'running' && controller && !controller.signal.aborted) {
+        const stored = queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [workflow.workflowId]);
+        if (stored?.status === 'cancelled') {
+          controller.abort();
+          this.markCancelled(workflow);
+        }
+      }
+      execute(
+        `INSERT OR REPLACE INTO workflows
+         (workflow_id, intent_id, plan_id, plan_version, status, current_step_id,
+          completed_steps, failed_steps, compensation_stack, checkpoint_data,
+          error, started_at, updated_at, completed_at, tenant_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT tenant_id FROM intents WHERE intent_id = ?))`,
+        [
+          workflow.workflowId,
+          workflow.intentId,
+          workflow.planId,
+          workflow.planVersion,
+          workflow.status,
+          workflow.currentStepId ?? null,
+          JSON.stringify(workflow.completedSteps),
+          JSON.stringify(workflow.failedSteps),
+          JSON.stringify(workflow.compensationStack),
+          workflow.checkpointData ? JSON.stringify(workflow.checkpointData) : null,
+          workflow.error ?? null,
+          workflow.startedAt ?? null,
+          workflow.updatedAt,
+          workflow.completedAt ?? null,
+          workflow.intentId,
+        ]
+      );
+    }).immediate();
   }
 
   /**
