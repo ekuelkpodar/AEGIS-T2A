@@ -507,7 +507,7 @@ describe('tenant registry API (Enterprise M2)', () => {
       const listed = (await pat('GET', '/tenant/operations')).json.operations;
       expect(listed).toEqual([{
         id: 'orders.add_note', description: 'Add a note to an order', owner: 'ops', effect: 'write', method: 'POST', origin: 'https://orders.example.com', path: '/notes',
-        usesCredential: true, dataClasses: [], parameters: ['text'], digest: expect.stringMatching(/^[0-9a-f]{64}$/), verifiedBy: null, enabled: false, reviewed: false,
+        usesCredential: true, dataClasses: [], parameters: ['text'], digest: expect.stringMatching(/^[0-9a-f]{64}$/), verifiedBy: null, fixedHeaders: {}, enabled: false, reviewed: false,
       }]);
       expect(JSON.stringify(listed)).not.toContain('orders_api_token'); // which secret it carries is not shown
 

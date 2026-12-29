@@ -14,7 +14,7 @@ import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, runMigrations } from '../../src/core/database.js';
 import type { PlanStep } from '../../src/core/types.js';
 import { Executor } from '../../src/executor/index.js';
-import { operationDigest, parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
+import { describeDeclaredOperations, operationDigest, parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
 import { checkDeployment } from '../../src/release/deployment-check.js';
 import { checkOperationConformance, conformanceLines } from '../helpers/operation-conformance.js';
 
@@ -140,6 +140,11 @@ describe('the sample declaration of GitHub deployment reads', () => {
     ]);
     // The token is in neither result.
     expect(JSON.stringify([deployment, statuses])).not.toContain(TOKEN);
+
+    // A person deciding whether to enable the operation is shown the headers it always sends, and not the token.
+    const shown = describeDeclaredOperations().find((o) => o.id === 'github.get_deployment')!;
+    expect(shown).toMatchObject({ usesCredential: true, fixedHeaders: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'aegis-t2a' } });
+    expect(JSON.stringify(shown)).not.toContain(TOKEN);
 
     // Measured: unless the declaration fixes them, no Accept, API version or User-Agent header is sent at all.
     writeFileSync(file, JSON.stringify({ operations: sample().operations.map(({ headers: _headers, ...o }) => ({ ...o, origin })) }));

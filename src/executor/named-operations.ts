@@ -332,11 +332,14 @@ export function describeDeclaredOperations(): Array<{
   usesCredential: boolean; dataClasses: string[]; parameters: string[]; digest: string;
   /** The declared read that is asked whether this write happened when its outcome is not known, or null. */
   verifiedBy: string | null;
+  /** The headers sent with every request of the operation, as declared. Never a credential: a declaration cannot fix one. */
+  fixedHeaders: Record<string, string>;
 }> {
   return declaredNow().map((op) => ({
     id: op.id, description: op.description, owner: op.owner, effect: op.effect, method: op.method, origin: op.origin, path: op.path,
     usesCredential: op.credential !== undefined, dataClasses: op.dataClasses, parameters: Object.keys(op.parameters).sort(), digest: operationDigest(op),
     verifiedBy: op.verify?.operation ?? null,
+    fixedHeaders: { ...(op.headers ?? {}) },
   })).sort((a, b) => a.id.localeCompare(b.id));
 }
 /** The declaration behind `op:<id>`, exact name only. */
