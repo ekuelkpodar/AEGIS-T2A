@@ -81,7 +81,7 @@ enterprise isolation is not claimed. Also open in M3: declarations a tenant writ
 | Measured model usage per tenant and day (tokens as reported; no cost) | Local integration tested | `src/providers/llm/usage.ts`, `GET /tenant/model-usage` |
 | Step attempts; a write is sent once; a workflow whose write has an unknown outcome is held for a second person's recorded resolution; undo results are checked (native engine) | Local integration tested (loopback stand-ins) | `tests/workflow/step-attempts.test.ts`, `tests/executor/lost-answer.test.ts` |
 | A named write may declare a read that is asked, through the step gate, whether the write happened; only a "yes" moves a held workflow on (native engine) | Local integration tested (loopback stand-in; no real provider asked) | `tests/workflow/reconcile-by-asking.test.ts` |
-| Conformance check for declared operations (a test helper; 11 checks per operation, against a loopback stand-in) | Local integration tested | `tests/helpers/operation-conformance.ts`, `tests/executor/operation-conformance.test.ts` |
+| Conformance check for declared operations (a test helper and a command, `npm run conformance:operations`; 11 checks per operation, against a loopback stand-in) | Local integration tested | `tests/helpers/operation-conformance.ts`, `tests/executor/operation-conformance.test.ts` |
 | Source commit of an allowlisted artifact in the registry and the release plan; a target's source repository | Local integration tested | `src/release/registry.ts`, `src/release/service.ts`, `tests/release/registry.test.ts`, `tests/release/evidence.test.ts` |
 | Comparing a deployment with the plan's source commit (not wired into a release) | Local integration tested | `src/release/deployment-check.ts`, `tests/release/deployment-check.test.ts` |
 | GitHub deployment reads as declared operations (two reads, no write; a local fixture, never github.com) | Local integration tested | `docs/enterprise/samples/github-operations.example.json`, `tests/executor/github-operations.test.ts` |
@@ -221,6 +221,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the ServiceNow incident operations (M4) | 102 | 1294 | 0 | 2 |
 | After a not-empty success condition and the ServiceNow lookup as verify read (M4) | 102 | 1297 | 0 | 2 |
 | After the Slack message operation (M4) | 103 | 1300 | 0 | 2 |
+| After the conformance command (M4) | 104 | 1306 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

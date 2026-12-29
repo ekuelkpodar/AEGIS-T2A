@@ -276,9 +276,27 @@ is skipped whole, not passed.
 
 `tests/executor/operation-conformance.test.ts` runs it over
 [`samples/connector-operations.example.json`](./samples/connector-operations.example.json):
-17 checks pass and 10 do not apply (the sample declares no `receipt` and no `headers`; a copy with a receipt is checked too). It is a test helper today; there is no
-command or API for running it on an installation's own file. It does not
-go through the step gate or the policy, which have their own tests.
+20 checks pass and 7 do not apply (the sample declares no `receipt` and no
+`headers`; a copy with a receipt is checked too).
+
+To run it on a file of your own, from a checkout of this repository:
+
+```bash
+npm run -s conformance:operations -- path/to/operations.json
+```
+
+It prints one line per check and a count, and exits 0 when no check
+failed, 1 when one did, and 2 when the file is not a valid declaration.
+It uses a database file of its own in the temporary directory and removes
+it; it does not read the installation's database, secrets or settings.
+Measured on the four samples: 20 passed and 7 not applicable
+(connector-operations), 14 and 2 (github), 23 and 4 (servicenow), 8 and 3
+(slack); `tests/executor/check-operations-command.test.ts` pins those.
+
+Limits: the command needs the repository's development dependencies
+(`tsx`, and the check itself lives under `tests/`), so it is not in a
+built release and there is no API for it. It does not go through the step
+gate or the policy, which have their own tests.
 
 ## A GitHub example: reading a deployment
 
