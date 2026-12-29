@@ -95,6 +95,11 @@ administrator can reach.
   registered, is visible to nobody once the registry is in use. Audit events
   from before migration 16 carry no tenant: they appear in a tenant's event
   list by the older matching but are not in its count from `/audit/verify`.
+- Several processes may write audit events to one database: each event's
+  predecessor is read under the write lock, so they build one chain. A
+  writer waits up to the database's busy timeout (5 seconds, the driver's
+  default) for the lock; an event that cannot be written in that time is an
+  error to its caller, as any failed audit write is.
 - The chain is checked in the order its events were written, not by their
   timestamps, so a clock that steps back does not make it look broken.
   Listing events (`/audit/events`) is still by timestamp.
