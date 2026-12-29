@@ -503,6 +503,9 @@ taken from the registry and never from the request. If it is changed,
 removed or added after the plan was built, the release stops before
 anything is sent (`target_changed`).
 
+Both fields are set with `PUT /tenant/targets` by a tenant administrator
+and returned by `GET /tenant/targets` (`tests/api/release-routes.test.ts`).
+
 Limit: nothing reads the repository.
 
 ## Connector capability matrix
