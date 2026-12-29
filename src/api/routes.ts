@@ -11,6 +11,7 @@ import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
 import { EVIDENCE_NOT_RECORDED, getWorkflowEngine, NOT_HELD_UNCERTAIN, PLAN_IN_PROGRESS } from '../workflow/index.js';
 import { explicitStateOf } from '../workflow/explicit-state.js';
+import { setOutboxGauges } from '../workflow/outbox-metrics.js';
 import { checkAgainstCheckpoint, takeAuditCheckpoint } from '../audit/checkpoint.js';
 import { attemptsOfWorkflow, heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows, runningWorkflowOfPlan } from '../workflow/held.js';
 import { getAuditLedger } from '../audit/index.js';
@@ -152,6 +153,7 @@ export function createRouter(auth: AuthSettings): Router {
     metrics.set('aegis_workflows_held', heldNow.held);
     metrics.set('aegis_workflows_held_oldest_seconds', heldNow.oldestSeconds);
     metrics.set('aegis_workflows_audit_record_missing', heldNow.auditRecordMissing);
+    setOutboxGauges();
     res.setHeader('Content-Type', 'text/plain; version=0.0.4');
     res.send(metrics.renderPrometheus());
   });

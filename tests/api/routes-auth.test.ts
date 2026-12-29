@@ -589,6 +589,9 @@ describe('resolving a write whose outcome is not known', () => {
       const page = await fetch(`${base}/api/v1/metrics`, { headers: { authorization: `Bearer ${token('root', ['admin'])}` } });
       expect(page.status).toBe(200);
       const text = await page.text();
+      // The outbox backlog is on the same page, read from the stored rows.
+      expect(text).toMatch(/^aegis_workflow_outbox_undelivered \d+$/m);
+      expect(text).toMatch(/^aegis_workflow_outbox_oldest_seconds \d+$/m);
       return { held: Number(/^aegis_workflows_held (\d+)$/m.exec(text)?.[1]), oldest: /^aegis_workflows_held_oldest_seconds \d+$/m.test(text) };
     };
     const gaugeBefore = await heldGauge();

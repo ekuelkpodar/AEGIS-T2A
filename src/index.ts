@@ -148,9 +148,14 @@ async function main(): Promise<void> {
       logger.info(`  Environment: ${config.nodeEnv}`);
     });
 
+    // Counts workflow status changes made by any process onto the metrics page. Nothing leaves the process.
+    const { startOutboxMetricsConsumer } = await import('./workflow/outbox-metrics.js');
+    const outboxConsumer = startOutboxMetricsConsumer();
+
     // Graceful shutdown
     const shutdown = async (signal: string) => {
       logger.info({ signal }, 'Received shutdown signal');
+      await outboxConsumer.stop();
 
       httpServer.close(() => {
         logger.info('HTTP server closed');
