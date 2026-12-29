@@ -346,6 +346,31 @@ Limits. There is no update,
 close or comment operation. Jira is not covered: its create call takes
 nested fields, which a declaration's flat body parameters cannot express.
 
+## A Slack example: posting a message
+
+[`samples/slack-operations.example.json`](./samples/slack-operations.example.json)
+declares one operation, `slack.post_message`: `POST
+https://slack.com/api/chat.postMessage` with a `channel` (a channel id of
+the form `C...`, not a name) and a `text` of up to 3000 characters. Slack
+answers 200 whether or not the message was posted, so the declaration's
+success condition is `ok` equals `true`; the receipt is `ts`, Slack's id
+of the message. The token is the secret `slack_bot_token`.
+
+Only the two declared fields can be sent: no blocks, attachments, thread
+or user id. An installation that wants messages to go to certain channels
+only can replace the pattern with an `enum` of their ids.
+
+Maturity: **local integration tested**. `tests/executor/slack-operations.test.ts`
+runs it through the executor against a local fixture, and through the
+conformance check (8 checks pass, 3 do not apply). The fixture's answers
+were written from the documented shape of `chat.postMessage` as recalled.
+Nothing has been sent to Slack, and no test does.
+
+Limits. No `verify` read is declared, so a post whose answer is lost is
+held for a person, who can look in the channel. Being a write, it is never
+sent a second time by the engine. This is separate from the Slack channel
+integration under `src/channels`, which stays behind its default-off flag.
+
 ## Limitations
 
 - A `verify` read can only confirm. An answer that says the write is not
