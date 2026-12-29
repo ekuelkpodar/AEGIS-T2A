@@ -157,6 +157,36 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   step's own audit event carries `outcome_uncertain`, so the ledger shows
   when a workflow became held.
 
+### What is sent again (native engine)
+
+A write is never sent again by the engine. A read is, within the step's
+`maxRetries`, and only for a failure that may pass by itself
+(`src/workflow/retry.ts`):
+
+| Failure of a read | Sent again |
+|---|---|
+| Answered 408, 429, 502, 503 or 504 | Yes |
+| Timed out, or the connection was lost, reset or refused | Yes |
+| Any other status (400, 401, 403, 404, 409, 422, 500, ...) | No |
+| Refused before it ran (any result with an error code: policy, approval, parameters, ...) | No |
+| Any other thrown error | No |
+
+Until this change it was the other way round in two places: a read that
+reported a 503 was not asked again at all, and any thrown error was
+retried, an error in this program included.
+
+The wait before a retry is the policy's `backoffMs`, multiplied by
+`backoffMultiplier` per attempt, capped at 30 seconds, then cut by a random
+share of up to half. No retry starts later than 5 minutes after the step's
+first attempt began.
+
+Limits. The 30 seconds and the 5 minutes are fixed in code. The 5-minute
+limit has no test (it would need a clock the engine does not take). A 500
+is not retried: it more often means the request itself cannot be served. A
+`Retry-After` header is not read. A read that is retried after its timeout
+may still be running the first time. The Temporal engine has its own retry
+policy and is not changed. Tests: `tests/workflow/retry-classes.test.ts`.
+
 ### A write and its audit record (native engine)
 
 Until this change a step's audit event was written after the step, and a

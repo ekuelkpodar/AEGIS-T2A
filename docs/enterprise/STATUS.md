@@ -14,15 +14,15 @@ compliance.
 
 ## Exactly one next action
 
-**M4, retry only what is safe to retry.** The brief: "Retry only
-classified transient failures when safe with bounded backoff, jitter and
-deadlines." Today the native engine retries a read on any failure, up to
-the step's `maxRetries`, with a fixed backoff and no jitter or overall
-deadline. Start with a characterization test of what is retried today (a
-404, a 500, a refused step, a timeout), then classify: retry a read only
-for a timeout, a lost connection, or a 429/502/503/504; never a refusal
-(a result with an error code) or another 4xx; add jitter and stop at the
-step's deadline.
+**M4, cancelling a workflow that is held or in flight.** The brief's
+states include "canceled", and its exit tests name competing actions.
+Show with tests what `POST /workflows/:id/cancel` does today to (a) a
+workflow held for an unknown outcome, (b) one held at an undo, (c) one
+held for a missing audit record, (d) one waiting for approval after
+earlier steps ran: is the open attempt left without an end, are completed
+steps undone or left, and can the workflow still be resolved afterwards.
+Fix what the tests show; a held write must not lose its hold by being
+cancelled.
 
 Needs the owner's decision: whether a plan whose workflow has completed or
 failed may be run again through `POST /plans/:planId/execute`. Today it
@@ -163,6 +163,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the tests of what changes while a workflow is held (M4) | 91 | 1210 | 0 | 2 |
 | After a write waits for its audit record (M4/M5) | 92 | 1215 | 0 | 2 |
 | After workflows held for a missing audit record are listed and resumed | 92 | 1216 | 0 | 2 |
+| After reads are retried only for failures that may pass (M4) | 93 | 1222 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
