@@ -184,11 +184,38 @@ an unknown outcome, the engine runs that read once, as a step of its own
 - It is not asked while the write's earlier attempt is still marked
   `running`: without a lease another engine may be in the middle of it.
 
+### When the engine stops in the middle of a step (native engine)
+
+When the native engine starts, it looks at every workflow still marked
+`running`. Until this change each was marked `failed` with "Interrupted by
+system restart", whatever it had been doing, and nothing was undone or
+asked: a write the provider had taken was left as a failed workflow that
+no list showed. Now:
+
+- **A write was being sent** (its attempt is still `running`): the attempt
+  becomes `uncertain` and the workflow is held at that step, on the held
+  list like any other. Resuming it asks the declared read if there is one,
+  and never sends the write again; otherwise a person resolves it.
+- **A write's answer had been written down but the workflow had not
+  recorded it**: held at that step. That it happened is on record, so "it
+  happened" is the only resolution accepted; the rest of the plan then runs.
+- **A read was in flight, or nothing was**: `failed` with "Interrupted by
+  system restart" as before; a read's open attempt is closed as `failed`
+  (`interrupted`). Earlier steps are not undone.
+- **An undo was being sent** (the workflow had already failed): its attempt
+  becomes `uncertain`, and the workflow's error says that whether that undo
+  happened is not known. Nothing asks about it.
+
+This assumes what the engine has always assumed: one engine per database.
+A second engine started on the same database while the first is working
+treats the first one's steps as interrupted. The tests write the state a
+stopped engine leaves behind; no engine process is killed in them.
+
 Tests: `tests/workflow/reconcile-by-asking.test.ts`, against a loopback
 stand-in. No real provider has been asked.
 
 Limits: only a named operation that declares a read is asked about, and the read can only confirm, never rule a write out; for the rest the resolution is one
-person's word, checked only for not being the requester's. A write left `running` by a process that died is never asked about. The Temporal engine does none of this. Nobody is
+person's word, checked only for not being the requester's. A write left `running` is asked about only after the engine has been started again. The Temporal engine does none of this. Nobody is
 alerted that a workflow is held (the metrics page has the count for a
 monitoring system to watch); the list has to be read, and it shows the
 caller's newest 200. A
