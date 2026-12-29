@@ -144,6 +144,17 @@ administrator can reach.
   checkpoint covers fails. The same caution about keys read from the file
   itself applies, and `--trusted-keys` answers it. The export is one JSON
   document built in memory; a very large ledger has not been tried.
+- Rotating the signing key (`aegis keys rotate`) does not unsettle what was
+  signed before. Each signature names its key by id, and a retired key's
+  public half stays in the key store. With the key rotated twice in the
+  middle of a ledger, once to the other algorithm
+  (`tests/audit/key-rotation.test.ts`): the ledger verifies as a whole,
+  also after the key store is opened again from disk; a checkpoint signed
+  with a key since retired still holds; the kept-checkpoint directory gets
+  a key file for each set of keys and verifies offline; an export carries
+  all three public keys and verifies offline; and a reader given only the
+  newest key is told the older events were signed by an unknown key, which
+  is different from being told they were changed.
 - The event list is newest first by time; events of the same millisecond
   follow newest-written first, so paging neither repeats nor drops one.
 - The same holds for a tenant's registry events and a release's timeline:
