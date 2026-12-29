@@ -78,7 +78,19 @@ const OperationSchema = z.object({
     operation: z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/),
     parameters: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/), z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)).default({}),
   }).strict().optional(),
+  /**
+   * For a write: the field of the answer's JSON body that holds the provider's own reference for what was
+   * done (an id, a ticket number). It is kept with the attempt, next to the HTTP status of the answer.
+   */
+  receipt: z.object({
+    field: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/),
+  }).strict().optional(),
 }).strict();
+
+/** The longest provider reference that is kept. */
+export const MAX_RECEIPT_REFERENCE = 200;
+/** What is kept of a write's answer: its HTTP status, and the provider's reference when one was declared and found. */
+export interface ProviderReceipt { status: number; reference: string | null }
 
 const FileSchema = z.object({ operations: z.array(OperationSchema).max(MAX_OPERATIONS) }).strict();
 
@@ -160,7 +172,7 @@ export function parseNamedOperations(input: unknown): NamedOperation[] {
     if (problem) throw new Error(`Connector operation ${op.id}: ${problem}`);
   }
   for (const op of parsed.data.operations) {
-    const problem = verifyProblem(op, parsed.data.operations);
+    const problem = verifyProblem(op, parsed.data.operations) ?? (op.receipt && op.effect !== 'write' ? 'receipt is for an operation with effect write' : null);
     if (problem) throw new Error(`Connector operation ${op.id}: ${problem}`);
   }
   return parsed.data.operations;
@@ -396,5 +408,15 @@ export async function runNamedOperation(op: NamedOperation, parameters: Record<s
       throw new Error(`application_error: ${op.id} was answered with HTTP ${response.status}, but ${op.success.field} in its answer is not the declared success value; the step is not complete`);
     }
   }
-  return { status: response.status, statusText: response.statusText, headers: withoutCredential(response.headers, secret), body: parsedBody, operation: op.id };
+  const outputs = { status: response.status, statusText: response.statusText, headers: withoutCredential(response.headers, secret), body: parsedBody, operation: op.id };
+  if (!op.receipt) return outputs;
+  // The provider's own reference, if the answer has one where it was declared: a short string or a number, nothing else.
+  let reference: unknown = parsedBody;
+  for (const key of op.receipt.field.split('.')) {
+    reference = reference !== null && typeof reference === 'object' && !Array.isArray(reference) ? (reference as Record<string, unknown>)[key] : undefined;
+  }
+  const kept = typeof reference === 'number' && Number.isFinite(reference) ? String(reference)
+    : typeof reference === 'string' && reference.length > 0 && reference.length <= MAX_RECEIPT_REFERENCE ? reference : null;
+  const receipt: ProviderReceipt = { status: response.status, reference: kept };
+  return { ...outputs, receipt };
 }

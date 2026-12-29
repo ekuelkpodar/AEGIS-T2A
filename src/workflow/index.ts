@@ -18,7 +18,7 @@ import { getAuditLedger } from '../audit/index.js';
 import { generateWorkflowId, generateId } from '../core/ids.js';
 import { componentLogger, logWorkflow, logStep } from '../core/logger.js';
 import { usableWorkflowApproval } from './approval-records.js';
-import { verifyStepFor } from '../executor/named-operations.js';
+import { MAX_RECEIPT_REFERENCE, verifyStepFor } from '../executor/named-operations.js';
 import { stepWrites } from '../executor/manifests.js';
 import { RETRY_WINDOW_MS, backoffMs, isTransient } from './retry.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
@@ -516,7 +516,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
         // A code on a failed result means nothing was run (refused), except the one that says the outcome is not known.
         if (!this.closeAttempt(attemptId, result.status === 'completed' ? 'completed'
-          : result.errorCode === 'outcome_uncertain' ? 'uncertain' : result.errorCode ? 'refused' : 'failed', result.errorCode)) {
+          : result.errorCode === 'outcome_uncertain' ? 'uncertain' : result.errorCode ? 'refused' : 'failed', result.errorCode,
+          stepWrites(step) ? result.outputs?.['receipt'] : undefined)) {
           throw new AttemptTakenOverError(step.stepId);
         }
         // A read that reported a failure which may pass by itself is asked again, within the step's retries.
@@ -595,11 +596,19 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
    * Close an attempt this engine opened. False when it was no longer open: another engine found it abandoned
    * and took the step over, and what this engine learned about it must not be acted on.
    */
-  private closeAttempt(attemptId: string, state: 'completed' | 'failed' | 'refused' | 'uncertain', errorCode?: string): boolean {
+  private closeAttempt(attemptId: string, state: 'completed' | 'failed' | 'refused' | 'uncertain', errorCode?: string, receipt?: unknown): boolean {
     const beat = this.beats.get(attemptId);
     if (beat) { clearInterval(beat); this.beats.delete(attemptId); }
-    return execute("UPDATE step_attempts SET state = ?, error_code = ?, ended_at = ? WHERE attempt_id = ? AND state = 'running'",
-      [state, errorCode ?? null, new Date().toISOString(), attemptId]).changes > 0;
+    return execute("UPDATE step_attempts SET state = ?, error_code = ?, ended_at = ?, provider_receipt = ? WHERE attempt_id = ? AND state = 'running'",
+      [state, errorCode ?? null, new Date().toISOString(), this.receiptToKeep(state, receipt), attemptId]).changes > 0;
+  }
+
+  /** The provider receipt of a completed step as stored: a status and a short reference, and nothing else it may carry. */
+  private receiptToKeep(state: string, receipt: unknown): string | null {
+    if (state !== 'completed' || receipt === null || typeof receipt !== 'object') return null;
+    const { status, reference } = receipt as { status?: unknown; reference?: unknown };
+    if (typeof status !== 'number' || !Number.isInteger(status)) return null;
+    return JSON.stringify({ status, reference: typeof reference === 'string' && reference.length <= MAX_RECEIPT_REFERENCE ? reference : null });
   }
 
   /**

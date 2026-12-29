@@ -1023,6 +1023,16 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE step_attempts ADD COLUMN heartbeat_at TEXT;
     `,
   },
+  {
+    // Rollback: ALTER TABLE step_attempts DROP COLUMN provider_receipt; then delete schema_version row 30.
+    // Version 29 code neither reads nor writes the column.
+    version: 30,
+    name: 'provider_receipt_on_step_attempts',
+    sql: `
+      -- What a declared write's answer said: its HTTP status and the provider's own reference, as JSON.
+      ALTER TABLE step_attempts ADD COLUMN provider_receipt TEXT;
+    `,
+  },
 ];
 
 /**
