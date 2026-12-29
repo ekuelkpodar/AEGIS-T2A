@@ -14,14 +14,14 @@ compliance.
 
 ## Exactly one next action
 
-**M4 exit tests: what changes while a workflow is held.** The brief lists
-"policy changes during pause, revocation during retry, approval expiry".
-A held workflow can wait for days. Show with tests, through the real step
-gate, what happens when it is resumed or resolved after (a) the policy
-now denies the remaining steps, (b) the approval on record has expired,
-(c) the tenant has been suspended, (d) the tenant no longer enables the
-operation: nothing further may be sent, the workflow must say why, and
-whatever is found to behave otherwise is fixed in the same slice.
+**M4, the durable outbox for audit and evidence events.** The brief asks
+for a "durable outbox and deduplicated consumers using existing storage
+first", and M5 says "if mandatory evidence cannot be persisted before
+dispatch, block the write". Start with a characterization test: make the
+audit ledger's write fail (a closed or read-only database handle for
+`audit_events`) while a write step runs, and record what the native engine
+does today: is the write sent, and is the failure visible anywhere. Then
+decide the smallest change from what the test shows.
 
 Needs the owner's decision: whether a plan whose workflow has completed or
 failed may be run again through `POST /plans/:planId/execute`. Today it
@@ -159,6 +159,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After an ended workflow is not started again (M4) | 89 | 1200 | 0 | 2 |
 | After the conformance check for declared operations (M4) | 90 | 1204 | 0 | 2 |
 | After refused steps are recorded redacted | 90 | 1205 | 0 | 2 |
+| After the tests of what changes while a workflow is held (M4) | 91 | 1210 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

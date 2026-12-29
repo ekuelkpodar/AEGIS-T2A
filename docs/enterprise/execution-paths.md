@@ -157,6 +157,28 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   step's own audit event carries `outcome_uncertain`, so the ledger shows
   when a workflow became held.
 
+### What changes while a workflow is held (native engine)
+
+A held workflow can wait for days. When it goes on, each remaining step and
+each undo passes the step gate as things stand then, not as they stood when
+the workflow began. `tests/workflow/changes-while-held.test.ts` holds a
+three-step workflow at its second step, changes one thing, and then has a
+person settle the step:
+
+| Changed while held | Settled as "happened" | Settled as "did not happen" |
+|---|---|---|
+| The step policy now denies | The third step is not sent. The workflow fails with `policy_denied`, and the undos of the first two steps are refused too: both are listed as not undone, with why | The undo of the first step is refused and listed as not undone |
+| The tenant was suspended | The same, with `tenant_not_active`; the policy is not asked | The same |
+| The approval on record ran out | The workflow waits (`awaiting_approval`) at the third step. Starting it is refused until a new approval is recorded; then the third step is sent, and nothing is sent twice | The first step is undone: an undo is not held back by a missing approval |
+| The tenant no longer enables the operation the third step calls | The policy is asked with the tenant's list as it is now. The operation is not sent; the first two steps are undone | (not tested) |
+
+Limits. A policy that denies everything, or a suspended tenant, also stops
+the undos, so what already happened stays in place until a person undoes it
+by hand; the workflow names each such step. The first, second and fourth
+rows use a stand-in for the policy engine with the step policy's shape (the
+Rego rules have their own tests). Not covered: a credential revoked while a
+workflow is held, and the Temporal engine.
+
 **What is recorded of a refused step's parameters.** The redaction pass
 over a step's parameters (input DLP) now runs before anything can refuse
 the step. Until this change it ran after the checks for a missing handler,
