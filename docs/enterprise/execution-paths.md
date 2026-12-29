@@ -314,6 +314,48 @@ written, not the time the step ran. This is not an outbox: there is no
 separate queue of events to deliver, and the Temporal engine does none of
 it. Tests: `tests/workflow/evidence-before-send.test.ts`.
 
+### A run's fencing token (native engine)
+
+An engine that stalls (a frozen container, a long pause) looks stopped to
+another engine, which after 30 seconds of silence ends or holds its run.
+The first engine may then wake. Measured before this was built: woken
+between two steps, it sent every remaining step of the plan and wrote its
+own state over what the other engine had stored.
+
+Each workflow has a number in `workflow_runs` (migration 35). The claim of
+a run raises it, in the claim's transaction, and the engine keeps the
+number it got. An engine that takes a run over as interrupted raises it
+again. The engine that holds a run compares its number with the stored
+one, under the write lock, in two places: every time it stores the
+workflow's state, and when it writes down the attempt at a step, which is
+the last thing before a step leaves. If the number has changed it stores
+nothing, sends nothing and stops with `RunTakenOverError`.
+
+Together with what was there before (an engine whose open attempt was
+closed by another stops with `AttemptTakenOverError` when its step
+returns):
+
+| The engine stalled | What it does on waking |
+|---|---|
+| inside a step | the step's late answer is not recorded or acted on; nothing more is sent |
+| between two steps | its checkpoint is refused; the next step is not sent |
+| after storing which step is next, before sending it | the attempt is not written down and the step is not sent |
+
+In each case the stored state is what the engine that took over left.
+Tests: `tests/workflow/run-fence.test.ts`.
+
+Limits. The token cannot call back a request that had already left when
+the engine stalled: that step's outcome is handled as before (a write is
+held as uncertain by the engine that took over). The check and the send
+are not one act, so a stall of more than 30 seconds between the check and
+the request leaving the process is not caught; the provider would need to
+check the token for that, and no declared operation sends it. The step
+record and the audit record of a step that had already returned are still
+written by the stalled engine before it reaches the refused checkpoint;
+they say what happened and are not the workflow's state. The API answers
+a run that ends this way as an internal error. Tested with two engines in
+one process, not yet with a process that is really frozen.
+
 ### The workflow outbox
 
 Each change of a workflow's stored status adds a row to `workflow_outbox`
