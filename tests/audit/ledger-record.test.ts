@@ -175,4 +175,27 @@ describe('AuditLedger.record', () => {
     expect(await api.verifyChain(written[0]!.eventId, written[3]!.eventId)).toMatchObject({ valid: true, errors: [], eventsChecked: 4 });
     expect(await worker.verifyChain()).toMatchObject({ valid: true, errors: [] });
   });
+
+  it('lists events written in the same millisecond newest first, each once across pages', async () => {
+    const ledger = new AuditLedger();
+    await ledger.initialize();
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2031-03-04T05:06:07.008Z') });
+    const written: string[] = [];
+    try {
+      for (let i = 0; i < 7; i++) {
+        // Different filters make SQLite read by different indexes; the order must not depend on which.
+        written.push((await ledger.record({
+          eventType: i % 2 ? EventType.STEP_STARTED : EventType.STEP_COMPLETED, workflowId: 'wfl-same-ms', actorId: 'same-ms', actorType: ActorType.SYSTEM, action: `step_${i}`, inputs: {}, success: true,
+        })).eventId);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    const newestFirst = [...written].reverse();
+    for (const filter of [{ workflowId: 'wfl-same-ms' }, { actorId: 'same-ms' }, { startTime: '2031-03-04T05:06:07.008Z', endTime: '2031-03-04T05:06:07.008Z' }]) {
+      const pages: string[] = [];
+      for (let offset = 0; offset < 7; offset += 2) pages.push(...(await ledger.query({ ...filter, limit: 2, offset })).map((e) => e.eventId));
+      expect(pages, JSON.stringify(filter)).toEqual(newestFirst);
+    }
+  });
 });

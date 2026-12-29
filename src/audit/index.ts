@@ -253,10 +253,12 @@ export class AuditLedger {
     const limit = query.limit ?? 100;
     const offset = query.offset ?? 0;
 
+    // Newest first by time; events of the same millisecond by the order they were written, so that the
+    // list is the same whichever index is read and a page boundary never repeats or drops one.
     const sql = `
       SELECT * FROM audit_events
       ${whereClause}
-      ORDER BY timestamp DESC
+      ORDER BY timestamp DESC, rowid DESC
       LIMIT ? OFFSET ?
     `;
 
