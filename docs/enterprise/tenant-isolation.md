@@ -219,6 +219,20 @@ administrator can reach.
   slice a legacy signature was reported as "changed after it was written",
   which nothing could show, and the start of a partial copy as a broken
   chain.
+- Legal holds (migration 37,
+  [ADR 0005](./adr/0005-legal-holds-and-what-is-removed.md), which also
+  lists everything this program removes today). An installation
+  administrator places a hold on one tenant or on the whole installation
+  (`POST /api/v1/audit/holds` with a reason and, optionally, `tenantId`;
+  `GET /api/v1/audit/holds`; `POST /api/v1/audit/holds/<id>/release`).
+  Placing and releasing are audit events written first, without the
+  reason's text; a hold is never deleted. While one is in force the two
+  purges that exist pass over what it covers: delivered workflow outbox
+  rows, and expired plan payloads. A tenant's administrator can neither
+  place nor release one, and is not shown holds. Not decided, and so not
+  built: how long each kind of record is kept (nothing else is removed
+  today), backups and restoring from them. A hold stops this program's
+  removals, not someone with the database file.
 - Rotating the signing key (`aegis keys rotate`) does not unsettle what was
   signed before. Each signature names its key by id, and a retired key's
   public half stays in the key store. With the key rotated twice in the
