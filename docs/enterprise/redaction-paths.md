@@ -20,7 +20,7 @@ that the path leaks.
 | A rejection's reason from the command line | the reason | the workflow's audit events | `tests/cli/workflow-actions.test.ts` |
 | What a deployment provider says | description, payload, creator, status | the check's result | `tests/release/deployment-check.test.ts` |
 | A credential's value in the release service | the value | the service's contract answers | `tests/contracts/release-service.contract.test.ts` |
-| Logs | none | | none found: no test reads what the logger wrote |
+| Logs | a failed step's error, an Error object, a field with a secret-looking name, a nested header, a nested field in a list, the message itself | everything a separate process writes to its output, in the development and the production log format | `tests/security/log-canary.test.ts` |
 | Traces | not established in this slice: `tests/observability/span-attributes.test.ts` tests which attributes a span may carry; whether it plants a secret was not read | | |
 | API error answers | none found for an unexpected error's text | | |
 | Step outputs kept in a workflow's state | none: a later step may need an output, so what may be kept is a design question, not only a redaction | | |
@@ -35,6 +35,19 @@ or removed. Now the text is redacted once where a step's result enters
 the engine (`src/workflow/index.ts`), and again by the ledger for any
 error message it is given (`src/audit/index.ts`), with the patterns the
 release service already used (`src/release/redact.ts`).
+
+## What the logs row found
+
+The logger had no redaction: each call site was trusted to leave secrets
+out. With the redaction switched off, five of the six routes above put
+the synthetic secret in the output (the sixth, a step's error, was closed
+by the row above). The logger now redacts every line itself
+(`src/core/logger.ts`): values under secret-looking names, and
+secret-looking text in any string, an error's message and stack included.
+A number under such a name (a count of tokens) is left, as is any object
+that is not a plain object or a list (those go to the serializers, as
+before). Fields bound to a child logger when it is made (ids, a component
+name) are not passed through it.
 
 Limits: redaction is by pattern (key words followed by a value, bearer
 tokens, AWS access key ids, PEM private keys, JWTs). A secret that does
