@@ -851,9 +851,14 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     }
 
     const at = new Date().toISOString();
-    execute(
-      'UPDATE step_attempts SET state = ?, resolution = ?, resolved_by = ?, resolved_at = ?, resolution_note = ? WHERE attempt_id = ?',
-      [resolution.happened ? 'completed' : 'failed', resolution.happened ? 'happened' : 'did_not_happen', resolution.resolvedBy, at, resolution.note, (open ?? recordedDone)!.attempt_id]);
+    // Only an attempt nobody has resolved yet, and still in the state it was found in. Of two people who resolve
+    // the same held workflow at the same instant, in two processes, the first is taken; the second is told the
+    // workflow is no longer held this way, and nothing of theirs is recorded or run.
+    const taken = execute(
+      `UPDATE step_attempts SET state = ?, resolution = ?, resolved_by = ?, resolved_at = ?, resolution_note = ?
+        WHERE attempt_id = ? AND resolution IS NULL AND state IN (${open ? "'running', 'uncertain'" : "'completed'"})`,
+      [resolution.happened ? 'completed' : 'failed', resolution.happened ? 'happened' : 'did_not_happen', resolution.resolvedBy, at, resolution.note, (open ?? recordedDone)!.attempt_id]).changes === 1;
+    if (!taken) throw new Error(NOT_HELD_UNCERTAIN);
     await getAuditLedger().record({
       eventType: resolution.happened ? EventType.STEP_COMPLETED : EventType.STEP_FAILED,
       workflowId,

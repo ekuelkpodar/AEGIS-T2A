@@ -3,7 +3,9 @@
  * workflow engine that starts a workflow already stored in the database
  * named in DATABASE_PATH. Each time its executor is handed a step it adds a
  * row to the test's `test_sends` table, waits, and answers "done".
- *   tsx tests/tools/engine-runner.ts <workflowId> <name> <start at, ms since the epoch>
+ *   tsx tests/tools/engine-runner.ts <workflowId> <name> <start at, ms since the epoch> [happened|did_not_happen]
+ * With the last argument it does not start the workflow: it resolves it, as a person does for a workflow held
+ * at a write with an unknown outcome.
  * Prints one line: the status it ended with, or what it threw.
  */
 process.env['LOG_LEVEL'] ??= 'fatal';
@@ -29,7 +31,12 @@ async function main(): Promise<void> {
   });
   while (Date.now() < startAt) { /* spin: both runners should reach the engine in the same instant */ }
   let line: string;
-  try { line = (await engine.startWorkflow(workflowId, plan)).status; } catch (error) { line = `threw: ${error instanceof Error ? error.message : 'unknown'}`; }
+  const resolution = process.argv[5];
+  try {
+    line = resolution
+      ? (await engine.resolveUncertainStep(workflowId, plan, { happened: resolution === 'happened', resolvedBy: name, note: 'checked at the service' })).status
+      : (await engine.startWorkflow(workflowId, plan)).status;
+  } catch (error) { line = `threw: ${error instanceof Error ? error.message : 'unknown'}`; }
   console.log(`RESULT ${line}`);
 }
 
