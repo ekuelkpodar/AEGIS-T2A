@@ -12,6 +12,8 @@ import { computePlanChecksum } from '../../src/core/crypto.js';
 import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
 import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
+import { explicitStateOf } from '../../src/workflow/explicit-state.js';
+import { attemptsOfWorkflow } from '../../src/workflow/held.js';
 import { WorkflowEngine } from '../../src/workflow/index.js';
 
 const dbPath = join(tmpdir(), `aegis-undo-order-${randomUUID()}.db`);
@@ -52,7 +54,7 @@ async function run(specs: Spec[], failing: string[]) {
   const state = await engine.startWorkflow(workflow.workflowId, plan);
   // The error with step ids replaced by their actions, to read.
   const error = [...idOf].reduce((text, [action, id]) => text.split(id).join(action), state.error ?? '');
-  return { status: state.status, sent, error };
+  return { status: state.status, sent, error, explicit: explicitStateOf(state, attemptsOfWorkflow(workflow.workflowId)) };
 }
 
 const refused = (action: string) => `http_status_422: ${action} was refused by the service`;
@@ -62,6 +64,8 @@ describe('the order of undos', () => {
     const r = await run([{ action: 'attach', dependsOn: ['vm'] }, { action: 'vm' }, { action: 'boom', dependsOn: ['attach'] }], ['boom']);
     expect(r.sent).toEqual(['vm', 'attach', 'boom', 'undo_attach', 'undo_vm']);
     expect(r.error).toBe(refused('boom'));
+    // Stored as failed; every undo that was due completed.
+    expect([r.status, r.explicit]).toEqual(['failed', 'recovered']);
   });
 
   it('a step whose undo failed stays in place, and so does what it depends on; unrelated steps are still undone', async () => {
@@ -69,6 +73,7 @@ describe('the order of undos', () => {
     const r = await run([{ action: 'vm' }, { action: 'attach', dependsOn: ['vm'] }, { action: 'other' }, { action: 'boom' }], ['boom', 'undo_attach']);
     expect(r.sent).toEqual(['vm', 'attach', 'other', 'boom', 'undo_other', 'undo_attach']);
     expect(r.status).toBe('failed');
+    expect(r.explicit).toBe('partially_recovered');
     expect(r.error).toBe(`${refused('boom')} | compensation_incomplete: not undone: attach (${refused('undo_attach')}); vm (not sent: attach depends on it and is still in place)`);
   });
 

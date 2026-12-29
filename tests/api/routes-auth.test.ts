@@ -422,6 +422,8 @@ describe('resolving a write whose outcome is not known', () => {
       stepId: held.stepId, attempt: 1, writes: true, state: 'uncertain', errorCode: 'outcome_uncertain', resolution: null, resolvedBy: null, receipt: null,
     })]);
     expect(Date.parse(before.json.attempts[0].startedAt)).not.toBeNaN();
+    // Stored as paused; the explicit state says why it is held.
+    expect([before.json.workflow.status, before.json.explicitState]).toEqual(['paused', 'uncertain']);
 
     // An earlier write of the same workflow that completed, with what the provider returned.
     const earlier = new Date(Date.now() - 60_000).toISOString();
