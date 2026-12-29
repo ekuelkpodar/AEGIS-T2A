@@ -120,12 +120,12 @@ describe('step records and audit', () => {
     resetConfig();
   });
 
-  async function runOneStep(parameters: Record<string, unknown>): Promise<string> {
+  async function runOneStep(parameters: Record<string, unknown>, toolAdapter = 'capture'): Promise<string> {
     const now = new Date().toISOString();
     const step: PlanStep = {
       stepId: 'step-1',
       action: 'notify',
-      toolAdapter: 'capture',
+      toolAdapter,
       parameters,
       dependencies: [],
       sideEffect: false,
@@ -220,6 +220,25 @@ describe('step records and audit', () => {
     expect(steps[0]!.status).toBe('failed');
     expect(steps[0]!.inputs).not.toContain(GITHUB_TOKEN);
     expect(audit[0]).toMatchObject({ event_type: 'step_failed', success: 0 });
+  });
+
+  it('a step refused before it runs is recorded redacted too', async () => {
+    const parameters = { message: `ssn ${SSN}`, api_key: 'sk_live_not_a_real_key_000000', header: `token ${GITHUB_TOKEN}` };
+    // No handler for the adapter: refused as capability_unavailable.
+    const noHandler = rowsFor(await runOneStep(parameters, 'nothing-registered'));
+    expect(noHandler.steps[0]!.status).toBe('failed');
+    // A built-in adapter given parameters it does not take: refused as invalid_parameters.
+    const undeclared = rowsFor(await runOneStep({ url: 'https://example.com/', ...parameters }, 'http'));
+    expect(undeclared.steps[0]!.status).toBe('failed');
+    expect(received).toHaveLength(0);
+    for (const { steps, audit } of [noHandler, undeclared]) {
+      // Until this change the parameters of a step refused before the redaction pass were stored as given.
+      for (const value of [SSN, 'sk_live_not_a_real_key_000000', GITHUB_TOKEN]) expect(steps[0]!.inputs).not.toContain(value);
+      const recorded = JSON.parse(steps[0]!.inputs) as { parameters: Record<string, unknown>; dlpFindings: Array<{ patternId: string }> };
+      expect(Object.keys(recorded.parameters)).toEqual(expect.arrayContaining(['message', 'api_key', 'header'])); // the names stay
+      expect(recorded.dlpFindings.length).toBeGreaterThan(0);
+      expect(audit[0]!.inputs_hash).toBe(hashObject(recorded));
+    }
   });
 
   it('passes a listed field through to the tool while recording it redacted', async () => {

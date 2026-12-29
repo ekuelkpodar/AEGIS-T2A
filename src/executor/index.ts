@@ -198,11 +198,18 @@ export class Executor {
       adapter: step.toolAdapter,
     });
 
-    // What step records and the audit log get: redacted by input DLP (F15).
-    let recordParams: Record<string, unknown> = step.parameters;
+    // What step records and the audit log get: redacted by input DLP (F15). Until the redaction pass has
+    // run there is no copy fit to record, so a failure before it records no values.
+    let recordParams: Record<string, unknown> = this.options.dlpEnabled ? {} : step.parameters;
     let dlpFindings: StepDlpFinding[] = [];
 
     try {
+      // The redaction pass comes first: a step refused below, before it runs, is recorded redacted like any other.
+      const dlp = this.options.dlpEnabled ? await applyInputDlp(step.parameters ?? {}) : null;
+      if (dlp) {
+        recordParams = dlp.forRecord;
+        dlpFindings = dlp.findings;
+      }
       const flags = getFeatureFlags();
       if (!flags.isEnabled('execution_enabled', true)) {
         throw new Error('Execution disabled by feature flag');
@@ -235,11 +242,8 @@ export class Executor {
 
       // Apply DLP to inputs (F15)
       let sanitizedParams = step.parameters;
-      if (this.options.dlpEnabled) {
-        const dlp = await applyInputDlp(step.parameters);
+      if (dlp) {
         sanitizedParams = dlp.forTool;
-        recordParams = dlp.forRecord;
-        dlpFindings = dlp.findings;
         if (dlp.findings.length > 0) {
           getMetricsRegistry().inc('aegis_dlp_input_findings_total', dlp.findings.length);
           logger.warn(
