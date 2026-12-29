@@ -635,6 +635,32 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect((await ada('GET', '/tenant/proposals')).json.proposals.map((p: any) => p.status)).toEqual(['confirmed', 'rejected', 'confirmed']);
   });
 
+  it('a target takes a source repository and a commit on an allowlisted artifact, and gives them back', async () => {
+    const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    const commit = 'a84d88e7554fc1fa21bcbc4efae3c782a70d2b9d';
+    const sourceRepository = { provider: 'github', owner: 'acme', repo: 'billing-api' };
+    const body = (over: Record<string, unknown> = {}) => ({
+      project: 'payments', service: 'source-demo', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform',
+      allowedArtifacts: [ARTIFACTS.current, { ...ARTIFACTS.next, commit }], sourceRepository, ...over,
+    });
+    const put = await admin('PUT', '/tenant/targets', body());
+    expect(put.status).toBe(200);
+    expect(put.json.target).toMatchObject({ sourceRepository, allowedArtifacts: [ARTIFACTS.current, { ...ARTIFACTS.next, commit }] });
+    const listed = (await admin('GET', '/tenant/targets')).json.targets.find((t: { service: string }) => t.service === 'source-demo');
+    expect(listed).toMatchObject({ sourceRepository, allowedArtifacts: [ARTIFACTS.current, { ...ARTIFACTS.next, commit }] });
+
+    // A short commit, a branch name, or a repository that is not a plain owner and name is refused.
+    for (const bad of [
+      { allowedArtifacts: [{ ...ARTIFACTS.next, commit: 'a84d88e' }] }, { allowedArtifacts: [{ ...ARTIFACTS.next, commit: 'main' }] },
+      { sourceRepository: { ...sourceRepository, repo: '../other' } }, { sourceRepository: { ...sourceRepository, provider: 'elsewhere' } },
+      { sourceRepository: { ...sourceRepository, url: 'https://example.invalid/x' } },
+    ]) {
+      expect((await admin('PUT', '/tenant/targets', body(bad))).status, JSON.stringify(bad)).toBe(400);
+    }
+    // And only an administrator of the tenant sets them.
+    expect((await call('rita.requester', ['operator'], 'PUT', '/tenant/targets', body())).status).toBe(403);
+  });
+
   it('registers a user, an agent and a target, then releases with them, and suspension stops the next one', async () => {
     const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
     expect((await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] })).status).toBe(201);
