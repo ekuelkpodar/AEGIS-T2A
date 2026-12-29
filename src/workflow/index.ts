@@ -19,6 +19,7 @@ import { generateWorkflowId, generateId } from '../core/ids.js';
 import { componentLogger, logWorkflow, logStep } from '../core/logger.js';
 import { usableWorkflowApproval } from './approval-records.js';
 import { verifyStepFor } from '../executor/named-operations.js';
+import { stepWrites } from '../executor/manifests.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
 import { getConfig } from '../core/config.js';
 import { TemporalWorkflowEngine } from './temporal/engine.js';
@@ -323,7 +324,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         context.stepOutputs.set(step.stepId, result.outputs);
 
         // Add to compensation stack if step has side effects
-        if (step.sideEffect && step.compensationAction) {
+        if (stepWrites(step) && step.compensationAction) {
           workflow.compensationStack.push({
             stepId: step.stepId,
             compensationAction: step.compensationAction,
@@ -448,7 +449,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       // A step that writes is not sent while an earlier send of it in this workflow has no known end, or ended well.
-      if (step.sideEffect) {
+      if (stepWrites(step)) {
         const earlier = queryOne<{ attempt: number; state: string }>(
           "SELECT attempt, state FROM step_attempts WHERE workflow_id = ? AND step_id = ? AND state IN ('running', 'uncertain', 'completed') ORDER BY attempt LIMIT 1",
           [context.workflowId, step.stepId]);
@@ -482,7 +483,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         lastError = error instanceof Error ? error.message : 'Unknown error';
 
         // The send may have been accepted before the error or the timeout. Sending a write again could do it twice.
-        if (step.sideEffect) {
+        if (stepWrites(step)) {
           if (!this.closeAttempt(attemptId, 'uncertain', 'outcome_uncertain')) throw new AttemptTakenOverError(step.stepId);
           logger.error({ stepId: step.stepId, attempt, error: lastError }, 'A step that writes ended without a known outcome; it is not sent again');
           return uncertain(lastError);
@@ -521,7 +522,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     execute(
       `INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, started_at, owner, heartbeat_at)
        VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(attempt), 0) + 1 FROM step_attempts WHERE workflow_id = ? AND step_id = ?), ?, 'running', ?, ?, ?)`,
-      [attemptId, context.workflowId, step.stepId, operationId, context.workflowId, step.stepId, step.sideEffect ? 1 : 0, now, this.engineId, now],
+      [attemptId, context.workflowId, step.stepId, operationId, context.workflowId, step.stepId, stepWrites(step) ? 1 : 0, now, this.engineId, now],
     );
     // While the attempt is open, say so now and then: an engine that starts meanwhile can tell this one is alive.
     const beat = setInterval(() => {

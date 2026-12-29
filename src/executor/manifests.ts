@@ -19,6 +19,7 @@
  */
 import { z } from 'zod';
 import type { ConnectorManifest, ConnectorOperation } from '../release/adapter.js';
+import type { PlanStep } from '../core/types.js';
 import { isNamedOperationAdapter, namedManifest } from './named-operations.js';
 
 export interface StepOperation extends ConnectorOperation {
@@ -116,6 +117,15 @@ export function isGenericWrite(toolAdapter: string, parameters: Record<string, u
 }
 
 /** Why these parameters are not what the operation takes, or null. Never echoes a value. */
+/**
+ * Whether a step writes: the plan says so, or the operation it calls is a write by its own manifest. A plan
+ * (which a model may have written) that labels a writing operation as a read does not make it one.
+ */
+export function stepWrites(step: Pick<PlanStep, 'sideEffect' | 'toolAdapter' | 'parameters'>): boolean {
+  if (step.sideEffect === true) return true;
+  try { return operationFor(step.toolAdapter, step.parameters ?? {})?.effect === 'write'; } catch { return false; }
+}
+
 export function parameterProblem(toolAdapter: string, parameters: Record<string, unknown>): string | null {
   const operation = operationFor(toolAdapter, parameters);
   if (!operation) return null;

@@ -16,7 +16,7 @@ import { generateIntentId, generatePlanId, generateStepId } from '../../src/core
 import type { PlanManifest, PlanStep } from '../../src/core/types.js';
 import { authorizedStepExecutor } from '../../src/executor/authorized-step.js';
 import { Executor } from '../../src/executor/index.js';
-import { isGenericWrite, manifestFor, operationFor, parameterProblem } from '../../src/executor/manifests.js';
+import { isGenericWrite, manifestFor, operationFor, parameterProblem, stepWrites } from '../../src/executor/manifests.js';
 import { REDACTED_CREDENTIAL, buildNamedRequest, listNamedOperations, namedOperation, operationDigest, parseNamedOperations, readConnectorSecret, setNamedOperations } from '../../src/executor/named-operations.js';
 import { WorkflowEngine } from '../../src/workflow/index.js';
 import { logger as rootLogger } from '../../src/core/logger.js';
@@ -166,7 +166,7 @@ describe('a declaration', () => {
 
   it('the documented example is a valid declaration', () => {
     const example = JSON.parse(readFileSync(join(__dirname, '../../docs/enterprise/samples/connector-operations.example.json'), 'utf8')) as unknown;
-    expect(parseNamedOperations(example).map((o) => [o.id, o.effect])).toEqual([['inventory.get_item', 'read'], ['orders.add_note', 'write']]);
+    expect(parseNamedOperations(example).map((o) => [o.id, o.effect])).toEqual([['inventory.get_item', 'read'], ['orders.add_note', 'write'], ['orders.get_note', 'read']]);
   });
 
   it('is refused when an id is declared twice, or the file is not the declared shape', () => {
@@ -206,6 +206,18 @@ describe('in the executor, declared in a file', () => {
     // Whole names only: nothing falls back to a shared `op` manifest or handler.
     expect(manifestFor('op:orders')).toBeUndefined();
     expect(manifestFor('op:orders.add_note:extra')).toBeUndefined();
+  });
+
+  it('an operation is a write by its declaration, whatever the plan labels the step', async () => {
+    await executorWithFile();
+    expect(stepWrites(stepOf('op:orders.add_note', { orderId: 1, text: 'x' }, { sideEffect: false }))).toBe(true);
+    expect(stepWrites(stepOf('op:inventory.get_item', { itemId: 'A-17' }, { sideEffect: false }))).toBe(false);
+    expect(stepWrites(stepOf('op:inventory.get_item', { itemId: 'A-17' }, { sideEffect: true }))).toBe(true); // the plan may only add caution
+    expect(stepWrites(stepOf('op:nothing.declared', {}, { sideEffect: false }))).toBe(false);
+    // Until this change a lost answer on a write the plan had labelled a read was an ordinary failure:
+    // the workflow failed and earlier steps were undone, though the write may have gone through.
+    const lost = await (await executorWithFile()).executeStep(stepOf('op:orders.add_note', { orderId: 666, text: 'call back' }, { sideEffect: false }), context);
+    expect(lost).toMatchObject({ status: 'failed', errorCode: 'outcome_uncertain' });
   });
 
   it('runs a read and a write against the declared endpoint and nothing else', async () => {
