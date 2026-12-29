@@ -282,6 +282,8 @@ program
           console.log('Errors:');
           result.errors.forEach((e: string) => console.log(`  • ${e}`));
         }
+        // A script that runs this must be able to tell: a ledger that does not verify is not a success.
+        if (!result.valid) process.exitCode = 1;
         return;
       }
 
