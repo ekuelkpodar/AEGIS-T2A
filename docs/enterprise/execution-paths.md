@@ -500,6 +500,24 @@ not it writes; nothing in the application uses it
 it is. Nothing is
 promised about a provider doing a write exactly once.
 
+### What an attempt says it was made under
+
+Each attempt also records, when it is opened (migration 32, three nullable
+columns; rollback: drop them and delete `schema_version` row 32):
+
+| Field | What it is |
+|---|---|
+| `planChecksum` | The stored plan's checksum at that moment: which revision of the plan the attempt belongs to |
+| `deadlineAt` | The attempt's start plus the step's timeout: when the engine stops waiting for it |
+| `approvalId` | The usable approval on record for the workflow at that moment, or null |
+
+They are returned with the attempts by `GET /workflows/:workflowId`.
+Limits: `approvalId` is the approval that was on record, not a statement
+that the step needed one; the step gate makes its own check when the step
+runs. `deadlineAt` is when this engine stops waiting, not a deadline the
+provider knows of. An attempt made before migration 32 has null in all
+three. Native engine only.
+
 ### The M4 exit scenarios and where each is tested
 
 The brief names the failure cases M4 must be tested against. For the
