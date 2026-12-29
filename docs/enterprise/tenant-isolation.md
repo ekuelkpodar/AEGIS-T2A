@@ -97,6 +97,9 @@ administrator can reach.
   list by the older matching but are not in its count from `/audit/verify`.
 - The event list is newest first by time; events of the same millisecond
   follow newest-written first, so paging neither repeats nor drops one.
+- The same holds for a tenant's registry events and a release's timeline:
+  the next sequence number is read and the record written under the write
+  lock, so two processes recording at once each get their own number.
 - Several processes may write audit events to one database: each event's
   predecessor is read under the write lock, so they build one chain. A
   writer waits up to the database's busy timeout (5 seconds, the driver's
