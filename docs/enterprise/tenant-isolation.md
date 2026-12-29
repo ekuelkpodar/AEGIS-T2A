@@ -191,6 +191,26 @@ administrator can reach.
   a checkpoint signed with a newer key can be checked against an older
   copy, and a tenant with no events yet still gets the keys. The copy holds events stored as the tenant's; events from
   before migration 16, which carry no tenant, are not in it.
+- The offline verifier of an export, against the brief's list of cases
+  (`tests/audit/export-cases.test.ts`, one test each, plus the tests
+  named):
+
+  | Case | What the report says |
+  |---|---|
+  | Changed content | The event is named, its signature "does not match"; the chain is not blamed |
+  | Wrong key | A key file listing another key: every event "by an unknown key", nothing verified. A known key id on another key's material: the key is not used at all |
+  | Missing records, middle | The chain breaks at the event after the gap; in a tenant's copy, a skipped number (`tenant-sequence.test.ts`) |
+  | Missing records, end | Not shown by the copy alone, and the report says so; a kept checkpoint shows it, the whole ledger's or the tenant's own |
+  | Reordered records | Two events swapped: every signature good, the chain broken at the swap |
+  | Partial export | "Does not start at the ledger's first event" (`startsAtFirstEvent: false`), kept apart from whether its own events follow one another; never passed as the whole |
+  | Legacy records | A signature that names no key is counted as `legacy`: not verified, and not "changed" |
+  | Unavailable trust anchors | No usable key: said plainly, nothing verified. Keys read from the export itself: the report says whoever wrote the file could have written both |
+  | Key rotation | Events and checkpoints signed with retired keys verify; with only the newest key, older events are "unknown key" (`key-rotation.test.ts`) |
+
+  In every case but a truncated end the result is not ok. Before this
+  slice a legacy signature was reported as "changed after it was written",
+  which nothing could show, and the start of a partial copy as a broken
+  chain.
 - Rotating the signing key (`aegis keys rotate`) does not unsettle what was
   signed before. Each signature names its key by id, and a retired key's
   public half stays in the key store. With the key rotated twice in the
