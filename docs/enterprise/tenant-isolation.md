@@ -224,7 +224,9 @@ administrator can reach.
   lists everything this program removes today). An installation
   administrator places a hold on one tenant or on the whole installation
   (`POST /api/v1/audit/holds` with a reason and, optionally, `tenantId`;
-  `GET /api/v1/audit/holds`; `POST /api/v1/audit/holds/<id>/release`).
+  `GET /api/v1/audit/holds`; `POST /api/v1/audit/holds/<id>/release`;
+  from the command line `aegis legal-hold list`, `place --reason <text>
+  [--tenant <id>]` and `release <hold id>`, as a client of the API).
   Placing and releasing are audit events written first, without the
   reason's text; a hold is never deleted. While one is in force the two
   purges that exist pass over what it covers: delivered workflow outbox
