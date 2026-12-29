@@ -704,13 +704,20 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/audit/verify', requireRole('assessor'), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/audit/verify', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const auditLedger = getAuditLedger();
       const tenantId = callerTenant(principalOf(res));
-      const result = await auditLedger.verifyChain(undefined, undefined, tenantId ?? undefined);
+      // Optionally a part of the chain: ?from=<event id>&to=<event id>, both included, either may be left out.
+      const idOf = (value: unknown): string | undefined | null => (value === undefined ? undefined : typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : null);
+      const [from, to] = [idOf(req.query['from']), idOf(req.query['to'])];
+      if (from === null || to === null) {
+        res.status(400).json({ error: 'invalid_range', message: 'from and to must each be one event id' });
+        return;
+      }
+      const result = await auditLedger.verifyChain(from, to, tenantId ?? undefined);
       // A tenant is not told how many events other tenants have.
-      res.json(tenantId ? { valid: result.valid, errors: result.errors, eventsChecked: result.tenantEvents } : result);
+      res.json(tenantId ? { valid: result.valid, errors: result.errors, eventsChecked: result.tenantEvents, ...(result.range ? { range: result.range } : {}) } : result);
     } catch (error) {
       next(error);
     }

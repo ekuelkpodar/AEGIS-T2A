@@ -93,4 +93,40 @@ describe('AuditLedger.record', () => {
     expect(other).toMatchObject({ valid: false, errors: ['1 event(s) outside your tenant no longer verify'], tenantEvents: 0 });
     execute('UPDATE audit_events SET tenant_id = NULL WHERE event_id = ?', [event.eventId]);
   });
+
+  it('verifies a part of the chain between two events, and says when the link into it could not be checked', async () => {
+    const ledger = new AuditLedger();
+    await ledger.initialize();
+    const total = (await ledger.verifyChain()).eventsChecked;
+    const made = [];
+    for (let i = 0; i < 5; i++) {
+      made.push(await ledger.record({
+        eventType: EventType.APPROVAL_GRANTED, workflowId: 'wfl-range', actorId: `user-${i}`, actorType: ActorType.USER,
+        action: 'approve_workflow', inputs: { n: i }, success: true, ...(i === 3 ? { tenantId: 'acme' } : {}),
+      }));
+      await new Promise((resolve) => setTimeout(resolve, 2)); // the chain is read in time order
+    }
+    const [e0, e1, e2, e3, e4] = made.map((e) => e.eventId);
+
+    // Until this change the two arguments were ignored and the whole chain was always checked.
+    expect(await ledger.verifyChain(e1, e3)).toEqual({ valid: true, errors: [], eventsChecked: 3, range: { from: e1, to: e3, entryLinkChecked: false } });
+    expect(await ledger.verifyChain(e2)).toMatchObject({ valid: true, eventsChecked: 3, range: { from: e2, to: e4 } });
+    expect(await ledger.verifyChain(undefined, e1)).toMatchObject({ valid: true, eventsChecked: total + 2, range: { to: e1, entryLinkChecked: true } });
+    expect(await ledger.verifyChain(e2, e2)).toMatchObject({ valid: true, eventsChecked: 1 });
+
+    // An event edited inside the part is found; one outside it is not this part's business.
+    execute("UPDATE audit_events SET actor_id = 'mallory' WHERE event_id = ?", [e2]);
+    expect((await ledger.verifyChain(e1, e3)).errors).toEqual([`Signature does not verify at event ${e2}: its stored fields were changed after it was written`]);
+    expect((await ledger.verifyChain(e3, e4)).valid).toBe(true);
+    expect((await ledger.verifyChain()).valid).toBe(false);
+    execute("UPDATE audit_events SET actor_id = 'user-2' WHERE event_id = ?", [e2]);
+
+    // Not there, the wrong way round, or another tenant's: nothing is checked and it is not valid.
+    expect(await ledger.verifyChain('evt_missing', e3)).toEqual({ valid: false, errors: ['Start event not found'], eventsChecked: 0 });
+    expect(await ledger.verifyChain(e1, 'evt_missing')).toEqual({ valid: false, errors: ['End event not found'], eventsChecked: 0 });
+    expect(await ledger.verifyChain(e3, e1)).toEqual({ valid: false, errors: ['The end event comes before the start event'], eventsChecked: 0 });
+    expect(await ledger.verifyChain(e1, e3, 'acme')).toEqual({ valid: false, errors: ['Start event not found'], eventsChecked: 0, tenantEvents: 0 });
+    expect(await ledger.verifyChain(e3, e3, 'acme')).toMatchObject({ valid: true, eventsChecked: 1, tenantEvents: 1, range: { from: e3, to: e3 } });
+    expect(e0).toBeDefined();
+  });
 });

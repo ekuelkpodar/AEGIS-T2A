@@ -312,22 +312,48 @@ export class AuditLedger {
   /**
    * Verify chain integrity
    */
-  async verifyChain(_startEventId?: string, _endEventId?: string, tenantId?: string): Promise<{
+  /**
+   * Verify the whole chain, or the part of it from `startEventId` to `endEventId`, both included (either may be
+   * left out). For a part that does not start at the first event, the link into it cannot be checked from the
+   * part alone: `range.entryLinkChecked` is then false, and the part says nothing about what came before it.
+   * With a tenant, the two events must be that tenant's own.
+   */
+  async verifyChain(startEventId?: string, endEventId?: string, tenantId?: string): Promise<{
     valid: boolean;
     errors: string[];
     eventsChecked: number;
     /** With a tenant: how many of the events checked are that tenant's. */
     tenantEvents?: number;
+    /** Present when a part was asked for. */
+    range?: { from: string; to: string; entryLinkChecked: boolean };
   }> {
     const errors: string[] = [];
     const sql = 'SELECT * FROM audit_events ORDER BY timestamp ASC';
 
-    const rows = queryAll<{
+    const all = queryAll<{
       event_id: string;
       signature: string;
       previous_event_hash: string;
       tenant_id: string | null;
     }>(sql);
+
+    // The part asked for, by position in the chain. An event that is not there, or is another tenant's, reads the same.
+    let rows = all;
+    let genesis = '0'.repeat(64);
+    let range: { from: string; to: string; entryLinkChecked: boolean } | undefined;
+    if (startEventId !== undefined || endEventId !== undefined) {
+      const at = (id: string): number => all.findIndex((r) => r.event_id === id && (!tenantId || r.tenant_id === tenantId));
+      const first = startEventId === undefined ? 0 : at(startEventId);
+      const last = endEventId === undefined ? all.length - 1 : at(endEventId);
+      if (first < 0 || last < 0) {
+        return { valid: false, errors: [`${first < 0 ? 'Start' : 'End'} event not found`], eventsChecked: 0, ...(tenantId ? { tenantEvents: 0 } : {}) };
+      }
+      if (last < first) return { valid: false, errors: ['The end event comes before the start event'], eventsChecked: 0, ...(tenantId ? { tenantEvents: 0 } : {}) };
+      rows = all.slice(first, last + 1);
+      // What the first event of the part says came before it is taken as given.
+      if (first > 0) genesis = rows[0]!.previous_event_hash;
+      range = { from: rows[0]!.event_id, to: rows[rows.length - 1]!.event_id, entryLinkChecked: first === 0 };
+    }
 
     // The chain links signatures, so it shows a removed or reordered event but not an edited field.
     // Each event's own signature covers its fields: an event whose stored row no longer verifies was changed after it was written.
@@ -340,7 +366,7 @@ export class AuditLedger {
       // The ledger is one chain for the whole installation, so a break anywhere matters to every tenant.
       // A tenant is told whether the chain holds, how many of its own events are in it, and which of its
       // own events sit at a break; breaks elsewhere are counted, not described.
-      let expected = '0'.repeat(64);
+      let expected = genesis;
       let tenantEvents = 0;
       let elsewhere = 0;
       let alteredElsewhere = 0;
@@ -359,10 +385,10 @@ export class AuditLedger {
       }
       if (elsewhere > 0) errors.push(`The chain is broken at ${elsewhere} event(s) outside your tenant`);
       if (alteredElsewhere > 0) errors.push(`${alteredElsewhere} event(s) outside your tenant no longer verify`);
-      return { valid: errors.length === 0, errors, eventsChecked: rows.length, tenantEvents };
+      return { valid: errors.length === 0, errors, eventsChecked: rows.length, tenantEvents, ...(range ? { range } : {}) };
     }
 
-    let expectedPreviousHash = '0'.repeat(64);
+    let expectedPreviousHash = genesis;
     let eventsChecked = 0;
 
     for (const row of rows) {
@@ -385,6 +411,7 @@ export class AuditLedger {
       valid: errors.length === 0,
       errors,
       eventsChecked,
+      ...(range ? { range } : {}),
     };
   }
 

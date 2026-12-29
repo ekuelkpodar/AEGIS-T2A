@@ -305,6 +305,12 @@ describe('governed release API, enabled', () => {
     expect(verifyA.json).toEqual({ valid: true, errors: [], eventsChecked: 2 }); // the two events that carry tenant-a
     expect(verifyB.json).toEqual({ valid: true, errors: [], eventsChecked: 1 });
     expect(total).toBeGreaterThan(3);
+    // A part of the chain: a tenant may name its own events, and another tenant's event reads as not there.
+    const own = `/audit/verify?from=${system.eventId}&to=${system.eventId}`;
+    expect((await call('bob', ['assessor'], 'GET', own)).json).toEqual({ valid: true, errors: [], eventsChecked: 1, range: { from: system.eventId, to: system.eventId, entryLinkChecked: false } });
+    expect((await call('mallory', ['assessor'], 'GET', own)).json).toEqual({ valid: false, errors: ['Start event not found'], eventsChecked: 0 });
+    expect((await call('bob', ['assessor'], 'GET', '/audit/verify?from=a%20b')).status).toBe(400);
+    expect((await call('bob', ['assessor'], 'GET', `/audit/verify?from=${system.eventId}&from=x`)).status).toBe(400);
     expect((await call('carol-not-registered', ['assessor'], 'GET', '/audit/verify')).status).toBe(403);
     expect(mine.every((e) => ['alice', 'bob'].includes(e.actorId) || e.intentId === intentId)).toBe(true);
     expect(theirs.every((e) => e.actorId === 'mallory')).toBe(true); // nothing of tenant-a
