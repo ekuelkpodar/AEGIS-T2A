@@ -606,14 +606,21 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       ? queryOne<{ attempt_id: string }>(
         "SELECT attempt_id FROM step_attempts WHERE workflow_id = ? AND step_id = ? AND state IN ('running', 'uncertain') ORDER BY attempt LIMIT 1", [workflowId, stepId])
       : undefined;
-    if (workflow.status !== 'paused' || !workflow.error?.startsWith('outcome_uncertain:') || plan.planId !== workflow.planId || !step || !open) {
+    // Held with no open attempt: the attempt completed and the workflow did not record it. That it happened is
+    // on record already, so "it happened" is the one resolution there is.
+    const recordedDone = !open && stepId
+      ? queryOne<{ attempt_id: string }>(
+        "SELECT attempt_id FROM step_attempts WHERE workflow_id = ? AND step_id = ? AND state = 'completed' AND writes = 1 AND resolution IS NULL LIMIT 1", [workflowId, stepId])
+      : undefined;
+    if (workflow.status !== 'paused' || !workflow.error?.startsWith('outcome_uncertain:') || plan.planId !== workflow.planId || !step
+      || (!open && !(recordedDone && resolution.happened))) {
       throw new Error(NOT_HELD_UNCERTAIN);
     }
 
     const at = new Date().toISOString();
     execute(
       'UPDATE step_attempts SET state = ?, resolution = ?, resolved_by = ?, resolved_at = ?, resolution_note = ? WHERE attempt_id = ?',
-      [resolution.happened ? 'completed' : 'failed', resolution.happened ? 'happened' : 'did_not_happen', resolution.resolvedBy, at, resolution.note, open.attempt_id]);
+      [resolution.happened ? 'completed' : 'failed', resolution.happened ? 'happened' : 'did_not_happen', resolution.resolvedBy, at, resolution.note, (open ?? recordedDone)!.attempt_id]);
     await getAuditLedger().record({
       eventType: resolution.happened ? EventType.STEP_COMPLETED : EventType.STEP_FAILED,
       workflowId,
@@ -819,11 +826,36 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
    * Recover interrupted workflows on startup
    */
   private async recoverInterruptedWorkflows(): Promise<void> {
+    const now = new Date().toISOString();
     const interrupted = queryAll<{ workflow_id: string }>(
       "SELECT workflow_id FROM workflows WHERE status = 'running'"
     );
 
     for (const row of interrupted) {
+      // What was in flight when the engine stopped. A write that was being sent may have been acted on:
+      // the workflow is held at that step, as for any write with an unknown outcome, and not called failed.
+      const inFlight = queryAll<{ attempt_id: string; step_id: string; attempt: number; writes: number }>(
+        "SELECT attempt_id, step_id, attempt, writes FROM step_attempts WHERE workflow_id = ? AND state = 'running' ORDER BY started_at",
+        [row.workflow_id]);
+      for (const a of inFlight) {
+        execute('UPDATE step_attempts SET state = ?, error_code = ?, ended_at = ? WHERE attempt_id = ?',
+          [a.writes ? 'uncertain' : 'failed', a.writes ? 'outcome_uncertain' : 'interrupted', now, a.attempt_id]);
+      }
+      const write = inFlight.find((a) => a.writes === 1);
+      // Or a write whose answer arrived and was written down, and the engine stopped before the workflow recorded it.
+      const unrecorded = write ? undefined : this.completedButUnrecorded(row.workflow_id);
+      const heldAt = write ?? unrecorded;
+      if (heldAt) {
+        const reason = write
+          ? `the engine stopped while attempt ${write.attempt} at this step was being sent; the step writes, so it was not sent again`
+          : `attempt ${unrecorded!.attempt} at this step completed and the engine stopped before the workflow recorded it`;
+        logger.warn({ workflowId: row.workflow_id, stepId: heldAt.step_id }, 'Found a workflow interrupted at a write; holding it');
+        execute(
+          "UPDATE workflows SET status = 'paused', current_step_id = ?, error = ?, updated_at = ? WHERE workflow_id = ?",
+          [heldAt.step_id, `outcome_uncertain: ${reason}`, now, row.workflow_id]);
+        continue;
+      }
+
       logger.warn(
         { workflowId: row.workflow_id },
         'Found interrupted workflow, marking as failed'
@@ -831,9 +863,30 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
       execute(
         "UPDATE workflows SET status = 'failed', error = 'Interrupted by system restart', updated_at = ? WHERE workflow_id = ?",
-        [new Date().toISOString(), row.workflow_id]
+        [now, row.workflow_id]
       );
     }
+
+    // An undo that was being sent when the engine stopped: whether it happened is not known, and it is said so.
+    const undos = queryAll<{ attempt_id: string; workflow_id: string; step_id: string }>(
+      "SELECT a.attempt_id, a.workflow_id, a.step_id FROM step_attempts a JOIN workflows w ON w.workflow_id = a.workflow_id WHERE a.state = 'running' AND w.status <> 'running'");
+    for (const a of undos) {
+      execute("UPDATE step_attempts SET state = 'uncertain', error_code = 'outcome_uncertain', ended_at = ? WHERE attempt_id = ?", [now, a.attempt_id]);
+      logger.warn({ workflowId: a.workflow_id, stepId: a.step_id }, 'Found a step interrupted outside a running workflow; its outcome is not known');
+      execute(
+        "UPDATE workflows SET error = COALESCE(error || '; ', '') || ?, updated_at = ? WHERE workflow_id = ?",
+        [`interrupted: the engine stopped while ${a.step_id} was being sent; whether it happened is not known`, now, a.workflow_id]);
+    }
+  }
+
+  /** A writing step of this workflow with a completed attempt that the workflow does not list as completed. */
+  private completedButUnrecorded(workflowId: string): { step_id: string; attempt: number } | undefined {
+    const row = queryOne<{ completed_steps: string }>('SELECT completed_steps FROM workflows WHERE workflow_id = ?', [workflowId]);
+    let recorded: string[] = [];
+    try { recorded = JSON.parse(row?.completed_steps ?? '[]') as string[]; } catch { /* treated as none recorded */ }
+    return queryAll<{ step_id: string; attempt: number }>(
+      "SELECT step_id, attempt FROM step_attempts WHERE workflow_id = ? AND state = 'completed' AND writes = 1 ORDER BY started_at", [workflowId],
+    ).find((a) => !recorded.includes(a.step_id) && !a.step_id.endsWith('-compensation'));
   }
 
   /**

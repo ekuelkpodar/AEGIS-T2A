@@ -23,7 +23,8 @@ import { authorizedStepExecutor } from '../../src/executor/authorized-step.js';
 import { Executor } from '../../src/executor/index.js';
 import { manifestFor } from '../../src/executor/manifests.js';
 import { namedOperation, operationDigest, parseNamedOperations, setNamedOperations, verifyStepFor } from '../../src/executor/named-operations.js';
-import { WorkflowEngine } from '../../src/workflow/index.js';
+import { NOT_HELD_UNCERTAIN, WorkflowEngine } from '../../src/workflow/index.js';
+import { listHeldWorkflows } from '../../src/workflow/held.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
 
 const dbPath = join(tmpdir(), `aegis-reconcile-${randomUUID()}.db`);
@@ -290,6 +291,101 @@ describe('a write whose answer is lost', () => {
     const held = await h.engine.startWorkflow(h.workflowId, h.plan);
     expect(held.status).toBe('paused');
     expect(seen).toEqual([]);
+  });
+});
+
+describe('an engine that stopped in the middle of a step', () => {
+  // The state a stopped engine leaves behind is written here as the engine writes it: the workflow running at
+  // the step, and the step's attempt open. No engine is killed in this test.
+  const interrupt = (h: { workflowId: string }, step: PlanStep, state: 'running' | 'completed' = 'running') => {
+    execute("UPDATE workflows SET status = 'running', current_step_id = ? WHERE workflow_id = ?", [step.stepId, h.workflowId]);
+    execute(
+      "INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, started_at) VALUES (?, ?, ?, 'op', 1, ?, ?, ?)",
+      [randomUUID(), h.workflowId, step.stepId, step.sideEffect ? 1 : 0, state, new Date().toISOString()]);
+  };
+  const restart = async (h: { gate: Awaited<ReturnType<typeof harness>>['gate'] }) => {
+    const engine = new WorkflowEngine();
+    await engine.initialize();
+    engine.setStepExecutor(h.gate);
+    return engine;
+  };
+
+  it('at a write: the workflow is held, not failed, and after a restart the declared read settles it without a second send', async () => {
+    const h = await harness();
+    interrupt(h, h.write);
+    notes.add(`7/${h.ref}`); // the provider had taken the write
+    const engine = await restart(h);
+
+    const held = (await engine.getWorkflow(h.workflowId))!;
+    expect(held).toMatchObject({ status: 'paused', currentStepId: h.write.stepId, completedSteps: [] });
+    expect(held.error).toBe('outcome_uncertain: the engine stopped while attempt 1 at this step was being sent; the step writes, so it was not sent again');
+    expect(listHeldWorkflows().map((w) => w.workflowId)).toContain(h.workflowId);
+    expect(attempts(h.workflowId)).toMatchObject([{ step_id: h.write.stepId, state: 'uncertain', error_code: 'outcome_uncertain' }]);
+    expect(seen).toEqual([]);
+
+    const resumed = await engine.resumeWorkflow(h.workflowId, h.plan);
+    expect(resumed.status).toBe('completed');
+    expect(seen).toEqual([`GET /orders/7/notes/${h.ref}`, 'GET /ping']);
+    expect(attempts(h.workflowId).find((a) => a.step_id === h.write.stepId)).toMatchObject({ state: 'completed', resolution: 'happened', resolved_by: 'verify:op:orders.get_note' });
+  });
+
+  it('at a write the provider never took: held, the read does not confirm it, and a person says it did not happen', async () => {
+    const h = await harness();
+    interrupt(h, h.write);
+    const engine = await restart(h);
+    const resumed = await engine.resumeWorkflow(h.workflowId, h.plan);
+    expect(resumed.status).toBe('paused');
+    expect(seen).toEqual([`GET /orders/7/notes/${h.ref}`]);
+    const resolved = await engine.resolveUncertainStep(h.workflowId, h.plan, { happened: false, resolvedBy: 'bob', note: 'not in the order history' });
+    expect(resolved).toMatchObject({ status: 'failed', failedSteps: [h.write.stepId] });
+    expect(seen.filter((r) => r.startsWith('POST'))).toEqual([]);
+  });
+
+  it('at a read: failed as before, and the attempt is closed', async () => {
+    const h = await harness();
+    interrupt(h, h.plan.steps[1]!);
+    const engine = await restart(h);
+    expect(await engine.getWorkflow(h.workflowId)).toMatchObject({ status: 'failed', error: 'Interrupted by system restart' });
+    expect(attempts(h.workflowId)).toMatchObject([{ state: 'failed', error_code: 'interrupted' }]);
+  });
+
+  it('between steps, with nothing in flight: failed as before', async () => {
+    const h = await harness();
+    execute("UPDATE workflows SET status = 'running' WHERE workflow_id = ?", [h.workflowId]);
+    const engine = await restart(h);
+    expect(await engine.getWorkflow(h.workflowId)).toMatchObject({ status: 'failed', error: 'Interrupted by system restart' });
+  });
+
+  it('after a write\'s answer was written down and before the workflow recorded it: held, and "it happened" is the one resolution', async () => {
+    const h = await harness();
+    interrupt(h, h.write, 'completed');
+    const engine = await restart(h);
+    const held = (await engine.getWorkflow(h.workflowId))!;
+    expect(held).toMatchObject({ status: 'paused', currentStepId: h.write.stepId });
+    expect(held.error).toBe('outcome_uncertain: attempt 1 at this step completed and the engine stopped before the workflow recorded it');
+    // Resuming sends nothing and asks nothing: what happened is on record, the workflow just has not been told.
+    expect((await engine.resumeWorkflow(h.workflowId, h.plan)).status).toBe('paused');
+    expect(seen).toEqual([]);
+    await expect(engine.resolveUncertainStep(h.workflowId, h.plan, { happened: false, resolvedBy: 'bob', note: 'no' })).rejects.toThrow(NOT_HELD_UNCERTAIN);
+    const resolved = await engine.resolveUncertainStep(h.workflowId, h.plan, { happened: true, resolvedBy: 'bob', note: 'the attempt says so' });
+    expect(resolved.status).toBe('completed');
+    expect(seen).toEqual(['GET /ping']);
+  });
+
+  it('in the middle of an undo: the attempt is closed as unknown and the workflow says so', async () => {
+    const h = await harness();
+    execute("UPDATE workflows SET status = 'failed', error = 'Step x failed' WHERE workflow_id = ?", [h.workflowId]);
+    execute(
+      "INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, started_at) VALUES (?, ?, ?, 'op', 1, 1, 'running', ?)",
+      [randomUUID(), h.workflowId, `${h.write.stepId}-compensation`, new Date().toISOString()]);
+    const engine = await restart(h);
+    const after = (await engine.getWorkflow(h.workflowId))!;
+    expect(after.status).toBe('failed');
+    expect(after.error).toBe(`Step x failed; interrupted: the engine stopped while ${h.write.stepId}-compensation was being sent; whether it happened is not known`);
+    expect(attempts(h.workflowId)).toMatchObject([{ state: 'uncertain', error_code: 'outcome_uncertain' }]);
+    // A second start changes nothing more.
+    await restart(h);
+    expect((await engine.getWorkflow(h.workflowId))!.error).toBe(after.error);
   });
 });
 
