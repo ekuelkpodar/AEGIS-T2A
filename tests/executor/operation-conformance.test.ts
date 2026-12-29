@@ -46,6 +46,7 @@ describe('the conformance check for declared operations', () => {
       'PASS orders.add_note: the credential is sent where declared and is not in what comes back',
       'PASS orders.add_note: a write whose answer is lost is sent once and holds the workflow',
       'PASS orders.add_note: a write whose answer is lost is sent once and holds the workflow, also when the plan does not label the step as a write',
+      'SKIP orders.add_note: the declared receipt is kept with the attempt, and nothing else of the answer is (the operation declares no receipt)',
       'PASS orders.add_note: the declared verify read can confirm a write whose answer was lost',
       'PASS orders.get_note: one request, to the declared destination, carrying only what is declared',
       'PASS orders.get_note: a parameter that is not declared is refused before anything is sent',
@@ -62,6 +63,14 @@ describe('the conformance check for declared operations', () => {
     expect(conformanceLines(await checkOperationConformance(odd))).toEqual([
       'SKIP inventory.get_item: every check (no example value was found for parameter itemId; its pattern is not one this check can satisfy)',
     ]);
+  });
+
+  it('checks a declared receipt', async () => {
+    const withReceipt = example();
+    Object.assign(withReceipt.operations.find((o) => o['id'] === 'orders.add_note')!, { receipt: { field: 'result.noteId' } });
+    const lines = conformanceLines(await checkOperationConformance(withReceipt));
+    expect(lines.filter((l) => l.startsWith('FAIL'))).toEqual([]);
+    expect(lines).toContain('PASS orders.add_note: the declared receipt is kept with the attempt, and nothing else of the answer is');
   });
 
   it('leaves the environment as it found it', async () => {

@@ -21,7 +21,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { resetConfig } from '../../src/core/config.js';
 import { computePlanChecksum } from '../../src/core/crypto.js';
-import { execute } from '../../src/core/database.js';
+import { execute, queryAll } from '../../src/core/database.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
 import type { PlanManifest, PlanStep } from '../../src/core/types.js';
 import { Executor } from '../../src/executor/index.js';
@@ -143,7 +143,8 @@ export async function checkOperationConformance(declaration: unknown): Promise<C
       respond = answer;
       const workflow = await engine.createWorkflow(plan);
       const state = await engine.startWorkflow(workflow.workflowId, plan);
-      return { state, requests: [...seen] };
+      const receipts = queryAll<{ provider_receipt: string | null }>('SELECT provider_receipt FROM step_attempts WHERE workflow_id = ? ORDER BY attempt', [workflow.workflowId]).map((a) => a.provider_receipt);
+      return { state, requests: [...seen], receipts };
     };
 
     for (const op of local) {
@@ -254,6 +255,20 @@ export async function checkOperationConformance(declaration: unknown): Promise<C
           return null;
         });
       }
+
+      if (!op.receipt) report('the declared receipt is kept with the attempt, and nothing else of the answer is', 'skip', 'the operation declares no receipt');
+      else await check('the declared receipt is kept with the attempt, and nothing else of the answer is', async () => {
+        const reference = `ref-${randomUUID()}`;
+        const other = `other-${randomUUID()}`;
+        const body = setPath({ ...answerBody(op, true, wrong), unrelated: other }, op.receipt!.field, reference);
+        // The success condition may share a parent with the receipt: put it back if setting the receipt replaced it.
+        if (op.success) setPath(body, op.success.field, op.success.equals);
+        const { state, receipts } = await runWorkflow(op, parameters, () => ({ status: 200, body }));
+        if (state.status !== 'completed') return `the workflow ended ${state.status}: ${state.error}`;
+        if (receipts.length !== 1 || receipts[0] === null) return 'no receipt was kept';
+        if (receipts[0] !== JSON.stringify({ status: 200, reference })) return 'what was kept is not the status and the declared reference';
+        return receipts[0]!.includes(other) ? 'more of the answer was kept than the reference' : null;
+      });
 
       if (!verify) report('the declared verify read can confirm a write whose answer was lost', 'skip', 'the operation declares no verify read: a person settles an unknown outcome');
       else await check('the declared verify read can confirm a write whose answer was lost', async () => {
