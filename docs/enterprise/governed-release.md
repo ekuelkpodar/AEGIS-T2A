@@ -541,6 +541,21 @@ Tested end to end against a local server that answers in GitHub's shape
 contacted, and no installation here declares the two reads by default
 (the declaration is a sample file).
 
+**In the evidence package.** The package carries the comparison as
+`deploymentCheck`, the same object the timeline's `deployment_checked`
+record holds, and a limitation line saying what a match does and does not
+say. The offline verifier (`aegis release verify-evidence`) prints it, and
+reports as an integrity problem: a comparison in the package that the
+timeline does not record, or the reverse; one against another commit or
+another deployment than the plan's; an outcome that does not follow from
+the two commits recorded; a comparison recorded before the release was
+verified, or for a plan that names no deployment; an operation shown as
+`verified` although the deployment differs; and a verified operation whose
+plan names a deployment with no comparison on record. `not_checked` is
+printed as "not checked ... this is not a match". A package made before
+this field existed, or for a release that named no deployment, verifies as
+before.
+
 Limits: a deployment that does not exist yet when the release is requested
 cannot be named (the id is fixed when the plan is built and approved). A
 `matches` says that the named deployment deployed the recorded commit; it
