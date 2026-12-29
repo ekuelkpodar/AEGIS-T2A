@@ -101,6 +101,9 @@ export class AttemptTakenOverError extends Error {
 
 const COMPENSATION_SUFFIX = '-compensation';
 
+/** The start of the error when a workflow that has ended is started again. Nothing is sent. */
+export const WORKFLOW_ENDED = 'A workflow that has ended cannot be started again';
+
 export const NOT_HELD_UNCERTAIN = 'The workflow is not held at a step whose outcome is not known';
 
 export class WorkflowEngine implements WorkflowEngineAdapter {
@@ -196,6 +199,12 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
     if (workflow.status === 'completed') {
       throw new Error('Workflow has already completed');
+    }
+
+    // A workflow that failed, was cancelled or is being undone has ended. Started again it would run the step
+    // that failed and those after it, although the earlier steps have been undone.
+    if (workflow.status === 'failed' || workflow.status === 'cancelled' || workflow.status === 'compensating') {
+      throw new Error(`${WORKFLOW_ENDED}: it is ${workflow.status}`);
     }
 
     // Held at an undo: the plan's steps are not run again. It waits for what a person finds about that undo.

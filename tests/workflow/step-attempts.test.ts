@@ -15,7 +15,7 @@ import { existsSync, unlinkSync } from 'fs';
 import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, execute, queryAll, queryOne, runMigrations } from '../../src/core/database.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
-import { AttemptTakenOverError, NOT_HELD_UNCERTAIN, WorkflowEngine } from '../../src/workflow/index.js';
+import { AttemptTakenOverError, NOT_HELD_UNCERTAIN, WORKFLOW_ENDED, WorkflowEngine } from '../../src/workflow/index.js';
 import { listHeldWorkflows } from '../../src/workflow/held.js';
 import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
 
@@ -537,6 +537,24 @@ describe('undoing a step', () => {
     const h = await failAfterTwo(async (_n, s) => ({ stepId: s.stepId, status: 'failed', outputs: {}, error: 'http_status_500', durationMs: 1, costIncurred: 0 }));
     expect(h.seen).toEqual(['reserve-seat', 'reserve-room', 'charge', 'release-room', 'release-seat']);
     expect(h.state).toMatchObject({ status: 'failed', error: `http_status_422 | compensation_incomplete: not undone: ${h.room} (http_status_500)` });
+  });
+
+  it('a workflow that has ended is not started again: nothing is sent', async () => {
+    const h = await failAfterTwo(async (_n, s) => done(s.stepId));
+    expect(h.state.status).toBe('failed');
+    const sent = h.seen.length;
+    // Until this change the failed charge and whatever followed it would have been sent again, after both undos.
+    await expect(h.engine.startWorkflow(h.workflowId, h.plan)).rejects.toThrow(`${WORKFLOW_ENDED}: it is failed`);
+    await expect(h.engine.startWorkflow(h.workflowId, h.plan, { skipApproval: true })).rejects.toThrow(WORKFLOW_ENDED);
+    execute("UPDATE workflows SET status = 'compensating' WHERE workflow_id = ?", [h.workflowId]);
+    await expect(h.engine.startWorkflow(h.workflowId, h.plan)).rejects.toThrow(`${WORKFLOW_ENDED}: it is compensating`);
+    execute("UPDATE workflows SET status = 'failed' WHERE workflow_id = ?", [h.workflowId]);
+
+    const plan = makePlan({ sideEffect: true });
+    const pending = await h.engine.createWorkflow(plan);
+    await h.engine.rejectWorkflow(pending.workflowId, 'bob', 'not wanted');
+    await expect(h.engine.startWorkflow(pending.workflowId, plan)).rejects.toThrow(`${WORKFLOW_ENDED}: it is cancelled`);
+    expect(h.seen).toHaveLength(sent);
   });
 
   it('an engine that stopped while sending an undo: held at that undo when it starts again', async () => {

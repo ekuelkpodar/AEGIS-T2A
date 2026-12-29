@@ -380,6 +380,37 @@ describe('resolving a write whose outcome is not known', () => {
     return { workflowId: workflow.workflowId, stepId, planId };
   }
 
+  it('a workflow held at an undo is listed and resolved the same way, by a second person', async () => {
+    const held = await seedHeld('alice');
+    const undoId = `${held.stepId}-compensation`;
+    const undo = { action: 'refund', toolAdapter: 'http', parameters: {}, idempotencyKey: `undo-${held.planId}` };
+    // What the engine leaves when the charge went through, a later step failed, and the undo's answer was lost.
+    execute(
+      `UPDATE workflows SET current_step_id = ?, completed_steps = ?, compensation_stack = ?, checkpoint_data = ?,
+         error = ? WHERE workflow_id = ?`,
+      [undoId, JSON.stringify([held.stepId]), JSON.stringify([{ stepId: held.stepId, compensationAction: undo, executedAt: new Date().toISOString(), outputs: {} }]),
+        JSON.stringify({ undoHeld: { previousError: 'http_status_422' } }),
+        `outcome_uncertain: whether the undo of ${held.stepId} happened is not known (connection lost); the undos still to come wait`, held.workflowId]);
+    execute("UPDATE step_attempts SET step_id = ? WHERE workflow_id = ?", [undoId, held.workflowId]);
+
+    const listed = await call('GET', '/workflows/held', { bearer: token('bob', ['approver']) });
+    expect((listed.json.held as Array<{ workflowId: string; stepId: string }>).find((w) => w.workflowId === held.workflowId)?.stepId).toBe(undoId);
+    const path = `/workflows/${held.workflowId}/resolve-step`;
+    expect((await call('POST', path, { bearer: token('alice', ['approver']), body: { happened: true, note: 'my own request' } })).status).toBe(403);
+    expect((await call('POST', `/workflows/${held.workflowId}/approve`, { bearer: token('bob', ['approver']), body: { decision: 'rejected', rationale: 'dismiss' } })).status).toBe(409);
+    expect((await call('POST', `/plans/${held.planId}/execute`, { bearer: token('alice', ['operator']), body: {} })).json.code).toBe('plan_held');
+
+    const res = await call('POST', path, { bearer: token('bob', ['approver']), body: { happened: false, note: 'the refund is not on the statement' } });
+    expect(res.status).toBe(200);
+    // Failed for the reason it failed, and it says which step is still in place and who found that.
+    expect(res.json.workflow).toMatchObject({ status: 'failed', error: `http_status_422 | compensation_incomplete: not undone: ${held.stepId} (did not happen, as found by bob)` });
+    expect(queryOne('SELECT state, resolution, resolved_by FROM step_attempts WHERE workflow_id = ?', [held.workflowId]))
+      .toEqual({ state: 'failed', resolution: 'did_not_happen', resolved_by: 'bob' });
+    expect(queryOne<{ action: string; step_id: string }>("SELECT action, step_id FROM audit_events WHERE workflow_id = ? AND action = 'resolve_uncertain_step'", [held.workflowId]))
+      .toEqual({ action: 'resolve_uncertain_step', step_id: undoId });
+    expect((await call('POST', path, { bearer: token('bob', ['approver']), body: { happened: true, note: 'second thoughts' } })).status).toBe(409);
+  });
+
   it('the list is cut to its limit after it is filtered, so newer held workflows of others do not hide the caller\'s', async () => {
     const older = await seedHeld('alice');
     execute("UPDATE workflows SET updated_at = '2000-01-01T00:00:00.000Z' WHERE workflow_id = ?", [older.workflowId]);
