@@ -17,6 +17,11 @@ const SECRET_VALUE: RegExp[] = [
 
 export const REDACTED = '[REDACTED]';
 
+/** Whether a field of this name holds a secret whatever its value looks like. */
+export function isSecretKey(key: string): boolean {
+  return SECRET_KEY.test(key);
+}
+
 export function redactText(text: string): string {
   let out = text;
   for (const pattern of SECRET_VALUE) out = out.replace(pattern, REDACTED);

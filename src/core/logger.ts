@@ -5,12 +5,45 @@
  */
 
 import pino from 'pino';
+import { isSecretKey, REDACTED, redactText } from '../release/redact.js';
 
 // =============================================================================
 // Logger Configuration
 // =============================================================================
 
 const isDevelopment = process.env['NODE_ENV'] !== 'production';
+
+/**
+ * What is logged, with secrets taken out: values under secret-looking names, and secret-looking text anywhere
+ * (an error's message and stack included). Applied by the logger itself to every line, so that it does not
+ * depend on each caller remembering. Only plain objects and arrays are walked, to a fixed depth; anything
+ * else (a socket, a request) is left to the serializers, as before.
+ */
+export function redactForLog(value: unknown, depth = 0, seen: WeakSet<object> = new WeakSet()): unknown {
+  if (typeof value === 'string') return redactText(value);
+  if (value === null || typeof value !== 'object' || depth > 8) return value;
+  if (seen.has(value)) return value;
+  seen.add(value);
+  // The serializer's result is not a plain object; its own fields (type, message, stack, and any others) are copied into one.
+  if (value instanceof Error) return redactForLog(Object.assign({}, pino.stdSerializers.err(value)), depth + 1, seen);
+  if (Array.isArray(value)) return value.map((v) => redactForLog(v, depth + 1, seen));
+  const proto = Object.getPrototypeOf(value) as unknown;
+  if (proto !== Object.prototype && proto !== null) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+    // A number under such a name is a count (tokens used), not a secret; it stays.
+    out[key] = isSecretKey(key) && (typeof v === 'string' || (typeof v === 'object' && v !== null)) ? REDACTED : redactForLog(v, depth + 1, seen);
+  }
+  return out;
+}
+
+/** The logger options that do the redaction; exported so that a test can show they are what the logger uses. */
+export const logRedaction = {
+  formatLog: (object: Record<string, unknown>): Record<string, unknown> => redactForLog(object) as Record<string, unknown>,
+  logMethod(this: pino.Logger, args: Parameters<pino.LogFn>, method: pino.LogFn): void {
+    method.apply(this, args.map((arg) => (typeof arg === 'string' ? redactText(arg) : arg)) as Parameters<pino.LogFn>);
+  },
+};
 
 export const logger = pino({
   level: process.env['LOG_LEVEL'] ?? (isDevelopment ? 'debug' : 'info'),
@@ -30,12 +63,16 @@ export const logger = pino({
   },
   formatters: {
     level: (label) => ({ level: label }),
+    log: logRedaction.formatLog,
   },
+  hooks: { logMethod: logRedaction.logMethod },
   // Call sites log `{ error }`; without this, an Error under that key is
   // written as {} plus its name, losing the message and stack.
   serializers: {
-    error: pino.stdSerializers.err,
-    err: pino.stdSerializers.err,
+    // The redaction above has already turned an Error into its plain form (type, message, stack) before this
+    // runs; serializing that form again would lose its type.
+    error: (value: unknown) => (value instanceof Error ? pino.stdSerializers.err(value) : value),
+    err: (value: unknown) => (value instanceof Error ? pino.stdSerializers.err(value) : value),
   },
   timestamp: () => `,"timestamp":"${new Date().toISOString()}"`,
 });
