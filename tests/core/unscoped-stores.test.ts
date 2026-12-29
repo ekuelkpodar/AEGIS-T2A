@@ -70,6 +70,7 @@ describe('tables reached only by id', () => {
     "secrets/index.ts: UPDATE ephemeral_credentials SET revoked = 1 WHERE workflow_id = ? AND revoked = 0",
     // By the id of one simulation; the API checks the tenant of its plan.
     "simulation/index.ts: SELECT * FROM simulations WHERE simulation_id = ?",
+    "workflow/index.ts: SELECT status, inputs, outputs, error, duration_ms, cost_incurred FROM step_executions WHERE workflow_id = ? AND step_id = ? ORDER BY rowid DESC LIMIT 1",
   ].sort();
 
   it('are queried only in the ways listed here', () => {
@@ -94,8 +95,9 @@ describe('tables reached only by id', () => {
         if (reads > 0) readers.push(`${rel}: ${table} x${reads}`);
       }
     }
-    // approval-records.ts reads the approvals of one workflow, by its id.
-    expect(readers.sort()).toEqual(['secrets/index.ts: ephemeral_credentials x6', 'simulation/index.ts: simulations x1', 'workflow/approval-records.ts: approvals x1']);
+    // approval-records.ts reads the approvals of one workflow, by its id. workflow/index.ts reads one step's record of one
+    // workflow, by both ids, to write the audit record a completed write is still missing.
+    expect(readers.sort()).toEqual(['secrets/index.ts: ephemeral_credentials x6', 'simulation/index.ts: simulations x1', 'workflow/approval-records.ts: approvals x1', 'workflow/index.ts: step_executions x1']);
   });
 });
 

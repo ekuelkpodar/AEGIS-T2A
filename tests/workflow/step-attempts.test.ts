@@ -132,8 +132,9 @@ describe('a step that writes', () => {
     expect(r.state.error).toMatch(/^outcome_uncertain: socket hang up after the request was sent; the step writes, so it was not sent again$/);
     expect(brief(r.workflowId)).toEqual([[1, 'uncertain', 'outcome_uncertain']]);
     const audited = queryAll<{ error_code: string | null; success: number }>(
-      "SELECT error_code, success FROM audit_events WHERE workflow_id = ? AND step_id = ?", [r.workflowId, r.stepId]);
-    expect(audited).toEqual([{ error_code: 'outcome_uncertain', success: 0 }]);
+      "SELECT error_code, success FROM audit_events WHERE workflow_id = ? AND step_id = ? ORDER BY rowid", [r.workflowId, r.stepId]);
+    // The record that the write was about to be sent, then how it ended.
+    expect(audited).toEqual([{ error_code: null, success: 1 }, { error_code: 'outcome_uncertain', success: 0 }]);
   });
 
   it('is not sent again when it outlasts its timeout: one send, never two under way', async () => {

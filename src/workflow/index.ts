@@ -22,6 +22,7 @@ import { verifyStepFor } from '../executor/named-operations.js';
 import { stepWrites } from '../executor/manifests.js';
 import { execute, queryOne, queryAll } from '../core/database.js';
 import { getConfig } from '../core/config.js';
+import { getMetricsRegistry } from '../observability/metrics.js';
 import { TemporalWorkflowEngine } from './temporal/engine.js';
 
 // Re-export Compensation Verifier
@@ -103,6 +104,9 @@ export class AttemptTakenOverError extends Error {
 const COMPENSATION_SUFFIX = '-compensation';
 
 /** The start of the error when a workflow that has ended is started again. Nothing is sent. */
+/** How a workflow's error starts when a completed write has no audit record yet. */
+export const EVIDENCE_NOT_RECORDED = 'evidence_not_recorded';
+const EVIDENCE_UNAVAILABLE = 'evidence_unavailable: the audit record that a write is about to be sent could not be written';
 export const WORKFLOW_ENDED = 'A workflow that has ended cannot be started again';
 
 export const NOT_HELD_UNCERTAIN = 'The workflow is not held at a step whose outcome is not known';
@@ -213,6 +217,23 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       return workflow;
     }
 
+    // Held because a completed write has no audit record: the record is written first, from the stored
+    // step record. While that cannot be done the workflow stays held and nothing further is sent.
+    if (workflow.status === 'paused' && workflow.error?.startsWith(`${EVIDENCE_NOT_RECORDED}:`)) {
+      const step = plan.steps.find((s) => s.stepId === workflow.currentStepId);
+      const row = queryOne<{ status: string; inputs: string; outputs: string; error: string | null; duration_ms: number; cost_incurred: number }>(
+        'SELECT status, inputs, outputs, error, duration_ms, cost_incurred FROM step_executions WHERE workflow_id = ? AND step_id = ? ORDER BY rowid DESC LIMIT 1',
+        [workflowId, workflow.currentStepId ?? '']);
+      if (!step || !row) return workflow;
+      const recorded = JSON.parse(row.inputs) as { parameters?: Record<string, unknown>; dlpFindings?: StepExecutionResult['dlpFindings'] };
+      const written = await this.auditStep(step, { workflowId, planId: workflow.planId, intentId: workflow.intentId, variables: new Map(), stepOutputs: new Map() }, {
+        stepId: step.stepId, status: 'completed', outputs: JSON.parse(row.outputs) as Record<string, unknown>, durationMs: row.duration_ms, costIncurred: row.cost_incurred,
+        inputs: recorded.parameters ?? {}, dlpFindings: recorded.dlpFindings ?? [],
+      });
+      if (!written) return workflow;
+      delete workflow.error;
+    }
+
     // Set up abort controller for cancellation
     const abortController = new AbortController();
     this.runningWorkflows.set(workflowId, abortController);
@@ -316,7 +337,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
       // Record step execution
       await this.recordStepExecution(workflow.workflowId, step.stepId, result);
-      await this.auditStep(step, context, result);
+      const audited = await this.auditStep(step, context, result);
 
       if (result.status === 'completed') {
         workflow.completedSteps.push(step.stepId);
@@ -335,6 +356,18 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
         // Checkpoint
         await this.checkpoint(workflow, context);
+
+        // A write happened and its audit record could not be written. The step record and the attempt say
+        // it completed; nothing further is sent until the audit record exists (written when the workflow is resumed).
+        if (!audited && stepWrites(step)) {
+          workflow.status = 'paused';
+          workflow.currentStepId = step.stepId;
+          workflow.error = `${EVIDENCE_NOT_RECORDED}: step ${step.stepId} completed and its audit record could not be written; nothing further is sent until it is, when this workflow is resumed`;
+          workflow.updatedAt = new Date().toISOString();
+          await this.persistWorkflow(workflow);
+          logStep(step.stepId, workflow.workflowId, 'evidence_not_recorded', {});
+          return;
+        }
 
         logStep(step.stepId, workflow.workflowId, 'completed', {
           durationMs: result.durationMs,
@@ -466,6 +499,14 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       }
       // The attempt is written down before the step is sent. A step that cannot be written down is not sent.
       const attemptId = this.openAttempt(step, context);
+      // So is the signed audit record that a write is about to be sent.
+      if (stepWrites(step) && !(await this.evidenceBeforeSend(step, context))) {
+        this.closeAttempt(attemptId, 'refused', 'evidence_unavailable');
+        return {
+          stepId: step.stepId, status: 'failed', outputs: {}, errorCode: 'evidence_unavailable',
+          error: `${EVIDENCE_UNAVAILABLE}; nothing was run`, durationMs: Date.now() - startTime, costIncurred: 0,
+        };
+      }
       try {
         const result = await Promise.race([
           this.stepExecutor(step, context),
@@ -631,6 +672,10 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
           // The undo is an attempt like any other write: written down first, closed with how it ended.
           const attemptId = this.openAttempt(compensationStep, context);
+          if (!(await this.evidenceBeforeSend(compensationStep, context))) {
+            this.closeAttempt(attemptId, 'refused', 'evidence_unavailable');
+            throw new Error(`${EVIDENCE_UNAVAILABLE}; the undo was not sent`);
+          }
           let result: StepExecutionResult;
           try {
             result = await Promise.race([this.stepExecutor(compensationStep, context), this.timeout(compensationStep.timeout, compensationStep.stepId)]);
@@ -1167,11 +1212,32 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
    * Audit one step: the inputs hash covers the redacted parameters and the
    * DLP findings, never raw values (F15).
    */
+  /**
+   * The signed audit record that a write is about to be handed to the executor. False when it could not be
+   * written: the write is then not handed over. It does not say the write was sent: the step gate may still
+   * refuse it, and the step's next event says how it ended. No parameter values, only the idempotency key.
+   */
+  private async evidenceBeforeSend(step: PlanStep, context: ExecutionContext): Promise<boolean> {
+    try {
+      await getAuditLedger().record({
+        eventType: EventType.STEP_STARTED, workflowId: context.workflowId, planId: context.planId, intentId: context.intentId, stepId: step.stepId,
+        actorId: 'aegis-executor', actorType: ActorType.SYSTEM, action: step.action, targetResource: step.toolAdapter,
+        inputs: { idempotencyKey: step.idempotencyKey ?? null }, success: true, riskLevel: step.riskLevel,
+      });
+      return true;
+    } catch (error) {
+      getMetricsRegistry().inc('aegis_audit_record_failures_total', 1);
+      logger.error({ error, stepId: step.stepId }, 'The audit record before a write could not be written; the write is not sent');
+      return false;
+    }
+  }
+
+  /** Whether the audit record was written. */
   private async auditStep(
     step: PlanStep,
     context: ExecutionContext,
     result: StepExecutionResult
-  ): Promise<void> {
+  ): Promise<boolean> {
     const completed = result.status === 'completed';
     try {
       await getAuditLedger().record({
@@ -1198,8 +1264,11 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         costIncurred: result.costIncurred,
         durationMs: result.durationMs,
       });
+      return true;
     } catch (error) {
+      getMetricsRegistry().inc('aegis_audit_record_failures_total', 1);
       logger.error({ error, stepId: step.stepId }, 'Failed to audit step execution');
+      return false;
     }
   }
 

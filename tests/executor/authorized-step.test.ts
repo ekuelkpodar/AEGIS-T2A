@@ -565,9 +565,17 @@ describe('in the audit ledger', () => {
 
     const rows = (workflowId: string) => queryAll<{ event_type: string; success: number; error_code: string | null; policy_decision: string | null }>(
       "SELECT event_type, success, error_code, policy_decision FROM audit_events WHERE workflow_id = ? AND (event_type LIKE 'step_%' OR event_type = 'approval_requested') ORDER BY timestamp", [workflowId]);
-    expect(rows(ran.workflowId)).toEqual([{ event_type: 'step_completed', success: 1, error_code: null, policy_decision: 'aegis.step/step-allow-stub/ALLOW' }]);
-    // Held, not failed: the event is the request for an approval.
-    expect(rows(held.workflowId)).toEqual([{ event_type: 'approval_requested', success: 0, error_code: 'approval_required', policy_decision: 'aegis.step/step-approval-stub/AWAIT_APPROVAL' }]);
+    // The step writes: the record that it is about to be sent comes first, before the gate is asked.
+    expect(rows(ran.workflowId)).toEqual([
+      { event_type: 'step_started', success: 1, error_code: null, policy_decision: null },
+      { event_type: 'step_completed', success: 1, error_code: null, policy_decision: 'aegis.step/step-allow-stub/ALLOW' },
+    ]);
+    // Held, not failed: the event is the request for an approval. The record before it says the write was handed
+    // to the executor, not that it was sent: the gate then refused it, and the next event for the step says so.
+    expect(rows(held.workflowId)).toEqual([
+      { event_type: 'step_started', success: 1, error_code: null, policy_decision: null },
+      { event_type: 'approval_requested', success: 0, error_code: 'approval_required', policy_decision: 'aegis.step/step-approval-stub/AWAIT_APPROVAL' },
+    ]);
 
     // The decision is part of what was signed: the stored event verifies, and not with the decision changed.
     const [event] = await getAuditLedger().query({ workflowId: held.workflowId, eventType: EventType.APPROVAL_REQUESTED });

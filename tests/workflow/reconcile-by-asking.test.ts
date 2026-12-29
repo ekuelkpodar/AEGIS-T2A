@@ -223,7 +223,8 @@ describe('a write whose answer is lost', () => {
     // And it is in the audit trail, before the write is recorded as completed.
     const events = queryAll<{ step_id: string; action: string; event_type: string }>(
       'SELECT step_id, action, event_type FROM audit_events WHERE workflow_id = ? AND step_id IS NOT NULL ORDER BY rowid', [h.workflowId]);
-    expect(events.slice(0, 2).map((e) => [e.step_id, e.action])).toEqual([[`${h.write.stepId}-verify`, 'verify'], [h.write.stepId, 'call']]);
+    expect(events.slice(0, 3).map((e) => [e.step_id, e.action, e.event_type])).toEqual([
+      [h.write.stepId, 'call', 'step_started'], [`${h.write.stepId}-verify`, 'verify', 'step_completed'], [h.write.stepId, 'call', 'step_completed']]);
   });
 
   it('stays held when the read says the write is not there: a write still on its way would look the same', async () => {

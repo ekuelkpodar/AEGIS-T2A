@@ -424,7 +424,9 @@ export type StepUnavailableCode = 'executor_unavailable' | 'simulation_only' | '
 /** Why a step was refused before anything ran: unavailable, or not what was stored and decided. */
 export type StepErrorCode = StepUnavailableCode | 'invalid_parameters' | 'plan_mismatch' | 'policy_denied' | 'policy_unavailable' | 'tenant_not_active' | 'approval_required' | 'obligation_unsupported' | 'obligation_unmet'
   /** A step that writes was sent and how it ended is not known. It is not sent again. The one code here that does not mean "nothing was run". */
-  | 'outcome_uncertain';
+  | 'outcome_uncertain'
+  /** The audit record that must exist before a write is sent could not be written. Nothing was run. */
+  | 'evidence_unavailable';
 
 export interface StepExecutionResult {
   stepId: string;
