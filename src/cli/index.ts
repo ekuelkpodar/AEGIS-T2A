@@ -13,6 +13,7 @@ import { bootstrapKeystore, Keystore, KeystoreError, resolveKek } from '../core/
 import { issueDevToken, resolveAuthSettings, ROLES, type Role } from '../api/auth.js';
 import { writeFileSync } from 'node:fs';
 import { registerReleaseCommands } from './release.js';
+import { cliCancel, cliReject, cliReleaseFromWaiting } from './workflow-actions.js';
 import { loadCatalog, CatalogValidationError } from '../compliance/catalog.js';
 import { checkRuleMappings, computeGaps, formatGapReport } from '../compliance/catalog-gaps.js';
 import { listRegoRules } from '../compliance/rego-rules.js';
@@ -215,9 +216,7 @@ program
           }
           // This command has no authenticated identity, so it records no approval: 'cli-user' is nobody.
           // It only releases the workflow from waiting. Steps that need an approval stay held at the step gate.
-          await workflowEngine.approveWorkflow(workflowId, 'cli-user');
-          console.log('Workflow released from waiting. No approval was recorded: this command has no signed-in identity.');
-          console.log('Steps that need an approval run only after an approver other than the requester approves through the API (POST /api/v1/workflows/<id>/approve).');
+          for (const line of (await cliReleaseFromWaiting(workflowEngine, getAuditLedger(), workflowId)).lines) console.log(line);
           break;
 
         case 'reject':
@@ -225,8 +224,7 @@ program
             console.error('Workflow ID required');
             process.exit(1);
           }
-          await workflowEngine.rejectWorkflow(workflowId, 'cli-user', options.reason ?? 'Rejected via CLI');
-          console.log('Workflow rejected');
+          for (const line of (await cliReject(workflowEngine, getAuditLedger(), workflowId, options.reason ?? 'Rejected via CLI')).lines) console.log(line);
           break;
 
         case 'cancel':
@@ -234,8 +232,7 @@ program
             console.error('Workflow ID required');
             process.exit(1);
           }
-          await workflowEngine.cancelWorkflow(workflowId);
-          console.log('Workflow cancelled');
+          for (const line of (await cliCancel(workflowEngine, getAuditLedger(), workflowId)).lines) console.log(line);
           break;
 
         default:

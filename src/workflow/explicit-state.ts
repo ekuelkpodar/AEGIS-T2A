@@ -38,14 +38,14 @@ export function explicitStateOf(
     case 'awaiting_approval': return 'pending_review';
     case 'running': return 'running';
     case 'compensating': return 'recovering';
-    case 'cancelled': return 'canceled';
+    // A rejection is stored as cancelled, with the approver's name in the note.
+    case 'cancelled': return note.startsWith('Rejected by ') ? 'denied' : 'canceled';
     case 'completed': return 'completed';
     case 'paused':
       if (note.startsWith('outcome_uncertain:')) return 'uncertain';
       if (note.startsWith(`${EVIDENCE_NOT_RECORDED}:`)) return 'manual_review';
       return 'paused';
     case 'failed': {
-      if (note.startsWith('Rejected by ')) return 'denied';
       // An undo counts as done when it reported so, or when a person found that it happened.
       const undone = attempts.some((a) => a.stepId.endsWith(UNDO_SUFFIX) && (a.state === 'completed' || a.resolution === 'happened'));
       const leftInPlace = note.includes('compensation_incomplete:');

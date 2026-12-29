@@ -25,7 +25,7 @@ describe('explicitStateOf', () => {
     ['paused', undefined, [], 'paused'],
     ['paused', 'Paused by operator', [], 'paused'],
     // Failed, and what became of the steps already done.
-    ['failed', 'Rejected by approver-1: not now', [], 'denied'],
+    ['cancelled', 'Rejected by approver-1: not now', [], 'denied'],
     ['failed', 'http_status_422: refused', [step('failed')], 'failed'],
     ['failed', 'http_status_422: refused', [step('completed'), undo('completed')], 'recovered'],
     ['failed', 'http_status_422: refused | compensation_incomplete: not undone: stp_2 (refused)', [undo('completed')], 'partially_recovered'],
@@ -39,7 +39,9 @@ describe('explicitStateOf', () => {
 
   it('a note that only mentions a marker further on is not taken for it, and an unknown status is not called a success', () => {
     expect(explicitStateOf({ status: 'paused', error: 'Paused by operator: see outcome_uncertain: in the log' }, [])).toBe('paused');
-    expect(explicitStateOf({ status: 'failed', error: 'step failed: Rejected by the service' }, [])).toBe('failed');
+    expect(explicitStateOf({ status: 'cancelled', error: 'cancelled: 1 step(s) were left in place after it was Rejected by someone' }, [])).toBe('canceled');
+    // A step's own failure that begins with the same words is a failure, not a rejection.
+    expect(explicitStateOf({ status: 'failed', error: 'Rejected by the service' }, [])).toBe('failed');
     expect(explicitStateOf({ status: 'something_new', error: null }, [])).toBe('failed');
   });
 
