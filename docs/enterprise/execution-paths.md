@@ -477,11 +477,12 @@ handlers share tells a lost answer from a request that never left; an
 integration with its own client (Zapier, the cloud SDK stand-ins) reports a
 lost answer as an ordinary failure unless the step's own timeout passes
 first. An answer that arrived whole and says the write failed is believed. Two engines started on the same workflow at once send a write once: the
-one that comes second sees the open attempt and sends nothing
-(`tests/workflow/step-attempts.test.ts`). It reports the workflow as held while the other engine is still at the
-step, and which engine's state is stored last decides what the record
-says: the heartbeat keeps a second engine from taking a live step over, it
-does not make two engines share one workflow. Outside that hold, two workflows of the same
+run is claimed in one statement, so the one that comes second is refused
+with `Workflow is already running`, sends nothing and changes nothing
+(`tests/workflow/step-attempts.test.ts`, and with two real processes
+`tests/workflow/competing-processes.test.ts`). Behind that, a write's attempt
+is claimed under one write lock, and the heartbeat keeps an engine that
+starts later from taking a live step over. Outside that hold, two workflows of the same
 plan are separate runs: a plan whose workflow completed or failed can be
 run again and its writes are sent again, and only the shared operation id
 shows the repeat. The CLI's local `workflow` commands do not make the
@@ -572,7 +573,7 @@ against a Temporal service.
 | Scenario | Covered by | State |
 |---|---|---|
 | Duplicate submission | `tests/release/controls.test.ts` (same key and request gives the same operation; a different request is rejected); `tests/workflow/step-attempts.test.ts` (a workflow that has ended is not started again) | Covered for a release and for one workflow. Running a finished plan again as a new workflow is sent again: an open decision in [STATUS.md](./STATUS.md) |
-| Competing workers | `tests/workflow/step-attempts.test.ts` (two engines started on the same workflow at once send the write once; an engine that starts during another's write leaves the workflow alone; a silent engine is taken over) | Covered, two engines in one process on one SQLite file, and two engines in two processes starting the same workflow at the same instant (`tests/workflow/competing-processes.test.ts`). Before the attempt was claimed under one write lock, the two-process test measured the write sent twice in 3 of 10 rounds; after it, once in each of 40 rounds |
+| Competing workers | `tests/workflow/step-attempts.test.ts` (two engines started on the same workflow at once send the write once; an engine that starts during another's write leaves the workflow alone; a silent engine is taken over) | Covered, two engines in one process on one SQLite file, and two engines in two processes starting the same workflow at the same instant (`tests/workflow/competing-processes.test.ts`). Before the attempt was claimed under one write lock, the two-process test measured the write sent twice in 3 of 10 rounds; after it, once in each of 40 rounds. The run itself is claimed in one statement, so the second engine is refused with `Workflow is already running` and changes nothing |
 | Worker crash before provider acceptance | `tests/workflow/reconcile-by-asking.test.ts` (at a write the provider never took) | Covered |
 | Worker crash after provider acceptance | `tests/workflow/reconcile-by-asking.test.ts` (at a write: held, and the declared read settles it without a second send; after the answer was written down and before the workflow recorded it) | Covered |
 | Out-of-order callbacks | none | Not covered: the engine takes no callbacks from a provider |
