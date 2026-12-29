@@ -157,6 +157,18 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   step's own audit event carries `outcome_uncertain`, so the ledger shows
   when a workflow became held.
 
+**What is recorded of a refused step's parameters.** The redaction pass
+over a step's parameters (input DLP) now runs before anything can refuse
+the step. Until this change it ran after the checks for a missing handler,
+a stand-in adapter and undeclared parameters, so a step refused by one of
+those had its parameters stored as given in `step_executions.inputs`: a
+test showed an SSN, an API key and a token there. They are now stored
+redacted, with the findings, like any other step's; the parameter names
+stay. If the redaction pass itself fails, no values are recorded. Not
+changed: the plan itself is stored as written (`plans.steps`), a step the
+step gate refuses records no parameters at all, and with `DLP_SHADOW_MODE`
+on nothing is redacted anywhere. Test: `tests/security/input-dlp.test.ts`.
+
 **What counts as a write.** A step writes if the plan says so
 (`sideEffect`) or if the operation it calls is a write by its own manifest
 (`stepWrites` in `src/executor/manifests.ts`): a named operation declared

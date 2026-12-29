@@ -14,14 +14,14 @@ compliance.
 
 ## Exactly one next action
 
-**M3/M4, what is kept of a refused step's parameters.** A step refused for
-an undeclared parameter still has its parameters stored, after the DLP
-pass, in `step_executions.inputs` (the audit ledger keeps only a hash).
-The conformance check showed the refusal's result carrying them back.
-Find out with a test what is stored when the refused parameter is a
-header carrying a credential-shaped value (`Authorization: Bearer ...`),
-and if it is readable there, keep only the parameter names for a step
-refused as `invalid_parameters`.
+**M4 exit tests: what changes while a workflow is held.** The brief lists
+"policy changes during pause, revocation during retry, approval expiry".
+A held workflow can wait for days. Show with tests, through the real step
+gate, what happens when it is resumed or resolved after (a) the policy
+now denies the remaining steps, (b) the approval on record has expired,
+(c) the tenant has been suspended, (d) the tenant no longer enables the
+operation: nothing further may be sent, the workflow must say why, and
+whatever is found to behave otherwise is fixed in the same slice.
 
 Needs the owner's decision: whether a plan whose workflow has completed or
 failed may be run again through `POST /plans/:planId/execute`. Today it
@@ -158,6 +158,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After a workflow is held at an undo with an unknown outcome (M4) | 89 | 1198 | 0 | 2 |
 | After an ended workflow is not started again (M4) | 89 | 1200 | 0 | 2 |
 | After the conformance check for declared operations (M4) | 90 | 1204 | 0 | 2 |
+| After refused steps are recorded redacted | 90 | 1205 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
