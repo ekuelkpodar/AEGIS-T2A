@@ -129,6 +129,21 @@ administrator can reach.
   the checkpoints cover (that is `--against`, with the ledger), and with
   keys read from the same directory it shows consistency, not who signed:
   `--trusted-keys <file>` takes the keys from somewhere else.
+- `aegis audit --export <file>` writes every event, in the order written,
+  with the public keys that signed them, to a new file (it does not write
+  over one). The events are as stored: hashes of what a step was given and
+  returned, not the values; the file holds every tenant's events, so it is
+  the host operator's to make and to hand on. `aegis audit --verify-export
+  <file>` checks such a file with public keys alone, in a process with no
+  database or key store: every event's signature, and that the events
+  form one unbroken chain from the first. A changed field shows as that
+  event's signature failing; an event taken from the middle shows as a
+  break at the next one. Events taken from the end do not show by
+  themselves: with `--against <checkpoint>` the export is also checked
+  against a kept checkpoint, and an export that is shorter than the
+  checkpoint covers fails. The same caution about keys read from the file
+  itself applies, and `--trusted-keys` answers it. The export is one JSON
+  document built in memory; a very large ledger has not been tried.
 - The event list is newest first by time; events of the same millisecond
   follow newest-written first, so paging neither repeats nor drops one.
 - The same holds for a tenant's registry events and a release's timeline:
