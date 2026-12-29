@@ -1043,6 +1043,20 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE release_targets ADD COLUMN source_repository TEXT;
     `,
   },
+  {
+    // Rollback: ALTER TABLE step_attempts DROP COLUMN plan_checksum, then deadline_at, then approval_id;
+    // then delete schema_version row 32. Version 31 code neither reads nor writes the columns.
+    version: 32,
+    name: 'plan_deadline_approval_on_step_attempts',
+    sql: `
+      -- The plan the attempt was made under, as its checksum when the attempt was opened.
+      ALTER TABLE step_attempts ADD COLUMN plan_checksum TEXT;
+      -- When the engine stops waiting for the attempt: its start plus the step's timeout.
+      ALTER TABLE step_attempts ADD COLUMN deadline_at TEXT;
+      -- The usable approval on record for the workflow when the attempt was opened, if any.
+      ALTER TABLE step_attempts ADD COLUMN approval_id TEXT;
+    `,
+  },
 ];
 
 /**

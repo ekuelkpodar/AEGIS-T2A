@@ -77,6 +77,12 @@ export interface StepAttempt {
   resolvedBy: string | null;
   resolvedAt: string | null;
   resolutionNote: string | null;
+  /** The stored plan's checksum when the attempt was opened; null for an attempt made before this was recorded. */
+  planChecksum: string | null;
+  /** When the engine stops waiting for the attempt: its start plus the step's timeout. */
+  deadlineAt: string | null;
+  /** The usable approval on record for the workflow when the attempt was opened. Not every step needs one. */
+  approvalId: string | null;
   /** The HTTP status and the provider's reference of a completed declared write, when one was declared. */
   receipt: { status: number; reference: string | null } | null;
 }
@@ -86,8 +92,10 @@ export function attemptsOfWorkflow(workflowId: string): StepAttempt[] {
   return queryAll<{
     step_id: string; attempt: number; writes: number; state: string; error_code: string | null; started_at: string; ended_at: string | null;
     resolution: string | null; resolved_by: string | null; resolved_at: string | null; resolution_note: string | null; provider_receipt: string | null;
+    plan_checksum: string | null; deadline_at: string | null; approval_id: string | null;
   }>(
-    `SELECT step_id, attempt, writes, state, error_code, started_at, ended_at, resolution, resolved_by, resolved_at, resolution_note, provider_receipt
+    `SELECT step_id, attempt, writes, state, error_code, started_at, ended_at, resolution, resolved_by, resolved_at, resolution_note, provider_receipt,
+            plan_checksum, deadline_at, approval_id
        FROM step_attempts WHERE workflow_id = ? ORDER BY started_at, rowid LIMIT 500`, [workflowId],
   ).map((r) => {
     let receipt: StepAttempt['receipt'] = null;
@@ -98,6 +106,7 @@ export function attemptsOfWorkflow(workflowId: string): StepAttempt[] {
     return {
       stepId: r.step_id, attempt: r.attempt, writes: r.writes === 1, state: r.state, errorCode: r.error_code, startedAt: r.started_at, endedAt: r.ended_at,
       resolution: r.resolution, resolvedBy: r.resolved_by, resolvedAt: r.resolved_at, resolutionNote: r.resolution_note, receipt,
+      planChecksum: r.plan_checksum, deadlineAt: r.deadline_at, approvalId: r.approval_id,
     };
   });
 }

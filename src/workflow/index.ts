@@ -574,9 +574,15 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     const operationId = createHash('sha256').update(`${context.planId}\n${step.stepId}\n${step.idempotencyKey}`).digest('hex');
     const now = new Date().toISOString();
     execute(
-      `INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, started_at, owner, heartbeat_at)
-       VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(attempt), 0) + 1 FROM step_attempts WHERE workflow_id = ? AND step_id = ?), ?, 'running', ?, ?, ?)`,
-      [attemptId, context.workflowId, step.stepId, operationId, context.workflowId, step.stepId, stepWrites(step) ? 1 : 0, now, this.engineId, now],
+      `INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, started_at, owner, heartbeat_at,
+                                  plan_checksum, deadline_at, approval_id)
+       VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(attempt), 0) + 1 FROM step_attempts WHERE workflow_id = ? AND step_id = ?), ?, 'running', ?, ?, ?,
+               (SELECT p.checksum FROM plans p JOIN workflows w ON w.plan_id = p.plan_id WHERE w.workflow_id = ?), ?, ?)`,
+      [
+        attemptId, context.workflowId, step.stepId, operationId, context.workflowId, step.stepId, stepWrites(step) ? 1 : 0, now, this.engineId, now,
+        // What the attempt was made under: the stored plan as it is now, how long the engine waits, and the approval on record, if any.
+        context.workflowId, new Date(Date.parse(now) + (step.timeout ?? 0)).toISOString(), usableWorkflowApproval(context.workflowId)?.approvalId ?? null,
+      ],
     );
     // While the attempt is open, say so now and then: an engine that starts meanwhile can tell this one is alive.
     const beat = setInterval(() => {
