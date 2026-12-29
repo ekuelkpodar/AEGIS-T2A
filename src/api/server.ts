@@ -12,6 +12,7 @@ import path from 'path';
 import { createRouter } from './routes.js';
 import { resolveAuthSettings, type AuthSettings } from './auth.js';
 import { TenancyError } from './tenancy.js';
+import { AttemptTakenOverError, RunTakenOverError } from '../workflow/index.js';
 import { getConfig } from '../core/config.js';
 import { componentLogger, requestLogger } from '../core/logger.js';
 import { generateId } from '../core/ids.js';
@@ -75,6 +76,18 @@ function errorHandler(err: Error, req: Request, res: Response, _next: NextFuncti
   if (err instanceof TenancyError) {
     logger.warn({ requestId, code: err.code }, 'Tenant scope refused');
     res.status(err.status).json({ error: err.message, code: err.code, requestId });
+    return;
+  }
+
+  // The run this request started was ended or held by another engine while this one was not answering.
+  // Not a fault of the request, and nothing to retry blindly: the workflow says what state it was left in.
+  if (err instanceof RunTakenOverError || err instanceof AttemptTakenOverError) {
+    logger.warn({ requestId, kind: err.name }, 'A run was taken over by another engine');
+    res.status(409).json({
+      error: 'Another engine took this run over while this one was not answering. This request stored and sent nothing more; read the workflow for the state it was left in.',
+      code: 'run_taken_over',
+      requestId,
+    });
     return;
   }
 

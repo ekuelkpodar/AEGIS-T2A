@@ -6,6 +6,8 @@
  *   tsx tests/tools/engine-runner.ts <workflowId> <name> <start at, ms since the epoch> [happened|did_not_happen]
  * With the last argument it does not start the workflow: it resolves it, as a person does for a workflow held
  * at a write with an unknown outcome.
+ * RUNNER_FREEZE_AFTER=<n>: once the nth step has returned and before the engine stores that, the process
+ * writes a row (step_id FROZEN, its pid in `at`) and stops itself with SIGSTOP, as a frozen container would be.
  * Prints one line: the status it ended with, or what it threw.
  */
 process.env['LOG_LEVEL'] ??= 'fatal';
@@ -31,6 +33,21 @@ async function main(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 60));
     return { stepId: step.stepId, status: 'completed', outputs: { ok: true }, durationMs: 60, costIncurred: 0 };
   });
+  const freezeAfter = Number(process.env['RUNNER_FREEZE_AFTER'] ?? '0');
+  if (freezeAfter > 0) {
+    // Between a step's return and the engine's next write of the workflow: the engine records each step here.
+    const inner = engine as unknown as { recordStepExecution: (...args: unknown[]) => Promise<void> };
+    const original = inner.recordStepExecution.bind(engine);
+    let returned = 0;
+    inner.recordStepExecution = async (...args) => {
+      await original(...args);
+      if (++returned !== freezeAfter) return;
+      execute('INSERT INTO test_sends (runner, step_id, at) VALUES (?, ?, ?)', [name, 'FROZEN', String(process.pid)]);
+      process.kill(process.pid, 'SIGSTOP');
+      // The stop lands while this thread waits here; the wait ends after the process is woken.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+    };
+  }
   while (Date.now() < startAt) { /* spin: both runners should reach the engine in the same instant */ }
   let line: string;
   const resolution = process.argv[5];

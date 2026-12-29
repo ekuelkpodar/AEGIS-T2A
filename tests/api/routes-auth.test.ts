@@ -454,6 +454,25 @@ describe('resolving a write whose outcome is not known', () => {
     expect(after.find((a) => a['stepId'] === held.stepId)).toMatchObject({ state: 'failed', resolution: 'did_not_happen', resolvedBy: 'bob', resolutionNote: 'nothing on the provider side' });
   });
 
+  it('a run that another engine took over is answered with 409 and a code, not as an internal error', async () => {
+    const { AttemptTakenOverError, RunTakenOverError, getWorkflowEngine } = await import('../../src/workflow/index.js');
+    for (const thrown of [new RunTakenOverError('wf_x'), new AttemptTakenOverError('stp_x')]) {
+      const workflowId = await seedWorkflow('alice');
+      // The seeded plan needs approval, so its run starts when it is approved.
+      execute("UPDATE intents SET typed_intent = json_object('intentId', intent_id, 'userId', 'alice') WHERE intent_id = (SELECT intent_id FROM workflows WHERE workflow_id = ?)", [workflowId]);
+      const spy = vi.spyOn(getWorkflowEngine(), 'startWorkflow').mockRejectedValue(thrown);
+      try {
+        const answer = await call('POST', `/workflows/${workflowId}/approve`, { bearer: token('bob', ['approver']), body: { decision: 'approved', rationale: 'ok' } });
+        expect(spy, JSON.stringify([answer.status, answer.json])).toHaveBeenCalledTimes(1);
+        expect([answer.status, answer.json.code]).toEqual([409, 'run_taken_over']);
+        // The answer names no engine, step or workflow of its own accord.
+        expect(JSON.stringify(answer.json)).not.toMatch(/wf_x|stp_x/);
+      } finally {
+        spy.mockRestore();
+      }
+    }
+  });
+
   it('one workflow of a plan runs at a time: a second run, and an approval that would start one, are refused meanwhile', async () => {
     const first = await seedWorkflow('alice');
     const planId = queryOne<{ plan_id: string }>('SELECT plan_id FROM workflows WHERE workflow_id = ?', [first])!.plan_id;
