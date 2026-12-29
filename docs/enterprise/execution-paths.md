@@ -147,6 +147,12 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
 - While a workflow of a plan is held, `POST /plans/:planId/execute` for
   that plan answers 409 `plan_held` with the held workflow's id, so the
   write is not sent a second time through a new workflow.
+- While a workflow of a plan is running or being undone, the same route,
+  and an approval that would start another workflow of that plan, answer
+  409 `plan_in_progress` with the running workflow's id. The rule is kept
+  in the statement that claims a run, so two requests at the same moment
+  cannot both get through; the workflow made for the one that loses is
+  cancelled.
 - `GET /api/v1/metrics` (installation admin) carries
   `aegis_workflows_held` and `aegis_workflows_held_oldest_seconds`, read
   from the stored state when the page is asked for. They cover the whole
@@ -487,11 +493,12 @@ with `Workflow is already running`, sends nothing and changes nothing
 (`tests/workflow/step-attempts.test.ts`, and with two real processes
 `tests/workflow/competing-processes.test.ts`). Behind that, a write's attempt
 is claimed under one write lock, and the heartbeat keeps an engine that
-starts later from taking a live step over. Outside that hold, two workflows of the same
-plan are separate runs: a plan whose workflow completed or failed can be
+starts later from taking a live step over. Two workflows of the same
+plan do not run at the same time (`plan_in_progress`). One after the other
+they are separate runs: a plan whose workflow completed or failed can be
 run again and its writes are sent again, and only the shared operation id
 shows the repeat. The CLI's local `workflow` commands do not make the
-`plan_held` check. No provider receipt is kept, because a step result
+`plan_held` check; the one-at-a-time rule holds for them too, since it is in the engine. No provider receipt is kept, because a step result
 carries none. The Temporal engine
 does not use this table and does not hold workflows (the route answers 409
 `not_supported`). Its workflow function now asks for one attempt at a step
