@@ -246,7 +246,8 @@ denying, or the tenant suspended, it is refused (`policy_denied`,
 `tenant_not_active`) and the handler is not called again.
 
 Limits. The 30 seconds and the 5 minutes are fixed in code. The 5-minute
-limit has no test (it would need a clock the engine does not take). A 500
+limit is tested with a clock that jumps ahead during the first try
+(`tests/workflow/retry-classes.test.ts`); nothing waits five real minutes. A 500
 is not retried: it more often means the request itself cannot be served. A
 `Retry-After` header is not read. A read that is retried after its timeout
 may still be running the first time. The Temporal engine has its own retry
@@ -516,7 +517,7 @@ against a Temporal service.
 | Policy changes during pause | `tests/workflow/changes-while-held.test.ts` | Covered |
 | Revocation during retry | `tests/workflow/revocation-during-retry.test.ts` | Covered for a credential, the policy's consent and the tenant's standing |
 | Approval expiry | `tests/workflow/changes-while-held.test.ts` (the approval ran out); `tests/release/acceptance.test.ts` (a plan past its expiry cannot be approved) | Covered |
-| Connector unavailability | `tests/workflow/retry-classes.test.ts` (a read is tried again for a 502, 503, 504, a timeout or a lost connection, within its retries; a write never) | Covered. The 5-minute limit on all tries of a step is not tested |
+| Connector unavailability | `tests/workflow/retry-classes.test.ts` (a read is tried again for a 502, 503, 504, a timeout or a lost connection, within its retries; a write never) | Covered, with the 5-minute limit on all tries of a step |
 | Failed compensation | `tests/workflow/step-attempts.test.ts` (an undo that is refused or fails is written as not undone; an undo known to have failed does not stop the others); `tests/workflow/undo-order.test.ts` | Covered |
 | Uncertain provider state | `tests/workflow/step-attempts.test.ts` (after a write whose outcome is not known; an undo with no known end); `tests/workflow/reconcile-by-asking.test.ts` | Covered |
 | Actual Temporal workers against a disposable Temporal service | none | Not covered: there is no Temporal service here, and `@temporalio/testing` is not a dependency (adding it needs the owner's approval) |

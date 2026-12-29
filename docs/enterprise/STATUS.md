@@ -209,6 +209,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After a target's source repository in the registry (M4) | 98 | 1256 | 0 | 2 |
 | After the test of the source commit in the evidence package (M4) | 98 | 1257 | 0 | 2 |
 | After the deployment comparison (M4) | 99 | 1261 | 0 | 2 |
+| After the test of the retry time limit (M4) | 99 | 1263 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
