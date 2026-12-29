@@ -134,6 +134,16 @@ describe('the sample declaration of GitHub deployment reads', () => {
     // The token is in neither result.
     expect(JSON.stringify([deployment, statuses])).not.toContain(TOKEN);
 
+    // Measured: unless the declaration fixes them, no Accept, API version or User-Agent header is sent at all.
+    writeFileSync(file, JSON.stringify({ operations: sample().operations.map(({ headers: _headers, ...o }) => ({ ...o, origin })) }));
+    const bare = new Executor({ dlpEnabled: false });
+    await bare.initialize();
+    seen.length = 0;
+    expect((await bare.executeStep(stepOf('op:github.get_deployment', which), context)).status).toBe('completed');
+    expect(seen[0]!.fixed).toEqual([undefined, undefined, undefined]);
+    writeFileSync(file, JSON.stringify({ operations: sample().operations.map((o) => ({ ...o, origin })) }));
+    await executor.initialize();
+
     // A deployment that is not there fails the step; an owner or id outside the declared shape is not sent at all.
     const missing = await executor.executeStep(stepOf('op:github.get_deployment', { ...which, deploymentId: 43 }), context);
     expect(missing).toMatchObject({ status: 'failed', error: expect.stringMatching(/^http_status_404:/) });
