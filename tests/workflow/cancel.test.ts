@@ -39,7 +39,7 @@ async function make(options: { approvalAt?: number; planApproval?: boolean } = {
      VALUES (?, ?, 1, ?, 0, 1, 'low', ?, ?, ?, ?)`, [planId, intentId, JSON.stringify(steps), options.planApproval ? 1 : 0, plan.checksum, now, now]);
   const sent: string[] = [];
   /** Set to make the next step wait until released. */
-  const gate: { wait?: Promise<void>; entered?: () => void; failAction?: string } = {};
+  const gate: { wait?: Promise<void>; entered?: () => void; failAction?: string; failCode?: StepExecutionResult['errorCode'] } = {};
   const engine = new WorkflowEngine();
   await engine.initialize();
   engine.setStepExecutor(async (s): Promise<StepExecutionResult> => {
@@ -47,7 +47,7 @@ async function make(options: { approvalAt?: number; planApproval?: boolean } = {
     gate.entered?.();
     if (gate.wait) await gate.wait;
     // The service answers that it did not do it: a known failure, not an unknown outcome.
-    if (gate.failAction === s.action) return { stepId: s.stepId, status: 'failed', outputs: {}, error: 'the service answered: not done', durationMs: 1, costIncurred: 0 };
+    if (gate.failAction === s.action) return { stepId: s.stepId, status: 'failed', outputs: {}, error: 'the service answered: not done', ...(gate.failCode ? { errorCode: gate.failCode } : {}), durationMs: 1, costIncurred: 0 };
     return { stepId: s.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 };
   });
   const workflow = await engine.createWorkflow(plan);
@@ -113,6 +113,26 @@ describe('cancelling', () => {
     expect(state.error).toBe(
       `cancelled: 1 step(s) already done were left in place, not undone: ${a.ids[0]}; step ${a.ids[1]} had failed when the cancel took effect: the service answered: not done`);
     expect(explicitStateOf(state, [])).toBe('canceled');
+  });
+
+  it('cancelled while a step is in flight that is then refused for want of an approval: it stays cancelled', async () => {
+    const a = await make();
+    a.gate.failAction = 'second';
+    a.gate.failCode = 'approval_required';
+    let release!: () => void;
+    let calls = 0;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const secondEntered = new Promise<void>((resolve) => { a.gate.entered = () => { calls += 1; if (calls === 2) { a.gate.wait = hold; resolve(); } }; });
+    const running = a.engine.startWorkflow(a.workflowId, a.plan);
+    await secondEntered;
+    await a.engine.cancelWorkflow(a.workflowId);
+    release();
+    const state = await running;
+    // Until this change it went back to waiting for approval, and could then be approved and run.
+    expect(state.status).toBe('cancelled');
+    expect(state.error).toBe(`cancelled: 1 step(s) already done were left in place, not undone: ${a.ids[0]}`);
+    await expect(a.engine.approveWorkflow(a.workflowId, 'approver-1')).rejects.toThrow('Workflow is not awaiting approval');
+    expect(a.sent).toEqual(['first', 'second']);
   });
 
   it('the same failure without a cancel still undoes the earlier step', async () => {

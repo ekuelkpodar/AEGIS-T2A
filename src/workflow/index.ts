@@ -378,6 +378,12 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         // Refused for want of an approval: nothing ran, so nothing failed and nothing is undone.
         // The workflow waits at this step, as it does for a step marked as needing approval.
         if (result.errorCode === 'approval_required') {
+          // Cancelled meanwhile: it does not go back to waiting, where it could be approved and run.
+          if (signal.aborted) {
+            this.markCancelled(workflow);
+            await this.persistWorkflow(workflow);
+            return;
+          }
           workflow.status = 'awaiting_approval';
           workflow.currentStepId = step.stepId;
           workflow.updatedAt = new Date().toISOString();
