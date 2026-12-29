@@ -5,7 +5,11 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
-import { checkDeployment, type DeploymentReads, type OperationView, type ReleaseRequestInput } from '../../src/release/index.js';
+import { getKeystore } from '../../src/core/crypto.js';
+import {
+  checkDeployment, exportReleaseEvidence, verifyReleaseEvidence,
+  type DeploymentReads, type OperationView, type ReleaseEvidencePackage, type ReleaseRequestInput,
+} from '../../src/release/index.js';
 import { findTargets, listEvents, upsertTarget } from '../../src/release/store.js';
 import { ARTIFACTS } from '../helpers/release-fixture.js';
 import { ALICE, BOB, startHarness, type Harness } from '../helpers/release-harness.js';
@@ -154,6 +158,94 @@ describe('a release request that names a deployment', () => {
     const { operation } = await h.request({ deploymentId: 42, mode: 'simulated', artifact: ARTIFACTS.hotfix });
     expect([operation.state, operation.plan.deploymentId, operation.deploymentCheck]).toEqual(['simulated', 42, null]);
     expect(asked).toEqual([]);
+  });
+});
+
+describe('the evidence package of such a release, and its offline verifier', () => {
+  const trusted = () => getKeystore().verificationKeys();
+  const copy = (p: ReleaseEvidencePackage): ReleaseEvidencePackage => JSON.parse(JSON.stringify(p));
+  const packageOf = async (reader: (() => DeploymentReads) | null, overrides: Partial<ReleaseRequestInput> = { deploymentId: 42 }) => {
+    if (reader) answer = reader;
+    const { done, artifact } = await release(overrides);
+    return { pkg: exportReleaseEvidence('tenant-a', done.operationId, h.clock.now.toISOString())!, done, artifact };
+  };
+  const NOTE = 'The deployment comparison is about the deployment the requester named.';
+
+  it('a match is in the package as the timeline records it, and the verifier says so', async () => {
+    // Whichever artifact this release goes to, the deployment is made to have deployed its recorded commit.
+    answer = (_t, operationId) => deployment(h.service.get(ALICE, operationId).plan.sourceCommit!);
+    const { pkg, done } = await packageOf(null);
+    expect(done.state).toBe('verified');
+    expect(pkg.deploymentCheck).toEqual(done.deploymentCheck);
+    expect(pkg.deploymentCheck).toMatchObject({ outcome: 'matches', deploymentId: 42 });
+    expect(pkg.limitations.some((l) => l.startsWith(NOTE))).toBe(true);
+    const report = verifyReleaseEvidence(copy(pkg), trusted());
+    expect([report.ok, report.integrity.problems, report.deploymentCheck]).toEqual([true, [], { outcome: 'matches' }]);
+
+    // The plan's deployment id is under the digest the reviewer approved.
+    const otherId = copy(pkg);
+    otherId.plan.deploymentId = 43;
+    expect(verifyReleaseEvidence(otherId, trusted()).integrity.problems).toContain('The plan does not match the plan digest');
+
+    // A package that shows no comparison, or another one, than its timeline records.
+    const hidden = copy(pkg);
+    hidden.deploymentCheck = null;
+    expect(verifyReleaseEvidence(hidden, trusted()).integrity.problems).toEqual(['The timeline records a deployment comparison that the package does not show']);
+    const rewritten = copy(pkg);
+    (rewritten.deploymentCheck as { deployedCommit: string }).deployedCommit = 'd'.repeat(40);
+    expect(verifyReleaseEvidence(rewritten, trusted()).integrity.problems).toEqual([
+      'The package shows a deployment comparison that the timeline does not record', 'The deployment comparison does not follow from the two commits it records',
+    ]);
+    // The record itself edited to match: its hash no longer does.
+    const edited = copy(pkg);
+    const record = edited.timeline.find((e) => e.type === 'deployment_checked')!;
+    (record.payload['check'] as { deployedCommit: string }).deployedCommit = 'd'.repeat(40);
+    (edited.deploymentCheck as { deployedCommit: string }).deployedCommit = 'd'.repeat(40);
+    expect(verifyReleaseEvidence(edited, trusted()).integrity.problems).toContain(`record ${record.seq}: content does not match its hash`);
+  });
+
+  it('a different commit: the package verifies as a record of manual review, and cannot be passed off as verified', async () => {
+    const { pkg, done } = await packageOf(() => deployment('c'.repeat(40)));
+    expect([done.state, pkg.summary.state, pkg.summary.reasonCode]).toEqual(['manual_review', 'manual_review', 'deployment_differs']);
+    const report = verifyReleaseEvidence(copy(pkg), trusted());
+    expect([report.ok, report.deploymentCheck]).toEqual([true, { outcome: 'differs' }]);
+    const passedOff = copy(pkg);
+    passedOff.summary.state = 'verified';
+    expect(verifyReleaseEvidence(passedOff, trusted()).integrity.problems).toEqual(['The operation is recorded as verified although the named deployment deployed another commit']);
+    // Nor by calling the outcome a match.
+    const renamed = copy(pkg);
+    (renamed.deploymentCheck as { outcome: string }).outcome = 'matches';
+    expect(verifyReleaseEvidence(renamed, trusted()).integrity.problems).toEqual([
+      'The package shows a deployment comparison that the timeline does not record', 'The deployment comparison does not follow from the two commits it records',
+    ]);
+  });
+
+  it('not checked is reported as not checked, with its reason', async () => {
+    const { pkg, done } = await packageOf(() => ({ failed: 'read_refused', code: 'policy_denied' }));
+    expect(done.state).toBe('verified');
+    const report = verifyReleaseEvidence(copy(pkg), trusted());
+    expect([report.ok, report.deploymentCheck]).toEqual([true, { outcome: 'not_checked', reason: 'read_refused' }]);
+    // A verified release whose plan names a deployment has a comparison on record; a package without it is not whole.
+    const without = copy(pkg);
+    without.timeline = without.timeline.filter((e) => e.type !== 'deployment_checked');
+    without.deploymentCheck = null;
+    expect(verifyReleaseEvidence(without, trusted()).integrity.problems).toContain('The plan names a deployment and the operation is verified, but no comparison is recorded');
+  });
+
+  it('a release that named no deployment: nothing about one, as in packages made before this field existed', async () => {
+    const { pkg } = await packageOf(null, {});
+    expect(pkg.deploymentCheck).toBeNull();
+    expect(pkg.limitations.some((l) => l.startsWith(NOTE))).toBe(false);
+    const older = copy(pkg);
+    delete older.deploymentCheck;
+    for (const p of [pkg, older]) {
+      const report = verifyReleaseEvidence(copy(p), trusted());
+      expect([report.ok, report.deploymentCheck]).toEqual([true, null]);
+    }
+    // A comparison added to it has no deployment in the plan to be about.
+    const added = copy(pkg);
+    added.deploymentCheck = { outcome: 'not_checked', reason: 'read_failed' };
+    expect(verifyReleaseEvidence(added, trusted()).integrity.problems).toEqual(['The package shows a deployment comparison that the timeline does not record']);
   });
 });
 

@@ -24,6 +24,7 @@ import { createPublicKey, verify as cryptoVerify } from 'node:crypto';
 import { canonicalJson, getKeystore, parseSignature, sha256 } from '../core/crypto.js';
 import type { VerificationKey } from '../core/keystore.js';
 import { RELEASE_SERVICE_MANIFEST } from './adapter.js';
+import type { DeploymentCheck } from './deployment-check.js';
 import { describePlan, planDigest } from './plan.js';
 import { redact } from './redact.js';
 import { checkRegistryChain, listRegistryEvents, type RegistryEvent } from './registry.js';
@@ -61,6 +62,11 @@ export interface ReleaseEvidencePackage {
   receipt: ReceiptRecord | null;
   verification: VerificationRecord | null;
   recovery: RecoveryRecord | null;
+  /**
+   * The comparison of the deployment the request named with the commit recorded for the artifact, as the
+   * timeline's `deployment_checked` record holds it; null when none was made. Absent in older packages.
+   */
+  deploymentCheck?: DeploymentCheck | null;
   timeline: OperationEvent[];
   chain: { records: number; firstPrevHash: string; headHash: string };
   /**
@@ -119,6 +125,7 @@ export function exportReleaseEvidence(tenantId: string, operationId: string, exp
     receipt: op.receipt,
     verification: op.verification,
     recovery: op.recovery,
+    deploymentCheck: (timeline.filter((e) => e.type === 'deployment_checked').pop()?.payload['check'] as DeploymentCheck | undefined) ?? null,
     timeline,
     chain: {
       records: timeline.length,
@@ -140,6 +147,9 @@ export function exportReleaseEvidence(tenantId: string, operationId: string, exp
       'Completeness is not established: nothing outside this package fixes its last record.',
       'Registry records begin when the tenant was created through the registry. A principal or target seeded before that, or by the demonstration, has no record of its registration here.',
       'This is a record of one operation. It is not a statement of compliance with any framework.',
+      ...(op.plan.deploymentId === undefined ? [] : [
+        'The deployment comparison is about the deployment the requester named. "matches" says that deployment deployed the commit recorded for the artifact; it does not say the running artifact was built from that commit. "not_checked" is not a match.',
+      ]),
     ],
   };
   // Records are redacted when written; redact again so nothing added here can carry a secret.
@@ -159,6 +169,8 @@ export interface EvidenceVerification {
   records: number;
   /** Registry records checked, or null when the package carries none. */
   registryRecords: number | null;
+  /** What the package records about the named deployment, for the reader to see plainly; null when no deployment was named or compared. */
+  deploymentCheck: { outcome: 'matches' | 'differs' | 'not_checked'; reason?: string } | null;
   /** True only when integrity holds and every signature verifies against a trusted key. */
   ok: boolean;
 }
@@ -223,6 +235,23 @@ export function verifyReleaseEvidence(pkg: ReleaseEvidencePackage, trustedKeys: 
   if (wrote && !timeline.some((e) => e.type === 'approval_granted')) problems.push('A provider write is recorded without an approval');
   if (pkg.summary?.mode === 'simulated' && (wrote || intent !== -1)) problems.push('A simulated operation records a provider write');
 
+  // The deployment comparison: what the package shows must be what the timeline records, about the plan's
+  // own commit and deployment, and an operation whose deployment differs is not a verified one.
+  const check = pkg.deploymentCheck ?? null;
+  const checked = timeline.filter((e) => e.type === 'deployment_checked').pop();
+  if (check && (!checked || canonicalJson(checked.payload['check']) !== canonicalJson(check))) problems.push('The package shows a deployment comparison that the timeline does not record');
+  if (!check && checked) problems.push('The timeline records a deployment comparison that the package does not show');
+  if (checked && pkg.plan?.deploymentId === undefined) problems.push('A deployment comparison is recorded although the plan names no deployment');
+  if (check && (check.outcome === 'matches' || check.outcome === 'differs')) {
+    if (check.expectedCommit !== pkg.plan?.sourceCommit) problems.push('The deployment comparison is against another commit than the plan records');
+    if (check.deploymentId !== pkg.plan?.deploymentId) problems.push('The deployment comparison is about another deployment than the plan names');
+    if ((check.outcome === 'matches') !== (check.deployedCommit === check.expectedCommit)) problems.push('The deployment comparison does not follow from the two commits it records');
+    if (check.outcome === 'differs' && pkg.summary?.state === 'verified') problems.push('The operation is recorded as verified although the named deployment deployed another commit');
+  }
+  if (pkg.plan?.deploymentId !== undefined && pkg.summary?.state === 'verified' && !checked) problems.push('The plan names a deployment and the operation is verified, but no comparison is recorded');
+  const verifiedAt = timeline.findIndex((e) => e.type === 'verification_passed');
+  if (checked && (verifiedAt === -1 || timeline.indexOf(checked) < verifiedAt)) problems.push('A deployment comparison is recorded before the release was verified');
+
   // Registry records, when present: one tenant, linked from the first record, each matching its hash.
   const registry = pkg.registry && Array.isArray(pkg.registry.records) ? pkg.registry.records : null;
   if (pkg.registry && !registry) problems.push('The registry section is malformed');
@@ -260,6 +289,7 @@ export function verifyReleaseEvidence(pkg: ReleaseEvidencePackage, trustedKeys: 
     completeness: 'not_established',
     records: timeline.length,
     registryRecords: registry ? registry.length : null,
+    deploymentCheck: check ? { outcome: check.outcome, ...(check.outcome === 'not_checked' ? { reason: check.reason } : {}) } : null,
     ok: problems.length === 0 && status === 'verified_with_trusted_keys',
   };
 }

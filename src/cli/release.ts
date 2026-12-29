@@ -63,6 +63,12 @@ function line(op: OperationView): string {
   return `${op.operationId}  ${(op.state + reason).padEnd(28)} ${op.plan.target.service}/${op.plan.target.environment}  ${op.plan.preconditions.currentVersion} -> ${op.plan.artifact.version}  by ${op.requesterId}${op.mode === 'simulated' ? '  [simulation]' : ''}`;
 }
 
+/** One line for a deployment comparison. "not checked" is said as such, with its reason. */
+function deploymentLine(check: NonNullable<OperationView['deploymentCheck']> | { outcome: string; reason?: string }): string {
+  if (check.outcome === 'not_checked') return `not checked (${'reason' in check ? check.reason : 'no reason recorded'}); this is not a match`;
+  return 'deploymentId' in check ? `${check.outcome}: deployment ${check.deploymentId} deployed ${check.deployedCommit}, the artifact's recorded commit is ${check.expectedCommit}` : check.outcome;
+}
+
 function show(op: OperationView, print: (s: string) => void): void {
   print(line(op));
   print(`  plan digest  ${op.planDigest}`);
@@ -73,6 +79,7 @@ function show(op: OperationView, print: (s: string) => void): void {
   if (op.receipt) print(`  receipt      ${op.receipt.providerKey} -> revision ${op.receipt.resultingRevision} (${op.receipt.source})`);
   if (op.verification) print(`  verification ${op.verification.result}: version ${op.verification.observedVersion}, health ${op.verification.observedHealth}`);
   if (op.recovery) print(`  recovery     ${op.recovery.result}: ${op.recovery.detail}`);
+  if (op.deploymentCheck) print(`  deployment   ${deploymentLine(op.deploymentCheck)}`);
   if (op.reasonDetail) print(`  reason       ${op.reasonDetail}`);
   for (const step of op.nextSteps) print(`  next         ${step}`);
 }
@@ -405,6 +412,7 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
       print(`Signatures:   ${result.signatures.status} (${result.signatures.verified} verified, ${result.signatures.failed} failed, ${result.signatures.unknownKey} from keys that are not trusted)`);
       for (const p of result.signatures.problems.slice(0, 10)) print(`  - ${p}`);
       if (!o.keys) print('  No --keys file was given, so signatures were not checked. Keys inside the package are not a trust anchor.');
+      if (result.deploymentCheck) print(`Deployment:   ${deploymentLine(result.deploymentCheck)}`);
       print(`Completeness: ${result.completeness.replace('_', ' ')} (nothing outside the package fixes its last record)`);
       print(result.ok ? 'Result: verified.' : 'Result: NOT verified.');
       if (!result.ok) throw new CliError('The evidence package did not verify');
