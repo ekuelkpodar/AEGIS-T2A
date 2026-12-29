@@ -467,6 +467,25 @@ artifact was in fact built from it. It is not sent to the provider and not
 given to policy. Nothing yet compares it with a deployment read from a
 source host; that is the next step in [STATUS.md](./STATUS.md).
 
+## Comparing a deployment with the source commit
+
+`src/release/deployment-check.ts` compares a deployment, as a source host
+reports it, with the plan's `sourceCommit`. Given the bodies of the two
+GitHub reads ([connector-operations.md](./connector-operations.md)) it
+answers `matches` or `differs`, with both commits, the deployment id, its
+environment and the newest status by the status's own timestamp; or
+`not_checked` with a reason (`no_source_commit`, `deployment_unreadable`,
+`wrong_deployment`, `statuses_unreadable`). The answers are untrusted: an
+answer that cannot be read, or that is about another deployment than the
+one asked for, is never a match, and nothing free-form from them (a
+description, a URL, a login, a state outside GitHub's documented list) is
+copied into the result.
+
+Maturity: **local integration tested**, and not wired in. Tests run it on
+what the two declared reads return from a local fixture. The release
+service does not call it, so no release is stopped by it and no evidence
+package holds its result yet.
+
 ## The source repository of a target
 
 A tenant administrator may also record where a target's source lives: an

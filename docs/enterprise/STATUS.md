@@ -14,21 +14,21 @@ compliance.
 
 ## Exactly one next action
 
-**M4, compare a deployment read from GitHub with the plan's source
-commit.** The brief: "Read deployment status and associate a change record
-with a specific approved artifact." Done so far: two GitHub deployment
-reads as declared operations (a local fixture only); an optional `commit`
-on an allowlisted artifact in the registry; the release plan carries it as
-`sourceCommit`, under the plan digest, and a change to it after approval
-stops the release. Remaining: a deployment check in the release service,
-off unless a target names a repository and a deployment, that reads
-`github.get_deployment` and `github.list_deployment_statuses` through the
-step gate (the fixture in tests), fails on a SHA that differs from
-`sourceCommit`, and writes the SHA, the latest status and the result into
-the evidence bundle. A target can now name its repository in the registry
-(`sourceRepository`, migration 31); the deployment's id still has to come
-from somewhere, and a release request is the natural place (it names which
-deployment is being claimed, and the check then proves or refutes it).
+**M4, wire the deployment comparison into the release service.** The
+brief: "Read deployment status and associate a change record with a
+specific approved artifact." In place: two GitHub deployment reads as
+declared operations (a local fixture only); an optional `commit` on an
+allowlisted artifact and an optional `sourceRepository` on a target, both
+in the registry; the release plan carries `sourceCommit` under its digest;
+`checkDeployment` compares the two reads with it. Remaining: (1) an
+optional `deploymentId` in a release request, kept in the plan (a claim to
+be checked, not an authority); (2) when the plan has a `sourceCommit`, the
+target a `sourceRepository` and the request a `deploymentId`, the release
+service makes the two reads through the step gate after verification and
+records the result as a signed event of the operation; `differs` sends the
+operation to manual review, `not_checked` is recorded as such and never
+counts as a match; (3) the result in the evidence package and its
+verifier. Off, with nothing read, when any of the three is missing.
 
 Needs the owner's decision, and blocks sending an idempotency key with a
 declared write: the operation id the engine stores per step
@@ -74,6 +74,8 @@ enterprise isolation is not claimed. Also open in M3: declarations a tenant writ
 | Step attempts; a write is sent once; a workflow whose write has an unknown outcome is held for a second person's recorded resolution; undo results are checked (native engine) | Local integration tested (loopback stand-ins) | `tests/workflow/step-attempts.test.ts`, `tests/executor/lost-answer.test.ts` |
 | A named write may declare a read that is asked, through the step gate, whether the write happened; only a "yes" moves a held workflow on (native engine) | Local integration tested (loopback stand-in; no real provider asked) | `tests/workflow/reconcile-by-asking.test.ts` |
 | Conformance check for declared operations (a test helper; 11 checks per operation, against a loopback stand-in) | Local integration tested | `tests/helpers/operation-conformance.ts`, `tests/executor/operation-conformance.test.ts` |
+| Source commit of an allowlisted artifact in the registry and the release plan; a target's source repository | Local integration tested | `src/release/registry.ts`, `src/release/service.ts`, `tests/release/registry.test.ts`, `tests/release/evidence.test.ts` |
+| Comparing a deployment with the plan's source commit (not wired into a release) | Local integration tested | `src/release/deployment-check.ts`, `tests/release/deployment-check.test.ts` |
 | GitHub deployment reads as declared operations (two reads, no write; a local fixture, never github.com) | Local integration tested | `docs/enterprise/samples/github-operations.example.json`, `tests/executor/github-operations.test.ts` |
 | The same rules for writes and undos in the Temporal workflow function | Simulated (stand-ins for Temporal; not run against a Temporal service) | `tests/workflow/temporal-workflow-steps.test.ts` |
 | Builder trail: each file written and each `docker` command run is an audit event | Local integration tested (stand-in model, no Docker) | `tests/api/builder-audit.test.ts` |
@@ -199,6 +201,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the source commit in the release plan (M4) | 98 | 1255 | 0 | 2 |
 | After a target's source repository in the registry (M4) | 98 | 1256 | 0 | 2 |
 | After the test of the source commit in the evidence package (M4) | 98 | 1257 | 0 | 2 |
+| After the deployment comparison (M4) | 99 | 1261 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
