@@ -183,9 +183,20 @@ events at all. Now:
 - Each failure to write a step's audit event adds to
   `aegis_audit_record_failures_total`.
 
-Limits. A workflow held this way is not in `GET /workflows/held` (that
-list is for unknown outcomes) and has no alert of its own beyond the
-counter. A failed or uncertain write whose event cannot be written is not
+- **Seeing and resuming it.** `GET /api/v1/workflows/held` and
+  `aegis held list` show both kinds of hold, each with a `reason`:
+  `unknown_outcome` (a second person settles it) or `audit_record_missing`
+  (it is resumed). `POST /api/v1/workflows/:workflowId/resume` (role
+  `operator`), or `aegis held resume <workflowId>`, resumes the second
+  kind only (`not_resumable` otherwise). Who resumed it is written to the
+  audit ledger first; with the ledger still failing the answer is 503
+  `audit_unavailable` and nothing is done. `resolve-step` refuses such a
+  workflow with `resume_instead`, and its plan is not run again while it
+  is held (`plan_held`). The gauge `aegis_workflows_audit_record_missing`
+  on the metrics page counts them.
+
+Limits. Nothing resumes such a workflow by itself. A failed or uncertain
+write whose event cannot be written is not
 held for that reason. The event written on resume carries the time it was
 written, not the time the step ran. This is not an outbox: there is no
 separate queue of events to deliver, and the Temporal engine does none of
