@@ -25,8 +25,10 @@ off unless a target names a repository and a deployment, that reads
 `github.get_deployment` and `github.list_deployment_statuses` through the
 step gate (the fixture in tests), fails on a SHA that differs from
 `sourceCommit`, and writes the SHA, the latest status and the result into
-the evidence bundle. Decide first where a target names its repository
-(the registry's target, set by an administrator), and add it there.
+the evidence bundle. A target can now name its repository in the registry
+(`sourceRepository`, migration 31); the deployment's id still has to come
+from somewhere, and a release request is the natural place (it names which
+deployment is being claimed, and the check then proves or refutes it).
 
 Needs the owner's decision, and blocks sending an idempotency key with a
 declared write: the operation id the engine stores per step
@@ -195,6 +197,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After fixed headers in a declaration (M4) | 98 | 1249 | 0 | 2 |
 | After a commit on an allowlisted artifact (M4) | 98 | 1250 | 0 | 2 |
 | After the source commit in the release plan (M4) | 98 | 1255 | 0 | 2 |
+| After a target's source repository in the registry (M4) | 98 | 1256 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

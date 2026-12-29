@@ -465,6 +465,20 @@ artifact was in fact built from it. It is not sent to the provider and not
 given to policy. Nothing yet compares it with a deployment read from a
 source host; that is the next step in [STATUS.md](./STATUS.md).
 
+## The source repository of a target
+
+A tenant administrator may also record where a target's source lives: an
+optional `sourceRepository` on the target, `{ "provider": "github",
+"owner": "...", "repo": "..." }`. The owner and name are held to GitHub's
+own shapes, so neither can change which path a later read asks for. The
+change is in the registry's event with what was there before; putting the
+target again without it removes it. Stored in a new nullable column
+(`release_targets.source_repository`, migration 31; rollback: drop the
+column and delete `schema_version` row 31).
+
+Limit: it is recorded and nothing else. Nothing reads the repository, and
+the release plan does not carry it yet.
+
 ## Connector capability matrix
 
 | Connector | Maturity | Reads | Writes | Idempotency | Reconciliation | Rollback | Contract test |
