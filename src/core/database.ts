@@ -1127,7 +1127,12 @@ export function execute(sql: string, params: unknown[] = []): Database.RunResult
  * Execute multiple statements in a transaction
  */
 export function transaction<T>(fn: () => T): T {
-  return getDatabase().transaction(fn)();
+  // The write lock is taken when the transaction begins, not at its first write. A transaction that reads
+  // and then writes (the next sequence number of a record stream, say) would otherwise fail with "database
+  // is locked" whenever another process wrote in between: it cannot upgrade a stale read, and the busy
+  // timeout does not apply. Begun this way it waits its turn, up to that timeout. Inside another
+  // transaction this is a savepoint, as before.
+  return getDatabase().transaction(fn).immediate();
 }
 
 export default getDatabase;

@@ -7,7 +7,7 @@
 import { AuditEvent, EventType, ActorType, RiskLevel } from '../core/types.js';
 import { generateEventId } from '../core/ids.js';
 import { componentLogger } from '../core/logger.js';
-import { execute, getDatabase, queryOne, queryAll } from '../core/database.js';
+import { execute, transaction, queryOne, queryAll } from '../core/database.js';
 import { signObject, hashObject, chainHash, verifyObjectSignature } from '../core/crypto.js';
 
 const logger = componentLogger('audit');
@@ -143,7 +143,7 @@ export class AuditLedger {
     // the same database (another process, or a second instance in this one) may have written since this one
     // last did, and two events must never claim the same predecessor. Taking the write lock first makes a
     // second writer wait, not read the same last row.
-    const event = getDatabase().transaction((): AuditEvent => {
+    const event = transaction((): AuditEvent => {
       const last = queryOne<{ previous_event_hash: string; signature: string }>(
         'SELECT previous_event_hash, signature FROM audit_events ORDER BY rowid DESC LIMIT 1');
       eventData.previousEventHash = last ? chainHash(last.previous_event_hash, last.signature) : '0'.repeat(64);
@@ -195,7 +195,7 @@ export class AuditLedger {
         ]
       );
       return event;
-    }).immediate();
+    });
 
     // Update chain
     this.lastEventHash = chainHash(event.previousEventHash, event.signature);

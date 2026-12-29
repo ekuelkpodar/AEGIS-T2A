@@ -21,7 +21,7 @@ import { usableWorkflowApproval } from './approval-records.js';
 import { MAX_RECEIPT_REFERENCE, verifyStepFor } from '../executor/named-operations.js';
 import { stepWrites } from '../executor/manifests.js';
 import { RETRY_WINDOW_MS, backoffMs, isTransient } from './retry.js';
-import { execute, getDatabase, queryOne, queryAll } from '../core/database.js';
+import { execute, transaction, queryOne, queryAll } from '../core/database.js';
 import { getConfig } from '../core/config.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
 import { TemporalWorkflowEngine } from './temporal/engine.js';
@@ -1286,7 +1286,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
   private async persistWorkflow(workflow: WorkflowState): Promise<void> {
     // The stored status is read and the state written under one write lock. A run that is about to write
     // `running` over a `cancelled` it has not seen (a cancel given to another engine) takes the cancel instead.
-    getDatabase().transaction(() => {
+    transaction(() => {
       const controller = this.runningWorkflows.get(workflow.workflowId);
       // Only a cancel this run has not seen yet: one it has seen is already being acted on by the step loop.
       if (workflow.status === 'running' && controller && !controller.signal.aborted) {
@@ -1320,7 +1320,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
           workflow.intentId,
         ]
       );
-    }).immediate();
+    });
   }
 
   /**
