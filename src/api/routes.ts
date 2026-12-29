@@ -10,7 +10,7 @@ import { getGateway } from '../gateway/index.js';
 import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
 import { EVIDENCE_NOT_RECORDED, getWorkflowEngine, NOT_HELD_UNCERTAIN } from '../workflow/index.js';
-import { heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows } from '../workflow/held.js';
+import { attemptsOfWorkflow, heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows } from '../workflow/held.js';
 import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
 import { getExecutor } from '../executor/index.js';
@@ -440,7 +440,8 @@ export function createRouter(auth: AuthSettings): Router {
         return;
       }
 
-      res.json({ workflow });
+      // With each send of each step: how it ended, what a person found about it, and a declared write's receipt.
+      res.json({ workflow, attempts: attemptsOfWorkflow(workflow.workflowId) });
     } catch (error) {
       next(error);
     }

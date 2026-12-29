@@ -413,6 +413,36 @@ describe('resolving a write whose outcome is not known', () => {
     expect((await call('POST', path, { bearer: token('bob', ['approver']), body: { happened: true, note: 'second thoughts' } })).status).toBe(409);
   });
 
+  it('a workflow is shown with its attempts, and a declared write\'s receipt', async () => {
+    const held = await seedHeld('alice');
+    const bob = { bearer: token('bob', ['approver']) };
+    const before = await call('GET', `/workflows/${held.workflowId}`, bob);
+    expect(before.status).toBe(200);
+    expect(before.json.attempts).toEqual([expect.objectContaining({
+      stepId: held.stepId, attempt: 1, writes: true, state: 'uncertain', errorCode: 'outcome_uncertain', resolution: null, resolvedBy: null, receipt: null,
+    })]);
+    expect(Date.parse(before.json.attempts[0].startedAt)).not.toBeNaN();
+
+    // An earlier write of the same workflow that completed, with what the provider returned.
+    const earlier = new Date(Date.now() - 60_000).toISOString();
+    execute(
+      `INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, started_at, ended_at, provider_receipt)
+       VALUES (?, ?, 'step_earlier', 'op', 1, 1, 'completed', ?, ?, '{"status":201,"reference":"N-42"}')`, [randomUUID(), held.workflowId, earlier, earlier]);
+    // And one whose stored receipt cannot be read: shown as none.
+    execute(
+      `INSERT INTO step_attempts (attempt_id, workflow_id, step_id, operation_id, attempt, writes, state, started_at, ended_at, provider_receipt)
+       VALUES (?, ?, 'step_odd', 'op', 1, 1, 'completed', ?, ?, 'not json')`, [randomUUID(), held.workflowId, earlier, earlier]);
+    const shown = (await call('GET', `/workflows/${held.workflowId}`, bob)).json.attempts as Array<{ stepId: string; state: string; receipt: unknown }>;
+    expect(shown.map((a) => [a.stepId, a.state, a.receipt])).toEqual([
+      ['step_earlier', 'completed', { status: 201, reference: 'N-42' }], ['step_odd', 'completed', null], [held.stepId, 'uncertain', null],
+    ]);
+
+    // After a person settles the held step, the attempt says what they found, who and why.
+    await call('POST', `/workflows/${held.workflowId}/resolve-step`, { ...bob, body: { happened: false, note: 'nothing on the provider side' } });
+    const after = (await call('GET', `/workflows/${held.workflowId}`, bob)).json.attempts as Array<Record<string, unknown>>;
+    expect(after.find((a) => a['stepId'] === held.stepId)).toMatchObject({ state: 'failed', resolution: 'did_not_happen', resolvedBy: 'bob', resolutionNote: 'nothing on the provider side' });
+  });
+
   it('cancelling: a waiting workflow is cancelled and who did is recorded; a held or ended one is refused', async () => {
     const operator = { bearer: token('alice', ['operator']), body: {} };
     const held = await seedHeld('alice');

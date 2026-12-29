@@ -62,3 +62,42 @@ export function heldWorkflowStats(now: Date = new Date()): { held: number; oldes
   const missing = queryOne<{ n: number }>("SELECT COUNT(*) AS n FROM workflows WHERE status = 'paused' AND error LIKE 'evidence_not_recorded:%'")?.n ?? 0;
   return { held: row?.held ?? 0, oldestSeconds: Number.isFinite(oldest) ? Math.max(0, Math.floor((now.getTime() - oldest) / 1000)) : 0, auditRecordMissing: missing };
 }
+
+/** One send of a step, as the engine recorded it. */
+export interface StepAttempt {
+  stepId: string;
+  attempt: number;
+  writes: boolean;
+  state: string;
+  errorCode: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  /** What a person found about an attempt whose outcome was not known, by whom and when. */
+  resolution: string | null;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+  resolutionNote: string | null;
+  /** The HTTP status and the provider's reference of a completed declared write, when one was declared. */
+  receipt: { status: number; reference: string | null } | null;
+}
+
+/** The attempts of one workflow, oldest first. The caller has already checked that the workflow may be seen. */
+export function attemptsOfWorkflow(workflowId: string): StepAttempt[] {
+  return queryAll<{
+    step_id: string; attempt: number; writes: number; state: string; error_code: string | null; started_at: string; ended_at: string | null;
+    resolution: string | null; resolved_by: string | null; resolved_at: string | null; resolution_note: string | null; provider_receipt: string | null;
+  }>(
+    `SELECT step_id, attempt, writes, state, error_code, started_at, ended_at, resolution, resolved_by, resolved_at, resolution_note, provider_receipt
+       FROM step_attempts WHERE workflow_id = ? ORDER BY started_at, rowid LIMIT 500`, [workflowId],
+  ).map((r) => {
+    let receipt: StepAttempt['receipt'] = null;
+    try {
+      const parsed = r.provider_receipt ? JSON.parse(r.provider_receipt) as { status?: unknown; reference?: unknown } : null;
+      if (parsed && typeof parsed.status === 'number') receipt = { status: parsed.status, reference: typeof parsed.reference === 'string' ? parsed.reference : null };
+    } catch { /* a receipt that cannot be read is shown as none */ }
+    return {
+      stepId: r.step_id, attempt: r.attempt, writes: r.writes === 1, state: r.state, errorCode: r.error_code, startedAt: r.started_at, endedAt: r.ended_at,
+      resolution: r.resolution, resolvedBy: r.resolved_by, resolvedAt: r.resolved_at, resolutionNote: r.resolution_note, receipt,
+    };
+  });
+}
