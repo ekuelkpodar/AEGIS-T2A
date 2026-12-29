@@ -516,7 +516,9 @@ The stored status of a native workflow has eight values, and two of them
 hide differences that matter: `paused` covers a workflow a person paused
 and one held because a write's outcome is unknown, and `failed` covers a
 failure that was undone and one that left steps in place.
-`GET /workflows/:workflowId` therefore also returns `explicitState`,
+Each entry of `GET /workflows/held` carries it too (`uncertain` or
+`manual_review`), and `aegis workflow status <id>` prints it as an added
+`explicitState` field of the workflow. `GET /workflows/:workflowId` therefore also returns `explicitState`,
 worked out from the status, the note the engine left and the attempts
 (`src/workflow/explicit-state.ts`). Nothing is stored for it and no stored
 status changes.
