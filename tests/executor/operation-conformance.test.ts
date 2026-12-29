@@ -33,6 +33,7 @@ describe('the conformance check for declared operations', () => {
     expect(conformanceLines(results)).toEqual([
       'PASS inventory.get_item: one request, to the declared destination, carrying only what is declared',
       'PASS inventory.get_item: a parameter that is not declared is refused before anything is sent',
+      'SKIP inventory.get_item: the declared fixed headers are sent as declared (the operation declares no fixed headers)',
       'PASS inventory.get_item: a path value cannot leave its segment',
       'PASS inventory.get_item: an answer that is not 2xx fails the step',
       'SKIP inventory.get_item: a 2xx answer that does not meet the success condition fails the step (the operation declares no success condition: any 2xx answer completes it)',
@@ -40,6 +41,7 @@ describe('the conformance check for declared operations', () => {
       'PASS inventory.get_item: a read whose answer is lost is a failure, not an unknown outcome',
       'PASS orders.add_note: one request, to the declared destination, carrying only what is declared',
       'PASS orders.add_note: a parameter that is not declared is refused before anything is sent',
+      'SKIP orders.add_note: the declared fixed headers are sent as declared (the operation declares no fixed headers)',
       'SKIP orders.add_note: a path value cannot leave its segment (the operation has no string parameter in its path)',
       'PASS orders.add_note: an answer that is not 2xx fails the step',
       'PASS orders.add_note: a 2xx answer that does not meet the success condition fails the step',
@@ -50,6 +52,7 @@ describe('the conformance check for declared operations', () => {
       'PASS orders.add_note: the declared verify read can confirm a write whose answer was lost',
       'PASS orders.get_note: one request, to the declared destination, carrying only what is declared',
       'PASS orders.get_note: a parameter that is not declared is refused before anything is sent',
+      'SKIP orders.get_note: the declared fixed headers are sent as declared (the operation declares no fixed headers)',
       'PASS orders.get_note: a path value cannot leave its segment',
       'PASS orders.get_note: an answer that is not 2xx fails the step',
       'PASS orders.get_note: a 2xx answer that does not meet the success condition fails the step',

@@ -85,7 +85,24 @@ const OperationSchema = z.object({
   receipt: z.object({
     field: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/),
   }).strict().optional(),
+  /**
+   * Headers sent with every request of this operation, the same each time: an API version, an Accept type,
+   * a User-Agent. Never a credential: that is `credential`, and its value is not in the declaration.
+   */
+  headers: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/), z.string().regex(/^[\x20-\x7E]{1,200}$/, 'must be 1 to 200 printable ASCII characters')).optional(),
 }).strict();
+
+/** Headers a declaration may not fix: they carry credentials, or the transport sets them. */
+const NOT_FIXED_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'host', 'content-length', 'content-type', 'transfer-encoding', 'connection', 'upgrade', 'te', 'trailer']);
+const MAX_FIXED_HEADERS = 10;
+/** What is wrong with an operation's fixed headers, or null. */
+function headersProblem(op: NamedOperation): string | null {
+  const names = Object.keys(op.headers ?? {}).map((name) => name.toLowerCase());
+  if (names.length > MAX_FIXED_HEADERS) return `headers has more than ${MAX_FIXED_HEADERS} entries`;
+  if (new Set(names).size !== names.length) return 'headers names the same header twice';
+  const reserved = names.find((name) => NOT_FIXED_HEADERS.has(name) || RESERVED_HEADERS.has(name) || name === op.credential?.header.toLowerCase());
+  return reserved === undefined ? null : `headers must not set ${reserved}: it carries a credential or is set by the transport`;
+}
 
 /** The longest provider reference that is kept. */
 export const MAX_RECEIPT_REFERENCE = 200;
@@ -172,7 +189,7 @@ export function parseNamedOperations(input: unknown): NamedOperation[] {
     if (problem) throw new Error(`Connector operation ${op.id}: ${problem}`);
   }
   for (const op of parsed.data.operations) {
-    const problem = verifyProblem(op, parsed.data.operations) ?? (op.receipt && op.effect !== 'write' ? 'receipt is for an operation with effect write' : null);
+    const problem = verifyProblem(op, parsed.data.operations) ?? (op.receipt && op.effect !== 'write' ? 'receipt is for an operation with effect write' : null) ?? headersProblem(op);
     if (problem) throw new Error(`Connector operation ${op.id}: ${problem}`);
   }
   return parsed.data.operations;
@@ -379,7 +396,8 @@ export async function runNamedOperation(op: NamedOperation, parameters: Record<s
   const request = buildNamedRequest(op, parameters);
   // The credential is read here, after the gate and the parameter check, and lives only in this call.
   const secret = op.credential ? readConnectorSecret(op.credential.secret) : null;
-  const headers: Record<string, string> = request.body !== undefined ? { 'Content-Type': 'application/json' } : {};
+  // The declared fixed headers first; the content type and the credential are set after them and are never theirs to set.
+  const headers: Record<string, string> = { ...(op.headers ?? {}), ...(request.body !== undefined ? { 'Content-Type': 'application/json' } : {}) };
   if (op.credential && secret !== null) headers[op.credential.header] = op.credential.scheme ? `${op.credential.scheme} ${secret}` : secret;
   let response: Awaited<ReturnType<typeof egressFetch>>;
   try {

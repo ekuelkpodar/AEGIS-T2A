@@ -14,7 +14,7 @@ import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, runMigrations } from '../../src/core/database.js';
 import type { PlanStep } from '../../src/core/types.js';
 import { Executor } from '../../src/executor/index.js';
-import { parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
+import { operationDigest, parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
 import { checkOperationConformance, conformanceLines } from '../helpers/operation-conformance.js';
 
 const dbPath = join(tmpdir(), `aegis-github-ops-${randomUUID()}.db`);
@@ -24,14 +24,14 @@ const SHA = 'a84d88e7554fc1fa21bcbc4efae3c782a70d2b9d';
 const sample = () => JSON.parse(readFileSync(join(__dirname, '../../docs/enterprise/samples/github-operations.example.json'), 'utf8')) as { operations: Array<Record<string, unknown>> };
 let server: Server;
 let origin = '';
-const seen: Array<{ method: string; url: string; authorization: string | undefined }> = [];
+const seen: Array<{ method: string; url: string; authorization: string | undefined; fixed?: Array<string | undefined> }> = [];
 const saved: Record<string, string | undefined> = {};
 const set = (env: Record<string, string>) => { for (const [k, v] of Object.entries(env)) { if (!(k in saved)) saved[k] = process.env[k]; process.env[k] = v; } };
 
 beforeAll(async () => {
   // A fixture with the two answers in the shape GitHub's REST API documents for them, cut to the fields used here.
   server = createServer((req, res) => {
-    seen.push({ method: req.method ?? '', url: req.url ?? '', authorization: req.headers['authorization'] });
+    seen.push({ method: req.method ?? '', url: req.url ?? '', authorization: req.headers['authorization'], fixed: [req.headers['accept'], req.headers['x-github-api-version'], req.headers['user-agent']] });
     const json = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(body)); };
     if (req.headers['authorization'] !== `Bearer ${TOKEN}`) return json(401, { message: 'Bad credentials' });
     if (req.url === '/repos/acme/billing-api/deployments/42') return json(200, { id: 42, sha: SHA, ref: 'v1.4.2', task: 'deploy', environment: 'staging', created_at: '2026-12-01T10:00:00Z' });
@@ -65,6 +65,31 @@ const stepOf = (toolAdapter: string, parameters: Record<string, unknown>): PlanS
 });
 const context = { workflowId: 'wfl_x', planId: 'pln_x', intentId: 'int_x', variables: new Map(), stepOutputs: new Map() };
 
+describe('fixed headers in a declaration', () => {
+  const withHeaders = (headers: Record<string, string>, credentialHeader = 'Authorization') => {
+    const declaration = sample();
+    Object.assign(declaration.operations[0]!, { headers, credential: { secret: 'github_token', header: credentialHeader, scheme: 'Bearer' } });
+    return declaration;
+  };
+
+  it('may not carry a credential or what the transport sets, and are part of the digest', () => {
+    for (const name of ['Authorization', 'authorization', 'Cookie', 'Host', 'Content-Length', 'Content-Type', 'Proxy-Authorization']) {
+      expect(() => parseNamedOperations(withHeaders({ [name]: 'x' })), name).toThrow(`headers must not set ${name.toLowerCase()}`);
+    }
+    // The credential's own header, whatever it is called.
+    expect(() => parseNamedOperations(withHeaders({ 'X-Api-Key': 'x' }, 'X-Api-Key'))).toThrow('headers must not set x-api-key');
+    expect(() => parseNamedOperations(withHeaders({ Accept: 'a', accept: 'b' }))).toThrow('names the same header twice');
+    expect(() => parseNamedOperations(withHeaders(Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`X-H${i}`, 'v']))))).toThrow('more than 10 entries');
+    // A value cannot start a second header line.
+    for (const value of ['a\r\nX-Injected: 1', 'a\nb', '', 'x'.repeat(201), 'caf\u00e9']) expect(() => parseNamedOperations(withHeaders({ Accept: value })), JSON.stringify(value).slice(0, 30)).toThrow();
+    expect(() => parseNamedOperations(withHeaders({ 'Bad Name': 'x' }))).toThrow();
+
+    const [a] = parseNamedOperations(withHeaders({ Accept: 'application/json' }));
+    const [b] = parseNamedOperations(withHeaders({ Accept: 'application/vnd.github+json' }));
+    expect(operationDigest(a!)).not.toBe(operationDigest(b!));
+  });
+});
+
 describe('the sample declaration of GitHub deployment reads', () => {
   it('declares two reads of api.github.com and no write', () => {
     const operations = parseNamedOperations(sample());
@@ -77,7 +102,7 @@ describe('the sample declaration of GitHub deployment reads', () => {
     const lines = conformanceLines(await checkOperationConformance(sample()));
     expect(lines.filter((l) => l.startsWith('FAIL'))).toEqual([]);
     // Six checks apply to each read; the one about a success condition does not (none is declared).
-    expect(lines.filter((l) => l.startsWith('PASS'))).toHaveLength(12);
+    expect(lines.filter((l) => l.startsWith('PASS'))).toHaveLength(14);
     expect(lines.filter((l) => l.startsWith('SKIP'))).toHaveLength(2);
   });
 
@@ -100,9 +125,11 @@ describe('the sample declaration of GitHub deployment reads', () => {
     expect(statuses.status, statuses.error).toBe('completed');
     expect((statuses.outputs['body'] as Array<{ state: string }>)[0]).toMatchObject({ state: 'success', environment: 'staging' });
 
+    // Each with the token and the three headers the declaration fixes.
+    const fixed = ['application/vnd.github+json', '2022-11-28', 'aegis-t2a'];
     expect(seen).toEqual([
-      { method: 'GET', url: '/repos/acme/billing-api/deployments/42', authorization: `Bearer ${TOKEN}` },
-      { method: 'GET', url: '/repos/acme/billing-api/deployments/42/statuses', authorization: `Bearer ${TOKEN}` },
+      { method: 'GET', url: '/repos/acme/billing-api/deployments/42', authorization: `Bearer ${TOKEN}`, fixed },
+      { method: 'GET', url: '/repos/acme/billing-api/deployments/42/statuses', authorization: `Bearer ${TOKEN}`, fixed },
     ]);
     // The token is in neither result.
     expect(JSON.stringify([deployment, statuses])).not.toContain(TOKEN);

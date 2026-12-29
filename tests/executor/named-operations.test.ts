@@ -158,7 +158,9 @@ describe('a declaration', () => {
     ['a pattern on a number', { parameters: { n: { type: 'number', in: 'query', pattern: '1' } } }, /pattern and enum are for strings/],
     ['a pattern that is not a regular expression', { parameters: { n: { type: 'string', in: 'query', pattern: '(' } } }, /not a regular expression/],
     ['an id that is not dotted', { id: 'single' }, /dotted lower-case identifiers/],
-    ['a key that is not known', { headers: { authorization: 'x' } }, /unrecognized key\(s\) headers/],
+    ['a key that is not known', { followRedirects: true }, /unrecognized key\(s\) followRedirects/],
+    // `headers` is a known key since fixed headers were added; a credential in it is refused all the same.
+    ['a fixed header that carries a credential', { headers: { authorization: 'x' } }, /headers must not set authorization/],
     ['a method that is not known', { method: 'TRACE' }, /operations\.0\.method/],
   ])('is refused for %s', (_name, over, message) => {
     expect(() => parseNamedOperations(one(over))).toThrow(message);

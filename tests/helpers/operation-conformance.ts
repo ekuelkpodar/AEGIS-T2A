@@ -194,6 +194,13 @@ export async function checkOperationConformance(declaration: unknown): Promise<C
         return null;
       });
 
+      if (!op.headers) report('the declared fixed headers are sent as declared', 'skip', 'the operation declares no fixed headers');
+      else await check('the declared fixed headers are sent as declared', async () => {
+        const { requests } = await call(op, parameters, fine);
+        const wrongHeader = Object.entries(op.headers!).find(([name, value]) => requests[0]?.headers[name.toLowerCase()] !== value);
+        return wrongHeader ? `${wrongHeader[0]} was not sent as declared` : null;
+      });
+
       const pathString = Object.entries(op.parameters).find(([, p]) => p.in === 'path' && p.type === 'string')?.[0];
       if (pathString === undefined) report('a path value cannot leave its segment', 'skip', 'the operation has no string parameter in its path');
       else await check('a path value cannot leave its segment', async () => {

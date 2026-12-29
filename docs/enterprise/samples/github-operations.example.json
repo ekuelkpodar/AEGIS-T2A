@@ -8,14 +8,37 @@
       "method": "GET",
       "path": "/repos/{owner}/{repo}/deployments/{deploymentId}",
       "effect": "read",
-      "dataClasses": ["deployment-metadata"],
+      "dataClasses": [
+        "deployment-metadata"
+      ],
       "timeoutMs": 10000,
       "parameters": {
-        "owner": { "type": "string", "in": "path", "pattern": "[A-Za-z0-9-]{1,39}" },
-        "repo": { "type": "string", "in": "path", "pattern": "[A-Za-z0-9._-]{1,100}" },
-        "deploymentId": { "type": "integer", "in": "path", "minimum": 1 }
+        "owner": {
+          "type": "string",
+          "in": "path",
+          "pattern": "[A-Za-z0-9-]{1,39}"
+        },
+        "repo": {
+          "type": "string",
+          "in": "path",
+          "pattern": "[A-Za-z0-9._-]{1,100}"
+        },
+        "deploymentId": {
+          "type": "integer",
+          "in": "path",
+          "minimum": 1
+        }
       },
-      "credential": { "secret": "github_token", "header": "Authorization", "scheme": "Bearer" }
+      "headers": {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "aegis-t2a"
+      },
+      "credential": {
+        "secret": "github_token",
+        "header": "Authorization",
+        "scheme": "Bearer"
+      }
     },
     {
       "id": "github.list_deployment_statuses",
@@ -25,14 +48,37 @@
       "method": "GET",
       "path": "/repos/{owner}/{repo}/deployments/{deploymentId}/statuses",
       "effect": "read",
-      "dataClasses": ["deployment-metadata"],
+      "dataClasses": [
+        "deployment-metadata"
+      ],
       "timeoutMs": 10000,
       "parameters": {
-        "owner": { "type": "string", "in": "path", "pattern": "[A-Za-z0-9-]{1,39}" },
-        "repo": { "type": "string", "in": "path", "pattern": "[A-Za-z0-9._-]{1,100}" },
-        "deploymentId": { "type": "integer", "in": "path", "minimum": 1 }
+        "owner": {
+          "type": "string",
+          "in": "path",
+          "pattern": "[A-Za-z0-9-]{1,39}"
+        },
+        "repo": {
+          "type": "string",
+          "in": "path",
+          "pattern": "[A-Za-z0-9._-]{1,100}"
+        },
+        "deploymentId": {
+          "type": "integer",
+          "in": "path",
+          "minimum": 1
+        }
       },
-      "credential": { "secret": "github_token", "header": "Authorization", "scheme": "Bearer" }
+      "headers": {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "aegis-t2a"
+      },
+      "credential": {
+        "secret": "github_token",
+        "header": "Authorization",
+        "scheme": "Bearer"
+      }
     }
   ]
 }
