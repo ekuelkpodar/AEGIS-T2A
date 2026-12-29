@@ -31,7 +31,10 @@ export interface AuditExportFile {
 export interface AuditExportReport {
   ok: boolean;
   events: number;
-  signatures: { verified: number; failed: number; unknownKey: number };
+  /** `legacy`: signatures in a form from before signatures named their key. They cannot be checked and are never counted as verified. */
+  signatures: { verified: number; failed: number; unknownKey: number; legacy: number };
+  /** Whether the copy begins at the ledger's first event. False for a part of the ledger, or one with events removed from its start. Null for one tenant's copy. */
+  startsAtFirstEvent: boolean | null;
   /** Whether the events form one unbroken chain from the ledger's first. Null for one tenant's copy, where the chain cannot be followed. */
   chainUnbroken: boolean | null;
   /** For one tenant's copy: whether its numbered events run 1, 2, 3, ... with none missing, and how many events are from before numbering. Null otherwise. */
@@ -60,7 +63,7 @@ export function verifyAuditExport(file: string, options: { trustedKeysFile?: str
   const limits: string[] = [];
   const source = options.trustedKeysFile ? 'given' as const : 'export' as const;
   const failed = (problem: string): AuditExportReport => ({
-    ok: false, events: 0, signatures: { verified: 0, failed: 0, unknownKey: 0 }, chainUnbroken: false, tenantSequence: null, checkpoint: 'not_given', eventsSinceCheckpoint: null,
+    ok: false, events: 0, signatures: { verified: 0, failed: 0, unknownKey: 0, legacy: 0 }, startsAtFirstEvent: null, chainUnbroken: false, tenantSequence: null, checkpoint: 'not_given', eventsSinceCheckpoint: null,
     keys: { source, signedWith: [] }, problems: [problem], limits,
   });
   let exported: Partial<AuditExportFile>;
@@ -77,7 +80,9 @@ export function verifyAuditExport(file: string, options: { trustedKeysFile?: str
   }
   if (keys.size === 0) problems.push('No usable public key was found');
 
-  const counts = { verified: 0, failed: 0, unknownKey: 0 };
+  const counts = { verified: 0, failed: 0, unknownKey: 0, legacy: 0 };
+  let startsAtFirstEvent = true;
+  let first = true;
   const signedWith = new Set<string>();
   let expected = GENESIS;
   let breaks = 0;
@@ -94,6 +99,8 @@ export function verifyAuditExport(file: string, options: { trustedKeysFile?: str
     const result = verifyDetached(canonicalJson(signed), signature, keys);
     if (result.result === 'verified') { counts.verified++; signedWith.add(result.keyId); }
     else if (result.result === 'unknown_key') { counts.unknownKey++; note(`Event ${id}: signed with a key that is not among the keys given`); }
+    // Not "changed": nothing here can tell. And not verified either.
+    else if (result.result === 'unreadable') { counts.legacy++; note(`Event ${id}: its signature is in an older form that names no key: it cannot be checked`); }
     else { counts.failed++; note(`Event ${id}: the signature does not match: the event was changed after it was written`); }
     if (tenant !== null) {
       // One tenant's copy: other tenants' events are not in it, so the chain's links cannot be followed. The tenant's own numbers can.
@@ -107,7 +114,12 @@ export function verifyAuditExport(file: string, options: { trustedKeysFile?: str
         if (number !== sequence.numbered + 1) { breaks++; sequence.unbroken = false; note(`Event ${id}: is number ${String(number)} where ${sequence.numbered + 1} was expected: an event is missing here, or was added or moved`); }
         sequence.numbered = typeof number === 'number' ? number : sequence.numbered + 1;
       }
+    } else if (first && event.previousEventHash !== expected) {
+      // Completeness, not integrity: the events that are here may still follow one another.
+      startsAtFirstEvent = false;
+      note(`Event ${id}: the copy does not start at the ledger's first event: it is a part of the ledger, or events were removed from its start`);
     } else if (event.previousEventHash !== expected) { breaks++; note(`Event ${id}: does not follow the event before it: an event was removed, added or moved here`); }
+    first = false;
     expected = chainHash(event.previousEventHash, signature);
   }
   if (exported.eventCount !== exported.events.length) problems.push(`The export says it holds ${String(exported.eventCount)} event(s) and holds ${exported.events.length}`);
@@ -175,8 +187,8 @@ export function verifyAuditExport(file: string, options: { trustedKeysFile?: str
   }
   limits.push('An event holds hashes of what a step was given and returned, not the values; this check says nothing about those values.');
   return {
-    ok: problems.length === 0 && counts.failed === 0 && counts.unknownKey === 0 && breaks === 0 && checkpoint !== 'does_not_hold',
-    events: exported.events.length, signatures: counts, chainUnbroken: tenant !== null ? null : breaks === 0, tenantSequence: tenant !== null ? sequence : null, checkpoint, eventsSinceCheckpoint,
+    ok: problems.length === 0 && counts.failed === 0 && counts.unknownKey === 0 && counts.legacy === 0 && breaks === 0 && checkpoint !== 'does_not_hold',
+    events: exported.events.length, signatures: counts, startsAtFirstEvent: tenant !== null ? null : startsAtFirstEvent, chainUnbroken: tenant !== null ? null : breaks === 0, tenantSequence: tenant !== null ? sequence : null, checkpoint, eventsSinceCheckpoint,
     keys: { source, signedWith: [...signedWith].sort() }, problems, limits,
   };
 }

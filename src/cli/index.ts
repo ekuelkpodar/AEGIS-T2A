@@ -278,7 +278,8 @@ program
       if (options.verifyExport) {
         const report = verifyAuditExport(options.verifyExport, { trustedKeysFile: options.trustedKeys, checkpointFile: options.against });
         console.log('Events:', report.events);
-        console.log('Signatures verified:', report.signatures.verified, 'failed:', report.signatures.failed, 'by an unknown key:', report.signatures.unknownKey);
+        console.log('Signatures verified:', report.signatures.verified, 'failed:', report.signatures.failed, 'by an unknown key:', report.signatures.unknownKey, 'in an older form that cannot be checked:', report.signatures.legacy);
+        if (report.startsAtFirstEvent === false) console.log('The copy does not start at the ledger\'s first event.');
         if (report.tenantSequence) {
           console.log('One tenant\'s copy. Its numbers run with none missing:', report.tenantSequence.unbroken, `(${report.tenantSequence.numbered} numbered, ${report.tenantSequence.unnumbered} from before numbering)`);
         } else {
