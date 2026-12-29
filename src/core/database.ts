@@ -1057,6 +1057,21 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE step_attempts ADD COLUMN approval_id TEXT;
     `,
   },
+  {
+    // Rollback: DROP TRIGGER audit_events_no_update; DROP TRIGGER audit_events_no_delete; then delete
+    // schema_version row 33. No data changes; version 32 code never updates or deletes an audit event.
+    version: 33,
+    name: 'audit_events_append_only',
+    sql: `
+      -- The audit ledger is only ever added to. These stop this program, and a mistake in it, from changing or
+      -- removing an event. They do not stop someone who can write to the database file: that person can drop
+      -- them, and verification (signatures and chain links) is what shows the change afterwards.
+      CREATE TRIGGER IF NOT EXISTS audit_events_no_update BEFORE UPDATE ON audit_events
+        BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END;
+      CREATE TRIGGER IF NOT EXISTS audit_events_no_delete BEFORE DELETE ON audit_events
+        BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END;
+    `,
+  },
 ];
 
 /**

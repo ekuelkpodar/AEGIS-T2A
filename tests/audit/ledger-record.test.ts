@@ -28,6 +28,9 @@ afterAll(() => {
   }
 });
 
+/** What someone with write access to the database file would do first: the tests below then change events. */
+const dropAppendOnlyTriggers = () => { execute('DROP TRIGGER IF EXISTS audit_events_no_update'); execute('DROP TRIGGER IF EXISTS audit_events_no_delete'); };
+
 describe('AuditLedger.record', () => {
   it('persists events with every column and keeps the chain valid', async () => {
     const ledger = new AuditLedger();
@@ -70,6 +73,7 @@ describe('AuditLedger.record', () => {
       action: 'reject_workflow', inputs: { decision: 'rejected' }, success: true,
     });
     expect((await ledger.verifyChain()).valid).toBe(true);
+    dropAppendOnlyTriggers();
 
     // Each of these leaves the signature and the chain links untouched.
     const edits: Array<[string, unknown, unknown]> = [
@@ -115,6 +119,7 @@ describe('AuditLedger.record', () => {
     expect(await ledger.verifyChain(e2, e2)).toMatchObject({ valid: true, eventsChecked: 1 });
 
     // An event edited inside the part is found; one outside it is not this part's business.
+    dropAppendOnlyTriggers();
     execute("UPDATE audit_events SET actor_id = 'mallory' WHERE event_id = ?", [e2]);
     expect((await ledger.verifyChain(e1, e3)).errors).toEqual([`Signature does not verify at event ${e2}: its stored fields were changed after it was written`]);
     expect((await ledger.verifyChain(e3, e4)).valid).toBe(true);
