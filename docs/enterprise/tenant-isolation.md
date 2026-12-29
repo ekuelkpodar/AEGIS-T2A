@@ -174,9 +174,16 @@ administrator can reach.
   event taken from the middle shows as a skipped number. It says plainly
   what it cannot: the installation's chain cannot be followed in one
   tenant's copy, events missing from the end do not show, and events from
-  before numbering cannot be shown complete. A checkpoint is of the whole
-  ledger and is refused for a tenant's copy, so that it cannot seem to
-  vouch for it. The copy holds events stored as the tenant's; events from
+  before numbering cannot be shown complete. A checkpoint of the whole
+  ledger is refused for a tenant's copy, so that it cannot seem to vouch
+  for it. `GET /api/v1/tenant/audit/checkpoint` gives the tenant its own:
+  the highest number given to one of its events, which event that is, and
+  when, signed, and nothing about any other tenant. Kept by the tenant and
+  given later with `--against`, it shows what the numbers alone cannot: a
+  copy that stops short of the checkpoint's number has lost events from
+  its end. It shows nothing about events written after it was taken, and
+  the installation keeps no tenant checkpoints by itself: the tenant has
+  to fetch and keep them. The copy holds events stored as the tenant's; events from
   before migration 16, which carry no tenant, are not in it.
 - Rotating the signing key (`aegis keys rotate`) does not unsettle what was
   signed before. Each signature names its key by id, and a retired key's
