@@ -21,7 +21,7 @@ that the path leaks.
 | What a deployment provider says | description, payload, creator, status | the check's result | `tests/release/deployment-check.test.ts` |
 | A credential's value in the release service | the value | the service's contract answers | `tests/contracts/release-service.contract.test.ts` |
 | Logs | a failed step's error, an Error object, a field with a secret-looking name, a nested header, a nested field in a list, the message itself | everything a separate process writes to its output, in the development and the production log format | `tests/security/log-canary.test.ts` |
-| Traces | not established in this slice: `tests/observability/span-attributes.test.ts` tests which attributes a span may carry; whether it plants a secret was not read | | |
+| Traces | a span's starting attributes, attributes given later, an error thrown inside the span, a thrown value that is not an Error | everything the span is given (attributes, the exception event and its stack, the status message), recorded in place of a tracer | `tests/security/trace-canary.test.ts`; `tests/observability/span-attributes.test.ts` for which values a span may carry |
 | API error answers | the text of an error a route raised on purpose, of a tenant-scope refusal, of a validation error that quotes what was sent, and of an unexpected error | the HTTP answer | `tests/security/api-error-canary.test.ts` |
 | Step outputs kept in a workflow's state | none: a later step may need an output, so what may be kept is a design question, not only a redaction | | |
 
@@ -58,6 +58,22 @@ before the change): it is now redacted first (`src/api/server.ts`). A
 validation error quotes what the caller sent, so this mostly kept a
 caller's own secret from being echoed and logged; an error a route
 raises can also carry what a remote service said.
+
+## What the traces row found
+
+Run against the code as it was, all three tests failed. An error thrown
+inside a span was recorded whole: its message and stack in the exception
+event, and its message again as the span's status. Attributes were
+redacted, but by a shorter list of patterns that let a bearer token and
+a short value after `token:` or `password=` through. Now the error's
+text and stack are redacted before the span gets them, and attributes
+are passed through both lists (`src/observability/index.ts`). The error
+the caller receives is the original, unchanged.
+
+Not covered: the test is of the helper every span in this program is
+meant to go through (`withSpan`, `setSpanAttributes`). What
+OpenTelemetry's automatic instrumentation puts on its own spans (URLs,
+for one) does not pass through it and was not examined.
 
 Limits: redaction is by pattern (key words followed by a value, bearer
 tokens, AWS access key ids, PEM private keys, JWTs). A secret that does
