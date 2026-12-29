@@ -15,6 +15,7 @@ import { closeDatabase, runMigrations } from '../../src/core/database.js';
 import type { PlanStep } from '../../src/core/types.js';
 import { Executor } from '../../src/executor/index.js';
 import { operationDigest, parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
+import { checkDeployment } from '../../src/release/deployment-check.js';
 import { checkOperationConformance, conformanceLines } from '../helpers/operation-conformance.js';
 
 const dbPath = join(tmpdir(), `aegis-github-ops-${randomUUID()}.db`);
@@ -124,6 +125,12 @@ describe('the sample declaration of GitHub deployment reads', () => {
     const statuses = await executor.executeStep(stepOf('op:github.list_deployment_statuses', which), context);
     expect(statuses.status, statuses.error).toBe('completed');
     expect((statuses.outputs['body'] as Array<{ state: string }>)[0]).toMatchObject({ state: 'success', environment: 'staging' });
+
+    // What the two reads returned, compared with a commit the registry would record for the approved artifact.
+    expect(checkDeployment(SHA, 42, deployment.outputs['body'], statuses.outputs['body'])).toEqual({
+      outcome: 'matches', expectedCommit: SHA, deployedCommit: SHA, deploymentId: 42, environment: 'staging', latestStatus: { state: 'success', at: '2026-12-01T10:05:00.000Z' },
+    });
+    expect(checkDeployment('c'.repeat(40), 42, deployment.outputs['body'], statuses.outputs['body'])).toMatchObject({ outcome: 'differs', deployedCommit: SHA });
 
     // Each with the token and the three headers the declaration fixes.
     const fixed = ['application/vnd.github+json', '2022-11-28', 'aegis-t2a'];
