@@ -81,3 +81,27 @@ export function checkAgainstCheckpoint(input: unknown): CheckpointCheck {
   }
   return { holds: true, problems: [], eventsSince };
 }
+
+/**
+ * A checkpoint of one tenant's events: how far that tenant's own numbers had gone at a moment. It names no
+ * other tenant and counts nothing of theirs, so it can be given to the tenant. Kept by the tenant, it lets a
+ * later copy of its events be shown to reach at least that far.
+ */
+export interface TenantCheckpoint {
+  version: 1;
+  kind: 'tenant';
+  tenantId: string;
+  /** The highest number given to an event of this tenant; 0 when none is numbered. */
+  tenantSeq: number;
+  /** The event that carries that number, or null. */
+  lastEventId: string | null;
+  takenAt: string;
+  signature: string;
+}
+
+export function takeTenantCheckpoint(tenantId: string, now: Date = new Date()): TenantCheckpoint {
+  const last = queryOne<{ event_id: string; tenant_seq: number }>(
+    'SELECT event_id, tenant_seq FROM audit_events WHERE tenant_id = ? AND tenant_seq IS NOT NULL ORDER BY tenant_seq DESC LIMIT 1', [tenantId]);
+  const body = { version: 1 as const, kind: 'tenant' as const, tenantId, tenantSeq: last?.tenant_seq ?? 0, lastEventId: last?.event_id ?? null, takenAt: now.toISOString() };
+  return { ...body, signature: signObject(body) };
+}

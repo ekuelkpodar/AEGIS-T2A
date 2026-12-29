@@ -366,6 +366,26 @@ describe('governed release API, enabled', () => {
     }
     const taking = (await ledger.query({ limit: 2 })).map((e) => [e.eventType, e.actorId, e.action]);
     expect(taking).toContainEqual(['audit_exported', 'bob', 'export_tenant_audit_events']);
+    // The tenant's own checkpoint: its number only, signed; a copy taken now reaches it, an older copy may not.
+    const tenantCp = await call('bob', ['assessor'], 'GET', '/tenant/audit/checkpoint');
+    expect([tenantCp.status, tenantCp.json.checkpoint.kind, tenantCp.json.checkpoint.tenantId]).toEqual([200, 'tenant', tenantCopy.json.tenantId]);
+    expect(Object.keys(tenantCp.json.checkpoint).sort()).toEqual(['kind', 'lastEventId', 'signature', 'takenAt', 'tenantId', 'tenantSeq', 'version']);
+    const cpFile = join(tmpdir(), `aegis-tenant-cp-${randomUUID()}.json`);
+    const olderCopy = join(tmpdir(), `aegis-tenant-older-${randomUUID()}.json`);
+    const newerCopy = join(tmpdir(), `aegis-tenant-newer-${randomUUID()}.json`);
+    writeFileSync(cpFile, JSON.stringify(tenantCp.json.checkpoint));
+    writeFileSync(olderCopy, JSON.stringify(tenantCopy.json)); // taken before its own taking was recorded
+    writeFileSync(newerCopy, JSON.stringify((await call('bob', ['assessor'], 'GET', '/tenant/audit/export')).json));
+    try {
+      expect(verifyAuditExport(newerCopy, { checkpointFile: cpFile })).toMatchObject({ ok: true, checkpoint: 'holds' });
+      const older = verifyAuditExport(olderCopy, { checkpointFile: cpFile });
+      expect([older.ok, older.checkpoint]).toEqual([false, 'does_not_hold']);
+      expect(older.problems.join(' ')).toMatch(/events are missing from the end of the copy/);
+    } finally {
+      for (const f of [cpFile, olderCopy, newerCopy]) unlinkSync(f);
+    }
+    expect((await call('mallory', ['assessor'], 'GET', '/tenant/audit/checkpoint')).json.checkpoint.tenantId).not.toBe(tenantCopy.json.tenantId);
+    expect((await call('bob', ['operator'], 'GET', '/tenant/audit/checkpoint')).status).toBe(403);
     expect((await call('bob', ['operator'], 'GET', '/tenant/audit/export')).status).toBe(403);
     expect((await call('carol-not-registered', ['assessor'], 'GET', '/tenant/audit/export')).status).toBe(403);
     expect((await call('bob', ['assessor'], 'GET', `/audit/verify?from=${system.eventId}&from=x`)).status).toBe(400);

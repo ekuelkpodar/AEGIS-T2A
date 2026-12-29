@@ -51,6 +51,7 @@ const MATRIX: Record<string, Role[]> = {
   'POST /audit/checkpoint/check': ['admin'],
   'GET /audit/export': ['admin'],
   'GET /tenant/audit/export': ['admin', 'assessor'],
+  'GET /tenant/audit/checkpoint': ['admin', 'assessor'],
   'GET /registry/adapters': ['operator', 'approver'],
   'GET /registry/adapters/:adapterId': ['operator', 'approver'],
   'GET /integrations/tools': ['operator', 'approver'],

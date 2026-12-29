@@ -12,7 +12,7 @@ import { getSimulator } from '../simulation/index.js';
 import { EVIDENCE_NOT_RECORDED, getWorkflowEngine, NOT_HELD_UNCERTAIN, PLAN_IN_PROGRESS } from '../workflow/index.js';
 import { explicitStateOf } from '../workflow/explicit-state.js';
 import { setOutboxGauges } from '../workflow/outbox-metrics.js';
-import { checkAgainstCheckpoint, takeAuditCheckpoint } from '../audit/checkpoint.js';
+import { checkAgainstCheckpoint, takeAuditCheckpoint, takeTenantCheckpoint } from '../audit/checkpoint.js';
 import { buildAuditExport } from '../audit/export.js';
 import { attemptsOfWorkflow, heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows, runningWorkflowOfPlan } from '../workflow/held.js';
 import { getAuditLedger } from '../audit/index.js';
@@ -822,6 +822,21 @@ export function createRouter(auth: AuthSettings): Router {
         return;
       }
       res.json(file);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // How far the caller's tenant's own numbers have gone, signed: for the tenant to keep, and to check a
+  // later copy of its events against. It says nothing of any other tenant.
+  router.get('/tenant/audit/checkpoint', requireRole('admin', 'assessor'), (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const tenantId = callerTenant(principalOf(res));
+      if (!tenantId) {
+        res.status(403).json({ error: 'This checkpoint is for a member of a tenant; the installation\'s administrators use /audit/checkpoint', code: 'no_tenant' });
+        return;
+      }
+      res.json({ checkpoint: takeTenantCheckpoint(tenantId) });
     } catch (error) {
       next(error);
     }

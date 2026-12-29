@@ -13,7 +13,7 @@
 import { readFileSync } from 'node:fs';
 import { canonicalJson, chainHash } from '../core/crypto.js';
 import type { VerificationKey } from '../core/keystore.js';
-import type { AuditCheckpoint } from './checkpoint.js';
+import type { AuditCheckpoint, TenantCheckpoint } from './checkpoint.js';
 import { checkpointBody, readVerificationKeys, usableKeys, verifyDetached } from './checkpoint-verify.js';
 
 export interface AuditExportFile {
@@ -42,6 +42,14 @@ export interface AuditExportReport {
   keys: { source: 'given' | 'export'; signedWith: string[] };
   problems: string[];
   limits: string[];
+}
+
+/** A checkpoint file as read: of the whole ledger, or (kind `tenant`) of one tenant's events. */
+function readCheckpoint(file: string): { kind?: unknown } | 'unreadable' {
+  try {
+    const read = JSON.parse(readFileSync(file, 'utf8')) as unknown;
+    return read !== null && typeof read === 'object' ? read as { kind?: unknown } : 'unreadable';
+  } catch { return 'unreadable'; }
 }
 
 const GENESIS = '0'.repeat(64);
@@ -106,13 +114,41 @@ export function verifyAuditExport(file: string, options: { trustedKeysFile?: str
 
   let checkpoint: AuditExportReport['checkpoint'] = 'not_given';
   let eventsSinceCheckpoint: number | null = null;
-  if (options.checkpointFile && tenant !== null) {
+  const given = options.checkpointFile ? readCheckpoint(options.checkpointFile) : null;
+  if (given === 'unreadable') {
     checkpoint = 'does_not_hold';
-    problems.push('A checkpoint covers the whole ledger and cannot be checked against one tenant\'s events');
+    problems.push('The checkpoint cannot be read as JSON');
+  } else if (given !== null && (given.kind === 'tenant') !== (tenant !== null)) {
+    checkpoint = 'does_not_hold';
+    problems.push(tenant !== null ? 'A checkpoint of the whole ledger cannot be checked against one tenant\'s events; use the tenant\'s own checkpoint'
+      : 'A tenant\'s checkpoint cannot be checked against a copy of the whole ledger');
+  } else if (given !== null && given.kind === 'tenant') {
+    // One tenant's copy against that tenant's own checkpoint: the copy must reach the number the checkpoint names.
+    checkpoint = 'does_not_hold';
+    const cp = given as unknown as TenantCheckpoint;
+    const wellFormed = cp.version === 1 && typeof cp.tenantId === 'string' && Number.isInteger(cp.tenantSeq) && cp.tenantSeq >= 0 && typeof cp.takenAt === 'string'
+      && typeof cp.signature === 'string' && (cp.lastEventId === null || typeof cp.lastEventId === 'string');
+    const signed = wellFormed
+      ? verifyDetached(canonicalJson({ version: cp.version, kind: cp.kind, tenantId: cp.tenantId, tenantSeq: cp.tenantSeq, lastEventId: cp.lastEventId, takenAt: cp.takenAt }), cp.signature, keys)
+      : null;
+    const at = wellFormed ? exported.events.find((e) => e['tenantSeq'] === cp.tenantSeq) : undefined;
+    if (!wellFormed) problems.push('The checkpoint is not a tenant checkpoint');
+    else if (signed?.result !== 'verified') problems.push('The checkpoint was not signed with one of the keys given, or was changed after it was signed');
+    else if (cp.tenantId !== tenant) problems.push('The checkpoint is another tenant\'s');
+    else if (sequence.numbered < cp.tenantSeq) problems.push(`The copy reaches number ${sequence.numbered} and the checkpoint names ${cp.tenantSeq}: events are missing from the end of the copy`);
+    else if (cp.tenantSeq > 0 && at?.eventId !== cp.lastEventId) problems.push(`Number ${cp.tenantSeq} in the copy is not the event the checkpoint names`);
+    else {
+      checkpoint = 'holds';
+      eventsSinceCheckpoint = sequence.numbered - cp.tenantSeq;
+      signedWith.add(signed.keyId);
+      if (eventsSinceCheckpoint > 0) limits.push(`${eventsSinceCheckpoint} event(s) in the copy were written after the checkpoint; whether any that followed them are missing is not shown.`);
+    }
+    if (sequence.unnumbered > 0) limits.push(`${sequence.unnumbered} event(s) are from before events were numbered: whether any from that time are missing is not shown.`);
+    limits.push('This is a copy of one tenant\'s events: the installation\'s chain cannot be followed in it.');
   } else if (options.checkpointFile) {
     checkpoint = 'does_not_hold';
     let cp: AuditCheckpoint | null = null;
-    try { cp = JSON.parse(readFileSync(options.checkpointFile, 'utf8')) as AuditCheckpoint; } catch { problems.push('The checkpoint cannot be read as JSON'); }
+    cp = given as unknown as AuditCheckpoint;
     if (cp && (cp.version !== 1 || !Number.isInteger(cp.eventCount) || cp.eventCount < 0 || typeof cp.headHash !== 'string' || typeof cp.takenAt !== 'string' || typeof cp.signature !== 'string')) {
       problems.push('The checkpoint is not an audit checkpoint');
       cp = null;

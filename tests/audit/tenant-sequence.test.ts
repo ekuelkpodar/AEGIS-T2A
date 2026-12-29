@@ -8,7 +8,7 @@ import { randomUUID } from 'crypto';
 import { existsSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { takeAuditCheckpoint } from '../../src/audit/checkpoint.js';
+import { takeAuditCheckpoint, takeTenantCheckpoint } from '../../src/audit/checkpoint.js';
 import { buildAuditExport } from '../../src/audit/export.js';
 import { verifyAuditExport } from '../../src/audit/export-verify.js';
 import { AuditLedger } from '../../src/audit/index.js';
@@ -86,6 +86,20 @@ describe('a sequence number for each tenant\'s audit events', () => {
       const other = buildAuditExport(new Date(), 'tenant-b');
       expect(verifyAuditExport(write('mixed.json', { ...copy, events: [...copy.events, other.events[0]], eventCount: 5, publicKeys: copy.publicKeys })).problems.join(' ')).toMatch(/is not an event of tenant tenant-a/);
       expect(verifyAuditExport(write('relabelled.json', { ...copy, tenantId: 'tenant-b' })).ok).toBe(false);
+      // Against the tenant's own checkpoint: a copy that reaches it holds; one cut short of it does not.
+      const cp = takeTenantCheckpoint('tenant-a', new Date('2031-07-01T00:00:00.000Z'));
+      expect(cp).toMatchObject({ version: 1, kind: 'tenant', tenantId: 'tenant-a', tenantSeq: 4, lastEventId: ids['a']![3], takenAt: '2031-07-01T00:00:00.000Z' });
+      const cpFile = write('tenant-cp.json', cp);
+      expect(verifyAuditExport(write('a3.json', copy), { checkpointFile: cpFile })).toMatchObject({ ok: true, checkpoint: 'holds', eventsSinceCheckpoint: 0 });
+      const cutShort = verifyAuditExport(write('short2.json', { ...copy, events: copy.events.slice(0, 3), eventCount: 3 }), { checkpointFile: cpFile });
+      expect([cutShort.ok, cutShort.checkpoint]).toEqual([false, 'does_not_hold']);
+      expect(cutShort.problems.join(' ')).toMatch(/reaches number 3 and the checkpoint names 4: events are missing from the end of the copy/);
+      // A checkpoint changed after signing, another tenant's, and one of an earlier moment.
+      expect(verifyAuditExport(write('a4.json', copy), { checkpointFile: write('forged.json', { ...cp, tenantSeq: 3, lastEventId: ids['a']![2] }) }).checkpoint).toBe('does_not_hold');
+      expect(verifyAuditExport(write('a5.json', copy), { checkpointFile: write('b-cp.json', takeTenantCheckpoint('tenant-b')) }).problems.join(' ')).toMatch(/another tenant's/);
+      expect(takeTenantCheckpoint('tenant-with-no-events')).toMatchObject({ tenantSeq: 0, lastEventId: null });
+      // A tenant's checkpoint says nothing a copy of the whole ledger can be checked against.
+      expect(verifyAuditExport(write('all2.json', buildAuditExport()), { checkpointFile: cpFile }).checkpoint).toBe('does_not_hold');
       // A checkpoint is of the whole ledger and is refused for one tenant's copy, so that it cannot seem to vouch for it.
       const withCheckpoint = verifyAuditExport(write('a2.json', copy), { checkpointFile: write('cp.json', takeAuditCheckpoint()) });
       expect([withCheckpoint.ok, withCheckpoint.checkpoint]).toEqual([false, 'does_not_hold']);
