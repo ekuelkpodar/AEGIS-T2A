@@ -45,7 +45,7 @@ Each operation:
 | `path` | Starts with `/`. A placeholder is a whole segment: `/orders/{orderId}/notes`. No `?`, `#`, `.` or `..` |
 | `effect` | `read` or `write`. A `read` must be `GET` or `HEAD` |
 | `parameters` | By name: `type` (`string`, `integer`, `number`, `boolean`), `in` (`path`, `query`, `body`), `required` (default true), and for strings `pattern` (the whole value must match), `maxLength` (default 2048), `enum`; for numbers `minimum`, `maximum` |
-| `success` | Optional. `field` (a dotted path into the JSON answer) and `equals`. A 2xx answer whose field is not that value fails the step |
+| `success` | Optional. `field` (a dotted path into the JSON answer) and exactly one of `equals` (a value the field must have) and `notEmpty: true` (the field must be a list with at least one item, for a lookup that answers 200 with an empty list when nothing matches). A 2xx answer that does not meet it fails the step |
 | `verify` | Optional, for a `write`. `operation` (the id of a declared `read` that has a `success` condition) and `parameters` (for each of that read's parameters, the name of the parameter of this write whose value it takes). See "Asking whether a write happened" |
 | `receipt` | Optional, for a `write`. `field`: the dotted path, in the answer's JSON body, of the provider's own reference for what was done. Kept with the step attempt; see "The provider's receipt" |
 | `headers` | Optional. Up to 10 headers sent with every request of the operation, the same each time (an API version, an `Accept` type, a `User-Agent`). Names are letters, digits and hyphens; values are 1 to 200 printable ASCII characters. Not allowed: `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `Host`, `Content-Type`, `Content-Length`, the other headers the transport sets, and the credential's own header. Part of the digest, and shown as `fixedHeaders` in `GET /tenant/operations` to whoever decides to enable the operation |
@@ -312,12 +312,13 @@ uses these reads yet: the release workflow does not call them.
 ## A ServiceNow example: opening and reading an incident
 
 [`samples/servicenow-operations.example.json`](./samples/servicenow-operations.example.json)
-declares two operations on the incident table of ServiceNow's Table API:
+declares three operations on the incident table of ServiceNow's Table API:
 
 | Operation | Request |
 |---|---|
 | `servicenow.create_incident` | `POST /api/now/table/incident` with `short_description`, a `correlation_id` the plan chooses, and optionally `description`, `urgency` and `impact` (each `1`, `2` or `3`). A write; the receipt is `result.sys_id` |
 | `servicenow.get_incident` | `GET /api/now/table/incident/{sysId}`, where `sysId` is 32 lower-case hex digits |
+| `servicenow.find_incident` | `GET /api/now/table/incident?correlation_id=...`: the incidents that carry that correlation id. It succeeds only when `result` is a list with at least one item, and is the create's `verify` read |
 
 Only the declared fields can be sent: a plan cannot set `assigned_to`, the
 record's class or any other column. The origin in the sample
@@ -326,17 +327,22 @@ address. The token is the secret `servicenow_token`, sent as
 `Authorization: Bearer`.
 
 Maturity: **local integration tested**. `tests/executor/servicenow-operations.test.ts`
-runs both through the executor against a local fixture, and through the
-conformance check (15 checks pass, 4 do not apply). The fixture's answers
+runs all three through the executor against a local fixture, and through
+the conformance check (23 checks pass, 4 do not apply). The fixture's answers
 were written from the Table API's documented shape (`{"result": {...}}`,
 201 for a created record) as recalled, not copied from an instance.
-Nothing has been run against ServiceNow, so the paths, the field names and
+Nothing has been run against ServiceNow, so the paths, the field names,
+filtering the table by `correlation_id` as a query parameter and
 bearer-token access are unverified there.
 
-Limits. No `verify` read is declared, so a create whose answer is lost is
-held for a person: looking an incident up by `correlation_id` returns a
-list, and a declaration's success condition cannot test a list yet. The
-`correlation_id` is there so that person can find it. There is no update,
+A create whose answer is lost is settled by the lookup: the engine asks
+`servicenow.find_incident` with the create's own `correlation_id`, and an
+incident found counts as the create having happened. That is only as good
+as the correlation id is unique: a plan that reuses one would have a
+second create confirmed by the first one's incident. An empty list leaves
+the workflow held for a person, as for any verify read.
+
+Limits. There is no update,
 close or comment operation. Jira is not covered: its create call takes
 nested fields, which a declaration's flat body parameters cannot express.
 
@@ -373,7 +379,7 @@ nested fields, which a declaration's flat body parameters cannot express.
   only at start-up. There is no API or review step for changing it.
 - `dataClasses` and `providerIdempotency` are recorded, not enforced.
 - Body parameters are flat: no nested objects or arrays.
-- `success` checks one field for one value. The rest of the answer's shape
+- `success` checks one field, for one value or for a list that is not empty; it does not look inside the list's items. The rest of the answer's shape
   is not validated.
 - A `pattern` is the installation's own regular expression and is run as
   written.

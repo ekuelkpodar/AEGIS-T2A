@@ -218,6 +218,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After plan, deadline and approval on each attempt (M4) | 100 | 1271 | 0 | 2 |
 | After the explicit state of a workflow (M4) | 101 | 1291 | 0 | 2 |
 | After the ServiceNow incident operations (M4) | 102 | 1294 | 0 | 2 |
+| After a not-empty success condition and the ServiceNow lookup as verify read (M4) | 102 | 1297 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
