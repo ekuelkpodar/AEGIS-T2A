@@ -21,6 +21,9 @@ export function describePlan(plan: ReleasePlan): string[] {
     ...plan.expectedEffects.map((e) => `Change ${e.field}: ${e.before} -> ${e.after}`),
     ...(plan.sourceCommit ? [`Source commit recorded for the artifact: ${plan.sourceCommit}`] : []),
     ...(plan.sourceRepository ? [`Source repository recorded for the target: ${plan.sourceRepository.provider} ${plan.sourceRepository.owner}/${plan.sourceRepository.repo}`] : []),
+    ...(plan.deploymentId === undefined ? [] : [plan.sourceCommit && plan.sourceRepository
+      ? `After verification: read deployment ${plan.deploymentId} (named by the requester) from the source repository and compare the commit it deployed with the recorded source commit; a different commit sends this to manual review`
+      : `Deployment ${plan.deploymentId} was named by the requester and cannot be compared: the registry records no ${plan.sourceCommit ? 'source repository for the target' : 'source commit for the artifact'}`]),
     `Precondition: the service is still at version ${pre.currentVersion}, revision ${pre.currentRevision} (observed ${pre.observedAt})`,
     `Verify: version ${plan.verification.expectedVersion} is running and healthy within ${plan.verification.windowMs} ms`,
     recovery.authorized

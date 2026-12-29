@@ -95,6 +95,7 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
     .option('--project <name>')
     .option('--simulate', 'simulation only: nothing can be approved or sent')
     .option('--no-recovery', 'do not restore the previous release if the new one is unhealthy')
+    .option('--deployment-id <number>', 'a deployment on the target\'s source host to compare with the artifact\'s recorded commit once the release is verified')
     .action(async (o: Record<string, string | boolean | undefined>) => {
       const result = await api('POST', '/operations/releases', {
         service: o['service'], environment: o['environment'], project: o['project'],
@@ -103,6 +104,8 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
         // From the environment, never a flag, so it stays out of shell history and process listings.
         ...(process.env['AEGIS_AGENT_CREDENTIAL'] ? { agentCredential: process.env['AEGIS_AGENT_CREDENTIAL'] } : {}),
         mode: o['simulate'] ? 'simulated' : 'live', authorizeRecovery: o['recovery'] !== false,
+        // Sent as a number or not at all: the server refuses anything that is not a positive whole number.
+        ...(o['deploymentId'] !== undefined ? { deploymentId: /^[0-9]{1,15}$/.test(String(o['deploymentId'])) ? Number(o['deploymentId']) : o['deploymentId'] } : {}),
       });
       done(o, result, () => {
         print(result.created ? 'Created.' : 'This idempotency key was already used; showing the existing operation.');

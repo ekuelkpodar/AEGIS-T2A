@@ -4,6 +4,7 @@
 
 import { z } from 'zod';
 import { ArtifactSchema } from './adapter.js';
+import type { DeploymentCheck } from './deployment-check.js';
 
 /** States of a governed operation. Terminal: denied, simulated, verified, failed, recovered, manual_review, canceled. */
 export const OPERATION_STATES = [
@@ -55,6 +56,7 @@ export type ReasonCode =
   | 'verification_unavailable'
   | 'unhealthy_recovery_not_authorized'
   | 'concurrent_change'
+  | 'deployment_differs'
   | 'recovery_not_permitted'
   | 'recovery_outcome_unknown'
   | 'recovery_unverified'
@@ -78,6 +80,12 @@ export const ReleaseRequestSchema = z.object({
    * never stored, and not part of what makes two requests the same.
    */
   agentCredential: z.string().min(1).max(4096).optional(),
+  /**
+   * A deployment on the target's source host that the requester says belongs to this release. A claim to be
+   * checked, not an authority: once the release is verified, the commit that deployment deployed is read from
+   * the source host and compared with the commit the registry records for the artifact.
+   */
+  deploymentId: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
 }).strict();
 export type ReleaseRequest = z.infer<typeof ReleaseRequestSchema>;
 export type ReleaseRequestInput = z.input<typeof ReleaseRequestSchema>;
@@ -106,6 +114,8 @@ export interface ReleasePlan {
   sourceCommit?: string;
   /** Where the registry says the target's source lives, when it says so. From the registry, never from the request. */
   sourceRepository?: { provider: 'github'; owner: string; repo: string };
+  /** The deployment the requester named, as given. From the request: what it deployed is read and compared, never assumed. */
+  deploymentId?: number;
   preconditions: {
     currentVersion: string;
     currentDigest: string;
@@ -244,6 +254,8 @@ export interface OperationView {
   receipt: ReceiptRecord | null;
   verification: VerificationRecord | null;
   recovery: RecoveryRecord | null;
+  /** The comparison of the named deployment with the registry's commit, once made; null before that or when no deployment was named. */
+  deploymentCheck: DeploymentCheck | null;
   /** What the caller may do next, given the state. */
   nextSteps: string[];
   createdAt: string;

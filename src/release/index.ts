@@ -4,6 +4,7 @@
 export * from './adapter.js';
 export * from './types.js';
 export { planDigest, describePlan } from './plan.js';
+export { checkDeployment, type DeploymentCheck, type DeploymentReader, type DeploymentReads } from './deployment-check.js';
 export { redact, redactText, REDACTED } from './redact.js';
 export { GovernedReleaseService, RELEASE_POLICY_PATH, type Caller, type ReleaseServiceDeps } from './service.js';
 export {

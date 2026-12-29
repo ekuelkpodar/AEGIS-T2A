@@ -34,7 +34,24 @@ export type DeploymentCheck =
     /** The newest status by its own timestamp, or null when the deployment has none. */
     latestStatus: { state: DeploymentState; at: string } | null;
   }
-  | { outcome: 'not_checked'; reason: 'no_source_commit' | 'deployment_unreadable' | 'statuses_unreadable' | 'wrong_deployment' };
+  | {
+    outcome: 'not_checked';
+    reason:
+      | 'no_source_commit' | 'no_source_repository' // the registry records nothing to compare with, or nowhere to read
+      | 'reader_not_configured' // this installation has no way to make the two reads
+      | 'read_refused' | 'read_failed' // a read was not allowed, or did not succeed
+      | 'deployment_unreadable' | 'statuses_unreadable' | 'wrong_deployment';
+    /** A stable code for a read that was refused or failed. Never text from the source host. */
+    code?: string;
+  };
+
+/** What the two reads returned, as received, or why there is nothing to compare. */
+export type DeploymentReads = { deployment: unknown; statuses: unknown } | { failed: 'read_refused' | 'read_failed'; code: string };
+/**
+ * Makes the two reads for one operation. It is given no parameters to pass on: it takes the repository and
+ * the deployment id from the operation's stored plan.
+ */
+export type DeploymentReader = (tenantId: string, operationId: string) => Promise<DeploymentReads>;
 
 /**
  * `deployment` and `statuses` are the bodies of the two reads, as received. `deploymentId` is the one that was

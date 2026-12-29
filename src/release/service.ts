@@ -29,6 +29,7 @@ function countRelease(total: string, event: string, tenantId: string): void {
   metrics.incLabelled('aegis_release_events_by_tenant_total', { tenant: tenantId, event }, 1);
 }
 import { ReleaseAdapterError, type ReleaseAdapter, type ReleaseState } from './adapter.js';
+import { checkDeployment, type DeploymentCheck, type DeploymentReader } from './deployment-check.js';
 import { describePlan, planDigest } from './plan.js';
 import { redactText } from './redact.js';
 import { tenantIsActive } from './registry.js';
@@ -69,6 +70,8 @@ export interface ReleaseServiceDeps {
   dependencyFreshHours?: number;
   /** How long an in-flight operation must be idle before reconcile will take it over. */
   inFlightGraceMs?: number;
+  /** Reads a named deployment from the target's source host. Without it a named deployment is recorded as not checked. */
+  readDeployment?: DeploymentReader;
 }
 
 /**
@@ -201,6 +204,7 @@ export class GovernedReleaseService {
       receipt: op.receipt,
       verification: op.verification,
       recovery: op.recovery,
+      deploymentCheck: this.recordedDeploymentCheck(op),
       nextSteps: nextSteps(op.state),
       createdAt: op.createdAt,
       updatedAt: op.updatedAt,
@@ -315,6 +319,7 @@ export class GovernedReleaseService {
       artifact: { version: req.artifact.version, digest: req.artifact.digest },
       ...(registeredCommit !== undefined ? { sourceCommit: registeredCommit } : {}),
       ...(target.sourceRepository ? { sourceRepository: { provider: target.sourceRepository.provider, owner: target.sourceRepository.owner, repo: target.sourceRepository.repo } } : {}),
+      ...(req.deploymentId !== undefined ? { deploymentId: req.deploymentId } : {}),
       preconditions: {
         currentVersion: observed.version, currentDigest: observed.digest, currentRevision: observed.revision, observedAt,
       },
@@ -743,9 +748,24 @@ export class GovernedReleaseService {
     const atIso = this.now().toISOString();
 
     if (verification.result === 'verified') {
+      // The release is running and healthy. If the requester named a deployment, what it deployed is read now
+      // and compared with the commit the registry records. No database lock is held while the reads are made.
+      const check = await this.compareDeployment(op);
+      const at = this.now().toISOString();
+      const passed: NewEvent[] = [
+        { type: 'verification_passed', actor: SYSTEM, payload: { verification } },
+        ...(check ? [{ type: 'deployment_checked', actor: SYSTEM, payload: { check } }] : []),
+      ];
+      if (check?.outcome === 'differs') {
+        const detail = `The release is running and healthy, but deployment ${check.deploymentId} deployed commit ${check.deployedCommit}, not ${check.expectedCommit}, the commit recorded for the approved artifact. Nothing was restored.`;
+        const moved = store.transitionOperation(op.tenantId, op.operationId, ['verifying'],
+          { state: 'manual_review', reasonCode: 'deployment_differs', reasonDetail: detail, verification, countOutcome: true },
+          [...passed, { type: 'escalated_to_manual_review', actor: SYSTEM, payload: { reasonCode: 'deployment_differs', detail } }], at);
+        if (moved?.counted) countRelease('aegis_release_outcomes_manual_review_total', 'manual_review', op.tenantId);
+        return this.view(this.reload(op));
+      }
       const moved = store.transitionOperation(op.tenantId, op.operationId, ['verifying'],
-        { state: 'verified', verification, countOutcome: true },
-        [{ type: 'verification_passed', actor: SYSTEM, payload: { verification } }], atIso);
+        { state: 'verified', verification, countOutcome: true }, passed, at);
       if (moved?.counted) countRelease('aegis_release_outcomes_verified_total', 'verified', op.tenantId);
       return this.view(this.reload(op));
     }
@@ -761,6 +781,34 @@ export class GovernedReleaseService {
     }
     store.appendEvents(op.operationId, op.tenantId, [{ type: 'verification_failed', actor: SYSTEM, payload: { verification } }], atIso);
     return this.recover(op, adapter, target, verification);
+  }
+
+  /**
+   * The named deployment compared with the registry's commit, or null when the request named none. The
+   * deployment id is the requester's claim; the commit and the repository are the registry's, as the plan
+   * holds them under its digest. Anything short of two readable answers is `not_checked`, never a match.
+   */
+  private async compareDeployment(op: OperationRow): Promise<DeploymentCheck | null> {
+    const { deploymentId, sourceCommit, sourceRepository } = op.plan;
+    if (deploymentId === undefined) return null;
+    if (sourceCommit === undefined) return { outcome: 'not_checked', reason: 'no_source_commit' };
+    if (sourceRepository === undefined) return { outcome: 'not_checked', reason: 'no_source_repository' };
+    if (!this.deps.readDeployment) return { outcome: 'not_checked', reason: 'reader_not_configured' };
+    try {
+      const reads = await this.deps.readDeployment(op.tenantId, op.operationId);
+      if ('failed' in reads) return { outcome: 'not_checked', reason: reads.failed, code: /^[a-z][a-z0-9_]{0,63}$/.test(reads.code) ? reads.code : 'unknown' };
+      return checkDeployment(sourceCommit, deploymentId, reads.deployment, reads.statuses);
+    } catch (error) {
+      logger.warn({ operationId: op.operationId, error: describe(error) }, 'The deployment reads failed');
+      return { outcome: 'not_checked', reason: 'read_failed', code: 'reader_error' };
+    }
+  }
+
+  /** The comparison as the operation's own signed record holds it. */
+  private recordedDeploymentCheck(op: OperationRow): DeploymentCheck | null {
+    if (op.plan.deploymentId === undefined) return null;
+    const recorded = store.listEvents(op.tenantId, op.operationId).filter((e) => e.type === 'deployment_checked').pop();
+    return (recorded?.payload['check'] as DeploymentCheck | undefined) ?? null;
   }
 
   private async observe(
