@@ -911,6 +911,35 @@ describe('aegis release CLI, as a client of the API', () => {
     }
   });
 
+  it('legal holds from the command line: an installation administrator places, lists and releases; a tenant\'s administrator is refused', async () => {
+    const hold = async (sub: string, ...args: string[]): Promise<string> => {
+      const token = issueDevToken(auth, 'test', { sub, roles: ['admin'] });
+      process.env['AEGIS_TOKEN'] = token;
+      process.env['AEGIS_API_URL'] = base;
+      const out: string[] = [];
+      const program = new Command().exitOverride();
+      registerReleaseCommands(program, (line) => out.push(line));
+      try { await program.parseAsync(['legal-hold', ...args], { from: 'user' }); } finally { delete process.env['AEGIS_TOKEN']; delete process.env['AEGIS_API_URL']; }
+      expect(out.join('\n')).not.toContain(token);
+      return out.join('\n');
+    };
+    const placed = await hold('root.operator', 'place', '--reason', 'Matter 21', '--tenant', 'tenant-x');
+    const holdId = /^Placed (hold_\S+) on tenant tenant-x\./.exec(placed)?.[1] ?? '';
+    expect(holdId).not.toBe('');
+    expect((await hold('root.operator', 'list')).split('\n').find((l) => l.startsWith(holdId))).toMatch(/on tenant tenant-x, placed \S+ by root\.operator: Matter 21 \(IN FORCE\)$/);
+    for (const who of ['alice', 'mallory']) {
+      await expect(hold(who, 'list'), who).rejects.toThrow();
+      await expect(hold(who, 'place', '--reason', 'mine'), who).rejects.toThrow();
+      await expect(hold(who, 'release', holdId), who).rejects.toThrow();
+    }
+    expect(await hold('root.operator', 'release', holdId)).toMatch(new RegExp(`^Released ${holdId} on tenant tenant-x at `));
+    await expect(hold('root.operator', 'release', holdId)).rejects.toThrow(/released already \[already_released\]/);
+    expect((await hold('root.operator', 'list')).split('\n').find((l) => l.startsWith(holdId))).toMatch(/\(released \S+ by root\.operator\)$/);
+    const whole = await hold('root.operator', 'place', '--reason', 'Everything');
+    expect(whole).toMatch(/on the whole installation\./);
+    await hold('root.operator', 'release', /^Placed (hold_\S+) /.exec(whole)![1]!);
+  });
+
   it('says what to do when there is no token or no server', async () => {
     const program = new Command().exitOverride();
     registerReleaseCommands(program, () => undefined);

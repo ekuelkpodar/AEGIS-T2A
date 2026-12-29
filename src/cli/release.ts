@@ -254,6 +254,28 @@ export function registerReleaseCommands(program: Command, print: (s: string) => 
       print(`Change ${id} is rejected.`);
     });
 
+  // Legal holds. Named apart from `held`, which is about workflows.
+  type HoldView = { holdId: string; tenantId: string | null; reason: string; placedBy: string; placedAt: string; releasedBy: string | null; releasedAt: string | null };
+  const scopeOf = (h: HoldView): string => (h.tenantId === null ? 'the whole installation' : `tenant ${h.tenantId}`);
+  const legalHold = program.command('legal-hold').description('Legal holds: while one is in force, nothing it covers is removed by this program (installation administrators)');
+  legalHold.command('list').description('Every hold, in force or released').action(async () => {
+    const { holds } = await api('GET', '/audit/holds') as unknown as { holds: HoldView[] };
+    if (holds.length === 0) print('No hold has been placed.');
+    for (const h of holds) {
+      print(`${h.holdId} on ${scopeOf(h)}, placed ${h.placedAt} by ${h.placedBy}: ${h.reason}${h.releasedAt ? ` (released ${h.releasedAt} by ${h.releasedBy})` : ' (IN FORCE)'}`);
+    }
+  });
+  legalHold.command('place').description('Place a hold on one tenant, or with no --tenant on the whole installation')
+    .requiredOption('--reason <text>', 'why the hold is placed; kept with the hold, not written to the ledger').option('--tenant <id>', 'the tenant to hold')
+    .action(async (o: { reason: string; tenant?: string }) => {
+      const { hold } = await api('POST', '/audit/holds', { reason: o.reason, ...(o.tenant ? { tenantId: o.tenant } : {}) }) as unknown as { hold: HoldView };
+      print(`Placed ${hold.holdId} on ${scopeOf(hold)}. It stays in force until released: aegis legal-hold release ${hold.holdId}`);
+    });
+  legalHold.command('release <holdId>').description('Release a hold in force; the hold stays on record').action(async (holdId: string) => {
+    const { hold } = await api('POST', `/audit/holds/${encodeURIComponent(holdId)}/release`, {}) as unknown as { hold: HoldView };
+    print(`Released ${hold.holdId} on ${scopeOf(hold)} at ${hold.releasedAt}.`);
+  });
+
   const held = program.command('held').description('Workflows held because a write was sent and how it ended is not known');
   held.command('list').description('The held workflows of your tenant (role approver)').action(async () => {
     const { held: rows } = await api('GET', '/workflows/held') as unknown as { held: { workflowId: string; reason?: string; stepId: string; attempt: number | null; heldSince: string | null; error: string }[] };
