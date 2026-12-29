@@ -348,12 +348,37 @@ processes over 200 rows and kills one with SIGKILL while it holds a row:
 every row is acted on once, in order within its workflow, and the held row
 goes to another consumer after its lease.
 
-Limits. Nothing consumes the outbox in the running application yet: this
-is the mechanism and its tests. Only status changes are announced, so a
-workflow that stays `paused` while the reason for its hold changes
-announces nothing. Rows are never removed. Workflows stored before
-migration 34 announce their next change with no status before it. The
-Temporal engine has not been run with it.
+**The first consumer** (`src/workflow/outbox-metrics.ts`) starts with the
+API server and stops with it. Once a second it takes what waits and counts
+each change on the metrics page as
+`aegis_workflow_status_changes_total{status="..."}`, whichever process
+made the change: this server, a second instance, or a command-line cancel.
+A status it does not know is counted as `other`, so the label is one of a
+fixed set. A row is counted by the one process that took it; with several
+servers the counts add up across them. A server that stops between
+counting a row and reporting it leaves the row to another, so a count can
+be one high per such stop. The counter is in memory, as every counter on
+that page is, and starts from zero with the process. The page also shows
+the backlog, read from the stored rows when it is asked for:
+`aegis_workflow_outbox_undelivered` and
+`aegis_workflow_outbox_oldest_seconds`. A tick that fails adds to
+`aegis_workflow_outbox_consumer_errors_total` and is tried again a second
+later.
+
+**Purging.** About once an hour the consumer removes delivered rows older
+than 7 days, with the marks consumers kept for them. The newest row of
+each workflow always stays, delivered or not: it is what says which status
+was announced last, and the next row's number follows from it. Undelivered
+rows are never removed. Tests: `tests/workflow/outbox-metrics.test.ts`.
+
+Limits. Nothing outside the process receives outbox rows: there is no
+webhook or notification consumer yet. The interval, the lease and the
+retention are constants, not settings. The command line does not start
+the consumer, so with no server running rows wait. Only status changes
+are announced, so a workflow that stays `paused` while the reason for its
+hold changes announces nothing. Workflows stored before migration 34
+announce their next change with no status before it. The Temporal engine
+has not been run with it.
 
 ### What changes while a workflow is held (native engine)
 
