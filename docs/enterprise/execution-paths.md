@@ -523,7 +523,7 @@ status changes.
 | `recovered` | `failed` | at least one undo completed (or a person found that it happened) and none is recorded as left in place |
 | `partially_recovered` | `failed` | some undo completed and at least one step is recorded as still in place |
 | `failed` | `failed` | no undo completed: there was nothing to undo, or none succeeded |
-| `denied` | `failed` | an approver rejected it |
+| `denied` | `cancelled` | an approver rejected it before it ran |
 | `canceled` | `cancelled` | |
 | `completed` | `completed` | |
 
