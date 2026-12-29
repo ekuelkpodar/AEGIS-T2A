@@ -290,6 +290,7 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
     for (const step of executionOrder) {
       // Check for cancellation
+      this.noteCancelFromElsewhere(workflow.workflowId);
       if (signal.aborted) {
         this.markCancelled(workflow);
         await this.persistWorkflow(workflow);
@@ -333,6 +334,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       await this.persistWorkflow(workflow);
 
       let result = await this.executeStep(step, context, options);
+      // Looked at before this engine writes its own state again, which would otherwise write over the cancel.
+      this.noteCancelFromElsewhere(workflow.workflowId);
       if (result.errorCode === 'outcome_uncertain') result = await this.reconcileByAsking(step, context, result);
 
       // Record step execution
@@ -501,7 +504,10 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       // A workflow that was cancelled while this step failed, or while it waited to be asked again, is not asked again.
-      if (attempt > 0 && this.runningWorkflows.get(context.workflowId)?.signal.aborted) break;
+      if (attempt > 0) {
+        this.noteCancelFromElsewhere(context.workflowId);
+        if (this.runningWorkflows.get(context.workflowId)?.signal.aborted) break;
+      }
       // A step that writes is not sent while an earlier send of it in this workflow has no known end, or ended well.
       if (stepWrites(step)) {
         const earlier = queryOne<{ attempt: number; state: string }>(
@@ -997,6 +1003,18 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
       await this.persistWorkflow(workflow);
       logWorkflow(workflowId, 'cancelled', {});
     }
+  }
+
+  /**
+   * A cancel given to another engine on the same database (the host's command line, another instance of the
+   * API) only changes the stored status: that engine does not hold this run. The engine that does looks at
+   * the stored status here, and treats `cancelled` there as its own cancel.
+   */
+  private noteCancelFromElsewhere(workflowId: string): void {
+    const controller = this.runningWorkflows.get(workflowId);
+    if (!controller || controller.signal.aborted) return;
+    const stored = queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [workflowId]);
+    if (stored?.status === 'cancelled') controller.abort();
   }
 
   /** Cancelled: nothing further is sent. Nothing is undone, so the workflow says which steps stay done. */

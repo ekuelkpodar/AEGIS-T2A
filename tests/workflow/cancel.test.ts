@@ -135,6 +135,26 @@ describe('cancelling', () => {
     expect(a.sent).toEqual(['first', 'second']);
   });
 
+  it('cancelled by another engine on the same database (the command line, a second API instance): the running one stops', async () => {
+    const a = await make();
+    let release!: () => void;
+    a.gate.wait = new Promise<void>((resolve) => { release = resolve; });
+    const entered = new Promise<void>((resolve) => { a.gate.entered = resolve; });
+    const running = a.engine.startWorkflow(a.workflowId, a.plan);
+    await entered;
+    // This engine is not the one running the workflow: it can only change what is stored.
+    const other = new WorkflowEngine();
+    await other.initialize();
+    await other.cancelWorkflow(a.workflowId);
+    a.gate.wait = undefined;
+    release();
+    const state = await running;
+    // Until this change the running engine wrote its own state over the cancel and sent the other two steps.
+    expect(a.sent).toEqual(['first']);
+    expect(state).toMatchObject({ status: 'cancelled', completedSteps: [a.ids[0]] });
+    expect((await other.getWorkflow(a.workflowId))!.status).toBe('cancelled');
+  });
+
   it('the same failure without a cancel still undoes the earlier step', async () => {
     const a = await make();
     a.gate.failAction = 'second';

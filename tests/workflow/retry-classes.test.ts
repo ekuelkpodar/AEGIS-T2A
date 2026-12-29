@@ -22,7 +22,7 @@ afterAll(() => { closeDatabase(); if (existsSync(dbPath)) unlinkSync(dbPath); de
 
 type Outcome = 'ok' | { fail: string; code?: StepExecutionResult['errorCode'] } | { throw: string };
 /** One step, run with an executor that gives `outcomes` in turn (the last one repeats). */
-async function run(outcomes: Outcome[], options: { writes?: boolean; maxRetries?: number; onCall?: (call: number) => void; cancelAtCall?: number } = {}) {
+async function run(outcomes: Outcome[], options: { writes?: boolean; maxRetries?: number; onCall?: (call: number) => void; cancelAtCall?: number; cancelElsewhereAtCall?: number } = {}) {
   const now = new Date().toISOString();
   const planId = generatePlanId();
   const intentId = generateIntentId();
@@ -48,6 +48,12 @@ async function run(outcomes: Outcome[], options: { writes?: boolean; maxRetries?
     calls += 1;
     options.onCall?.(calls);
     if (options.cancelAtCall === calls) await engine.cancelWorkflow(workflowId);
+    if (options.cancelElsewhereAtCall === calls) {
+      // Another engine on the same database: it can only change what is stored.
+      const other = new WorkflowEngine();
+      await other.initialize();
+      await other.cancelWorkflow(workflowId);
+    }
     if (outcome === 'ok') return { stepId: s.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 };
     if ('throw' in outcome) throw new Error(outcome.throw);
     return { stepId: s.stepId, status: 'failed', outputs: {}, error: outcome.fail, ...(outcome.code ? { errorCode: outcome.code } : {}), durationMs: 1, costIncurred: 0 };
@@ -145,6 +151,11 @@ describe('cancelling while a read is being asked again', () => {
   it('no further attempt is made once the workflow is cancelled', async () => {
     // Cancelled during the second of up to six attempts, each failing in a way that may pass.
     const r = await run([{ fail: 'http_status_503' }], { maxRetries: 5, cancelAtCall: 2 });
+    expect(brief(r)).toBe('cancelled calls=2 failed,failed');
+  });
+
+  it('nor when the cancel was given to another engine on the same database', async () => {
+    const r = await run([{ fail: 'http_status_503' }], { maxRetries: 5, cancelElsewhereAtCall: 2 });
     expect(brief(r)).toBe('cancelled calls=2 failed,failed');
   });
 
