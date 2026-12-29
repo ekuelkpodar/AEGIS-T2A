@@ -221,7 +221,9 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     }
 
     // Held because a completed write has no audit record: the record is written first, from the stored
-    // step record. While that cannot be done the workflow stays held and nothing further is sent.
+    // step record. While that cannot be done the workflow stays held and nothing further is sent. The record
+    // is written after the run is claimed below, so that of two resumes at the same moment only one writes it.
+    let owedRecord: (() => Promise<boolean>) | undefined;
     if (workflow.status === 'paused' && workflow.error?.startsWith(`${EVIDENCE_NOT_RECORDED}:`)) {
       const step = plan.steps.find((s) => s.stepId === workflow.currentStepId);
       const row = queryOne<{ status: string; inputs: string; outputs: string; error: string | null; duration_ms: number; cost_incurred: number }>(
@@ -229,12 +231,10 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         [workflowId, workflow.currentStepId ?? '']);
       if (!step || !row) return workflow;
       const recorded = JSON.parse(row.inputs) as { parameters?: Record<string, unknown>; dlpFindings?: StepExecutionResult['dlpFindings'] };
-      const written = await this.auditStep(step, { workflowId, planId: workflow.planId, intentId: workflow.intentId, variables: new Map(), stepOutputs: new Map() }, {
+      owedRecord = () => this.auditStep(step, { workflowId, planId: workflow.planId, intentId: workflow.intentId, variables: new Map(), stepOutputs: new Map() }, {
         stepId: step.stepId, status: 'completed', outputs: JSON.parse(row.outputs) as Record<string, unknown>, durationMs: row.duration_ms, costIncurred: row.cost_incurred,
         inputs: recorded.parameters ?? {}, dlpFindings: recorded.dlpFindings ?? [],
       });
-      if (!written) return workflow;
-      delete workflow.error;
     }
 
     // Set up abort controller for cancellation
@@ -261,6 +261,14 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
         if (other && now === workflow.status) throw new Error(`${PLAN_IN_PROGRESS}: workflow ${other} of this plan is running`);
         throw new Error(now === 'running' ? 'Workflow is already running' : now === 'completed' ? 'Workflow has already completed'
           : `Workflow changed while it was being started: it is ${now ?? 'gone'}`);
+      }
+      if (owedRecord) {
+        if (!(await owedRecord())) {
+          // Still cannot be written: held again as it was. The stored reason was not touched by the claim.
+          execute("UPDATE workflows SET status = 'paused', updated_at = ? WHERE workflow_id = ? AND status = 'running'", [new Date().toISOString(), workflowId]);
+          return await this.getWorkflow(workflowId) ?? workflow;
+        }
+        delete workflow.error;
       }
       workflow.status = 'running';
       workflow.startedAt = startedAt;

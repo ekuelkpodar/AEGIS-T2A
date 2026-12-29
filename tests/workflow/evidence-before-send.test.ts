@@ -127,4 +127,19 @@ describe('a write and its evidence', () => {
     expect(a.sent).toEqual(['first', 'second']);
     expect(a.events()).toEqual(['step_started', 'step_completed', 'step_started', 'step_completed']);
   });
+
+  it('resumed twice at the same moment once the ledger works: the missing record is written once', async () => {
+    // Until this change the record was written before the run was claimed, so each resume wrote it:
+    // the ledger then said the first write had completed twice.
+    const a = await workflowOf(true);
+    ledgerFails((input) => input.eventType === 'step_completed');
+    expect((await a.start()).status).toBe('paused');
+    vi.restoreAllMocks();
+    const both = await Promise.allSettled([a.engine.resumeWorkflow(a.workflowId, a.plan), a.engine.resumeWorkflow(a.workflowId, a.plan)]);
+    expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(String((both.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason)).toMatch(/Workflow is already running|has already completed/);
+    expect((await a.engine.getWorkflow(a.workflowId))!.status).toBe('completed');
+    expect(a.sent).toEqual(['first', 'second']);
+    expect(a.events()).toEqual(['step_started', 'step_completed', 'step_started', 'step_completed']);
+  });
 });
