@@ -95,6 +95,11 @@ administrator can reach.
   registered, is visible to nobody once the registry is in use. Audit events
   from before migration 16 carry no tenant: they appear in a tenant's event
   list by the older matching but are not in its count from `/audit/verify`.
+- The audit table refuses an update or a delete (migration 33). That
+  protects against this program and its mistakes. Someone who can write to
+  the database file can remove the protection; verification then shows a
+  changed event and one removed from the middle, and does not show events
+  removed from the end.
 - The event list is newest first by time; events of the same millisecond
   follow newest-written first, so paging neither repeats nor drops one.
 - The same holds for a tenant's registry events and a release's timeline:
