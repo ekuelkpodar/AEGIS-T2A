@@ -46,6 +46,7 @@ Each operation:
 | `effect` | `read` or `write`. A `read` must be `GET` or `HEAD` |
 | `parameters` | By name: `type` (`string`, `integer`, `number`, `boolean`), `in` (`path`, `query`, `body`), `required` (default true), and for strings `pattern` (the whole value must match), `maxLength` (default 2048), `enum`; for numbers `minimum`, `maximum` |
 | `success` | Optional. `field` (a dotted path into the JSON answer) and `equals`. A 2xx answer whose field is not that value fails the step |
+| `verify` | Optional, for a `write`. `operation` (the id of a declared `read` that has a `success` condition) and `parameters` (for each of that read's parameters, the name of the parameter of this write whose value it takes). See "Asking whether a write happened" |
 | `credential` | Optional. `secret` (a name), `header` (default `Authorization`), `scheme` (a word placed before the value, such as `Bearer`). See below |
 | `timeoutMs` | How long the request may take (default 30000) |
 | `dataClasses`, `providerIdempotency` | Recorded in the manifest. Not enforced here |
@@ -182,7 +183,42 @@ or `POST /api/v1/tenant/policy/changes` with `{"trustedOperations": [...], "reas
 An operation that is not declared has no handler: `op:anything.else` fails
 with `capability_unavailable`.
 
+## Asking whether a write happened
+
+A request that was taken and never answered leaves a write with an unknown
+outcome, and the workflow held (see "Attempts at a step" in
+`execution-paths.md`). A write may name a read that settles it:
+
+```json
+{ "id": "orders.add_note", "effect": "write", "method": "POST", "path": "/orders/{orderId}/notes",
+  "parameters": { "orderId": { "type": "integer", "in": "path" }, "ref": { "type": "string", "in": "body" }, "text": { "type": "string", "in": "body" } },
+  "verify": { "operation": "orders.get_note", "parameters": { "orderId": "orderId", "ref": "ref" } } }
+```
+
+The read is an operation of the same file, with its own fixed destination,
+its own credential if it needs one, and a `success` condition that is true
+only when the write is there. It has to be able to find this write and no
+other, so the write should carry a value of the plan's own (a reference, a
+client-chosen id) that the read looks up. Whether it does is the
+declarer's to get right; nothing here can check it.
+
+- The declaration is refused at start-up when `verify` names an operation
+  that is not declared, is not a read or has no `success`; when a required
+  parameter of the read gets no value; or when a value would come from a
+  parameter of another type, an optional one or one the write does not
+  declare.
+- `verify` is part of the write's digest. A tenant that had enabled the
+  write must enable it again after `verify` is added or changed, and sees
+  `verifiedBy` in `GET /tenant/operations`.
+- The read runs as a step through the step gate like any other: the tenant
+  must have enabled it too, and the policy is asked about it (the input
+  carries `verification: true`; no shipped rule uses that).
+
 ## Limitations
+
+- A `verify` read can only confirm. An answer that says the write is not
+  there leaves the workflow held, because a write still on its way looks
+  the same; nothing waits and asks again by itself.
 
 - One credential per operation, as one static header. No OAuth token
   exchange, request signing, mutual TLS or per-tenant credential.

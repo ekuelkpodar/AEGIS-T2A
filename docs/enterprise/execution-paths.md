@@ -157,8 +157,38 @@ kept) or `uncertain`. A step that cannot be written down is not sent.
   step's own audit event carries `outcome_uncertain`, so the ledger shows
   when a workflow became held.
 
-Limits: nothing asks the provider what happened; the resolution is one
-person's word, checked only for not being the requester's. Nobody is
+### Asking the provider (native engine)
+
+A named write operation may declare a read that tells whether the write
+happened (`verify`, see `connector-operations.md`). When such a write has
+an unknown outcome, the engine runs that read once, as a step of its own
+(`<stepId>-verify`), through the same step executor and so the same gate:
+
+- The gate does not take the read from the caller. It builds it from the
+  stored plan step and the write's declaration and refuses anything else
+  (`plan_mismatch`): another operation, other parameters, a step that is
+  not in the plan, a step whose operation declares no read. The plan's
+  approval, the tenant's enabled operations and the step policy apply to it
+  as to any step.
+- If the read completes (2xx and its `success` condition met), the write's
+  attempt is recorded as `completed`, resolution `happened`, resolved by
+  `verify:op:<id>`, and the plan goes on. The write's own answer was lost,
+  so its outputs are only `{ outcome: "confirmed_after_unknown" }`.
+- Anything else, a clear "not there", an error, a refusal by the gate,
+  leaves the workflow held exactly as before, with what was asked and why
+  it did not confirm added to the workflow's error. A person can still
+  resolve it. Resuming a held workflow asks the read again and does not
+  send the write again.
+- The read has its own row in `step_attempts` and its own audit event
+  (action `verify`).
+- It is not asked while the write's earlier attempt is still marked
+  `running`: without a lease another engine may be in the middle of it.
+
+Tests: `tests/workflow/reconcile-by-asking.test.ts`, against a loopback
+stand-in. No real provider has been asked.
+
+Limits: only a named operation that declares a read is asked about, and the read can only confirm, never rule a write out; for the rest the resolution is one
+person's word, checked only for not being the requester's. A write left `running` by a process that died is never asked about. The Temporal engine does none of this. Nobody is
 alerted that a workflow is held (the metrics page has the count for a
 monitoring system to watch); the list has to be read, and it shows the
 caller's newest 200. A
