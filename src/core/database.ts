@@ -1150,6 +1150,20 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       );
     `,
   },
+  {
+    // Rollback: DROP INDEX idx_audit_events_tenant_seq; ALTER TABLE audit_events DROP COLUMN tenant_seq; then
+    // delete schema_version row 36. Only on a ledger that holds no numbered event: the number is inside what
+    // an event's signature covers, and version 35 code does not put it back when it verifies
+    // (docs/enterprise/adr/0004-a-sequence-number-for-each-tenants-audit-events.md).
+    version: 36,
+    name: 'audit_events_tenant_seq',
+    sql: `
+      -- A tenant's own count of its events: 1, 2, 3, ... in the order written. NULL for an event of no tenant
+      -- and for every event written before this migration.
+      ALTER TABLE audit_events ADD COLUMN tenant_seq INTEGER;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_events_tenant_seq ON audit_events(tenant_id, tenant_seq) WHERE tenant_seq IS NOT NULL;
+    `,
+  },
 ];
 
 /**

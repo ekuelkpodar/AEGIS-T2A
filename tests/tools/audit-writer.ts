@@ -2,6 +2,7 @@
  * Used by tests/audit/two-processes.test.ts: one process that writes a
  * number of audit events to the database named in DATABASE_PATH.
  *   tsx tests/tools/audit-writer.ts <name> <count> [<start at, ms since the epoch>]
+ * WRITER_TENANT=<id>: the events are that tenant's.
  * With a start time it gets ready first and begins writing at that moment, so two writers overlap.
  */
 process.env['LOG_LEVEL'] ??= 'fatal';
@@ -20,7 +21,7 @@ async function main(): Promise<void> {
   const startAt = Number(process.argv[4] ?? '0');
   while (Date.now() < startAt) await new Promise((resolve) => setTimeout(resolve, 1));
   for (let i = 0; i < count; i++) {
-    await ledger.record({ eventType: EventType.APPROVAL_GRANTED, workflowId: 'wfl-procs', actorId: `${name}-${i}`, actorType: ActorType.USER, action: 'approve_workflow', inputs: { i }, success: true });
+    await ledger.record({ eventType: EventType.APPROVAL_GRANTED, workflowId: 'wfl-procs', actorId: `${name}-${i}`, actorType: ActorType.USER, action: 'approve_workflow', inputs: { i }, ...(process.env['WRITER_TENANT'] ? { tenantId: process.env['WRITER_TENANT'] } : {}), success: true });
     // Let the other writer in: a tight loop would keep taking the write lock back before a waiting process wakes.
     await new Promise((resolve) => setTimeout(resolve, 1));
   }

@@ -41,9 +41,9 @@ afterAll(() => {
   resetKeystore();
 });
 
-const writer = (name: string, count: number, startAt: number) => new Promise<{ code: number | null; stderr: string }>((resolve) => {
+const writer = (name: string, count: number, startAt: number, tenant?: string) => new Promise<{ code: number | null; stderr: string }>((resolve) => {
   const child = spawn(join(root, 'node_modules/.bin/tsx'), [join(root, 'tests/tools/audit-writer.ts'), name, String(count), String(startAt)], {
-    cwd: root, env: { ...process.env, ...shared, LOG_LEVEL: 'fatal' }, stdio: ['ignore', 'ignore', 'pipe'],
+    cwd: root, env: { ...process.env, ...shared, LOG_LEVEL: 'fatal', ...(tenant ? { WRITER_TENANT: tenant } : {}) }, stdio: ['ignore', 'ignore', 'pipe'],
   });
   let stderr = '';
   child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
@@ -76,8 +76,15 @@ describe('two processes writing audit events at once', () => {
     const EACH = 250;
     const names = ['north', 'south', 'east', 'west'];
     const startAt = Date.now() + 3000;
-    const results = await Promise.all(names.map((name) => writer(name, EACH, startAt)));
+    // Two tenants, two processes each: each tenant's own numbers are given out by two processes at once.
+    const tenantOf = (name: string) => (name === 'north' || name === 'south' ? 'tenant-ns' : 'tenant-ew');
+    const results = await Promise.all(names.map((name) => writer(name, EACH, startAt, tenantOf(name))));
     expect(results.map((r) => r.code), results.map((r) => r.stderr).join('\n')).toEqual([0, 0, 0, 0]);
+    // Each tenant's 500 events are numbered 1 to 500, in the order written, with no gap and no repeat.
+    for (const tenant of ['tenant-ns', 'tenant-ew']) {
+      const numbers = queryAll<{ tenant_seq: number }>('SELECT tenant_seq FROM audit_events WHERE tenant_id = ? ORDER BY rowid', [tenant]).map((r) => r.tenant_seq);
+      expect(numbers).toEqual(Array.from({ length: 2 * EACH }, (_, i) => i + 1));
+    }
 
     const rows = queryAll<{ actor_id: string; previous_event_hash: string }>('SELECT actor_id, previous_event_hash FROM audit_events ORDER BY rowid');
     const added = rows.slice(before);

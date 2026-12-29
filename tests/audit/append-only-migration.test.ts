@@ -49,6 +49,9 @@ describe('migration 33, the append-only audit table', () => {
     // Migrations are applied from the highest recorded version on, so a rollback of 33 comes after the
     // rollback of every later one. Those create things only if they are not there, so here it is enough
     // to forget that they were applied.
+    // Migration 36 adds a column, so its own rollback is done in full (this ledger holds no numbered event).
+    execute('DROP INDEX idx_audit_events_tenant_seq');
+    execute('ALTER TABLE audit_events DROP COLUMN tenant_seq');
     execute('DELETE FROM schema_version WHERE version >= 33');
     expect([applied(), triggers()]).toEqual([0, []]);
     expect(await ledger.verifyChain()).toEqual({ valid: true, errors: [], eventsChecked: 1 });

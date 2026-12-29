@@ -113,6 +113,8 @@ export class AuditLedger {
       timestamp,
       // Left out when unknown, so events of a single-tenant installation are signed as they always were.
       tenantId: input.tenantId ?? this.tenantOf(input.intentId, input.actorId),
+      // Set under the write lock below, for an event that belongs to a tenant. Left out otherwise.
+      tenantSeq: undefined as number | undefined,
       // Left out when there was none, so events without one are signed as they always were.
       policyDecision: input.policyDecision,
       eventType: input.eventType,
@@ -147,6 +149,10 @@ export class AuditLedger {
       const last = queryOne<{ previous_event_hash: string; signature: string }>(
         'SELECT previous_event_hash, signature FROM audit_events ORDER BY rowid DESC LIMIT 1');
       eventData.previousEventHash = last ? chainHash(last.previous_event_hash, last.signature) : '0'.repeat(64);
+      // The tenant's next number, read under the same lock: no two events of a tenant get the same one.
+      if (eventData.tenantId) {
+        eventData.tenantSeq = queryOne<{ next: number }>('SELECT COALESCE(MAX(tenant_seq), 0) + 1 AS next FROM audit_events WHERE tenant_id = ?', [eventData.tenantId])!.next;
+      }
 
       // Sign the event
       const signature = signObject(eventData);
@@ -162,8 +168,8 @@ export class AuditLedger {
          (event_id, timestamp, event_type, intent_id, plan_id, plan_version, step_id,
           workflow_id, actor_id, actor_type, actor_spiffe_id, parent_spiffe_id, svid_serial_number,
           action, target_resource, inputs_hash, outputs_hash, success, error_code, error_message,
-          risk_level, cost_incurred, duration_ms, signature, previous_event_hash, tenant_id, policy_decision)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          risk_level, cost_incurred, duration_ms, signature, previous_event_hash, tenant_id, policy_decision, tenant_seq)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           event.eventId,
           event.timestamp,
@@ -192,6 +198,7 @@ export class AuditLedger {
           event.previousEventHash,
           event.tenantId ?? null,
           event.policyDecision ?? null,
+          event.tenantSeq ?? null,
         ]
       );
       return event;
@@ -319,6 +326,7 @@ export class AuditLedger {
       signature: row.signature,
       previousEventHash: row.previous_event_hash,
       tenantId: (row as { tenant_id?: string | null }).tenant_id ?? undefined,
+      tenantSeq: (row as { tenant_seq?: number | null }).tenant_seq ?? undefined,
       policyDecision: (row as { policy_decision?: string | null }).policy_decision ?? undefined,
     }));
   }
@@ -351,6 +359,7 @@ export class AuditLedger {
       signature: string;
       previous_event_hash: string;
       tenant_id: string | null;
+      tenant_seq: number | null;
     }>(sql);
 
     // The part asked for, by position in the chain. An event that is not there, or is another tenant's, reads the same.
@@ -378,6 +387,18 @@ export class AuditLedger {
       return !verifyObjectSignature(signed, signature);
     };
 
+    // Each tenant's own numbers run 1, 2, 3, ... in the order written. Within a part of the chain, they run on
+    // from the first one seen. Events from before numbering carry none and are passed over.
+    const lastSeq = new Map<string, number>();
+    const whole = range === undefined || range.entryLinkChecked;
+    const outOfSequence = (row: { tenant_id: string | null; tenant_seq: number | null }): string | null => {
+      if (row.tenant_id === null || row.tenant_seq === null) return null;
+      const before = lastSeq.get(row.tenant_id);
+      lastSeq.set(row.tenant_id, row.tenant_seq);
+      const expected = before === undefined ? (whole ? 1 : row.tenant_seq) : before + 1;
+      return row.tenant_seq === expected ? null : `number ${row.tenant_seq} where ${expected} was expected`;
+    };
+
     if (tenantId) {
       // The ledger is one chain for the whole installation, so a break anywhere matters to every tenant.
       // A tenant is told whether the chain holds, how many of its own events are in it, and which of its
@@ -396,6 +417,11 @@ export class AuditLedger {
         if (altered(row)) {
           if (own) errors.push(`Signature does not verify at event ${row.event_id}: its stored fields were changed after it was written`);
           else alteredElsewhere++;
+        }
+        const sequence = outOfSequence(row);
+        if (sequence) {
+          if (own) errors.push(`Your events are not in sequence at event ${row.event_id}: ${sequence}; an event of yours is missing, or was added or moved`);
+          else elsewhere++;
         }
         expected = chainHash(row.previous_event_hash, row.signature);
       }
@@ -419,6 +445,8 @@ export class AuditLedger {
       if (altered(row)) {
         errors.push(`Signature does not verify at event ${row.event_id}: its stored fields were changed after it was written`);
       }
+      const sequence = outOfSequence(row);
+      if (sequence) errors.push(`Tenant ${row.tenant_id}'s events are not in sequence at event ${row.event_id}: ${sequence}`);
 
       expectedPreviousHash = chainHash(row.previous_event_hash, row.signature);
     }
@@ -497,6 +525,7 @@ export class AuditLedger {
       signature: row.signature,
       previousEventHash: row.previous_event_hash,
       tenantId: (row as { tenant_id?: string | null }).tenant_id ?? undefined,
+      tenantSeq: (row as { tenant_seq?: number | null }).tenant_seq ?? undefined,
       policyDecision: (row as { policy_decision?: string | null }).policy_decision ?? undefined,
     };
   }

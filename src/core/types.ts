@@ -301,6 +301,8 @@ export const AuditEventSchema = z.object({
   eventType: z.string(),
   /** The tenant the event belongs to, when known. Signed with the event. */
   tenantId: z.string().optional(),
+  /** The tenant's own count of its events, 1, 2, 3, ... in the order written. Signed with the event. None for an event of no tenant, or from before numbering. */
+  tenantSeq: z.number().int().positive().optional(),
   /** The policy decision this event records, as "policy[@revision]/rule/outcome". Signed with the event. */
   policyDecision: z.string().optional(),
   intentId: prefixedId('int').optional(),
