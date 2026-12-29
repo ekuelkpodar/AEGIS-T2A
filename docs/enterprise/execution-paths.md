@@ -238,6 +238,13 @@ The wait before a retry is the policy's `backoffMs`, multiplied by
 share of up to half. No retry starts later than 5 minutes after the step's
 first attempt began.
 
+Each try passes the step gate again and reads its credential again, so
+what was taken away between two tries is not used by the second
+(`tests/workflow/revocation-during-retry.test.ts`): with the credential's
+file removed the second try is not sent at all; with the policy now
+denying, or the tenant suspended, it is refused (`policy_denied`,
+`tenant_not_active`) and the handler is not called again.
+
 Limits. The 30 seconds and the 5 minutes are fixed in code. The 5-minute
 limit has no test (it would need a clock the engine does not take). A 500
 is not retried: it more often means the request itself cannot be served. A
