@@ -160,10 +160,24 @@ administrator can reach.
   wrong outside theirs. With four processes appending 1,000 events for two
   tenants at once, each tenant's 500 are numbered 1 to 500
   (`tests/audit/two-processes.test.ts`). Events of no tenant, and every
-  event from before migration 36, carry no number. Not yet built on it: a
-  copy of one tenant's events that verifies by itself. Rolling the
+  event from before migration 36, carry no number. Rolling the
   migration back is only safe on a ledger with no numbered event, since
   older code does not put the number back when it verifies.
+- `GET /api/v1/tenant/audit/export` gives a tenant's administrator or
+  assessor a copy of that tenant's events only, with the public keys that
+  signed them. The tenant is the caller's own, from the token; nothing in
+  the request names one. Taking the copy is first written to the ledger
+  as an event of that tenant (`audit_exported`), and with no such record
+  nothing is handed out. `aegis audit --verify-export <file>` recognises
+  such a copy and checks every signature, that every event is that
+  tenant's, and that the numbers run 1, 2, 3, ... with none missing; an
+  event taken from the middle shows as a skipped number. It says plainly
+  what it cannot: the installation's chain cannot be followed in one
+  tenant's copy, events missing from the end do not show, and events from
+  before numbering cannot be shown complete. A checkpoint is of the whole
+  ledger and is refused for a tenant's copy, so that it cannot seem to
+  vouch for it. The copy holds events stored as the tenant's; events from
+  before migration 16, which carry no tenant, are not in it.
 - Rotating the signing key (`aegis keys rotate`) does not unsettle what was
   signed before. Each signature names its key by id, and a retired key's
   public half stays in the key store. With the key rotated twice in the
