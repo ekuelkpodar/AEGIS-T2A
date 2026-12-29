@@ -13,6 +13,7 @@ import { EVIDENCE_NOT_RECORDED, getWorkflowEngine, NOT_HELD_UNCERTAIN, PLAN_IN_P
 import { explicitStateOf } from '../workflow/explicit-state.js';
 import { setOutboxGauges } from '../workflow/outbox-metrics.js';
 import { checkAgainstCheckpoint, takeAuditCheckpoint } from '../audit/checkpoint.js';
+import { buildAuditExport } from '../audit/export.js';
 import { attemptsOfWorkflow, heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows, runningWorkflowOfPlan } from '../workflow/held.js';
 import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
@@ -773,6 +774,27 @@ export function createRouter(auth: AuthSettings): Router {
   router.post('/audit/checkpoint/check', requireRole('admin'), installationOnly, (req: Request, res: Response, next: NextFunction) => {
     try {
       res.json(checkAgainstCheckpoint((req.body as { checkpoint?: unknown } | undefined)?.checkpoint));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Every event with the public keys that signed them, for checking somewhere else (aegis audit
+  // --verify-export). Every tenant's events are in it, so it is for the installation's own administrators.
+  // Who took the copy is written to the ledger first; if that cannot be written, no copy is handed out.
+  router.get('/audit/export', requireRole('admin'), installationOnly, async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const file = buildAuditExport();
+      try {
+        await getAuditLedger().record({
+          eventType: EventType.AUDIT_EXPORTED, actorId: principalOf(res).sub, actorType: ActorType.USER, action: 'export_audit_ledger',
+          inputs: { eventCount: file.eventCount, lastEventId: file.events[file.events.length - 1]?.eventId ?? null }, success: true,
+        });
+      } catch {
+        res.status(503).json({ error: 'The audit ledger cannot be written; no export was made', code: 'audit_unavailable' });
+        return;
+      }
+      res.json(file);
     } catch (error) {
       next(error);
     }

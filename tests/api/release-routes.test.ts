@@ -20,6 +20,7 @@ import { generateIntentId, generatePlanId } from '../../src/core/ids.js';
 import type { PlanManifest } from '../../src/core/types.js';
 import { getWorkflowEngine } from '../../src/workflow/index.js';
 import { getAuditLedger } from '../../src/audit/index.js';
+import { verifyAuditExport } from '../../src/audit/export-verify.js';
 import { ActorType, EventType } from '../../src/core/types.js';
 import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
 import { resetReleaseService } from '../../src/release/runtime.js';
@@ -324,6 +325,26 @@ describe('governed release API, enabled', () => {
       expect((await call(who, roles, 'GET', '/audit/checkpoint')).status, who).toBe(403);
       expect((await call(who, roles, 'POST', '/audit/checkpoint/check', { checkpoint: taken.json.checkpoint })).status, who).toBe(403);
     }
+    // An export of the whole ledger: the installation's administrators only; it verifies with nothing but
+    // the file; and who took it is on the ledger afterwards, though not in the copy they took.
+    const before = (await ledger.verifyChain()).eventsChecked;
+    const exported = await call('root.operator', ['admin'], 'GET', '/audit/export');
+    expect([exported.status, exported.json.version, exported.json.eventCount, exported.json.events.length]).toEqual([200, 1, before, before]);
+    expect(JSON.stringify(exported.json)).not.toMatch(/PRIVATE|private_key|wrapped/);
+    const exportFile = join(tmpdir(), `aegis-export-${randomUUID()}.json`);
+    writeFileSync(exportFile, JSON.stringify(exported.json));
+    try {
+      expect(verifyAuditExport(exportFile)).toMatchObject({ ok: true, events: before, chainUnbroken: true, signatures: { failed: 0, unknownKey: 0 } });
+    } finally {
+      unlinkSync(exportFile);
+    }
+    const last = (await ledger.query({ limit: 1 }))[0]!;
+    expect([last.eventType, last.actorId, last.action]).toEqual(['audit_exported', 'root.operator', 'export_audit_ledger']);
+    expect((await ledger.verifyChain()).eventsChecked).toBe(before + 1);
+    for (const [who, roles] of [['alice', ['admin']], ['bob', ['assessor']], ['root.operator', ['assessor']], ['root', ['admin']]] as Array<[string, Role[]]>) {
+      expect((await call(who, roles, 'GET', '/audit/export')).status, who).toBe(403);
+    }
+    expect((await ledger.verifyChain()).eventsChecked).toBe(before + 1); // a refused request exports nothing and records no export
     expect((await call('bob', ['assessor'], 'GET', `/audit/verify?from=${system.eventId}&from=x`)).status).toBe(400);
     expect((await call('carol-not-registered', ['assessor'], 'GET', '/audit/verify')).status).toBe(403);
     expect(mine.every((e) => ['alice', 'bob'].includes(e.actorId) || e.intentId === intentId)).toBe(true);

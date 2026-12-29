@@ -137,6 +137,8 @@ export const EventType = {
   BUILD_COMMAND_RUN: 'build_command_run',
   /** A request to a language model, sent or refused (Enterprise M3, M7). */
   MODEL_CALLED: 'model_called',
+  /** An installation operator took a copy of the whole audit ledger (Enterprise M5). */
+  AUDIT_EXPORTED: 'audit_exported',
 } as const;
 
 export type EventType = typeof EventType[keyof typeof EventType];
