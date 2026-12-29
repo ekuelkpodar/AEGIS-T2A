@@ -14,13 +14,20 @@ compliance.
 
 ## Exactly one next action
 
-**M4, a write with no undo that others depend on.** A completed write
-that declares no undo stays in place when a later step fails, yet the
-steps it depends on are still undone (see "The order of undos" in
-`execution-paths.md`). Show it with a test (vm <- attach, attach has no
-undo, a later step fails: `undo_vm` is sent today), then treat such a
-write like one whose undo failed: what it depends on is not undone, and
-the workflow's error names it as left in place for want of an undo.
+**M4, show the provider receipt where a person settles a write.** The
+receipt of a completed declared write is stored
+(`step_attempts.provider_receipt`) and nothing reads it. Add the attempts
+of a workflow, with state, times, resolution and receipt, to
+`GET /workflows/:workflowId` (tenant-scoped as that route already is), so
+an approver settling a later step can see what earlier writes returned.
+Then use a declared receipt as a parameter source for the `verify` read.
+
+Needs the owner's decision: whether a completed write that has no undo
+should hold back the undo of the steps it depends on (as a write whose
+undo failed now does). Today it does not: with order <- notify (no undo)
+and a later failure, the order is undone although the notification went
+out. Holding it back would leave more in place after a failure; both are
+defensible. Pinned as it is in `tests/workflow/undo-order.test.ts`.
 
 Needs the owner's decision: whether a plan whose workflow has completed or
 failed may be run again through `POST /plans/:planId/execute`. Today it
@@ -164,6 +171,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After reads are retried only for failures that may pass (M4) | 93 | 1222 | 0 | 2 |
 | After cancelling is defined for every workflow state (M4) | 94 | 1228 | 0 | 2 |
 | After an undo is not sent while a dependant is still in place (M4) | 95 | 1233 | 0 | 2 |
+| After a declared write's provider receipt is kept (M4) | 96 | 1238 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

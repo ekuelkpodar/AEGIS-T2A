@@ -47,6 +47,7 @@ Each operation:
 | `parameters` | By name: `type` (`string`, `integer`, `number`, `boolean`), `in` (`path`, `query`, `body`), `required` (default true), and for strings `pattern` (the whole value must match), `maxLength` (default 2048), `enum`; for numbers `minimum`, `maximum` |
 | `success` | Optional. `field` (a dotted path into the JSON answer) and `equals`. A 2xx answer whose field is not that value fails the step |
 | `verify` | Optional, for a `write`. `operation` (the id of a declared `read` that has a `success` condition) and `parameters` (for each of that read's parameters, the name of the parameter of this write whose value it takes). See "Asking whether a write happened" |
+| `receipt` | Optional, for a `write`. `field`: the dotted path, in the answer's JSON body, of the provider's own reference for what was done. Kept with the step attempt; see "The provider's receipt" |
 | `credential` | Optional. `secret` (a name), `header` (default `Authorization`), `scheme` (a word placed before the value, such as `Bearer`). See below |
 | `timeoutMs` | How long the request may take (default 30000) |
 | `dataClasses`, `providerIdempotency` | Recorded in the manifest. Not enforced here |
@@ -213,6 +214,32 @@ declarer's to get right; nothing here can check it.
 - The read runs as a step through the step gate like any other: the tenant
   must have enabled it too, and the policy is asked about it (the input
   carries `verification: true`; no shipped rule uses that).
+
+## The provider's receipt
+
+A write can say where its answer carries the provider's own reference for
+what was done:
+
+```json
+{ "id": "orders.add_note", "effect": "write", "...": "...", "receipt": { "field": "result.id" } }
+```
+
+When such a write completes, the step's attempt (`step_attempts.provider_receipt`,
+migration 30) keeps the HTTP status of the answer and that reference:
+`{"status":201,"reference":"N-42"}`. The reference is kept only if it is a
+number or a string of 1 to 200 characters; otherwise the status is kept
+alone, with `"reference": null`. Nothing else of the answer is kept there.
+`receipt` is part of the operation's digest, so adding it to an operation
+a tenant has enabled needs the tenant to enable the new declaration. Only
+a write may declare it.
+
+Limits. Nothing reads the receipt back yet: it is not in any API answer,
+not in the held list, and not used by the `verify` read. It is not kept
+when the step policy's `hash_outputs` obligation withholds the step's
+outputs, nor for built-in adapters, undos, or writes that failed or whose
+outcome is unknown. It is not signed (the attempt row is not; the audit
+event is, and covers the outputs' hash). Test:
+`tests/workflow/provider-receipt.test.ts`.
 
 ## Checking a declaration
 
