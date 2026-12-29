@@ -352,9 +352,20 @@ the request leaving the process is not caught; the provider would need to
 check the token for that, and no declared operation sends it. The step
 record and the audit record of a step that had already returned are still
 written by the stalled engine before it reaches the refused checkpoint;
-they say what happened and are not the workflow's state. The API answers
-a run that ends this way as an internal error. Tested with two engines in
-one process, not yet with a process that is really frozen.
+they say what happened and are not the workflow's state.
+
+The API answers a request whose run ended this way with 409 and the code
+`run_taken_over`; the workflow, read afterwards, shows the state the other
+engine left.
+
+With a process that is really frozen
+(`tests/workflow/frozen-process.test.ts`): a runner process stops itself
+with SIGSTOP between two steps of a four-step plan, and the kernel reports
+it stopped. An engine in another process takes the run over and ends it.
+The runner is woken with SIGCONT: it ends with `RunTakenOverError`, the
+count of steps sent stays at one, and the stored row is unchanged. A
+runner frozen the same way and woken with no takeover carries on and
+completes.
 
 ### The workflow outbox
 
