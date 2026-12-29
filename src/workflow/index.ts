@@ -398,6 +398,18 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
           return;
         }
 
+        // The workflow was cancelled while this step ran, and the step then failed. Cancelling undoes nothing,
+        // so this failure does not start the undo of earlier steps: the workflow ends cancelled, and says so.
+        if (signal.aborted) {
+          workflow.failedSteps.push(step.stepId);
+          this.markCancelled(workflow);
+          const failure = `step ${step.stepId} had failed when the cancel took effect: ${result.error ?? 'no reason given'}`;
+          workflow.error = workflow.error ? `${workflow.error}; ${failure}` : `cancelled: ${failure}`;
+          await this.persistWorkflow(workflow);
+          logStep(step.stepId, workflow.workflowId, 'failed', { error: result.error, cancelled: true });
+          return;
+        }
+
         // Step failed
         workflow.failedSteps.push(step.stepId);
         workflow.status = 'failed';
@@ -482,6 +494,8 @@ export class WorkflowEngine implements WorkflowEngineAdapter {
     });
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      // A workflow that was cancelled while this step failed, or while it waited to be asked again, is not asked again.
+      if (attempt > 0 && this.runningWorkflows.get(context.workflowId)?.signal.aborted) break;
       // A step that writes is not sent while an earlier send of it in this workflow has no known end, or ended well.
       if (stepWrites(step)) {
         const earlier = queryOne<{ attempt: number; state: string }>(

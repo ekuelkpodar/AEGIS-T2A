@@ -22,7 +22,7 @@ afterAll(() => { closeDatabase(); if (existsSync(dbPath)) unlinkSync(dbPath); de
 
 type Outcome = 'ok' | { fail: string; code?: StepExecutionResult['errorCode'] } | { throw: string };
 /** One step, run with an executor that gives `outcomes` in turn (the last one repeats). */
-async function run(outcomes: Outcome[], options: { writes?: boolean; maxRetries?: number; onCall?: (call: number) => void } = {}) {
+async function run(outcomes: Outcome[], options: { writes?: boolean; maxRetries?: number; onCall?: (call: number) => void; cancelAtCall?: number } = {}) {
   const now = new Date().toISOString();
   const planId = generatePlanId();
   const intentId = generateIntentId();
@@ -40,17 +40,20 @@ async function run(outcomes: Outcome[], options: { writes?: boolean; maxRetries?
     `INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at)
      VALUES (?, ?, 1, ?, 0, 1, 'low', 0, ?, ?, ?)`, [planId, intentId, JSON.stringify(plan.steps), plan.checksum, now, now]);
   let calls = 0;
+  let workflowId = '';
   const engine = new WorkflowEngine();
   await engine.initialize();
   engine.setStepExecutor(async (s): Promise<StepExecutionResult> => {
     const outcome = outcomes[Math.min(calls, outcomes.length - 1)]!;
     calls += 1;
     options.onCall?.(calls);
+    if (options.cancelAtCall === calls) await engine.cancelWorkflow(workflowId);
     if (outcome === 'ok') return { stepId: s.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 };
     if ('throw' in outcome) throw new Error(outcome.throw);
     return { stepId: s.stepId, status: 'failed', outputs: {}, error: outcome.fail, ...(outcome.code ? { errorCode: outcome.code } : {}), durationMs: 1, costIncurred: 0 };
   });
   const workflow = await engine.createWorkflow(plan);
+  workflowId = workflow.workflowId;
   const state = await engine.startWorkflow(workflow.workflowId, plan);
   const attempts = queryAll<{ state: string }>('SELECT state FROM step_attempts WHERE workflow_id = ? ORDER BY attempt', [workflow.workflowId]).map((a) => a.state);
   return { status: state.status, error: state.error, calls, attempts };
@@ -135,5 +138,18 @@ describe('the wait between tries', () => {
     expect(['http_status_503: x', 'http_status_429', 'socket hang up after the request was sent', 'read ECONNRESET', 'connection reset', 'Step s timed out after 5ms'].map((e) => isTransient(e)))
       .toEqual([true, true, true, true, true, true]);
     expect([undefined, '', 'http_status_500: x', 'http_status_5031', 'invalid_parameters: x', 'boom'].map((e) => isTransient(e))).toEqual([false, false, false, false, false, false]);
+  });
+});
+
+describe('cancelling while a read is being asked again', () => {
+  it('no further attempt is made once the workflow is cancelled', async () => {
+    // Cancelled during the second of up to six attempts, each failing in a way that may pass.
+    const r = await run([{ fail: 'http_status_503' }], { maxRetries: 5, cancelAtCall: 2 });
+    expect(brief(r)).toBe('cancelled calls=2 failed,failed');
+  });
+
+  it('nor when the attempt throws', async () => {
+    const r = await run([{ throw: 'socket hang up' }], { maxRetries: 5, cancelAtCall: 1 });
+    expect(brief(r)).toBe('cancelled calls=1 failed');
   });
 });

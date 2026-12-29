@@ -12,6 +12,7 @@ import { computePlanChecksum } from '../../src/core/crypto.js';
 import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
 import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
+import { explicitStateOf } from '../../src/workflow/explicit-state.js';
 import { WORKFLOW_ENDED, WorkflowEngine } from '../../src/workflow/index.js';
 
 const dbPath = join(tmpdir(), `aegis-cancel-${randomUUID()}.db`);
@@ -38,13 +39,15 @@ async function make(options: { approvalAt?: number; planApproval?: boolean } = {
      VALUES (?, ?, 1, ?, 0, 1, 'low', ?, ?, ?, ?)`, [planId, intentId, JSON.stringify(steps), options.planApproval ? 1 : 0, plan.checksum, now, now]);
   const sent: string[] = [];
   /** Set to make the next step wait until released. */
-  const gate: { wait?: Promise<void>; entered?: () => void } = {};
+  const gate: { wait?: Promise<void>; entered?: () => void; failAction?: string } = {};
   const engine = new WorkflowEngine();
   await engine.initialize();
   engine.setStepExecutor(async (s): Promise<StepExecutionResult> => {
     sent.push(s.action);
     gate.entered?.();
     if (gate.wait) await gate.wait;
+    // The service answers that it did not do it: a known failure, not an unknown outcome.
+    if (gate.failAction === s.action) return { stepId: s.stepId, status: 'failed', outputs: {}, error: 'the service answered: not done', durationMs: 1, costIncurred: 0 };
     return { stepId: s.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 };
   });
   const workflow = await engine.createWorkflow(plan);
@@ -89,6 +92,35 @@ describe('cancelling', () => {
     expect(a.sent).toEqual(['first']);
     expect(state).toMatchObject({ status: 'cancelled', completedSteps: [a.ids[0]] });
     expect(state.error).toBe(`cancelled: 1 step(s) already done were left in place, not undone: ${a.ids[0]}`);
+  });
+
+  it('cancelled while a step is in flight that then fails: it ends cancelled and earlier steps are not undone', async () => {
+    const a = await make();
+    a.gate.failAction = 'second';
+    let release!: () => void;
+    let calls = 0;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const secondEntered = new Promise<void>((resolve) => { a.gate.entered = () => { calls += 1; if (calls === 2) { a.gate.wait = hold; resolve(); } }; });
+    const running = a.engine.startWorkflow(a.workflowId, a.plan);
+    await secondEntered;
+    await a.engine.cancelWorkflow(a.workflowId);
+    release();
+    const state = await running;
+    // Until this change the failure started the undo of the first step, after the workflow had been cancelled,
+    // and the workflow ended as failed.
+    expect(a.sent).toEqual(['first', 'second']);
+    expect(state).toMatchObject({ status: 'cancelled', completedSteps: [a.ids[0]], failedSteps: [a.ids[1]] });
+    expect(state.error).toBe(
+      `cancelled: 1 step(s) already done were left in place, not undone: ${a.ids[0]}; step ${a.ids[1]} had failed when the cancel took effect: the service answered: not done`);
+    expect(explicitStateOf(state, [])).toBe('canceled');
+  });
+
+  it('the same failure without a cancel still undoes the earlier step', async () => {
+    const a = await make();
+    a.gate.failAction = 'second';
+    const state = await a.engine.startWorkflow(a.workflowId, a.plan);
+    expect(a.sent).toEqual(['first', 'second', 'undo_first']);
+    expect(state.status).not.toBe('cancelled');
   });
 
   it('cancelled while its last step is in flight: every step was sent, so it completes', async () => {
