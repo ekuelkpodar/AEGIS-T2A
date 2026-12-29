@@ -300,6 +300,8 @@ export class GovernedReleaseService {
     if (!restoreFeasible) riskFactors.push('The running artifact is not on the allowlist, so it cannot be restored');
     if (!req.authorizeRecovery) riskFactors.push('Automatic restore is not authorized');
 
+    // The commit comes from the registry's entry for this artifact, if the artifact is allowlisted and has one.
+    const registeredCommit = target.allowedArtifacts.find((a) => a.version === req.artifact.version && a.digest === req.artifact.digest)?.commit;
     const plan: ReleasePlan = {
       schema: 'aegis.release-plan/v1',
       operationKind: 'release.deploy',
@@ -311,6 +313,7 @@ export class GovernedReleaseService {
       agentId: agent.principalId,
       adapter: { id: adapter.id, version: adapter.version },
       artifact: { version: req.artifact.version, digest: req.artifact.digest },
+      ...(registeredCommit !== undefined ? { sourceCommit: registeredCommit } : {}),
       preconditions: {
         currentVersion: observed.version, currentDigest: observed.digest, currentRevision: observed.revision, observedAt,
       },
@@ -649,6 +652,10 @@ export class GovernedReleaseService {
     if (!target) return stop('target_changed', 'The release target is no longer registered');
     if (!target.allowedArtifacts.some((a) => a.version === plan.artifact.version && a.digest === plan.artifact.digest)) {
       return stop('artifact_not_allowed', 'The artifact is no longer on the target\'s allowlist');
+    }
+    // The commit the reviewer saw is the one the registry records now, or neither has one.
+    if (target.allowedArtifacts.find((a) => a.version === plan.artifact.version && a.digest === plan.artifact.digest)?.commit !== plan.sourceCommit) {
+      return stop('target_changed', 'The source commit the registry records for the artifact changed after the plan was built');
     }
     const adapter = this.deps.adapterFor(target);
     if (adapter.id !== plan.adapter.id || adapter.version !== plan.adapter.version || target.adapterId !== plan.adapter.id || target.adapterVersion !== plan.adapter.version) {

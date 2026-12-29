@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execute as sql } from '../../src/core/database.js';
 import { getKeystore, verifySignature } from '../../src/core/crypto.js';
 import {
-  TenantRegistry, bootstrapTenant, checkRegistryChain, getPrincipal, getTenant, listRegistryEvents, registrySnapshot, setTenantStatus,
+  TenantRegistry, bootstrapTenant, checkRegistryChain, describePlan, planDigest, getPrincipal, getTenant, listRegistryEvents, registrySnapshot, setTenantStatus,
 } from '../../src/release/index.js';
 import { ARTIFACTS } from '../helpers/release-fixture.js';
 import { ALICE, BOB, startHarness, type Harness } from '../helpers/release-harness.js';
@@ -187,6 +187,53 @@ describe('a registry change after approval stops the release', () => {
     registry.putTarget(ADMIN_A, { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform-engineering', allowedArtifacts: [ARTIFACTS.current] });
     expect(await h.service.execute(ALICE, op.operationId)).toMatchObject({ state: 'denied', reasonCode: 'artifact_not_allowed' });
     expect(provider().writeRequests).toBe(0);
+  });
+
+  describe('the source commit of the artifact', () => {
+    const COMMIT = 'a84d88e7554fc1fa21bcbc4efae3c782a70d2b9d';
+    const withCommit = (commit?: string) => registry.putTarget(ADMIN_A, {
+      project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform-engineering',
+      allowedArtifacts: [ARTIFACTS.current, commit ? { ...ARTIFACTS.next, commit } : ARTIFACTS.next],
+    });
+
+    it('is in the plan the reviewer approves when the registry records one, and absent otherwise', async () => {
+      const without = (await h.request()).operation;
+      expect(without.plan).not.toHaveProperty('sourceCommit');
+      expect(describePlan(without.plan).join('\n')).not.toContain('Source commit');
+
+      withCommit(COMMIT);
+      const { operation } = await h.request({ idempotencyKey: 'release-with-commit-1' });
+      expect(operation.plan.sourceCommit).toBe(COMMIT);
+      expect(describePlan(operation.plan)).toContain(`Source commit recorded for the artifact: ${COMMIT}`);
+      expect(operation.planDigest).toBe(planDigest(operation.plan));
+      // The provider is asked for the version and digest, as before: the commit is not sent to it.
+      await h.service.decide(BOB, operation.operationId, { decision: 'approved', planDigest: operation.planDigest });
+      expect(await h.service.execute(ALICE, operation.operationId)).toMatchObject({ state: 'verified' });
+      expect(provider()).toMatchObject({ appliedChanges: 1, version: ARTIFACTS.next.version });
+    });
+
+    it('a request cannot supply it', async () => {
+      await expect(h.request({ artifact: { ...ARTIFACTS.next, commit: COMMIT } })).rejects.toThrow();
+      await expect(h.request({ sourceCommit: COMMIT })).rejects.toThrow();
+    });
+
+    it.each([
+      ['changed', '0'.repeat(40)],
+      ['removed', undefined],
+    ])('%s in the registry after approval: the release is stopped and nothing is sent', async (_name, later) => {
+      withCommit(COMMIT);
+      const op = await approved();
+      withCommit(later);
+      expect(await h.service.execute(ALICE, op.operationId)).toMatchObject({ state: 'denied', reasonCode: 'target_changed' });
+      expect(provider()).toMatchObject({ appliedChanges: 0, writeRequests: 0 });
+    });
+
+    it('added in the registry after approval: stopped too, the reviewer did not see it', async () => {
+      const op = await approved();
+      withCommit(COMMIT);
+      expect(await h.service.execute(ALICE, op.operationId)).toMatchObject({ state: 'denied', reasonCode: 'target_changed' });
+      expect(provider().writeRequests).toBe(0);
+    });
   });
 
   it('tenant suspended: nothing can be requested, reviewed or run', async () => {

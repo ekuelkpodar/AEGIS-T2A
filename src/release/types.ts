@@ -99,6 +99,11 @@ export interface ReleasePlan {
   agentId: string;
   adapter: { id: string; version: string };
   artifact: { version: string; digest: string };
+  /**
+   * The source commit the tenant's registry records for the artifact, when it records one. Taken from the registry
+   * when the plan is built, never from the request; absent when the registry has none.
+   */
+  sourceCommit?: string;
   preconditions: {
     currentVersion: string;
     currentDigest: string;

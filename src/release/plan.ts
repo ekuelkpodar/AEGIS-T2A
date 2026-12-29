@@ -19,6 +19,7 @@ export function describePlan(plan: ReleasePlan): string[] {
   const lines = [
     `Target: ${target.service} in ${target.environment} (project ${plan.project}, tenant ${plan.tenantId}, owner ${target.owner})`,
     ...plan.expectedEffects.map((e) => `Change ${e.field}: ${e.before} -> ${e.after}`),
+    ...(plan.sourceCommit ? [`Source commit recorded for the artifact: ${plan.sourceCommit}`] : []),
     `Precondition: the service is still at version ${pre.currentVersion}, revision ${pre.currentRevision} (observed ${pre.observedAt})`,
     `Verify: version ${plan.verification.expectedVersion} is running and healthy within ${plan.verification.windowMs} ms`,
     recovery.authorized
