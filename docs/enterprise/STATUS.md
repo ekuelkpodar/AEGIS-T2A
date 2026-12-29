@@ -83,7 +83,7 @@ enterprise isolation is not claimed. Also open in M3: declarations a tenant writ
 | A named write may declare a read that is asked, through the step gate, whether the write happened; only a "yes" moves a held workflow on (native engine) | Local integration tested (loopback stand-in; no real provider asked) | `tests/workflow/reconcile-by-asking.test.ts` |
 | Conformance check for declared operations (a test helper and a command, `npm run conformance:operations`; 11 checks per operation, against a loopback stand-in) | Local integration tested | `tests/helpers/operation-conformance.ts`, `tests/executor/operation-conformance.test.ts` |
 | Source commit of an allowlisted artifact in the registry and the release plan; a target's source repository | Local integration tested | `src/release/registry.ts`, `src/release/service.ts`, `tests/release/registry.test.ts`, `tests/release/evidence.test.ts` |
-| Comparing a deployment named in a release request with the plan's source commit, after verification | Local integration tested | `src/release/deployment-check.ts`, `src/release/service.ts`, `tests/release/deployment-check.test.ts`, `tests/release/deployment-comparison.test.ts` |
+| Comparing a deployment named in a release request with the plan's source commit, after verification | Local integration tested | `src/release/deployment-check.ts`, `src/release/deployment-read.ts`, `src/release/service.ts`, `tests/release/deployment-check.test.ts`, `tests/release/deployment-comparison.test.ts`, `tests/release/deployment-read.test.ts` |
 | GitHub deployment reads as declared operations (two reads, no write; a local fixture, never github.com) | Local integration tested | `docs/enterprise/samples/github-operations.example.json`, `tests/executor/github-operations.test.ts` |
 | ServiceNow incident operations as declared operations (create with a receipt, read; a local fixture, never an instance) | Local integration tested | `docs/enterprise/samples/servicenow-operations.example.json`, `tests/executor/servicenow-operations.test.ts` |
 | Slack message as a declared operation (one write with a success condition and a receipt; a local fixture, nothing sent to Slack) | Local integration tested | `docs/enterprise/samples/slack-operations.example.json`, `tests/executor/slack-operations.test.ts` |
@@ -248,6 +248,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the owed audit record is written once (M4) | 111 | 1350 | 0 | 2 |
 | After the rollback test of migration 33 (M5) | 112 | 1353 | 0 | 2 |
 | After a deployment named in the release request is compared (M4) | 113 | 1364 | 0 | 2 |
+| After the gated deployment reader (M4) | 114 | 1371 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

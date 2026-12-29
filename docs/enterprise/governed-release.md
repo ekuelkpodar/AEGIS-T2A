@@ -516,6 +516,31 @@ recovered as before and no deployment is read. No database lock is held
 while the reads are made; if the process stops between the reads and the
 record, reconciling the operation makes the reads again.
 
+**How the two reads are made** (`src/release/deployment-read.ts`). The
+reader is told which operation and nothing else. At that moment, from
+stored state, the operation must be the tenant's, live, being verified,
+and approved for the plan digest it has; the repository is the registry's,
+as the approved plan holds it, and the deployment id is the plan's. The
+reads are the two operations an installation declares as
+`github.get_deployment` and `github.list_deployment_statuses`
+([connector-operations.md](./connector-operations.md)). Each goes through
+a second, read-only door of the step gate (`authorizedDeclaredRead`):
+the adapter must be a declared operation whose effect is `read`, the
+tenant must be active, and `aegis.step` is asked with the operation's
+declaration and the tenant's own list of enabled operations and reviewed
+digests, exactly as for a plan step; its obligations are met the same way.
+So a tenant that has not enabled the two reads, or enabled an earlier
+declaration of them, gets `not_checked` (`read_refused`, `policy_denied`)
+and nothing is sent. A read that fails is recorded with a stable code or
+the HTTP status the source host answered (`http_status_404`), never with
+its text. This door cannot write: a declared write, a generic adapter and
+the release adapter are refused before the policy is asked.
+
+Tested end to end against a local server that answers in GitHub's shape
+(`tests/release/deployment-read.test.ts`); github.com itself has not been
+contacted, and no installation here declares the two reads by default
+(the declaration is a sample file).
+
 Limits: a deployment that does not exist yet when the release is requested
 cannot be named (the id is fixed when the plan is built and approved). A
 `matches` says that the named deployment deployed the recorded commit; it
