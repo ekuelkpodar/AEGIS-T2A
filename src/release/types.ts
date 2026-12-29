@@ -104,6 +104,8 @@ export interface ReleasePlan {
    * when the plan is built, never from the request; absent when the registry has none.
    */
   sourceCommit?: string;
+  /** Where the registry says the target's source lives, when it says so. From the registry, never from the request. */
+  sourceRepository?: { provider: 'github'; owner: string; repo: string };
   preconditions: {
     currentVersion: string;
     currentDigest: string;

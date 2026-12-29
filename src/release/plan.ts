@@ -20,6 +20,7 @@ export function describePlan(plan: ReleasePlan): string[] {
     `Target: ${target.service} in ${target.environment} (project ${plan.project}, tenant ${plan.tenantId}, owner ${target.owner})`,
     ...plan.expectedEffects.map((e) => `Change ${e.field}: ${e.before} -> ${e.after}`),
     ...(plan.sourceCommit ? [`Source commit recorded for the artifact: ${plan.sourceCommit}`] : []),
+    ...(plan.sourceRepository ? [`Source repository recorded for the target: ${plan.sourceRepository.provider} ${plan.sourceRepository.owner}/${plan.sourceRepository.repo}`] : []),
     `Precondition: the service is still at version ${pre.currentVersion}, revision ${pre.currentRevision} (observed ${pre.observedAt})`,
     `Verify: version ${plan.verification.expectedVersion} is running and healthy within ${plan.verification.windowMs} ms`,
     recovery.authorized

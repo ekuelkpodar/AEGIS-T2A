@@ -258,6 +258,44 @@ describe('a registry change after approval stops the release', () => {
     });
   });
 
+  describe('the source repository of the target', () => {
+    const REPO = { provider: 'github', owner: 'acme', repo: 'billing-api' };
+    const withRepository = (sourceRepository?: Record<string, string>) => registry.putTarget(ADMIN_A, {
+      project: 'payments', service: 'billing-api', environment: 'staging', owner: 'payments-team', accountableTeam: 'platform-engineering',
+      allowedArtifacts: [ARTIFACTS.current, ARTIFACTS.next], ...(sourceRepository ? { sourceRepository } : {}),
+    });
+
+    it('is in the plan the reviewer approves when the registry records one, and a request cannot supply it', async () => {
+      expect((await h.request()).operation.plan).not.toHaveProperty('sourceRepository');
+      withRepository(REPO);
+      const { operation } = await h.request();
+      expect(operation.plan.sourceRepository).toEqual(REPO);
+      expect(describePlan(operation.plan)).toContain('Source repository recorded for the target: github acme/billing-api');
+      expect(operation.planDigest).toBe(planDigest(operation.plan));
+      await expect(h.request({ sourceRepository: REPO })).rejects.toThrow();
+      await h.service.decide(BOB, operation.operationId, { decision: 'approved', planDigest: operation.planDigest });
+      expect(await h.service.execute(ALICE, operation.operationId)).toMatchObject({ state: 'verified' });
+    });
+
+    it.each([
+      ['changed', { ...REPO, repo: 'another' }],
+      ['removed', undefined],
+    ])('%s in the registry after approval: the release is stopped and nothing is sent', async (_name, later) => {
+      withRepository(REPO);
+      const op = await approved();
+      withRepository(later);
+      expect(await h.service.execute(ALICE, op.operationId)).toMatchObject({ state: 'denied', reasonCode: 'target_changed' });
+      expect(provider()).toMatchObject({ appliedChanges: 0, writeRequests: 0 });
+    });
+
+    it('added in the registry after approval: stopped too', async () => {
+      const op = await approved();
+      withRepository(REPO);
+      expect(await h.service.execute(ALICE, op.operationId)).toMatchObject({ state: 'denied', reasonCode: 'target_changed' });
+      expect(provider().writeRequests).toBe(0);
+    });
+  });
+
   it('tenant suspended: nothing can be requested, reviewed or run', async () => {
     const op = await approved();
     sql("INSERT INTO tenants (tenant_id, display_name, status, created_at, updated_at) VALUES ('tenant-a', 'Tenant A', 'active', ?, ?)", [NOW, NOW]);

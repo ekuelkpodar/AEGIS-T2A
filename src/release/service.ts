@@ -314,6 +314,7 @@ export class GovernedReleaseService {
       adapter: { id: adapter.id, version: adapter.version },
       artifact: { version: req.artifact.version, digest: req.artifact.digest },
       ...(registeredCommit !== undefined ? { sourceCommit: registeredCommit } : {}),
+      ...(target.sourceRepository ? { sourceRepository: { provider: target.sourceRepository.provider, owner: target.sourceRepository.owner, repo: target.sourceRepository.repo } } : {}),
       preconditions: {
         currentVersion: observed.version, currentDigest: observed.digest, currentRevision: observed.revision, observedAt,
       },
@@ -656,6 +657,10 @@ export class GovernedReleaseService {
     // The commit the reviewer saw is the one the registry records now, or neither has one.
     if (target.allowedArtifacts.find((a) => a.version === plan.artifact.version && a.digest === plan.artifact.digest)?.commit !== plan.sourceCommit) {
       return stop('target_changed', 'The source commit the registry records for the artifact changed after the plan was built');
+    }
+    const [was, is] = [plan.sourceRepository, target.sourceRepository];
+    if (was?.provider !== is?.provider || was?.owner !== is?.owner || was?.repo !== is?.repo) {
+      return stop('target_changed', 'The source repository the registry records for the target changed after the plan was built');
     }
     const adapter = this.deps.adapterFor(target);
     if (adapter.id !== plan.adapter.id || adapter.version !== plan.adapter.version || target.adapterId !== plan.adapter.id || target.adapterVersion !== plan.adapter.version) {
