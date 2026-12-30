@@ -156,6 +156,11 @@ const proposalSchema = z.object({
  */
 export const ProposalsAnswerSchema = z.object({ proposals: z.array(proposalSchema) }).strict();
 
+/** What confirming a proposal answers: the principal as the change left it, and the proposal, now confirmed. */
+export const ProposalConfirmedAnswerSchema = z.object({ principal: principalSchema, proposal: proposalSchema }).strict();
+/** What turning a proposal down answers: the proposal, now rejected. Nothing else changed. */
+export const ProposalRejectedAnswerSchema = z.object({ proposal: proposalSchema }).strict();
+
 /**
  * What setting a user's roles answers. 200: the roles were changed and `proposal` is null. 202: nothing has
  * changed; the principal is as it was and `proposal` is the change that waits for a second administrator.

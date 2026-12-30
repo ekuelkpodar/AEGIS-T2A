@@ -83,6 +83,8 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /tenant/policy/changes/:changeId/approve': [],
   'POST /tenant/policy/changes/:changeId/reject': [],
   'PUT /tenant/principals/:principalId/roles': [],
+  'POST /tenant/proposals/:proposalId/confirm': [],
+  'POST /tenant/proposals/:proposalId/reject': [],
 };
 
 beforeAll(async () => {
@@ -175,6 +177,10 @@ beforeAll(async () => {
     { id: 'orders.read_note', description: 'Read a note of an order', owner: 'ops', origin: 'https://orders.example.com', method: 'GET', path: '/notes', effect: 'read', parameters: {} },
   ] }));
   // Three policy changes, made through the API after the releases: one approved, one turned down, one waiting.
+  // Two more synthetic administrators: a proposal is decided by an administrator who did not make it.
+  for (const principalId of ['carol.admin', 'dana.admin']) {
+    upsertPrincipal({ principalId, tenantId: 'tenant-a', kind: 'user', status: 'active', displayName: `${principalId} (synthetic)`, scopes: [], delegators: [], roles: ['admin'], synthetic: true }, new Date().toISOString());
+  }
   upsertPrincipal({ principalId: 'pat.policy', tenantId: 'tenant-a', kind: 'user', status: 'active', displayName: 'Pat (synthetic)', scopes: [], delegators: [], roles: ['policy_author'], synthetic: true }, new Date().toISOString());
   const post = async (sub: string, roles: Role[], path: string, body: unknown) => {
     const res = await fetch(`${base}/api/v1${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles })}` }, body: JSON.stringify(body) });
@@ -214,14 +220,25 @@ beforeAll(async () => {
   policyWrites.push(rejected.status);
   await propose({ releaseFreeze: true, reason: 'Year-end freeze' });
 
-  // Two role changes, last so that nothing above depends on them: one takes effect at once, and one (taking the
-  // administrator role from an administrator) only becomes a proposal that waits for a second administrator.
-  for (const [principalId, roles] of [['pat.policy', ['policy_author', 'assessor']], ['alice', ['operator', 'approver', 'assessor']]] as const) {
+  // Three role changes, last so that nothing above depends on them: one takes effect at once, and two (taking the
+  // administrator role from an administrator) only become proposals that wait for a second administrator.
+  const waiting: string[] = [];
+  for (const [principalId, roles] of [['pat.policy', ['policy_author', 'assessor']], ['alice', ['operator', 'approver', 'assessor']], ['carol.admin', ['assessor']]] as const) {
     const res = await fetch(`${base}/api/v1/tenant/principals/${principalId}/roles`, {
       method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['admin'] })}` },
       body: JSON.stringify({ roles, reason: 'Synthetic role change' }),
     });
-    WRITTEN['PUT /tenant/principals/:principalId/roles']!.push({ status: res.status, json: await res.json() });
+    const json = (await res.json()) as { proposal: { proposalId: string } | null };
+    WRITTEN['PUT /tenant/principals/:principalId/roles']!.push({ status: res.status, json });
+    if (json.proposal) waiting.push(json.proposal.proposalId);
+  }
+  // A second administrator confirms the first proposal and turns the second down.
+  for (const [proposalId, verb, body] of [[waiting[0], 'confirm', {}], [waiting[1], 'reject', { reason: 'Synthetic refusal' }]] as const) {
+    const res = await fetch(`${base}/api/v1/tenant/proposals/${proposalId}/${verb}`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'dana.admin', roles: ['admin'] })}` },
+      body: JSON.stringify(body),
+    });
+    WRITTEN[`POST /tenant/proposals/:proposalId/${verb}`]!.push({ status: res.status, json: await res.json() });
   }
 });
 
@@ -296,9 +313,16 @@ describe('a described response is the response the server gives', () => {
     expect(declared.map((op) => [op.id, op.enabled, op.reviewed, op.usesCredential]).sort()).toEqual([['orders.add_note', true, true, true], ['orders.read_note', false, false, false]]);
     expect(JSON.stringify(declared)).not.toContain('orders_api_token');
     expect((answered['GET /tenant/model-usage'] as { usage: { unreportedCalls: number }[] }).usage.map((u) => u.unreportedCalls).sort()).toEqual([0, 1]);
-    // One role change took effect and one became a proposal, which the proposals answer then held, still waiting.
-    expect(WRITTEN['PUT /tenant/principals/:principalId/roles']!.map((a) => [a.status, (a.json as { proposal: unknown }).proposal === null])).toEqual([[200, true], [202, false]]);
-    expect((answered['GET /tenant/proposals'] as { proposals: Record<string, unknown>[] }).proposals).toEqual([expect.objectContaining({ type: 'remove_admin_role', subject: 'alice', status: 'pending', proposedBy: 'bob', decidedBy: null })]);
+    // One role change took effect and two became proposals; a second administrator confirmed one, which changed the
+    // roles, and turned the other down, which changed nothing. The proposals answer then held both as decided.
+    expect(WRITTEN['PUT /tenant/principals/:principalId/roles']!.map((a) => [a.status, (a.json as { proposal: unknown }).proposal === null])).toEqual([[200, true], [202, false], [202, false]]);
+    expect((WRITTEN['POST /tenant/proposals/:proposalId/confirm']![0]!.json as { principal: { principalId: string; roles: string[] } }).principal).toMatchObject({ principalId: 'alice', roles: ['approver', 'assessor', 'operator'] });
+    expect((answered['GET /tenant/proposals'] as { proposals: Record<string, unknown>[] }).proposals).toEqual([
+      expect.objectContaining({ type: 'remove_admin_role', subject: 'alice', status: 'confirmed', proposedBy: 'bob', decidedBy: 'dana.admin' }),
+      expect.objectContaining({ type: 'remove_admin_role', subject: 'carol.admin', status: 'rejected', proposedBy: 'bob', decidedBy: 'dana.admin' }),
+    ]);
+    const principalsNow = (answered['GET /tenant/principals'] as { principals: { principalId: string; roles: string[] }[] }).principals;
+    expect(principalsNow.find((p) => p.principalId === 'carol.admin')!.roles).toEqual(['admin']);
     // The credentials answered were one usable and one revoked, and neither credential is in any answer of this test.
     const credentials = (answered['GET /tenant/agents/:agentId/credentials'] as { credentials: { revokedAt: string | null }[] }).credentials;
     expect(credentials.map((c) => c.revokedAt !== null).sort()).toEqual([false, true]);

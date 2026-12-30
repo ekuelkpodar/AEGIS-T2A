@@ -10,7 +10,7 @@ import { Router, type NextFunction, type Request, type RequestHandler, type Resp
 import { z } from 'zod';
 import { EvidenceAnswerSchema, exportReleaseEvidence } from '../release/evidence.js';
 import { getReleaseService } from '../release/runtime.js';
-import { AgentAnswerSchema, AgentCredentialsAnswerSchema, AgentSchema, ProposalsAnswerSchema, RolesSetAnswerSchema, RegistryEventsAnswerSchema, ApproveAgentSchema, PrincipalsAnswerSchema, TargetsAnswerSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
+import { AgentAnswerSchema, AgentCredentialsAnswerSchema, AgentSchema, ProposalConfirmedAnswerSchema, ProposalRejectedAnswerSchema, ProposalsAnswerSchema, RolesSetAnswerSchema, RegistryEventsAnswerSchema, ApproveAgentSchema, PrincipalsAnswerSchema, TargetsAnswerSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
 import { DelegationService, GrantSchema, ReasonSchema as DelegationReasonSchema } from '../release/delegation.js';
 import { AgentInventorySchema } from '../release/agent-inventory.js';
 import { ChangeApprovedAnswerSchema, ChangeSchema, OneChangeAnswerSchema, PolicyChangesAnswerSchema, ReasonSchema as PolicyReasonSchema, TenantPolicyAnswerSchema, TenantPolicyService } from '../release/tenant-policy.js';
@@ -309,11 +309,11 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ proposals: registry.listProposals(principalOf(res)) });
   }));
-  router.post('/tenant/proposals/:proposalId/confirm', admin, readsNothing(), handle((req, res) => {
+  router.post('/tenant/proposals/:proposalId/confirm', admin, readsNothing(), answers(ProposalConfirmedAnswerSchema), handle((req, res) => {
     enabled();
     res.json(registry.confirmProposal(principalOf(res), req.params['proposalId']!));
   }));
-  router.post('/tenant/proposals/:proposalId/reject', admin, accepts({ body: ReasonSchema }), handle((req, res) => {
+  router.post('/tenant/proposals/:proposalId/reject', admin, accepts({ body: ReasonSchema }), answers(ProposalRejectedAnswerSchema), handle((req, res) => {
     enabled();
     res.json({ proposal: registry.rejectProposal(principalOf(res), req.params['proposalId']!, req.body) });
   }));
