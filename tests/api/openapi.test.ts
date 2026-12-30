@@ -25,7 +25,7 @@ describe('the generated API reference', () => {
     expect(facts.length).toBeGreaterThan(100);
     expect(new Set(facts.map((f) => `${f.method} ${f.path}`)).size).toBe(facts.length);
     // One from the main router, one from the release router mounted inside it.
-    expect(facts).toContainEqual({ method: 'GET', path: '/tenant/graph/workflows', needsToken: true, roles: ['operator', 'approver', 'assessor'] });
+    expect(facts).toContainEqual({ method: 'GET', path: '/workflows/:workflowId/model-cost', needsToken: true, roles: ['operator', 'approver', 'assessor'] });
     expect(facts).toContainEqual({ method: 'GET', path: '/operations/:operationId/options', needsToken: true, roles: ['operator', 'approver', 'assessor'] });
     const doc = buildOpenApi(router, version) as { paths: Record<string, Record<string, { operationId: string }>> };
     const documented = Object.entries(doc.paths).flatMap(([path, methods]) => Object.keys(methods).map((m) => `${m.toUpperCase()} ${path.replace(/\{([^}]+)\}/g, ':$1')}`));
@@ -69,7 +69,7 @@ describe('the generated API reference', () => {
     expect(doc.paths['/intents']!['post']!.requestBody).toBeUndefined();
     const named = routeFacts(router).filter((f) => f.schemas);
     expect(named.filter((f) => f.schemas!.body)).toHaveLength(20);
-    expect(named.filter((f) => f.schemas!.query).map((f) => `${f.method} ${f.path}`)).toEqual(['GET /operations', 'GET /operations/outcomes/cost', 'GET /tenant/model-calls']);
+    expect(named.filter((f) => f.schemas!.query).map((f) => `${f.method} ${f.path}`)).toEqual(['GET /operations', 'GET /operations/outcomes/cost', 'GET /tenant/model-calls', 'GET /tenant/graph/workflows']);
     expect(doc.paths['/tenant/model-calls']!['get']!.parameters!.find((p) => p.name === 'maxCalls')).toEqual({ name: 'maxCalls', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 500 } });
     // A rule a schema states outside its shape is not in the document: the policy change needs at least one change.
     const change = doc.paths['/tenant/policy/changes']!['post']!.requestBody!.content['application/json'].schema;

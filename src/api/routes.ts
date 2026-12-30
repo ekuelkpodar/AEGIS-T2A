@@ -29,7 +29,8 @@ import { DEFAULT_FRESH_HOURS, GraphError, readTenantGraph, serviceNodeId, traver
 import { readTenantOwnership } from '../graph/ownership.js';
 import { GovernanceLimitError, readTenantGovernance } from '../graph/governance.js';
 import { listObservations } from '../graph/observations.js';
-import { readTenantWorkflows, WorkflowGraphLimitError } from '../graph/workflows.js';
+import { MAX_WORKFLOWS, readTenantWorkflows, WorkflowGraphLimitError } from '../graph/workflows.js';
+import { accepts } from './openapi.js';
 import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
 import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../compliance/dpia.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -128,6 +129,15 @@ const FeatureFlagSchema = z.object({
   name: z.string().min(1),
   enabled: z.boolean(),
   description: z.string().optional(),
+});
+
+const MAX_WORKFLOWS_MESSAGE = `maxWorkflows must be a whole number from 1 to ${MAX_WORKFLOWS}`;
+/** Digits only, as before it was a schema. A parameter it does not name is ignored and decides nothing. */
+const WorkflowsQuerySchema = z.object({
+  maxWorkflows: z.preprocess(
+    (raw) => (typeof raw === 'string' && /^\d{1,4}$/.test(raw) ? Number(raw) : Number.NaN),
+    z.number({ error: MAX_WORKFLOWS_MESSAGE }).int(MAX_WORKFLOWS_MESSAGE).min(1, MAX_WORKFLOWS_MESSAGE).max(MAX_WORKFLOWS, MAX_WORKFLOWS_MESSAGE),
+  ).optional(),
 });
 
 // =============================================================================
@@ -1091,16 +1101,16 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // The caller's own tenant's workflows and the tools their plans name. Reads only.
-  router.get('/tenant/graph/workflows', requireRole('operator', 'approver', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/graph/workflows', requireRole('operator', 'approver', 'assessor'), accepts({ query: WorkflowsQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {
         res.status(403).json({ error: 'This view is of one tenant\'s workflows, for a member of that tenant', code: 'no_tenant' });
         return;
       }
-      const rawMax = req.query['maxWorkflows'];
-      const maxWorkflows = rawMax === undefined ? undefined : typeof rawMax === 'string' && /^\d{1,4}$/.test(rawMax) ? Number(rawMax) : Number.NaN;
-      res.json({ ...readTenantWorkflows(tenantId, { maxWorkflows }), readAt: new Date().toISOString() });
+      const query = WorkflowsQuerySchema.safeParse(req.query);
+      if (!query.success) throw new WorkflowGraphLimitError(query.error.issues[0]!.message);
+      res.json({ ...readTenantWorkflows(tenantId, { maxWorkflows: query.data.maxWorkflows }), readAt: new Date().toISOString() });
     } catch (error) {
       if (error instanceof WorkflowGraphLimitError) {
         res.status(400).json({ error: error.message, code: 'validation_error' });

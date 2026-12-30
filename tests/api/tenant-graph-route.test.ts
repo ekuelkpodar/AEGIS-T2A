@@ -203,6 +203,13 @@ describe('GET /tenant/graph/workflows', () => {
     expect(a.json.edges).toEqual([expect.objectContaining({ kind: 'USES', from: 'workflow:wf_route_graph', to: 'tool:http', steps: { read: 0, write: 1, unknown: 0 } })]);
     const b = await get('mallory', ['operator'], '/tenant/graph/workflows?maxWorkflows=5');
     expect(b.json).toMatchObject({ tenantId: 'tenant-b', nodes: [], edges: [], limits: { maxWorkflows: 5, workflowsRead: 0 } });
+    // Pinned before the limit was stated as a schema: the same answer, word for word.
+    const limit = [400, 'validation_error', 'maxWorkflows must be a whole number from 1 to 200'];
+    for (const query of ['maxWorkflows=0', 'maxWorkflows=201', 'maxWorkflows=abc', 'maxWorkflows=1.5', 'maxWorkflows=-1', 'maxWorkflows=99999', 'maxWorkflows=1&maxWorkflows=2', 'maxWorkflows=', 'maxWorkflows=1e2', 'maxWorkflows=%205']) {
+      const refused = await get('mallory', ['operator'], `/tenant/graph/workflows?${query}`);
+      expect([refused.status, refused.json.code, refused.json.error], query).toEqual(limit);
+    }
+    expect((await get('mallory', ['operator'], '/tenant/graph/workflows?maxWorkflows=007&tenantId=tenant-a')).json).toMatchObject({ tenantId: 'tenant-b', limits: { maxWorkflows: 7 } });
     for (const query of ['maxWorkflows=0', 'maxWorkflows=201', 'maxWorkflows=abc', 'maxWorkflows=1.5']) {
       expect((await get('alice', ['operator'], `/tenant/graph/workflows?${query}`)).json.code, query).toBe('validation_error');
     }
