@@ -14,15 +14,18 @@ compliance.
 
 ## Exactly one next action
 
-**M8, mark the reads that take nothing.** Of 42 writes, 31 have a
-described request, 9 are marked as reading nothing, and 2 are still
-undescribed: `POST /settings/test-llm` (reads five loose fields from
-its body; an unknown `provider` is not measured) and `DELETE
-/settings/ollama/models/:modelName` (a guard on it reads the query to
-refuse a `url`). Next: many reads (`GET`) take no query and are still
-shown as not described. Mark each with `readsNothing()` only where
-the guard test, which reads every function on the route, agrees; list
-the ones it refuses and why.
+**M8, the last 13 requests the reference does not describe.** Of
+112 operations, 40 have a described request, 59 are marked as reading
+nothing, and 13 say nothing about their request: the reads `GET
+/audit/verify`, `/integrations/tools`, `/integrations/search`,
+`/compliance/controls`, `/compliance/gaps`, `/compliance/ropa`,
+`/settings/models`, `GET /audit/events` (kept loose on purpose, open
+question 8), the four Ollama routes whose guard reads the query to
+refuse a `url`, and `POST /settings/test-llm`. Next: `GET
+/compliance/controls` and `/compliance/gaps`, which read `framework`
+by hand exactly as the tenant evidence read did. Pin what each
+accepts and refuses today, then name the same kind of schema on them
+with `accepts`, changing nothing they accept or refuse.
 
 `POST /settings/test-llm` was measured on 2026-12-30 because it
 passes `ollamaUrl` or `geminiUrl` from the body to a provider and
@@ -80,7 +83,7 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: 2 writes, the reads that take nothing (not yet marked), every response body, and the older routes
+Still undescribed and listed for later: 13 requests, every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -376,6 +379,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the Ollama pull body became a schema (M8) | 152 | 1624 | 0 | 2 |
 | After seven routes were marked as reading nothing (M8) | 152 | 1625 | 0 | 2 |
 | After two wrapped routes were marked as reading nothing (M8) | 152 | 1625 | 0 | 2 |
+| After fifty reads were marked as reading nothing (M8) | 152 | 1625 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -431,7 +435,7 @@ change it; the governed release path does not use it.
 - Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
-- API reference: an operation that reads no body and no query carries `"x-request": "none"` (seven writes today); exported `readsNothing()` beside `accepts()`.
+- API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `GET /audit/events` answers 400 `validation_error` where it answered 500: a `limit` or `offset` that is not a number, or a `startTime`, `endTime`, `intentId` or `workflowId` given twice or as an object. Nothing it accepted before is refused.

@@ -77,8 +77,13 @@ Some writes take no body and no query: the path says everything
 (`POST /workflows/:id/cancel`, for one). Such a route carries
 `readsNothing()`, the document marks it `"x-request": "none"`, and the
 reference page says "Nothing to send" where it used to say "Not
-described". A test reads every function on each such route, guards
-included, and fails if one names the body or the query
-(`tests/api/openapi.test.ts`); a handler made by the release routes'
-wrapper keeps the function it wraps, and that is read too. A route with neither a schema nor this
+described". 59 operations carry it. A test reads every function on
+each such route as it runs, except the role guard (which reads the
+token) and the mark itself, and fails if one names the body or the
+query, or hands the whole request to something else: `req` may appear
+only as the parameter and as `req.params` or `req.headers`
+(`tests/api/openapi.test.ts`). A handler made by the release routes'
+wrapper keeps the function it wraps, and that is what is read. The
+test was shown to fail when a route that reads its query was marked.
+A route with neither a schema nor this
 mark is still shown as not described, which proves nothing about it.
