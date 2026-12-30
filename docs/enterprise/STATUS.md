@@ -14,18 +14,17 @@ compliance.
 
 ## Exactly one next action
 
-**M8, the last 13 requests the reference does not describe.** Of
-112 operations, 40 have a described request, 59 are marked as reading
-nothing, and 13 say nothing about their request: the reads `GET
+**M8, the last 11 requests the reference does not describe.** Of 112
+operations, 42 have a described request, 59 are marked as reading
+nothing, and 11 say nothing about their request: the reads `GET
 /audit/verify`, `/integrations/tools`, `/integrations/search`,
-`/compliance/controls`, `/compliance/gaps`, `/compliance/ropa`,
-`/settings/models`, `GET /audit/events` (kept loose on purpose, open
-question 8), the four Ollama routes whose guard reads the query to
-refuse a `url`, and `POST /settings/test-llm`. Next: `GET
-/compliance/controls` and `/compliance/gaps`, which read `framework`
-by hand exactly as the tenant evidence read did. Pin what each
-accepts and refuses today, then name the same kind of schema on them
-with `accepts`, changing nothing they accept or refuse.
+`/compliance/ropa`, `/settings/models`, `GET /audit/events` (kept
+loose on purpose, open question 8), the four Ollama routes whose
+guard reads the query to refuse a `url`, and `POST
+/settings/test-llm`. Next: `GET /audit/verify`, which reads `from`
+and `to` by hand. Pin what it accepts and refuses today, word for
+word, then read them with one schema named with `accepts`, changing
+nothing it accepts or refuses.
 
 `POST /settings/test-llm` was measured on 2026-12-30 because it
 passes `ollamaUrl` or `geminiUrl` from the body to a provider and
@@ -83,7 +82,7 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: 13 requests, every response body, and the older routes
+Still undescribed and listed for later: 11 requests, every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -380,6 +379,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After seven routes were marked as reading nothing (M8) | 152 | 1625 | 0 | 2 |
 | After two wrapped routes were marked as reading nothing (M8) | 152 | 1625 | 0 | 2 |
 | After fifty reads were marked as reading nothing (M8) | 152 | 1625 | 0 | 2 |
+| After the two compliance reads' query became a schema (M8) | 152 | 1626 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
