@@ -14,13 +14,24 @@ compliance.
 
 ## Exactly one next action
 
-**M8, request schemas for the evidence reads.** The queries of all
-five `/tenant/graph` reads are now schemas named on their routes, so
-the generated reference describes 28 routes' requests. Next: `GET
-/tenant/compliance/evidence` and `GET /audit/events` read their
-queries by hand. Pin what each accepts and refuses today, word for
-word, then give each a schema named with `accepts`, changing nothing
-they accept or refuse.
+**M8, a request schema for `GET /tenant/compliance/evidence`.** The
+queries of all five `/tenant/graph` reads are schemas named on their
+routes, and the generated reference describes 28 routes' requests.
+Next: pin what `GET /tenant/compliance/evidence` accepts and refuses
+today, word for word, then give it a schema named with `accepts`,
+changing nothing it accepts or refuses.
+
+`GET /audit/events` was measured on 2026-12-30 and is deliberately
+not described yet. It answered 500 to a `limit` or `offset` that is
+not a number and to a `startTime`, `endTime`, `intentId` or
+`workflowId` given twice or as an object; it now answers 400
+`validation_error` naming the parameter. Everything it could read
+before it reads the same way, and that is pinned: a negative `limit`
+reads every event, `limit=0` reads none, and numbers are read as
+`parseInt` reads them (`2.9` as 2, `5abc` as 5, `0x10` as 16). Those
+are too loose to write down as a schema honestly. Whether to tighten
+them (a largest `limit`, digits only) changes what callers may send,
+so it is open question 8.
 
 The console browser check (`npm run check:console`,
 `scripts/console-check.ts`) now exists: 40 page visits (10 pages, 2
@@ -316,6 +327,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the repeatable console browser check (M8) | 151 | 1605 | 0 | 2 |
 | After the reach route's query became a schema (M8) | 151 | 1606 | 0 | 2 |
 | After one query schema for three graph reads (M8) | 151 | 1607 | 0 | 2 |
+| After `GET /audit/events` refuses what it cannot read (M8) | 151 | 1608 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -371,6 +383,7 @@ change it; the governed release path does not use it.
 - Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
+- `GET /audit/events` answers 400 `validation_error` where it answered 500: a `limit` or `offset` that is not a number, or a `startTime`, `endTime`, `intentId` or `workflowId` given twice or as an object. Nothing it accepted before is refused.
 - M8 console browser check: npm script `check:console` (`scripts/console-check.ts`). No dependency was added; it uses a Playwright already on the machine and exits 2 when there is none.
 - M8 service impact page: `/impact.html` and a link to it on every console page. No route was added.
 - M8 compliance gaps page: `/gaps.html` and a link to it on every console page. No route was added.
@@ -467,3 +480,4 @@ change it; the governed release path does not use it.
 5. OWASP LLM 2026 catalog, once a dated document exists.
 6. Should the demonstration and fixture stay under `src/` (they compile into `dist/`; the fixture refuses to start in production) or move to a tools folder outside the build?
 7. Should Playwright become a dev dependency so that `npm run check:console` can run in CI? Today the check uses one already on the machine and reports NOT RUN where there is none.
+8. `GET /audit/events`: should `limit` have a largest value and be digits only? Today a negative `limit` returns every event of the tenant in one answer, and `5abc` is read as 5.
