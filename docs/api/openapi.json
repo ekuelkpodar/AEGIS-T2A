@@ -5045,6 +5045,230 @@
           "operator"
         ],
         "responses": {
+          "201": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "intent": {
+                      "type": "object",
+                      "properties": {
+                        "intentId": {
+                          "type": "string",
+                          "pattern": "^int_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                        },
+                        "timestamp": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "nlText": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "actionType": {
+                          "type": "string"
+                        },
+                        "riskLevel": {
+                          "type": "string",
+                          "enum": [
+                            "low",
+                            "medium",
+                            "high",
+                            "destructive"
+                          ]
+                        },
+                        "sensitivity": {
+                          "type": "string",
+                          "enum": [
+                            "public",
+                            "internal",
+                            "confidential",
+                            "restricted"
+                          ]
+                        },
+                        "budget": {
+                          "type": "object",
+                          "properties": {
+                            "currency": {
+                              "default": "USD",
+                              "type": "string"
+                            },
+                            "limit": {
+                              "type": "number",
+                              "minimum": 0,
+                              "exclusiveMinimum": true
+                            },
+                            "spent": {
+                              "default": 0,
+                              "type": "number",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "limit"
+                          ]
+                        },
+                        "requiredCapabilities": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "requiredInfra": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string"
+                              },
+                              "cpu": {
+                                "type": "number"
+                              },
+                              "memoryMb": {
+                                "type": "number"
+                              },
+                              "storageGb": {
+                                "type": "number"
+                              },
+                              "region": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "type"
+                            ]
+                          }
+                        },
+                        "sideEffect": {
+                          "type": "boolean"
+                        },
+                        "idempotencyKey": {
+                          "type": "string"
+                        },
+                        "policyStatus": {
+                          "default": "pending",
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "approved",
+                            "denied"
+                          ]
+                        },
+                        "approvalRequired": {
+                          "type": "boolean"
+                        },
+                        "confidence": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "metadata": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "intentId",
+                        "userId",
+                        "timestamp",
+                        "nlText",
+                        "actionType",
+                        "riskLevel",
+                        "sensitivity",
+                        "budget",
+                        "requiredCapabilities",
+                        "sideEffect",
+                        "idempotencyKey",
+                        "approvalRequired",
+                        "confidence"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "policyResult": {
+                      "type": "object",
+                      "properties": {
+                        "allowed": {
+                          "type": "boolean"
+                        },
+                        "requiresApproval": {
+                          "type": "boolean"
+                        },
+                        "violations": {
+                          "type": "array",
+                          "items": {}
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "appliedRules": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "effectiveRiskLevel": {
+                          "type": "string",
+                          "enum": [
+                            "low",
+                            "medium",
+                            "high",
+                            "destructive"
+                          ]
+                        },
+                        "policyId": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "ruleId": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "allowed",
+                        "requiresApproval",
+                        "violations",
+                        "warnings",
+                        "appliedRules",
+                        "effectiveRiskLevel",
+                        "policyId",
+                        "ruleId",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "intent",
+                    "policyResult"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -5055,7 +5279,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -5477,6 +5701,255 @@
         ],
         "x-request": "none",
         "responses": {
+          "201": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "plan": {
+                      "type": "object",
+                      "properties": {
+                        "planId": {
+                          "type": "string",
+                          "pattern": "^pln_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "intentId": {
+                          "type": "string",
+                          "pattern": "^int_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "steps": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "stepId": {
+                                "type": "string",
+                                "pattern": "^stp_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "planId": {
+                                "type": "string",
+                                "pattern": "^pln_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                              },
+                              "sequenceNumber": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "action": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "toolAdapter": {
+                                "type": "string"
+                              },
+                              "parameters": {
+                                "type": "object",
+                                "additionalProperties": {}
+                              },
+                              "targetResource": {
+                                "type": "string"
+                              },
+                              "sideEffect": {
+                                "type": "boolean"
+                              },
+                              "compensationAction": {
+                                "type": "object",
+                                "properties": {
+                                  "action": {
+                                    "type": "string"
+                                  },
+                                  "toolAdapter": {
+                                    "type": "string"
+                                  },
+                                  "parameters": {
+                                    "type": "object",
+                                    "additionalProperties": {}
+                                  },
+                                  "idempotencyKey": {
+                                    "type": "string"
+                                  },
+                                  "timeout": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "action",
+                                  "toolAdapter",
+                                  "parameters",
+                                  "idempotencyKey"
+                                ]
+                              },
+                              "dependencies": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^stp_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                }
+                              },
+                              "requiredCapabilities": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "idempotencyKey": {
+                                "type": "string"
+                              },
+                              "estimatedCost": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "estimatedDuration": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "riskLevel": {
+                                "type": "string",
+                                "enum": [
+                                  "low",
+                                  "medium",
+                                  "high",
+                                  "destructive"
+                                ]
+                              },
+                              "approvalRequired": {
+                                "type": "boolean"
+                              },
+                              "timeout": {
+                                "default": 60000,
+                                "type": "integer",
+                                "minimum": 0,
+                                "exclusiveMinimum": true,
+                                "maximum": 9007199254740991
+                              },
+                              "retryPolicy": {
+                                "type": "object",
+                                "properties": {
+                                  "maxRetries": {
+                                    "default": 3,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "backoffMs": {
+                                    "default": 1000,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "backoffMultiplier": {
+                                    "default": 2,
+                                    "type": "number",
+                                    "minimum": 1
+                                  }
+                                }
+                              }
+                            },
+                            "required": [
+                              "stepId",
+                              "planId",
+                              "sequenceNumber",
+                              "action",
+                              "description",
+                              "toolAdapter",
+                              "parameters",
+                              "sideEffect",
+                              "dependencies",
+                              "requiredCapabilities",
+                              "idempotencyKey",
+                              "estimatedCost",
+                              "estimatedDuration",
+                              "riskLevel",
+                              "approvalRequired"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "totalEstimatedCost": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "totalEstimatedDuration": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "riskLevel": {
+                          "type": "string",
+                          "enum": [
+                            "low",
+                            "medium",
+                            "high",
+                            "destructive"
+                          ]
+                        },
+                        "approvalRequired": {
+                          "type": "boolean"
+                        },
+                        "checksum": {
+                          "type": "string"
+                        },
+                        "signature": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "planId",
+                        "intentId",
+                        "version",
+                        "createdAt",
+                        "updatedAt",
+                        "steps",
+                        "totalEstimatedCost",
+                        "totalEstimatedDuration",
+                        "riskLevel",
+                        "approvalRequired",
+                        "checksum"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "plan"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -5484,7 +5957,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

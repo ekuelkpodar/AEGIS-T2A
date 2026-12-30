@@ -311,6 +311,26 @@ const SettingsModelsAnswerSchema = z.object({
   }).strict()),
 }).strict();
 
+/**
+ * What `POST /intents` answers with 201: the intent as stored, and the policy decision that let it in. Only an
+ * allowed intent is answered this way, so `violations` is not described further here.
+ */
+const IntentSubmittedAnswerSchema = z.object({
+  success: z.literal(true),
+  intent: TypedIntentSchema.strict(),
+  policyResult: z.object({
+    allowed: z.boolean(), requiresApproval: z.boolean(), violations: z.array(z.unknown()), warnings: z.array(z.string()), appliedRules: z.array(z.string()),
+    effectiveRiskLevel: z.enum(['low', 'medium', 'high', 'destructive']), policyId: z.string().nullable(), ruleId: z.string(), reason: z.string(),
+  }).strict(),
+}).strict();
+
+/** What `POST /intents/:intentId/plan` answers with 201: the plan as stored and signed, and what the planner warns about it. */
+const PlanMadeAnswerSchema = z.object({
+  success: z.literal(true),
+  plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict(),
+  warnings: z.array(z.string()).optional(),
+}).strict();
+
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
 
@@ -497,7 +517,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Intents
   // ==========================================================================
 
-  router.post('/intents', requireRole('operator'), accepts({ body: IntentRequestSchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/intents', requireRole('operator'), accepts({ body: IntentRequestSchema }), answers(IntentSubmittedAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = IntentRequestSchema.parse(req.body);
       const userId = principalOf(res).sub;
@@ -585,7 +605,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Plans
   // ==========================================================================
 
-  router.post('/intents/:intentId/plan', requireRole('operator'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/intents/:intentId/plan', requireRole('operator'), readsNothing(), answers(PlanMadeAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const gateway = getGateway();
       const intent = await gateway.getIntent(req.params['intentId']!);

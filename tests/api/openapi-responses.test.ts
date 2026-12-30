@@ -23,6 +23,8 @@ import { WorkflowEngine } from '../../src/workflow/index.js';
 import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
 import { resetReleaseService } from '../../src/release/runtime.js';
 import { initializeGateway } from '../../src/gateway/index.js';
+import { getLLMProvider, setActiveProvider } from '../../src/providers/llm/index.js';
+import { STAND_IN_MODEL, standInModel } from '../helpers/standin-model.js';
 import { initializeRegistry } from '../../src/registry/index.js';
 import { getAuditLedger } from '../../src/audit/index.js';
 import { ActorType, EventType } from '../../src/core/types.js';
@@ -57,6 +59,10 @@ let server: Server;
 let base: string;
 let auth: AuthSettings;
 
+/** The only model provider this test may ask. */
+const model = standInModel();
+/** How many times the stand-in was asked for the one intent submitted and planned through the API. */
+const modelAsked: number[] = [];
 /** The intent of the workflow that runs below, with an id as the application makes them. One model call is recorded for it. */
 const RAN_INTENT = generateIntentId();
 
@@ -153,6 +159,8 @@ const readCatalog = (path: string): unknown => {
 const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /workflows/:workflowId/resolve-step': [],
   'POST /workflows/:workflowId/cancel': [],
+  'POST /intents': [],
+  'POST /intents/:intentId/plan': [],
   'POST /compliance/ropa': [],
   'POST /plans/:planId/simulate': [],
   'POST /operations/releases': [],
@@ -202,6 +210,8 @@ beforeAll(async () => {
   }
   setPolicyDecisionPoint(harness.pdp);
   // The application starts the intent gateway when it starts; this harness is not the application, so it does so here.
+  // Before anything can ask a model: the provider is a stand-in that runs in this process and reaches nothing.
+  setActiveProvider(model);
   await initializeGateway();
   // The tool adapters the application registers when it starts: rows in the database and an index in this process.
   await initializeRegistry();
@@ -379,6 +389,22 @@ beforeAll(async () => {
     const json = (await res.json()) as { record?: { ropaId: string } };
     WRITTEN['POST /compliance/ropa']!.push({ status: res.status, json });
     CALLS['GET /compliance/ropa/:ropaId']!.path = `/compliance/ropa/${json.record?.ropaId}`;
+  }
+  // An intent submitted and planned through the API by an operator of the other tenant, so that this tenant's
+  // model calls stay as seeded. Both steps ask a model; the provider must be the stand-in, and is checked first.
+  {
+    expect(getLLMProvider().name).toBe(STAND_IN_MODEL);
+    const before = model.calls.length;
+    const post = async (route: string, path: string, body: unknown) => {
+      const res = await fetch(`${base}/api/v1${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'mallory', roles: ['operator'] })}` }, body: JSON.stringify(body) });
+      const json = (await res.json()) as { intent?: { intentId: string } };
+      WRITTEN[route]!.push({ status: res.status, json });
+      return json;
+    };
+    const submitted = await post('POST /intents', '/intents', { text: 'Read the synthetic status' });
+    await post('POST /intents/:intentId/plan', `/intents/${submitted.intent?.intentId}/plan`, {});
+    modelAsked.push(model.calls.length - before);
+    expect(getLLMProvider().name).toBe(STAND_IN_MODEL);
   }
   // A workflow that was stored and never started, cancelled through the API. Nothing of it was ever sent.
   {
@@ -721,6 +747,16 @@ describe('a described response is the response the server gives', () => {
     // The models listed for a provider come from the code: every one named, and no price or context size claimed.
     const modelList = answered['GET /settings/models'] as { provider: string; models: { id: string; priceInputPerMTokens: unknown; priceOutputPerMTokens: unknown; contextTokens: unknown }[] };
     expect([modelList.provider, modelList.models.length > 0, modelList.models.every((m) => m.priceInputPerMTokens === null && m.priceOutputPerMTokens === null && m.contextTokens === null)]).toEqual(['anthropic', true, true]);
+    // The intent submitted through the API was stored for its caller as a read that policy allowed, and its plan was
+    // the stand-in's one read, stored and signed. The model was asked twice, once for each, and only the stand-in.
+    const intentMade = WRITTEN['POST /intents']![0] as { status: number; json: { intent: Record<string, unknown>; policyResult: Record<string, unknown> } };
+    expect([intentMade.status, intentMade.json.intent['userId'], intentMade.json.intent['nlText'], intentMade.json.intent['sideEffect'], intentMade.json.intent['policyStatus'], intentMade.json.policyResult['allowed'], intentMade.json.policyResult['ruleId']])
+      .toEqual([201, 'mallory', 'Read the synthetic status', false, 'approved', true, 'release-allow-read']);
+    const planMade = WRITTEN['POST /intents/:intentId/plan']![0] as { status: number; json: { plan: { intentId: string; steps: { toolAdapter: string; sideEffect: boolean }[]; signature?: string; approvalRequired: boolean }; warnings: string[] } };
+    expect([planMade.status, planMade.json.plan.intentId, planMade.json.plan.steps.map((step) => [step.toolAdapter, step.sideEffect]), typeof planMade.json.plan.signature, planMade.json.plan.approvalRequired])
+      .toEqual([201, intentMade.json.intent['intentId'], [['http:request', false]], 'string', true]);
+    expect(planMade.json.warnings).toEqual(['Plan appears weakly aligned with the original intent', 'Plan does not cover required capabilities from the intent']);
+    expect([modelAsked, model.calls.length]).toEqual([[2], 2]);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });
