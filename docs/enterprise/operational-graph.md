@@ -68,7 +68,7 @@ delegations granted for a limited time are not shown, and that a team
 is only a name (who is in it is not recorded). It sits beside the
 service graph, not in it: the dependency traversal and the digest
 recorded with a release are unchanged
-(`tests/graph/ownership.test.ts`). No page shows it yet. A user node is
+(`tests/graph/ownership.test.ts`). A user node is
 there because a delegation starts from a person; the brief's list of
 node kinds does not name one.
 
@@ -94,7 +94,26 @@ unless `maxReleases` says otherwise (1 to 200); when the limit is
 reached, `limits.stoppedAtLimit` is true and the unknowns say older
 releases are not shown. A release is never stored without a policy
 decision, so every release read has its revision
-(`tests/graph/governance.test.ts`). No page shows it yet.
+(`tests/graph/governance.test.ts`).
+
+## The ownership page
+
+`/ownership.html` in the console (linked from the other pages as
+"Ownership") reads the two routes above for the signed-in caller and
+shows, for the caller's tenant only: each service with its owner,
+accountable team, the policy revision its releases were decided under
+and the releases read (state, and live or simulated); each agent with
+its standing, owner and who may act through it; and every unknown from
+both routes in full. A blank is shown as "not recorded", never as
+"none", and a simulated release says it changed nothing. It only reads.
+`tests/api/ui-assets.test.ts` covers what needs no browser. Checked by
+hand in a browser on two synthetic tenants: an approver of tenant-a saw
+three services, two agents and seven unknowns; an assessor of tenant-b
+saw only tenant-b's two services and one agent; a token with none of
+the three roles and a caller registered in no tenant each got a plain
+explanation and no table; no request left the server's origin; no
+sideways overflow at 1280 or 390 pixels wide; the only console messages
+were the expected 403 responses.
 
 ## Business service and sensitivity
 
