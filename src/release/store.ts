@@ -179,6 +179,23 @@ export function upsertTarget(t: ReleaseTarget, at: string): void {
   );
 }
 
+/** Every target of one tenant, in a fixed order. `environment` narrows it. */
+export function listTargetsOfTenant(tenantId: string, environment?: string): ReleaseTarget[] {
+  const rows = queryAll<Record<string, unknown>>(
+    `SELECT * FROM release_targets WHERE tenant_id = ? ${environment === undefined ? '' : 'AND environment = ?'} ORDER BY environment, service, project`,
+    environment === undefined ? [tenantId] : [tenantId, environment],
+  );
+  return rows.map((row) => ({
+    tenantId: row['tenant_id'] as string, project: row['project'] as string, service: row['service'] as string,
+    environment: row['environment'] as string, owner: row['owner'] as string, accountableTeam: row['accountable_team'] as string,
+    adapterId: row['adapter_id'] as string, adapterVersion: row['adapter_version'] as string,
+    allowedArtifacts: JSON.parse(row['allowed_artifacts'] as string) as ReleaseTarget['allowedArtifacts'],
+    dependencies: JSON.parse(row['dependencies'] as string) as DependencyObservation[],
+    synthetic: row['synthetic'] === 1,
+    ...sourceRepositoryOf(row),
+  }));
+}
+
 export function findTargets(tenantId: string, service: string, environment: string, project?: string): ReleaseTarget[] {
   const rows = queryAll<Record<string, unknown>>(
     `SELECT * FROM release_targets WHERE tenant_id = ? AND service = ? AND environment = ?
