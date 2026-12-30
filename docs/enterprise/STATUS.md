@@ -17,7 +17,7 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Seventy-seven answers are described, each parsed from
+(open question 8). Seventy-eight answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
 Fifty are reads: `GET /health`, the five graph
 reads under `/tenant/graph`,
@@ -37,9 +37,9 @@ and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/proposals`, `/tenant/audit/checkpoint`,
 `/tenant/audit/export`, `/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
 `/tenant/model-usage`, `/tenant/model-usage/cost` and
-`/tenant/model-calls`. Twenty-seven are writes made through the API in
+`/tenant/model-calls`. Twenty-eight are writes made through the API in
 the test's setup, the release ones against the local fixture service only:
-`POST /workflows/:workflowId/resolve-step`,
+`POST /workflows/:workflowId/resolve-step` and `/cancel`,
 `POST /operations/releases` (201, and 200 for the same request made
 again), `/operations/:operationId/decision`, `/execute` and
 `/reconcile`, `POST /tenant/policy/changes` (201) with its
@@ -147,6 +147,10 @@ and the finding, who made it and when are on the attempt. The
 requester's own finding is refused with 403 and a second finding on
 a workflow no longer held with 409 `not_held`. No plan there has a
 step after the write, so no finding makes the engine send anything.
+A fifth workflow is stored and never started, then cancelled
+through `POST /workflows/:workflowId/cancel`: it is answered as
+cancelled with no step done, and cancelling a held or an ended
+workflow is refused with 409 (`held`, `not_cancellable`).
 The workflow, plan and intent answers reuse the schemas the code
 already had (`WorkflowStateSchema`, `PlanManifestSchema`,
 `TypedIntentSchema`), made strict. Those require ids in the form the
@@ -157,11 +161,15 @@ waits for approval or is being undone; a workflow held because an
 audit record is missing; an attempt with a receipt; a finding after
 which further steps run or earlier ones are undone.
 
-Next: `POST /workflows/:workflowId/cancel` on a workflow of that test.
-Read what the handler sends and which states it refuses, cancel one
-freshly held synthetic workflow through the API, describe the answer
-and let the test show whether it fits. Thirty-five operations still
-say "Not described" for their answer.
+Not cancelled there: a workflow that is running or waits for approval.
+
+Next: `POST /plans/:planId/simulate`. Read the handler and the
+simulator first and write down whether a simulation can send
+anything anywhere; only if it cannot, simulate one synthetic plan of
+that test through the API, describe the answer (the code already has
+`SimulationResultSchema`) and let the test show whether it fits. If it
+can send, leave it undescribed and say why. Thirty-four operations
+still say "Not described" for their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -578,6 +586,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the workflow, plan and model cost answers were described (M8) | 153 | 1635 | 0 | 2 |
 | After the held workflows answer was described (M8) | 153 | 1635 | 0 | 2 |
 | After the intent and step finding answers were described (M8) | 153 | 1635 | 0 | 2 |
+| After the cancel answer was described (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -636,6 +645,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- The reference shows a 200 response for `POST /workflows/:workflowId/cancel`.
 - The reference shows a 200 response for `GET /intents/:intentId` and `POST /workflows/:workflowId/resolve-step`.
 - The reference shows a 200 response for `GET /workflows/held`.
 - Exported `IntentModelCostAnswerSchema` and `WorkflowModelCostAnswerSchema`; the reference shows a 200 response for `GET /workflows/:workflowId`, `GET /workflows/:workflowId/model-cost`, `GET /plans/:planId` and `GET /intents/:intentId/model-cost`.
