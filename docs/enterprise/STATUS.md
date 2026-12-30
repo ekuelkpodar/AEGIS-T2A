@@ -17,9 +17,9 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Seventy-five answers are described, each parsed from
+(open question 8). Seventy-seven answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Forty-nine are reads: `GET /health`, the five graph
+Fifty are reads: `GET /health`, the five graph
 reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
 /compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the
@@ -29,7 +29,7 @@ four audit reads `GET /audit/checkpoint`, `/audit/export`,
 `GET /health/identity`, `GET /channels/status`, `GET
 /compliance/dpia/templates` and its `/:templateId`, `GET /workflows/held`, `GET
 /workflows/:workflowId` and its `/model-cost`, `GET /plans/:planId`,
-`GET /intents/:intentId/model-cost`, the six release reads (`GET /operations`,
+`GET /intents/:intentId`, `GET /intents/:intentId/model-cost`, the six release reads (`GET /operations`,
 `/operations/outcomes`, `/operations/outcomes/cost`, `/operations/:operationId`, and its `/options`
 and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/agents/:agentId` and its `/credentials`,
@@ -37,8 +37,9 @@ and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/proposals`, `/tenant/audit/checkpoint`,
 `/tenant/audit/export`, `/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
 `/tenant/model-usage`, `/tenant/model-usage/cost` and
-`/tenant/model-calls`. Twenty-six are writes made through the API in
+`/tenant/model-calls`. Twenty-seven are writes made through the API in
 the test's setup, the release ones against the local fixture service only:
+`POST /workflows/:workflowId/resolve-step`,
 `POST /operations/releases` (201, and 200 for the same request made
 again), `/operations/:operationId/decision`, `/execute` and
 `/reconcile`, `POST /tenant/policy/changes` (201) with its
@@ -131,29 +132,36 @@ sending anything. A test of it would depend on the machine it runs on
 and, with other values, could try a real connection. Describing it
 needs the provider checks to be injectable first.
 
-The workflow, plan and model cost reads are answered there for two
-workflows that really ran in the test, each with a stand-in executor
-that touches nothing. One is two read-only steps that complete, for an
-intent with one priced model call. The other is one write whose answer
-the executor reports as lost: the engine does not send it again, the
-workflow is paused, and `GET /workflows/held` lists it with the reason
-`unknown_outcome`. The workflow and plan answers reuse the schemas the
-code already had (`WorkflowStateSchema`, `PlanManifestSchema`), made
-strict. Those require ids in the form the application makes them
-(`int_<uuid>`, `wfl_<uuid>`), so a row put in the database with
-another id would not fit the described answer. Not answered there,
-and described from the types alone: a workflow that failed, waits
-for approval or is being undone; a workflow held because an audit
-record is missing; an attempt with a receipt or a person's finding.
+The workflow, plan, intent and model cost reads are answered there
+for four workflows that really ran in the test, each with a stand-in
+executor that touches nothing and an intent stored as the gateway
+stores one. One is two read-only steps that complete, for an intent
+with one priced model call. The other three are one write whose
+answer the executor reports as lost: the engine does not send it
+again, the workflow is paused, and `GET /workflows/held` lists it
+with the reason `unknown_outcome`. One of those stays held. For the
+other two a second synthetic person records a finding through `POST
+/workflows/:workflowId/resolve-step`, one each way: "it happened"
+completes the workflow, "it did not" fails it with nothing to undo,
+and the finding, who made it and when are on the attempt. The
+requester's own finding is refused with 403 and a second finding on
+a workflow no longer held with 409 `not_held`. No plan there has a
+step after the write, so no finding makes the engine send anything.
+The workflow, plan and intent answers reuse the schemas the code
+already had (`WorkflowStateSchema`, `PlanManifestSchema`,
+`TypedIntentSchema`), made strict. Those require ids in the form the
+application makes them (`int_<uuid>`, `wfl_<uuid>`), so a row put in
+the database with another id would not fit the described answer. Not
+answered there, and described from the types alone: a workflow that
+waits for approval or is being undone; a workflow held because an
+audit record is missing; an attempt with a receipt; a finding after
+which further steps run or earlier ones are undone.
 
-Next: the writes on a workflow, starting with `POST
-/workflows/:workflowId/resolve-step` on the workflow the answer test
-already leaves held. Read what the handler sends for each finding,
-have a second synthetic person (not the requester) record one through
-the API, describe the answer and let the test show whether it fits;
-the attempt then carries a person's finding, which the read schema
-has so far only from its type. Thirty-seven operations still say
-"Not described" for their answer.
+Next: `POST /workflows/:workflowId/cancel` on a workflow of that test.
+Read what the handler sends and which states it refuses, cancel one
+freshly held synthetic workflow through the API, describe the answer
+and let the test show whether it fits. Thirty-five operations still
+say "Not described" for their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -569,6 +577,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the DPIA template, identity health and channel status answers were described (M8) | 153 | 1635 | 0 | 2 |
 | After the workflow, plan and model cost answers were described (M8) | 153 | 1635 | 0 | 2 |
 | After the held workflows answer was described (M8) | 153 | 1635 | 0 | 2 |
+| After the intent and step finding answers were described (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -627,6 +636,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- The reference shows a 200 response for `GET /intents/:intentId` and `POST /workflows/:workflowId/resolve-step`.
 - The reference shows a 200 response for `GET /workflows/held`.
 - Exported `IntentModelCostAnswerSchema` and `WorkflowModelCostAnswerSchema`; the reference shows a 200 response for `GET /workflows/:workflowId`, `GET /workflows/:workflowId/model-cost`, `GET /plans/:planId` and `GET /intents/:intentId/model-cost`.
 - The reference shows a 200 response for `GET /compliance/dpia/templates`, `GET /compliance/dpia/templates/:templateId`, `GET /health/identity` and `GET /channels/status`.
