@@ -7,26 +7,27 @@ see `git log` for the hash.
 **Milestone:** M0 complete. M1 complete at *local integration tested*
 maturity (merged as PR #23). M2 in progress: the managed tenant registry
 (PR #24), registry facts as policy data, roles held in the registry, retirement, the two-administrator rule, agent credentials, registry records in evidence, the agent record and lifecycle and delegation grants are done; the rest of M2 and
-M3 in progress (see the table below). M7 has a first part: approved models and a daily token limit per tenant, and measured usage. M4 has a first part: step attempts are recorded, a write is not blindly sent again, and a workflow whose write has an unknown outcome is held for a person's recorded resolution, or goes on when the write's declared read confirms it (native engine). M5 has one slice. M6 and M8–M10 not started.
+M3 in progress (see the table below). M7 has a first part: approved models and a daily token limit per tenant, measured usage, and its cost under recorded rate cards where a missing price is unknown ([model-governance.md](./model-governance.md)). M4 has a first part: step attempts are recorded, a write is not blindly sent again, and a workflow whose write has an unknown outcome is held for a person's recorded resolution, or goes on when the write's declared read confirms it (native engine). M5 has one slice. M6 and M8–M10 not started.
 
 No statement here is a claim of certification or of legal or framework
 compliance.
 
 ## Exactly one next action
 
-**M7, a characterization of what is recorded today about a model call
-and a short gap list.** The brief's M7 asks to "Record model provider,
-version, approved deployment region, prompt template digest, tool
-schema versions, evaluation dataset version, provenance, data
-classification and owner" and for a tenant-scoped usage ledger in
-"integer minor units or exact decimal arithmetic" where "Missing prices
-are unknown, never zero by default". Before anything is built: tests
-that pin what `llm_usage` and the model registry hold today for one
-model call (which fields, whether a tenant, how cost is computed and in
-what arithmetic, what happens when a model has no price), and a section
-in a new `docs/enterprise/model-governance.md` listing each of the
-brief's fields as recorded, partly recorded or not recorded, with the
-file that shows it. Then the smallest slice that the list points to.
+**M7, cost per verified outcome for a tenant's releases.** The brief:
+"Show cost per verified outcome = all attributable workflow costs /
+verified outcomes. Show unavailable when denominator is zero. Separate
+simulated, recovered and failed cases." Model usage can now be priced
+([model-governance.md](./model-governance.md)), but it is kept per
+tenant and day, not per workflow or release, so no cost can be
+attributed to one outcome yet. Next: first a test that pins what ties a
+model call to a release or workflow today (the `model_called` event
+carries an intent id; `model_usage` carries none); then the smallest
+honest report: for a period, the tenant's priced model cost, the count
+of its releases by how they ended (verified live, simulated, recovered,
+failed), and cost per verified live release only where every cost in
+the period is known, otherwise "unavailable" with the reason. Simulated
+releases never count as verified.
 
 Needs the owner's decision: what of a step's output may be kept in a workflow's stored state. A later step may need an output, so it cannot simply be redacted; today outputs are stored as the tool returned them.
 
@@ -76,6 +77,9 @@ Needs the owner's decision: whether a release target may record stages
 none and the adapter changes a target in one step, so the comparison of
 options marks a staged rollout as not describable
 ([operational-graph.md](./operational-graph.md)) and nothing is invented.
+
+Needs the owner's decision: the rate card to record (AEGIS ships no
+prices), and whether a tenant may have prices of its own.
 
 Needs the owner's decision: who in a tenant may import graph observations
 from an outside source, and which sources are connected. Today only the
@@ -326,6 +330,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After a tenant's view of imported observations (M6) | 143 | 1533 | 0 | 2 |
 | After workflow and tool nodes (M6) | 144 | 1540 | 0 | 2 |
 | After contracts for three optional outside sources (M6) | 145 | 1549 | 0 | 2 |
+| After rate cards and the cost of measured usage (M7) | 146 | 1559 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
