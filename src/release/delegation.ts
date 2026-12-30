@@ -53,6 +53,31 @@ export interface DelegationGrant {
   revokedBy: string | null;
 }
 
+const grantSchema = z.object({
+  grantId: z.string(),
+  tenantId: z.string(),
+  agentId: z.string(),
+  grantorId: z.string(),
+  granteeId: z.string(),
+  scopes: z.array(z.string()),
+  parentGrantId: z.string().nullable(),
+  depth: z.number(),
+  reason: z.string(),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+  revokedAt: z.string().nullable(),
+  revokedBy: z.string().nullable(),
+}).strict();
+
+/** What making a grant (201) and revoking one answer: the grant as it now stands. A test parses the server's real answers with it. */
+export const OneGrantAnswerSchema = z.object({ grant: grantSchema }).strict();
+/**
+ * What `GET /delegations` answers, for the API reference: every grant in the tenant for an administrator, and
+ * for anyone else the grants they made or hold. `effective` is what the grant allows right now, which is empty
+ * for one that is revoked, expired or cut off above. A test parses the server's real answer with it.
+ */
+export const GrantsAnswerSchema = z.object({ grants: z.array(grantSchema.extend({ effective: z.array(z.string()) }).strict()) }).strict();
+
 export interface DelegationCaller { sub: string; roles: readonly string[] }
 
 function toGrant(row: Record<string, unknown>): DelegationGrant {

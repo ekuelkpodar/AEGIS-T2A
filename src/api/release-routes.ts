@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { EvidenceAnswerSchema, exportReleaseEvidence } from '../release/evidence.js';
 import { getReleaseService } from '../release/runtime.js';
 import { AgentAnswerSchema, AgentCredentialsAnswerSchema, AgentRecordAnswerSchema, CredentialIssuedAnswerSchema, CredentialRevokedAnswerSchema, TargetPutAnswerSchema, AgentPutAnswerSchema, AgentSchema, OnePrincipalAnswerSchema, RetiredAnswerSchema, ProposalConfirmedAnswerSchema, ProposalRejectedAnswerSchema, ProposalsAnswerSchema, RolesSetAnswerSchema, RegistryEventsAnswerSchema, ApproveAgentSchema, PrincipalsAnswerSchema, TargetsAnswerSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
-import { DelegationService, GrantSchema, ReasonSchema as DelegationReasonSchema } from '../release/delegation.js';
+import { DelegationService, GrantSchema, GrantsAnswerSchema, OneGrantAnswerSchema, ReasonSchema as DelegationReasonSchema } from '../release/delegation.js';
 import { AgentInventorySchema } from '../release/agent-inventory.js';
 import { ChangeApprovedAnswerSchema, ChangeSchema, OneChangeAnswerSchema, PolicyChangesAnswerSchema, ReasonSchema as PolicyReasonSchema, TenantPolicyAnswerSchema, TenantPolicyService } from '../release/tenant-policy.js';
 import { getPrincipal } from '../release/store.js';
@@ -194,15 +194,15 @@ export function createReleaseRouter(): Router {
 
   // ---- Delegation grants (Enterprise M2): pass on, for a while, part of what you may do through an agent. ----
   const delegation = new DelegationService();
-  router.post('/delegations', requireRole('operator'), accepts({ body: GrantSchema, example: EXAMPLES.grant }), handle((req, res) => {
+  router.post('/delegations', requireRole('operator'), accepts({ body: GrantSchema, example: EXAMPLES.grant }), answers(OneGrantAnswerSchema, [201]), handle((req, res) => {
     getReleaseService();
     res.status(201).json({ grant: delegation.grant(principalOf(res), req.body) });
   }));
-  router.get('/delegations', anyRole, readsNothing(), handle((_req, res) => {
+  router.get('/delegations', anyRole, readsNothing(), answers(GrantsAnswerSchema), handle((_req, res) => {
     getReleaseService();
     res.json({ grants: delegation.list(principalOf(res)) });
   }));
-  router.post('/delegations/:grantId/revoke', anyRole, accepts({ body: DelegationReasonSchema, example: EXAMPLES.reason }), handle((req, res) => {
+  router.post('/delegations/:grantId/revoke', anyRole, accepts({ body: DelegationReasonSchema, example: EXAMPLES.reason }), answers(OneGrantAnswerSchema), handle((req, res) => {
     getReleaseService();
     res.json({ grant: delegation.revoke(principalOf(res), req.params['grantId']!, req.body) });
   }));

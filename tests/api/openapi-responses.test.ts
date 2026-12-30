@@ -55,6 +55,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /tenant/agents/:agentId': { sub: 'bob', roles: ['admin'], path: '/tenant/agents/recorded-agent', also: ['/tenant/agents/release-agent'] },
   'GET /tenant/agents/:agentId/credentials': { sub: 'bob', roles: ['admin'], path: '/tenant/agents/recorded-agent/credentials', also: ['/tenant/agents/release-agent/credentials'] },
   'GET /tenant/registry-events': { sub: 'bob', roles: ['admin'], path: '/tenant/registry-events' },
+  'GET /delegations': { sub: 'dana.admin', roles: ['admin'], path: '/delegations' },
   'GET /tenant/proposals': { sub: 'bob', roles: ['admin'], path: '/tenant/proposals' },
   'GET /tenant/principals': { sub: 'bob', roles: ['admin'], path: '/tenant/principals' },
   'GET /tenant/targets': { sub: 'bob', roles: ['admin'], path: '/tenant/targets' },
@@ -86,6 +87,8 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /tenant/proposals/:proposalId/confirm': [],
   'POST /tenant/proposals/:proposalId/reject': [],
   'POST /tenant/users': [],
+  'POST /delegations': [],
+  'POST /delegations/:grantId/revoke': [],
   'PUT /tenant/targets': [],
   'POST /tenant/agents/:agentId/approve': [],
   'POST /tenant/agents/:agentId/activate': [],
@@ -270,6 +273,23 @@ beforeAll(async () => {
   issuedCredentials.push(issued.credential);
   await admin('POST /tenant/agents/:agentId/credentials/:credentialId/revoke', 'POST', `/tenant/agents/answer-agent/credentials/${issued.record.credentialId}/revoke`, { reason: 'Synthetic revocation' });
   await admin('POST /tenant/principals/:principalId/retire', 'POST', '/tenant/principals/answer-agent/retire', { reason: 'Synthetic retirement' });
+  // Delegation: one of the release agent's delegators lets another operator act through it, that operator passes a
+  // grant on, the delegator makes a second grant of their own, and then revokes the first.
+  const grant = async (sub: string, body: Record<string, unknown>) => {
+    const res = await fetch(`${base}/api/v1/delegations`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['operator'] })}` }, body: JSON.stringify(body) });
+    const json = (await res.json()) as { grant?: { grantId: string }; error?: { message?: string } };
+    WRITTEN['POST /delegations']!.push({ status: res.status, json });
+    if (!json.grant) throw new Error(`grant refused: ${res.status} ${JSON.stringify(json)}`);
+    return json.grant.grantId;
+  };
+  for (const principalId of ['olive.operator', 'omar.operator']) await admin('POST /tenant/users', 'POST', '/tenant/users', { principalId, displayName: `${principalId} (synthetic)`, roles: ['operator'] });
+  const firstGrant = await grant('alice', { agentId: 'release-agent', granteeId: 'olive.operator', scopes: ['release:deploy:billing-api:staging'], reason: 'Synthetic cover' });
+  await grant('olive.operator', { agentId: 'release-agent', granteeId: 'omar.operator', scopes: ['release:deploy:billing-api:staging'], parentGrantId: firstGrant, reason: 'Synthetic cover, passed on' });
+  await grant('alice', { agentId: 'release-agent', granteeId: 'omar.operator', scopes: ['release:deploy:billing-api:staging'], reason: 'Synthetic cover, direct' });
+  {
+    const res = await fetch(`${base}/api/v1/delegations/${firstGrant}/revoke`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'alice', roles: ['operator'] })}` }, body: JSON.stringify({ reason: 'Synthetic revocation' }) });
+    WRITTEN['POST /delegations/:grantId/revoke']!.push({ status: res.status, json: await res.json() });
+  }
   // A target recorded with everything a tenant may say about one.
   await admin('PUT /tenant/targets', 'PUT', '/tenant/targets', {
     project: 'payments', service: 'ledger', environment: 'development', owner: 'Ledger team (synthetic)', accountableTeam: 'Platform',
@@ -360,6 +380,13 @@ describe('a described response is the response the server gives', () => {
       expect.objectContaining({ type: 'remove_admin_role', subject: 'carol.admin', status: 'rejected', proposedBy: 'bob', decidedBy: 'dana.admin' }),
       expect.objectContaining({ type: 'retire_user', subject: 'temp.user', status: 'pending', proposedBy: 'bob', decidedBy: null }),
     ]);
+    // The grants answered were one revoked, one not revoked but cut off by that revocation above it, and one in force.
+    const grants = (answered['GET /delegations'] as { grants: { grantorId: string; granteeId: string; depth: number; effective: string[]; revokedBy: string | null }[] }).grants;
+    expect(grants.map((g) => [g.grantorId, g.granteeId, g.depth, g.effective, g.revokedBy])).toEqual([
+      ['alice', 'olive.operator', 1, [], 'alice'],
+      ['olive.operator', 'omar.operator', 2, [], null],
+      ['alice', 'omar.operator', 1, ['release:deploy:billing-api:staging'], null],
+    ]);
     // The agent's record went from registered to approved to active; the revoked credential's answer held no credential.
     expect(['POST /tenant/agents/:agentId/approve', 'POST /tenant/agents/:agentId/activate'].map((route) => (WRITTEN[route]![0]!.json as { record: { lifecycle: string } }).record.lifecycle)).toEqual(['approved', 'active']);
     const revoked = WRITTEN['POST /tenant/agents/:agentId/credentials/:credentialId/revoke']![0]!.json as { credential: { revokedAt: string | null; revokedBy: string | null } };
@@ -368,7 +395,7 @@ describe('a described response is the response the server gives', () => {
     // The user made for it was suspended and reactivated, and its retirement only waits; the agent was retired at once, for good.
     const principalStates = (route: string) => WRITTEN[route]!.map((a) => { const p = (a.json as { principal: { status: string; retiredAt: string | null } }).principal; return [a.status, p.status, p.retiredAt !== null]; });
     expect(['POST /tenant/users', 'POST /tenant/principals/:principalId/suspend', 'POST /tenant/principals/:principalId/reactivate', 'POST /tenant/principals/:principalId/retire'].map(principalStates))
-      .toEqual([[[201, 'active', false]], [[200, 'suspended', false]], [[200, 'active', false]], [[202, 'active', false], [200, 'suspended', true]]]);
+      .toEqual([[[201, 'active', false], [201, 'active', false], [201, 'active', false]], [[200, 'suspended', false]], [[200, 'active', false]], [[202, 'active', false], [200, 'suspended', true]]]);
     expect(WRITTEN['PUT /tenant/agents']!.map((a) => { const j = a.json as { created: boolean; record: { purpose: string; version: number } }; return [a.status, j.created, j.record.purpose, j.record.version]; }))
       .toEqual([[201, true, 'Synthetic agent for the write answers', 1], [200, false, 'Synthetic agent, changed', 2]]);
     const principalsNow = (answered['GET /tenant/principals'] as { principals: { principalId: string; roles: string[] }[] }).principals;
