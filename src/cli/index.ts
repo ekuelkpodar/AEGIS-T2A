@@ -548,6 +548,50 @@ tokenCommand
     }
   });
 
+// A tenant's graph: observations from an outside source (Enterprise M6). Host operations, like the audit ones.
+const graphCmd = program.command('graph').description('A tenant\'s operational graph: observations imported from an outside source (host operator)');
+
+graphCmd
+  .command('import')
+  .description('Import dependency observations from a JSON file into one tenant; safe to repeat')
+  .requiredOption('--tenant <tenantId>', 'The tenant the observations belong to')
+  .requiredOption('--source <name>', 'A short lower-case name for where they came from')
+  .requiredOption('--file <path>', 'A JSON array of observations, or an object with an "observations" array')
+  .action(async (options) => {
+    try {
+      await initializeAll();
+      const { importObservationsFile } = await import('../graph/observations.js');
+      const { userInfo } = await import('node:os');
+      // Who ran it, from the machine and not from what was typed or from the file.
+      const result = await importObservationsFile({ tenantId: options.tenant, source: options.source, file: options.file, by: `local:${userInfo().username}` });
+      console.log(`Imported from ${result.source} into ${options.tenant}: ${result.created} new, ${result.updated} changed, ${result.unchanged} unchanged.`);
+      console.log('Nothing was removed: an observation the source no longer sends stays, with its last observed time.');
+    } catch (error) {
+      console.error('Import failed:', (error as Error).message);
+      process.exitCode = 1;
+    }
+  });
+
+graphCmd
+  .command('observations')
+  .description('List one tenant\'s imported observations and where each stands against its window')
+  .requiredOption('--tenant <tenantId>', 'The tenant')
+  .option('--environment <environment>', 'development, staging or production')
+  .action(async (options) => {
+    try {
+      await initializeAll();
+      const { listObservations } = await import('../graph/observations.js');
+      const rows = listObservations(options.tenant, { environment: options.environment });
+      if (rows.length === 0) console.log('No imported observation for this tenant.');
+      for (const o of rows) {
+        console.log(`${o.environment}  ${o.from} ${o.relation} ${o.to}  [${o.source} ${o.externalId}]  observed ${o.observedAt}  window: ${o.validity.replace(/_/g, ' ')}${o.confidence ? `  source says: ${o.confidence}` : ''}`);
+      }
+    } catch (error) {
+      console.error('Listing failed:', (error as Error).message);
+      process.exitCode = 1;
+    }
+  });
+
 // Compliance control catalog (WS2 M1)
 const catalogCmd = program.command('catalog').description('Compliance control catalog');
 

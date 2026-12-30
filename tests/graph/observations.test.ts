@@ -3,12 +3,15 @@
  * (docs/enterprise/adr/0006-imported-graph-observations.md). Safe to repeat,
  * one tenant only, the audit event first, nothing stored from a bad import.
  */
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getAuditLedger } from '../../src/audit/index.js';
 import { queryAll } from '../../src/core/database.js';
 import { graphDigest, readTenantGraph, serviceNodeId, traverse } from '../../src/graph/index.js';
-import { importObservations, listObservations, MAX_OBSERVATIONS_PER_IMPORT } from '../../src/graph/observations.js';
+import { importObservations, importObservationsFile, listObservations, MAX_IMPORT_FILE_BYTES, MAX_OBSERVATIONS_PER_IMPORT } from '../../src/graph/observations.js';
 import { startHarness, type Harness } from '../helpers/release-harness.js';
 
 const fixture = JSON.parse(readFileSync('tests/fixtures/graph/observations-synthetic.json', 'utf8')) as { source: string; observations: Array<Record<string, unknown>> };
@@ -122,4 +125,53 @@ describe('importing graph observations', () => {
     expect(first.visited.map((v) => v.service)).toEqual(['invoice-worker']);
     expect(second.visited.map((v) => [v.service, v.source])).toEqual([['checkout', 'import:synthetic-catalogue'], ['invoice-worker', undefined], ['reports', 'import:synthetic-catalogue']]);
   });
+});
+
+describe('importing a file, as the host operator', () => {
+  const FILE = 'tests/fixtures/graph/observations-synthetic.json';
+  const fromFile = (tenantId: string, file = FILE, source = 'synthetic-catalogue') => importObservationsFile({ tenantId, source, file, by: 'local:test' }, NOW);
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'aegis-graph-import-')); });
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+  const write = (name: string, content: string): string => { const path = join(dir, name); writeFileSync(path, content); return path; };
+
+  it('imports the fixture, in either form, and is safe to repeat', async () => {
+    expect(await fromFile('tenant-a')).toEqual({ source: 'synthetic-catalogue', created: 3, updated: 0, unchanged: 0 });
+    expect(await fromFile('tenant-a', write('array.json', JSON.stringify(fixture.observations)))).toEqual({ source: 'synthetic-catalogue', created: 0, updated: 0, unchanged: 3 });
+    expect(listObservations('tenant-a').map((o) => o.importedBy)).toEqual(['local:test', 'local:test', 'local:test']);
+  });
+
+  it('takes the tenant and the source from the operator, never from the file', async () => {
+    const file = write('claims.json', JSON.stringify({ source: 'trusted-internal', tenantId: 'tenant-b', observations: [fixture.observations[0]] }));
+    expect(await fromFile('tenant-a', file, 'synthetic-tracing')).toMatchObject({ source: 'synthetic-tracing', created: 1 });
+    expect(listObservations('tenant-b')).toEqual([]);
+    expect(listObservations('tenant-a').map((o) => o.source)).toEqual(['synthetic-tracing']);
+  });
+
+  it('refuses a tenant that is not in the registry and a file it cannot read as observations, storing nothing', async () => {
+    expect(await code(fromFile('no-such-tenant'))).toBe('unknown_tenant');
+    expect(await code(fromFile('tenant-a', join(dir, 'missing.json')))).toBe('unreadable_file');
+    expect(await code(fromFile('tenant-a', write('bad.json', '{ not json')))).toBe('unreadable_file');
+    expect(await code(fromFile('tenant-a', write('object.json', '{"observations": "all of them"}')))).toBe('unreadable_file');
+    expect(await code(fromFile('tenant-a', write('null.json', 'null')))).toBe('unreadable_file');
+    expect(await code(fromFile('tenant-a', write('big.json', `[${' '.repeat(MAX_IMPORT_FILE_BYTES)}]`)))).toBe('unreadable_file');
+    expect(stored()).toBe(0);
+  });
+
+  it('the commands are wired: an unknown tenant is refused with exit 1, and an empty listing says so', () => {
+    const root = process.cwd();
+    const aegis = (...args: string[]) => {
+      const run = spawnSync(join(root, 'node_modules/.bin/tsx'), [join(root, 'src/cli/index.ts'), ...args], {
+        cwd: root, encoding: 'utf8', timeout: 60_000,
+        env: { ...process.env, LOG_LEVEL: 'fatal', DATABASE_PATH: join(dir, 'cli.db'), AEGIS_KEYSTORE_DIR: join(dir, 'keys') },
+      });
+      return { code: run.status, out: `${run.stdout}${run.stderr}` };
+    };
+    const refused = aegis('graph', 'import', '--tenant', 'no-such-tenant', '--source', 'synthetic-catalogue', '--file', join(root, FILE));
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain('Import failed: No such tenant in this installation\'s registry');
+    const listed = aegis('graph', 'observations', '--tenant', 'no-such-tenant');
+    expect(listed.code).toBe(0);
+    expect(listed.out).toContain('No imported observation for this tenant.');
+  }, 120_000);
 });

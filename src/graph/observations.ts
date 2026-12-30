@@ -8,6 +8,7 @@
  * from an observation. Confidence is the source's own statement, kept as
  * text; nothing here works one out. The audit event is written first.
  */
+import { readFileSync, statSync } from 'node:fs';
 import { z } from 'zod';
 import { getAuditLedger } from '../audit/index.js';
 import { execute, queryAll, queryOne, transaction } from '../core/database.js';
@@ -40,7 +41,7 @@ export interface GraphObservation extends ObservationInput {
 }
 
 export class ObservationImportError extends Error {
-  constructor(public readonly code: 'invalid' | 'too_many' | 'duplicate_in_import', message: string) { super(message); }
+  constructor(public readonly code: 'invalid' | 'too_many' | 'duplicate_in_import' | 'unknown_tenant' | 'unreadable_file', message: string) { super(message); }
 }
 
 export interface ImportResult { source: string; created: number; updated: number; unchanged: number }
@@ -111,6 +112,29 @@ export async function importObservations(input: { tenantId: string; source: stri
     }
   });
   return { source: source.data, ...counts };
+}
+
+export const MAX_IMPORT_FILE_BYTES = 2 * 1024 * 1024;
+
+/**
+ * A host operation: import a JSON file of observations (an array, or an object with an `observations` array) into
+ * a tenant that has registered principals. The file is outside data: it is size-limited, parsed, and each observation
+ * goes through the same checks. A `source` or tenant written in the file is not read; both come from the operator.
+ */
+export async function importObservationsFile(input: { tenantId: string; source: string; file: string; by: string }, now: Date = new Date()): Promise<ImportResult> {
+  if (!queryOne('SELECT 1 AS x FROM governed_principals WHERE tenant_id = ? LIMIT 1', [input.tenantId])) {
+    throw new ObservationImportError('unknown_tenant', 'No such tenant in this installation\'s registry');
+  }
+  let parsed: unknown;
+  try {
+    if (statSync(input.file).size > MAX_IMPORT_FILE_BYTES) throw new Error('too large');
+    parsed = JSON.parse(readFileSync(input.file, 'utf8'));
+  } catch {
+    throw new ObservationImportError('unreadable_file', `The file could not be read as JSON of at most ${MAX_IMPORT_FILE_BYTES} bytes`);
+  }
+  const observations = Array.isArray(parsed) ? parsed : (parsed as { observations?: unknown } | null)?.observations;
+  if (!Array.isArray(observations)) throw new ObservationImportError('unreadable_file', 'The file holds no array of observations');
+  return importObservations({ tenantId: input.tenantId, source: input.source, by: input.by, observations }, now);
 }
 
 /** One tenant's imported observations, in a fixed order. `validity` says where each stands at `now`. */
