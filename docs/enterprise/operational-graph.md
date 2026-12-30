@@ -185,6 +185,13 @@ import is tested through the function the command calls. No route
 imports (the route above only reads), and no outside source is
 connected.
 
+## Outside sources
+
+Three optional outside sources each have a versioned inbound contract
+and a synthetic fixture; two become observations in this graph and one
+is set against the compliance catalog. None is connected. See
+[outside-sources.md](./outside-sources.md).
+
 ## Workflows and tools
 
 `GET /tenant/graph/workflows?maxWorkflows=` (operator, approver or
