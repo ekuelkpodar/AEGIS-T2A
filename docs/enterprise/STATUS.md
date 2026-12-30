@@ -14,15 +14,16 @@ compliance.
 
 ## Exactly one next action
 
-**M8, describe the first responses.** Of 112 operations, 47 have a
-described request and 63 are marked as reading nothing (four of them
-also say they refuse a `url`). The two left say nothing on purpose:
-`GET /audit/events` and `GET /integrations/tools` read a `limit` too
-loosely to describe honestly (open question 8). No response body is
-described yet. Next: the smallest honest start, one route. Give `GET
-/health` a response schema the handler's answer is parsed with in a
-test, let `accepts`-style marking carry it into the reference as the
-200 response, and keep "Not described yet" on every other operation.
+**M8, describe more answers, one route at a time.** Of 112
+operations, 110 say what they take (47 described, 63 reading nothing);
+`GET /audit/events` and `GET /integrations/tools` say nothing on
+purpose (open question 8). One answer is described: `GET /health`,
+with `answers(schema)`, and a test that calls each such route on a
+running server and parses its real answer with that schema. Next:
+`GET /tenant/agents`. Write its answer as a schema from what the
+handler sends today, add the call to
+`tests/api/openapi-responses.test.ts` with a seeded tenant, and let
+the test show whether the schema fits before it is committed.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -404,6 +405,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the settings models query became a schema (M8) | 152 | 1629 | 0 | 2 |
 | After the LLM test body became a schema (M8) | 152 | 1631 | 0 | 2 |
 | After the Ollama routes said they refuse a url (M8) | 152 | 1631 | 0 | 2 |
+| After the first described answer, GET /health (M8) | 153 | 1633 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -462,6 +464,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- Exported `answers(schema)` and `HealthResponseSchema`; the reference shows a 200 response for `GET /health` and `"x-refuses"` on five Ollama routes; the reference page has an Answer column.
 - `POST /settings/test-llm` answers 400 `validation_error` where it answered 500: a `provider` that is not one of the five.
 - `GET /integrations/tools` answers 400 `validation_error` where it answered 500: a `limit` that is not a number or is an object.
 - `GET /audit/events` answers 400 `validation_error` where it answered 500: a `limit` or `offset` that is not a number, or a `startTime`, `endTime`, `intentId` or `workflowId` given twice or as an object. Nothing it accepted before is refused.

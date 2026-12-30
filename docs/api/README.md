@@ -39,8 +39,9 @@ document shows only that `reason` is required. A period's `from` and
 at most 366 days is checked by the route and not shown. A query
 parameter a route does not name is ignored and decides nothing.
 
-What it does not hold: response bodies and examples, and the request
-body or query of any route that has not named its schema. A route that
+What it does not hold: the answer of any route that has not said what
+it answers (all but one so far, see "A described answer" below), and
+the request body or query of any route that has not named its schema. A route that
 shows no request body may still take one. The document's own
 description says so. For those, the route's behaviour is in the
 documents under [../enterprise](../enterprise/) and in its tests.
@@ -95,3 +96,14 @@ address). They carry `readsNothing(['url'])`: the document adds
 adds "Refused if sent: url". The guard itself carries the names it
 refuses, and the test fails if a route's mark and its guards disagree;
 `POST /settings/ollama/pull`, which also has a body, says the same.
+
+## A described answer
+
+A route says what its answer looks like when it succeeds by carrying
+`answers(schema)`. The document then shows that schema as the 200
+response, and the page shows it in the Answer column. The marker
+checks nothing by itself: `tests/api/openapi-responses.test.ts` calls
+every route that carries one on a running server and parses the real
+answer with the same schema, and it fails when a route carries a
+schema and the test has no call for it. So far one route is described
+(`GET /health`); every other operation says "Not described".

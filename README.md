@@ -125,7 +125,7 @@ The page at `/recovery.html` (linked as *Recovery queue* in the sidebar) lists, 
 
 ### API reference
 
-[docs/api/openapi.json](./docs/api/openapi.json) is generated from the routes themselves and a test fails when the two differ. It lists every path and method under `/api/v1`, whether a bearer token is needed and which roles may call. Request bodies and query parameters are shown for the routes that name the schema they validate with (twenty-four so far), eight with an example that a test checks against the schema; response bodies are not described yet. See [docs/api](./docs/api/README.md). Regenerate with `npm run api:reference`.
+[docs/api/openapi.json](./docs/api/openapi.json) is generated from the routes themselves and a test fails when the two differ. It lists every path and method under `/api/v1`, whether a bearer token is needed and which roles may call. Request bodies and query parameters are shown for the routes that name the schema they validate with (47 of 112 operations; 63 more say they take nothing), eight with an example that a test checks against the schema. One answer is described so far (`GET /health`), checked by a test that parses the server's real answer; every other answer is not described yet. See [docs/api](./docs/api/README.md). Regenerate with `npm run api:reference`.
 
 The console has the same reference as a page, `/reference.html`, read from the running server at `GET /api/v1/openapi.json` (any role). It lists every route by area with who may call it, and for the routes that state their request, the fields and an example. It can be narrowed by role, by path, or to the routes with a described request.
 
@@ -1242,7 +1242,7 @@ npm test -- tests/security/enterprise-security.test.ts
 npm test -- tests/security/phase2-components.test.ts
 ```
 
-> **Test status (measured 2026-12-28):** TypeScript 1631 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
+> **Test status (measured 2026-12-28):** TypeScript 1633 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
 
 ---
 
