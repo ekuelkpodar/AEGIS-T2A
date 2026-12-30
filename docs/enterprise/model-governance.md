@@ -95,6 +95,14 @@ One known gap: an intent stored before intents carried a tenant has
 none on its row, while its calls are stored under its caller's tenant;
 such an intent reads as having no call tied to it.
 
+In the console, the ownership page has a *Show* control on each
+workflow's row that reads that workflow's model cost when asked: the
+calls sent and how they ended, the tokens, the amount per currency, and
+how many calls have no known cost, in which case it says the amount is
+not the whole cost. A workflow with no call tied to it says so and that
+this is not a cost of zero. Checked by hand in a browser with two
+synthetic tenants.
+
 Tests: `tests/providers/model-call-ledger.test.ts`,
 `tests/api/tenant-graph-route.test.ts`.
 

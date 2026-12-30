@@ -14,15 +14,18 @@ compliance.
 
 ## Exactly one next action
 
-**M8, the model cost of a workflow in the console.** The model cost
-of one workflow (`GET /workflows/:id/model-cost`, M7) has no page. The
-ownership page already lists a tenant's workflows with the tools they
-use. Next: on that page, a control on a workflow's row that reads its
-model cost and shows how many calls were sent and how they ended, the
-tokens, the cost per currency and how many calls have no known cost;
-"no model call is tied to this workflow" where that is the answer,
-never a zero; and its own denied and unavailable states. One read per
-workflow, only when asked for.
+**M8, a recovery queue page.** The brief lists, after the pages that
+exist, "agent inventory, policy decisions, recovery queue, evidence
+explorer, graph impact, compliance gaps, evaluations and cost
+reporting". Workflows held for a person are already listed by
+`GET /workflows/held` with the reason each is held, and the routes to
+resolve one exist; only the old dashboard shows them. Next: read that
+route and its tests first and write down, in the slice, exactly what a
+held workflow record holds; then a read-only console page that lists
+the caller's tenant's held workflows with why each is held, since
+when, the step and what was recorded about it, with empty, denied and
+unavailable states. Resolving from the page is a later slice, because
+it changes state and needs its own confirmation step.
 
 Still undescribed and listed for later: the query of `/tenant/graph`
 and of the evidence routes, every response body, and the older routes
@@ -297,6 +300,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After examples in the API reference (M8) | 150 | 1591 | 0 | 2 |
 | After the API reference in the console (M8) | 150 | 1593 | 0 | 2 |
 | After single model calls on the cost page (M8) | 150 | 1593 | 0 | 2 |
+| After a workflow's model cost on the ownership page (M8) | 150 | 1593 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
