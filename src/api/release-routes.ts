@@ -8,7 +8,7 @@
 import { compareOptions, OptionsAnswerSchema } from '../graph/options.js';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
-import { exportReleaseEvidence } from '../release/evidence.js';
+import { EvidenceAnswerSchema, exportReleaseEvidence } from '../release/evidence.js';
 import { getReleaseService } from '../release/runtime.js';
 import { AgentSchema, ApproveAgentSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
 import { DelegationService, GrantSchema, ReasonSchema as DelegationReasonSchema } from '../release/delegation.js';
@@ -177,7 +177,7 @@ export function createReleaseRouter(): Router {
     res.json({ operationId: op.operationId, planDigest: op.planDigest, comparison: compareOptions(op.plan, op.simulation) });
   }));
 
-  router.get('/operations/:operationId/evidence', anyRole, readsNothing(), handle((req, res) => {
+  router.get('/operations/:operationId/evidence', anyRole, readsNothing(), answers(EvidenceAnswerSchema), handle((req, res) => {
     const caller = principalOf(res);
     getReleaseService(); // capability check
     // Tenant from the registry; the same 404 for "no such operation" and "another tenant's".

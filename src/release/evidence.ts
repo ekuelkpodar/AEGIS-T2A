@@ -21,6 +21,7 @@
  */
 
 import { createPublicKey, verify as cryptoVerify } from 'node:crypto';
+import { z } from 'zod';
 import { canonicalJson, getKeystore, parseSignature, sha256 } from '../core/crypto.js';
 import type { VerificationKey } from '../core/keystore.js';
 import { RELEASE_SERVICE_MANIFEST } from './adapter.js';
@@ -29,6 +30,7 @@ import { describePlan, planDigest } from './plan.js';
 import { redact } from './redact.js';
 import { checkRegistryChain, listRegistryEvents, type RegistryEvent } from './registry.js';
 import * as store from './store.js';
+import { OperationViewSchema } from './types.js';
 import type {
   ApprovalRecord, OperationEvent, OperationState, PolicyRecord, ReasonCode, ReceiptRecord, RecoveryRecord,
   ReleasePlan, SimulationRecord, VerificationRecord,
@@ -86,6 +88,51 @@ export interface ReleaseEvidencePackage {
   publicKeys: VerificationKey[];
   limitations: string[];
 }
+
+const view = OperationViewSchema.shape;
+const chainRecord = { seq: z.number(), type: z.string(), occurredAt: z.string(), payload: z.record(z.string(), z.unknown()), prevHash: z.string(), recordHash: z.string(), signature: z.string() };
+
+/**
+ * What `GET /operations/:operationId/evidence` answers, for the API reference. The plan, the policy decision,
+ * the simulation, the approval, the receipt, the verification and the recovery are the same shapes a release
+ * carries. Keys are public keys: the key object is strict and has no field for a private one. A record's
+ * payload is described only as an object. A test parses the server's real answers with it.
+ */
+export const EvidenceAnswerSchema = z.object({
+  evidence: z.object({
+    schema: z.literal('aegis.release-evidence/v1'),
+    exportedAt: z.string(),
+    operationId: z.string(),
+    tenantId: z.string(),
+    summary: z.object({
+      mode: view.mode, state: view.state, reasonCode: view.reasonCode, reasonDetail: z.string().nullable(), requesterId: z.string(), agentId: z.string(),
+      reviewerId: z.string().nullable(), target: z.string(), artifact: z.object({ version: z.string(), digest: z.string() }).strict(),
+      providerWrites: z.array(z.object({ kind: z.enum(['deploy', 'restore']), providerKey: z.string(), status: z.string() }).strict()),
+      connectorMaturity: z.string(),
+    }).strict(),
+    plan: view.plan,
+    planDigest: z.string(),
+    diff: z.array(z.string()),
+    policy: view.policy,
+    simulation: view.simulation,
+    approval: view.approval,
+    receipt: view.receipt,
+    verification: view.verification,
+    recovery: view.recovery,
+    deploymentCheck: view.deploymentCheck.optional(),
+    timeline: z.array(z.object({ ...chainRecord, actor: z.object({ id: z.string(), type: z.enum(['user', 'agent', 'system']) }).strict() }).strict()),
+    chain: z.object({ records: z.number(), firstPrevHash: z.string(), headHash: z.string() }).strict(),
+    registry: z.object({
+      records: z.array(z.object({ ...chainRecord, tenantId: z.string(), subject: z.string(), actor: z.object({ id: z.string(), type: z.enum(['user', 'host']) }).strict() }).strict()),
+      chain: z.object({ records: z.number(), headHash: z.string() }).strict(),
+      subjects: z.array(z.string()),
+    }).strict().optional(),
+    publicKeys: z.array(z.object({
+      key_id: z.string(), algorithm: z.enum(['ed25519', 'ecdsa-p256']), created_at: z.string(), retired_at: z.string().nullable(), public_key_pem: z.string(),
+    }).strict()),
+    limitations: z.array(z.string()),
+  }).strict(),
+}).strict();
 
 export function exportReleaseEvidence(tenantId: string, operationId: string, exportedAt: string): ReleaseEvidencePackage | null {
   const op = store.getOperation(tenantId, operationId);

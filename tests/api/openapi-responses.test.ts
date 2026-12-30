@@ -41,6 +41,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /operations/:operationId': { sub: 'bob', roles: ['approver'], path: '', also: [] },
   'GET /operations/outcomes': { sub: 'alice', roles: ['operator'], path: '/operations/outcomes' },
   'GET /operations/:operationId/options': { sub: 'bob', roles: ['approver'], path: '', also: [] },
+  'GET /operations/:operationId/evidence': { sub: 'bob', roles: ['assessor'], path: '', also: [] },
   'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
   'GET /tenant/graph/governance': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/governance', also: ['/tenant/graph/governance?environment=staging&maxReleases=1', '/tenant/graph/governance?environment=production'] },
   'GET /tenant/graph/observations': { sub: 'bob', roles: ['operator'], path: '/tenant/graph/observations', also: ['/tenant/graph/observations?environment=staging', '/tenant/graph/observations?environment=production'] },
@@ -77,6 +78,7 @@ beforeAll(async () => {
   states = [verified, recovered, pending, simulated].map((op) => op.state);
   const [first, ...rest] = [verified, recovered, pending, simulated].map((op) => `/operations/${op.operationId}`);
   CALLS['GET /operations/:operationId'] = { sub: 'bob', roles: ['approver'], path: first!, also: rest };
+  CALLS['GET /operations/:operationId/evidence'] = { sub: 'bob', roles: ['assessor'], path: `${first!}/evidence`, also: rest.map((path) => `${path}/evidence`) };
   CALLS['GET /operations/:operationId/options'] = { sub: 'bob', roles: ['approver'], path: `${first!}/options`, also: rest.map((path) => `${path}/options`) };
   // Recorded decisions of tenant-a: two under a rule the catalog maps, one under a rule it does not.
   for (const policyDecision of ['aegis.step@r1/default-deny/DENY', 'aegis.step@r2/default-deny/DENY', 'none/pdp-failure/UNAVAILABLE']) {
@@ -145,6 +147,11 @@ describe('a described response is the response the server gives', () => {
     const listed = (answered['GET /operations'] as { operations: Record<string, unknown>[] }).operations;
     expect(listed.map((op) => op['state']).sort()).toEqual(['pending_review', 'recovered', 'simulated', 'verified']);
     for (const record of ['approval', 'receipt', 'verification', 'recovery']) expect([record, listed.some((op) => op[record] !== null), listed.some((op) => op[record] === null)]).toEqual([record, true, true]);
+    // The evidence held a signed timeline, the registry's records and public keys, and no private key.
+    const pkg = (answered['GET /operations/:operationId/evidence'] as { evidence: { timeline: unknown[]; registry?: { records: unknown[] }; publicKeys: { public_key_pem: string }[]; summary: { state: string } } }).evidence;
+    expect([pkg.summary.state, pkg.timeline.length > 0, (pkg.registry?.records.length ?? 0) > 0, pkg.publicKeys.length > 0]).toEqual(['verified', true, true, true]);
+    expect(pkg.publicKeys.every((k) => k.public_key_pem.includes('BEGIN PUBLIC KEY'))).toBe(true);
+    expect(JSON.stringify(pkg)).not.toMatch(/PRIVATE KEY/);
     // The outcomes counted the verified and the recovered release as outcomes, and the simulated one as neither.
     expect((answered['GET /operations/outcomes'] as { outcomes: Record<string, unknown> }).outcomes)
       .toMatchObject({ tenantId: 'tenant-a', liveOperations: 3, simulatedOperations: 1, verifiedLiveOutcomes: 1, recoveredLiveOutcomes: 1, countedOutcomes: 2 });
