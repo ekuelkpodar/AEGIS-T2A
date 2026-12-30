@@ -17,6 +17,7 @@ import { resetConfig } from '../../src/core/config.js';
 import { execute } from '../../src/core/database.js';
 import { computePlanChecksum } from '../../src/core/crypto.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
+import { TypedIntentSchema } from '../../src/core/types.js';
 import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
 import { WorkflowEngine } from '../../src/workflow/index.js';
 import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
@@ -44,6 +45,8 @@ const issuedCredentials: string[] = [];
 const ran: string[] = [];
 /** The workflow that is held: its id, its plan's id, its status and its one step's id. */
 const heldWorkflow: string[] = [];
+/** The two workflows a finding was recorded for: first the one whose write happened, then the one whose write did not. */
+const resolved: string[] = [];
 const PROMPT_CANARY = 'CANARY-prompt-5c2e91';
 const IMPORTED_BY = 'local:synthetic-importer-7f3a';
 const saved: Record<string, string | undefined> = {};
@@ -99,6 +102,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /workflows/:workflowId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /workflows/:workflowId/model-cost': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /plans/:planId': { sub: 'bob', roles: ['assessor'], path: '' },
+  'GET /intents/:intentId': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}` },
   'GET /intents/:intentId/model-cost': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}/model-cost`, also: ['/intents/int_answers/model-cost'] },
   'GET /tenant/model-usage/cost': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage/cost' },
   'GET /tenant/model-usage': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage' },
@@ -128,6 +132,7 @@ const readCatalog = (path: string): unknown => {
 
 /** The answers to the writes that say what they answer, made in order in the setup below, by route. */
 const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
+  'POST /workflows/:workflowId/resolve-step': [],
   'POST /operations/releases': [],
   'POST /operations/:operationId/decision': [],
   'POST /operations/:operationId/execute': [],
@@ -304,8 +309,13 @@ beforeAll(async () => {
     }));
     const plan: PlanManifest = { planId, intentId, version: 1, createdAt: at, updatedAt: at, steps, totalEstimatedCost: 0, totalEstimatedDuration: 1, riskLevel: 'low', approvalRequired: false, checksum: '' };
     plan.checksum = computePlanChecksum(plan);
+    // The intent as the gateway stores one, so that who asked can be read from it.
+    const intent = TypedIntentSchema.parse({
+      intentId, userId: 'alice', timestamp: at, nlText: 'Synthetic request', actionType: sideEffect ? 'write' : 'read', riskLevel: 'low', sensitivity: 'internal',
+      budget: { currency: 'USD', limit: 1, spent: 0 }, requiredCapabilities: [], sideEffect, idempotencyKey: `idem-${intentId}`, policyStatus: 'approved', approvalRequired: false, confidence: 0.9,
+    });
     execute(`INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at, tenant_id)
-             VALUES (?, 'alice', 'synthetic', '{}', 'low', 'internal', '{}', 'approved', 0.9, ?, ?, 'tenant-a')`, [intentId, at, at]);
+             VALUES (?, 'alice', 'Synthetic request', ?, 'low', 'internal', ?, 'approved', 0.9, ?, ?, 'tenant-a')`, [intentId, JSON.stringify(intent), JSON.stringify(intent.budget), at, at]);
     execute(`INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at, tenant_id)
              VALUES (?, ?, 1, ?, 0, 1, 'low', 0, ?, ?, ?, 'tenant-a')`, [planId, intentId, JSON.stringify(steps), plan.checksum, at, at]);
     const engine = new WorkflowEngine();
@@ -317,10 +327,19 @@ beforeAll(async () => {
   };
   const completed = await runPlan(RAN_INTENT, false, 2, (step) => ({ stepId: step.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 }));
   ran.push(completed.workflowId, completed.planId, completed.status);
-  const heldOne = await runPlan(generateIntentId(), true, 1, (step) => ({
+  const lost = (step: PlanStep): StepExecutionResult => ({
     stepId: step.stepId, status: 'failed', outputs: {}, error: 'outcome_uncertain: Execution timed out after 300ms; the request may have been acted on', errorCode: 'outcome_uncertain', durationMs: 1, costIncurred: 0,
-  }));
+  });
+  const heldOne = await runPlan(generateIntentId(), true, 1, lost);
   heldWorkflow.push(heldOne.workflowId, heldOne.planId, heldOne.status, heldOne.stepId);
+  // A person's finding on two more held workflows, one each way, recorded through the API by someone other than
+  // the requester. Neither plan has another step, so nothing is sent: one completes, the other fails with nothing to undo.
+  for (const happened of [true, false]) {
+    const one = await runPlan(generateIntentId(), true, 1, lost);
+    const res = await fetch(`${base}/api/v1/workflows/${one.workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['approver'] })}` }, body: JSON.stringify({ happened, note: 'Synthetic finding' }) });
+    WRITTEN['POST /workflows/:workflowId/resolve-step']!.push({ status: res.status, json: await res.json() });
+    resolved.push(one.workflowId);
+  }
   // The workflow that completed, and the one that is held. The cost is also asked for a workflow that was only stored and has no model call.
   CALLS['GET /workflows/:workflowId'] = { sub: 'bob', roles: ['assessor'], path: `/workflows/${completed.workflowId}`, also: [`/workflows/${heldOne.workflowId}`] };
   CALLS['GET /workflows/:workflowId/model-cost'] = { sub: 'bob', roles: ['assessor'], path: `/workflows/${completed.workflowId}/model-cost`, also: ['/workflows/wf_answers_1/model-cost'] };
@@ -549,6 +568,24 @@ describe('a described response is the response the server gives', () => {
     expect([heldWorkflow[2], heldList.count]).toEqual(['paused', 1]);
     expect(heldList.held[0]).toMatchObject({ workflowId: heldWorkflow[0], planId: heldWorkflow[1], stepId: heldWorkflow[3], reason: 'unknown_outcome', attempt: 1, explicitState: 'uncertain' });
     expect(heldList.held[0]!['error']).toBe('outcome_uncertain: Execution timed out after 300ms; the request may have been acted on');
+    // A finding either way was answered with the workflow as it then stood, and is on the attempt for whoever reads it.
+    const findings = WRITTEN['POST /workflows/:workflowId/resolve-step']! as { status: number; json: { workflow: Record<string, unknown> } }[];
+    expect(findings.map((f) => [f.status, f.json.workflow['workflowId'], f.json.workflow['status']])).toEqual([[200, resolved[0], 'completed'], [200, resolved[1], 'failed']]);
+    for (const [i, happened] of [true, false].entries()) {
+      const res = await fetch(`${base}/api/v1/workflows/${resolved[i]}`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['assessor'] })}` } });
+      const json: unknown = await res.json();
+      expect(routeFacts(createRouter(auth)).find((f) => f.method === 'GET' && f.path === '/workflows/:workflowId')!.response!.safeParse(json).success).toBe(true);
+      const attempt = (json as { attempts: Record<string, unknown>[] }).attempts[0]!;
+      expect([attempt['state'], attempt['resolution'], attempt['resolvedBy'], attempt['resolutionNote'], typeof attempt['resolvedAt'], (json as { explicitState: string }).explicitState])
+        .toEqual(happened ? ['completed', 'happened', 'bob', 'Synthetic finding', 'string', 'completed'] : ['failed', 'did_not_happen', 'bob', 'Synthetic finding', 'string', 'failed']);
+    }
+    // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
+    const find = async (sub: string, workflowId: string | undefined) => {
+      const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });
+      return [res.status, ((await res.json()) as { code?: string }).code ?? null];
+    };
+    expect([await find('alice', heldWorkflow[0]), await find('bob', resolved[0])]).toEqual([[403, null], [409, 'not_held']]);
+    expect((answered['GET /intents/:intentId'] as { intent: Record<string, unknown> }).intent).toMatchObject({ intentId: RAN_INTENT, userId: 'alice', nlText: 'Synthetic request', sideEffect: false, policyStatus: 'approved' });
     // The same workflow read alone says the same: paused at its one write, whose single send is uncertain.
     const pausedRes = await fetch(`${base}/api/v1/workflows/${heldWorkflow[0]}`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['assessor'] })}` } });
     const paused = (await pausedRes.json()) as { workflow: { status: string; currentStepId: string }; attempts: { writes: boolean; state: string; errorCode: string }[]; explicitState: string };
@@ -565,9 +602,10 @@ describe('a described response is the response the server gives', () => {
       ['workflow:wf_answers_1', 'tool:op:orders.add_note', { read: 0, write: 1, unknown: 0 }],
       ['workflow:wf_answers_2', 'tool:no-such-tool', { read: 0, write: 0, unknown: 1 }],
     ]);
-    // The two workflows that ran have made-up ids, so they come in either order: two reads for one, one write for the other.
-    expect(ranEdges).toEqual([[`workflow:${heldWorkflow[0]}`, 'tool:http', { read: 0, write: 1, unknown: 0 }], [`workflow:${ran[0]}`, 'tool:http', { read: 2, write: 0, unknown: 0 }]].sort((x, y) => String(x[0]).localeCompare(String(y[0]))));
-    expect([workflows.limits, workflows.unknowns.some((u) => u.includes('no-such-tool'))]).toEqual([{ maxWorkflows: 50, workflowsRead: 4, stoppedAtLimit: false }, true]);
+    // The four workflows that ran have made-up ids, so they come in any order: two reads for one, one write for each of the others.
+    const oneWrite = (workflowId: string | undefined) => [`workflow:${workflowId}`, 'tool:http', { read: 0, write: 1, unknown: 0 }];
+    expect(ranEdges).toEqual([oneWrite(heldWorkflow[0]), oneWrite(resolved[0]), oneWrite(resolved[1]), [`workflow:${ran[0]}`, 'tool:http', { read: 2, write: 0, unknown: 0 }]].sort((x, y) => String(x[0]).localeCompare(String(y[0]))));
+    expect([workflows.limits, workflows.unknowns.some((u) => u.includes('no-such-tool'))]).toEqual([{ maxWorkflows: 50, workflowsRead: 6, stoppedAtLimit: false }, true]);
     // The audit copy answered was the caller's own tenant's, every event in it that tenant's, with a public key and no private one.
     const copy = answered['GET /tenant/audit/export'] as { tenantId: string; eventCount: number; events: { tenantId: string }[]; publicKeys: { public_key_pem: string }[] };
     expect([copy.tenantId, copy.eventCount > 0, copy.events.length === copy.eventCount, [...new Set(copy.events.map((e) => e.tenantId))]]).toEqual(['tenant-a', true, true, ['tenant-a']]);

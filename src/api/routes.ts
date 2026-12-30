@@ -36,7 +36,7 @@ import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../co
 import { getFeatureFlags } from '../deployment/feature-flags.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
 import { getIntegrationHealth } from '../integrations/health.js';
-import { EventType, ActorType, PlanManifestSchema, PlanStepSchema, WorkflowStateSchema } from '../core/types.js';
+import { EventType, ActorType, PlanManifestSchema, PlanStepSchema, TypedIntentSchema, WorkflowStateSchema } from '../core/types.js';
 import {
   testProviderConnection,
   getLLMProvider,
@@ -219,6 +219,16 @@ const HeldWorkflowsAnswerSchema = z.object({
   }).strict()),
   count: z.number(),
 }).strict();
+
+/** What `GET /intents/:intentId` answers: the intent as stored when it was submitted, with who asked and what the request said. */
+const IntentAnswerSchema = z.object({ intent: TypedIntentSchema.strict() }).strict();
+
+/**
+ * What `POST /workflows/:workflowId/resolve-step` answers: the workflow after a person's finding about a write
+ * whose outcome was not known. If it happened, the rest of the plan has run; if it did not, the earlier steps
+ * have been undone and the workflow has failed. The finding itself is on the attempt, in the workflow read.
+ */
+const StepResolvedAnswerSchema = z.object({ workflow: WorkflowStateSchema.strict() }).strict();
 
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
@@ -458,7 +468,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/intents/:intentId', requireRole('operator', 'approver', 'assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/intents/:intentId', requireRole('operator', 'approver', 'assessor'), readsNothing(), answers(IntentAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const gateway = getGateway();
       const intent = await gateway.getIntent(req.params['intentId']!);
@@ -859,7 +869,7 @@ export function createRouter(auth: AuthSettings): Router {
 
   // A write was sent and how it ended is not known; the workflow is held. Someone other than the requester
   // says what they found: it happened (the rest of the plan runs) or it did not (the earlier steps are undone).
-  router.post('/workflows/:workflowId/resolve-step', requireRole('approver'), accepts({ body: ResolveStepSchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/workflows/:workflowId/resolve-step', requireRole('approver'), accepts({ body: ResolveStepSchema }), answers(StepResolvedAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = ResolveStepSchema.parse(req.body);
       const resolvedBy = principalOf(res).sub;
