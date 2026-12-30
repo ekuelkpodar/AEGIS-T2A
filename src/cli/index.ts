@@ -624,6 +624,45 @@ graphCmd
     }
   });
 
+// Rate cards for model usage (Enterprise M7). Host operations.
+const ratesCmd = program.command('rates').description('Rate cards: what model tokens are charged at, as this installation records it (host operator)');
+
+ratesCmd
+  .command('record')
+  .description('Record one version of a rate card from a JSON file; a recorded version is never changed')
+  .requiredOption('--file <path>', 'A JSON document of aegis.rate-card/v1')
+  .action(async (options) => {
+    try {
+      await initializeAll();
+      const { recordRateCardFile } = await import('../providers/llm/rate-card.js');
+      const { userInfo } = await import('node:os');
+      const { card, outcome } = await recordRateCardFile(options.file, `local:${userInfo().username}`);
+      console.log(outcome === 'recorded'
+        ? `Recorded ${card.cardId} version ${card.version}: ${card.prices.length} price(s) in ${card.currency}, from ${card.effectiveFrom}.`
+        : `${card.cardId} version ${card.version} is already recorded with this content; nothing changed.`);
+      console.log(`Digest ${card.digest}`);
+    } catch (error) {
+      console.error('Recording failed:', (error as Error).message);
+      process.exitCode = 1;
+    }
+  });
+
+ratesCmd
+  .command('list')
+  .description('List the recorded rate card versions by the day each starts')
+  .action(async () => {
+    try {
+      await initializeAll();
+      const { listRateCards } = await import('../providers/llm/rate-card.js');
+      const cards = listRateCards();
+      if (cards.length === 0) console.log('No rate card is recorded: every cost reads as unknown.');
+      for (const c of cards) console.log(`${c.effectiveFrom}  ${c.cardId} version ${c.version}  ${c.currency}  ${c.prices.length} price(s)  recorded by ${c.recordedBy} at ${c.recordedAt}  ${c.digest}`);
+    } catch (error) {
+      console.error('Listing failed:', (error as Error).message);
+      process.exitCode = 1;
+    }
+  });
+
 // Compliance control catalog (WS2 M1)
 const catalogCmd = program.command('catalog').description('Compliance control catalog');
 

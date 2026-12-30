@@ -144,6 +144,8 @@ export const EventType = {
   STORED_TEXT_REDACTED: 'stored_text_redacted',
   /** Dependency observations from an outside source were imported into a tenant's graph (Enterprise M6). */
   GRAPH_OBSERVATIONS_IMPORTED: 'graph_observations_imported',
+  /** A version of a rate card for model usage was recorded (Enterprise M7). */
+  RATE_CARD_RECORDED: 'rate_card_recorded',
 } as const;
 
 export type EventType = typeof EventType[keyof typeof EventType];

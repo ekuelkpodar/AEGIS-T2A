@@ -4,6 +4,7 @@
  * stub here; tests/e2e/governed-release.test.ts uses real OPA.
  */
 import { recordModelUsage } from '../../src/providers/llm/usage.js';
+import { recordRateCard } from '../../src/providers/llm/rate-card.js';
 import { parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
@@ -723,6 +724,37 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect(mine.json.usage).toEqual([{ day, provider: 'ollama', model: 'llama3', purpose: 'plan', calls: 2, unreportedCalls: 1, inputTokens: 11, outputTokens: 5 }]);
     expect((await call('alice', ['admin'], 'GET', '/tenant/model-usage')).json.usage).toEqual([{ day, provider: 'anthropic', model: 'x', purpose: 'intent', calls: 1, unreportedCalls: 0, inputTokens: 900, outputTokens: 90 }]);
     expect((await call('nobody.known', ['admin'], 'GET', '/tenant/model-usage')).status).toBe(403);
+  });
+
+  it('a tenant reads what its own usage costs under the recorded rate cards; with no price the cost is unknown, never zero', async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const adas = (await call('ada.admin', ['admin'], 'GET', '/tenant/policy')).json.policy.tenantId as string;
+    const alices = (await call('alice', ['admin'], 'GET', '/tenant/policy')).json.policy.tenantId as string;
+    execute('DELETE FROM model_usage');
+    execute('DELETE FROM rate_cards');
+    recordModelUsage({ tenantId: adas, provider: 'synthetic', model: 'synthetic-small', purpose: 'plan', usage: { inputTokens: 2_000_000, outputTokens: 1_000_000 } });
+    recordModelUsage({ tenantId: adas, provider: 'synthetic', model: 'not-on-the-card', purpose: 'plan', usage: { inputTokens: 7, outputTokens: 7 } });
+    recordModelUsage({ tenantId: alices, provider: 'synthetic', model: 'synthetic-large', purpose: 'intent', usage: { inputTokens: 1_000_000, outputTokens: 0 } });
+
+    // No card yet: nothing is priced and nothing reads as zero.
+    const before = await call('ada.admin', ['operator'], 'GET', '/tenant/model-usage/cost');
+    expect(before.status).toBe(200);
+    expect(before.json).toMatchObject({ schema: 'aegis.model-usage-cost/v1', totals: [], complete: false, unknown: { rows: 2 } });
+    expect(JSON.stringify(before.json)).not.toMatch(/"amount":"0(\.0+)?"/);
+
+    const card = JSON.parse(readFileSync('tests/fixtures/rates/rate-card-synthetic.json', 'utf8')) as Record<string, unknown>;
+    await recordRateCard({ ...card, effectiveFrom: '2026-01-01' }, 'local:test');
+    const mine = await call('ada.admin', ['assessor'], 'GET', '/tenant/model-usage/cost?tenantId=' + alices);
+    expect(mine.json.totals).toEqual([{ currency: 'XTS', amount: '0.45', rows: 1 }]);
+    expect(mine.json.rows.map((r: { model: string; day: string; cost: { status: string } }) => [r.model, r.day, r.cost.status])).toEqual([['not-on-the-card', day, 'unknown'], ['synthetic-small', day, 'priced']]);
+    expect(mine.json).toMatchObject({ complete: false, unknown: { rows: 1, calls: 1, inputTokens: 7, outputTokens: 7 } });
+    expect(mine.json.note).toContain('not an invoice');
+    const theirs = await call('alice', ['approver'], 'GET', '/tenant/model-usage/cost');
+    expect(theirs.json).toMatchObject({ totals: [{ currency: 'XTS', amount: '3.00', rows: 1 }], complete: true });
+    expect(JSON.stringify(theirs.json)).not.toContain('not-on-the-card');
+    expect((await call('nobody.known', ['admin'], 'GET', '/tenant/model-usage/cost')).status).toBe(403);
+    expect((await call('ada.admin', ['viewer'], 'GET', '/tenant/model-usage/cost')).status).toBe(403);
+    execute('DELETE FROM rate_cards');
   });
 
   it('removing the admin role and retiring a user wait for a second administrator', async () => {

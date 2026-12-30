@@ -1219,6 +1219,27 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       CREATE INDEX IF NOT EXISTS idx_graph_observations_tenant_env ON graph_observations(tenant_id, environment);
     `,
   },
+  {
+    // Rollback: DROP TABLE rate_cards; then delete schema_version row 40. Version 39 code runs unchanged;
+    // the recorded cards are lost and every cost reads as unknown again (docs/enterprise/adr/0007-rate-cards.md).
+    version: 40,
+    name: 'rate_cards',
+    sql: `
+      -- What model tokens are charged at, as the installation recorded it. A version is never changed.
+      CREATE TABLE IF NOT EXISTS rate_cards (
+        card_id TEXT NOT NULL,
+        version TEXT NOT NULL,
+        currency TEXT NOT NULL,
+        effective_from TEXT NOT NULL UNIQUE,  -- first UTC day it applies to; one card per starting day
+        source TEXT NOT NULL,                 -- where the prices came from, in the recorder's words
+        prices TEXT NOT NULL,                 -- JSON; prices are decimal text, never binary fractions
+        digest TEXT NOT NULL,
+        recorded_by TEXT NOT NULL,
+        recorded_at TEXT NOT NULL,
+        PRIMARY KEY (card_id, version)
+      );
+    `,
+  },
 ];
 
 /**

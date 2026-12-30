@@ -16,6 +16,7 @@ import { TenantPolicyService } from '../release/tenant-policy.js';
 import { getPrincipal } from '../release/store.js';
 import { describeDeclaredOperations } from '../executor/named-operations.js';
 import { readModelUsage } from '../providers/llm/usage.js';
+import { priceUsage } from '../providers/llm/rate-card.js';
 import { OPERATION_STATES, ReleaseError, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
 
@@ -148,6 +149,11 @@ export function createReleaseRouter(): Router {
   router.get('/tenant/model-usage', member, handle((_req, res) => {
     getReleaseService();
     res.json({ usage: readModelUsage(tenantPolicy.current(principalOf(res)).tenantId) });
+  }));
+  // The same measured usage with its cost under the installation's recorded rate cards. A missing price is unknown, not zero.
+  router.get('/tenant/model-usage/cost', member, handle((_req, res) => {
+    getReleaseService();
+    res.json(priceUsage(readModelUsage(tenantPolicy.current(principalOf(res)).tenantId)));
   }));
   // What the installation declares, for the people who decide what their tenant enables.
   router.get('/tenant/operations', member, handle((_req, res) => {
