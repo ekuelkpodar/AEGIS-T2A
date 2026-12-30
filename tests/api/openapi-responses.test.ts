@@ -13,6 +13,8 @@ import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from
 import { buildOpenApi, routeFacts } from '../../src/api/openapi.js';
 import { createRouter } from '../../src/api/routes.js';
 import { resetConfig } from '../../src/core/config.js';
+import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
+import { resetReleaseService } from '../../src/release/runtime.js';
 import { getAuditLedger } from '../../src/audit/index.js';
 import { ActorType, EventType } from '../../src/core/types.js';
 import { parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
@@ -29,6 +31,7 @@ const SECRET = 'openapi-responses-test-secret-at-least-32-chars';
 let harness: Harness;
 let states: string[] = [];
 const policyWrites: number[] = [];
+const writeStates: string[] = [];
 const PROMPT_CANARY = 'CANARY-prompt-5c2e91';
 const IMPORTED_BY = 'local:synthetic-importer-7f3a';
 const saved: Record<string, string | undefined> = {};
@@ -63,13 +66,27 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /tenant/graph/ownership': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/ownership', also: ['/tenant/graph/ownership?environment=staging', '/tenant/graph/ownership?environment=production'] },
 };
 
+/** The answers to the writes that say what they answer, made in order in the setup below, by route. */
+const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
+  'POST /operations/releases': [],
+  'POST /operations/:operationId/decision': [],
+  'POST /operations/:operationId/execute': [],
+  'POST /operations/:operationId/reconcile': [],
+};
+
 beforeAll(async () => {
-  for (const [name, value] of Object.entries({ JWT_SECRET: SECRET, RATE_LIMIT_MAX_REQUESTS: '100000', GOVERNED_RELEASE_ENABLED: 'true' })) {
+  for (const [name, value] of Object.entries({ JWT_SECRET: SECRET, RATE_LIMIT_MAX_REQUESTS: '100000', GOVERNED_RELEASE_ENABLED: 'true', RELEASE_VERIFY_WINDOW_MS: '500', RELEASE_WRITE_TIMEOUT_MS: '300', RELEASE_SERVICE_URL: undefined, RELEASE_SERVICE_TOKEN: undefined })) {
     saved[name] = process.env[name];
-    process.env[name] = value;
+    if (value !== undefined) process.env[name] = value;
   }
   // The release harness makes the database, seeds the synthetic registry and runs a local fixture service.
   harness = await startHarness();
+  // The server's own release service is pointed at the same local fixture service and the same stand-in policy answers.
+  process.env['RELEASE_SERVICE_URL'] = harness.running.url;
+  process.env['RELEASE_SERVICE_TOKEN'] = harness.running.token;
+  resetConfig();
+  resetReleaseService();
+  setPolicyDecisionPoint(harness.pdp);
   // One agent with a record beside the seeded one that has none, so both shapes of an entry are answered.
   new TenantRegistry(() => new Date()).putAgent({ sub: 'bob', roles: ['admin'] }, {
     principalId: 'recorded-agent', displayName: 'Recorded agent (synthetic)', ownerId: 'alice', scopes: [], delegators: ['alice'],
@@ -142,6 +159,26 @@ beforeAll(async () => {
     const res = await fetch(`${base}/api/v1${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles })}` }, body: JSON.stringify(body) });
     return { status: res.status, json: (await res.json()) as { change?: { changeId: string } } };
   };
+  // The release writes, through the API and against the local fixture service only: a request and the same request
+  // again; an approval; an execute that is verified; then one whose outcome is not known, and its reconciliation.
+  const write = async (route: string, sub: string, roles: Role[], path: string, body: unknown) => {
+    const res = await fetch(`${base}/api/v1${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles })}` }, body: JSON.stringify(body) });
+    const answer = { status: res.status, json: (await res.json()) as { operation?: { operationId: string; planDigest: string; state: string } } };
+    WRITTEN[route]!.push(answer);
+    return answer.json.operation!;
+  };
+  const requestBody = (artifact: typeof ARTIFACTS.next, key: string) => ({ service: 'billing-api', environment: 'staging', artifact, agentId: 'release-agent', idempotencyKey: `answer-test-${key}` });
+  const asked = await write('POST /operations/releases', 'alice', ['operator'], '/operations/releases', requestBody(ARTIFACTS.hotfix, 'first-0001'));
+  await write('POST /operations/releases', 'alice', ['operator'], '/operations/releases', requestBody(ARTIFACTS.hotfix, 'first-0001'));
+  await write('POST /operations/:operationId/decision', 'bob', ['approver'], `/operations/${asked.operationId}/decision`, { decision: 'approved', planDigest: asked.planDigest, reason: 'Reviewed the diff' });
+  writeStates.push((await write('POST /operations/:operationId/execute', 'alice', ['operator'], `/operations/${asked.operationId}/execute`, {})).state);
+  harness.running.fixture.setMode('timeout-after-accept');
+  const second = await write('POST /operations/releases', 'alice', ['operator'], '/operations/releases', requestBody(ARTIFACTS.next, 'second-0002'));
+  await write('POST /operations/:operationId/decision', 'bob', ['approver'], `/operations/${second.operationId}/decision`, { decision: 'approved', planDigest: second.planDigest });
+  writeStates.push((await write('POST /operations/:operationId/execute', 'alice', ['operator'], `/operations/${second.operationId}/execute`, {})).state);
+  harness.running.fixture.setMode('healthy');
+  writeStates.push((await write('POST /operations/:operationId/reconcile', 'alice', ['operator'], `/operations/${second.operationId}/reconcile`, {})).state);
+
   const propose = async (changes: Record<string, unknown>) => {
     const proposed = await post('pat.policy', ['policy_author'], '/tenant/policy/changes', changes);
     if (!proposed.json.change) throw new Error(`A policy change was not accepted: ${proposed.status} ${JSON.stringify(proposed.json)}`);
@@ -155,6 +192,8 @@ beforeAll(async () => {
 afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   setNamedOperations([]);
+  resetReleaseService();
+  resetPolicyDecisionPoint();
   await harness.close();
   for (const [name, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[name];
@@ -167,8 +206,20 @@ describe('a described response is the response the server gives', () => {
   it('every route that says what it answers is called, and its real answer fits the schema it names', async () => {
     const described = routeFacts(createRouter(auth)).filter((f) => f.response);
     const answered: Record<string, unknown> = {};
-    expect(described.map((f) => `${f.method} ${f.path}`).sort()).toEqual(Object.keys(CALLS).sort());
-    for (const fact of described) {
+    expect(described.map((f) => `${f.method} ${f.path}`).sort()).toEqual([...Object.keys(CALLS), ...Object.keys(WRITTEN)].sort());
+    // A write was made in the setup: each answer it got fits the schema, and each status the route names was seen.
+    for (const fact of described.filter((f) => f.method !== 'GET')) {
+      const got = WRITTEN[`${fact.method} ${fact.path}`]!;
+      for (const answer of got) {
+        const fits = fact.response!.safeParse(answer.json);
+        expect([fact.path, fact.responseStatuses!.includes(answer.status), fits.success ? [] : fits.error.issues], JSON.stringify(answer.json).slice(0, 300)).toEqual([fact.path, true, []]);
+      }
+      expect([fact.path, [...new Set(got.map((a) => a.status))].sort()]).toEqual([fact.path, [...fact.responseStatuses!].sort()]);
+    }
+    // As measured here: the first release, of a version the fixture had already seen unhealthy, was restored; the
+    // second was verified although its write got no reply in time; reconciling it then answered with it as it stood.
+    expect(writeStates).toEqual(['recovered', 'verified', 'verified']);
+    for (const fact of described.filter((f) => f.method === 'GET')) {
       const how = CALLS[`${fact.method} ${fact.path}`]!;
       const headers: Record<string, string> = how.sub ? { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: how.sub, roles: how.roles ?? [] })}` } : {};
       const res = await fetch(`${base}/api/v1${how.path}`, { method: fact.method, headers });
@@ -194,7 +245,7 @@ describe('a described response is the response the server gives', () => {
     // The releases answered were in the four states meant, and the list held all of them with every record filled in somewhere.
     expect(states).toEqual(['verified', 'recovered', 'pending_review', 'simulated']);
     const listed = (answered['GET /operations'] as { operations: Record<string, unknown>[] }).operations;
-    expect(listed.map((op) => op['state']).sort()).toEqual(['pending_review', 'recovered', 'simulated', 'verified']);
+    expect([...new Set(listed.map((op) => op['state']))].sort()).toEqual(['pending_review', 'recovered', 'simulated', 'verified']);
     for (const record of ['approval', 'receipt', 'verification', 'recovery']) expect([record, listed.some((op) => op[record] !== null), listed.some((op) => op[record] === null)]).toEqual([record, true, true]);
     // The model calls answered were one with tokens and one without, each with no cost given, and no prompt text.
     const calls = (answered['GET /tenant/model-calls'] as { calls: { inputTokens: number | null; cost: { status: string; reason?: string } }[] }).calls;
@@ -220,7 +271,7 @@ describe('a described response is the response the server gives', () => {
     expect(JSON.stringify(pkg)).not.toMatch(/PRIVATE KEY/);
     // The outcomes counted the verified and the recovered release as outcomes, and the simulated one as neither.
     expect((answered['GET /operations/outcomes'] as { outcomes: Record<string, unknown> }).outcomes)
-      .toMatchObject({ tenantId: 'tenant-a', liveOperations: 3, simulatedOperations: 1, verifiedLiveOutcomes: 1, recoveredLiveOutcomes: 1, countedOutcomes: 2 });
+      .toMatchObject({ tenantId: 'tenant-a', liveOperations: 5, simulatedOperations: 1, verifiedLiveOutcomes: 2, recoveredLiveOutcomes: 2, countedOutcomes: 4 });
     // The options answer set out all three options and recommended none.
     const options = (answered['GET /operations/:operationId/options'] as { comparison: { options: { option: string }[] } }).comparison;
     expect(options.options.map((o) => o.option).sort()).toEqual(['defer', 'release', 'staged']);
@@ -250,7 +301,7 @@ describe('a described response is the response the server gives', () => {
     const governance = answered['GET /tenant/graph/governance'] as { nodes: { kind: string; mode?: string }[]; edges: { kind: string }[] };
     expect([...new Set(governance.nodes.map((n) => n.kind))].sort()).toEqual(['evidence', 'policy', 'service']);
     expect([...new Set(governance.edges.map((e) => e.kind))].sort()).toEqual(['EVIDENCES', 'GOVERNED_BY']);
-    expect(governance.nodes.flatMap((n) => (n.mode ? [n.mode] : [])).sort()).toEqual(['live', 'live', 'live', 'simulated']);
+    expect(governance.nodes.flatMap((n) => (n.mode ? [n.mode] : [])).sort()).toEqual(['live', 'live', 'live', 'live', 'live', 'simulated']);
   });
 
   it('the reference shows that schema as the 200 answer, and shows no 200 for a route that says nothing', () => {
@@ -262,7 +313,9 @@ describe('a described response is the response the server gives', () => {
     expect(doc.paths['/health']!['get']!.responses['default']!.description).toBe('Any other answer: not described yet.');
     let shown = 0;
     for (const ops of Object.values(doc.paths)) for (const op of Object.values(ops)) if (op.responses['200']) shown += 1;
-    expect(shown).toBe(Object.keys(CALLS).length);
+    expect(shown).toBe(Object.keys(CALLS).length + Object.keys(WRITTEN).length);
+    // A release request says it answers 201 when it made a release and 200 when the same request was made before.
+    expect(Object.keys(doc.paths['/operations/releases']!['post']!.responses).sort()).toEqual(['200', '201', '400', '401', '403', 'default']);
     // A list of several shapes is shown as one of them, each with its own fields.
     const nodes = (doc.paths['/tenant/graph/ownership']!['get']!.responses['200']!.content!['application/json'].schema as { properties: { nodes: { items: { oneOf?: unknown[]; anyOf?: unknown[] } } } }).properties.nodes.items;
     expect((nodes.oneOf ?? nodes.anyOf ?? []).length).toBe(4);

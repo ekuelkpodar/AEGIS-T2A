@@ -30,6 +30,11 @@ const DecisionSchema = z.object({
   reason: z.string().max(500).optional(),
 }).strict();
 
+/** A release, as every route that answers with one sends it. */
+const OneOperationSchema = z.object({ operation: OperationViewSchema }).strict();
+/** The answer to a release request: 201 with `created` true, or 200 with `created` false when the same request was made before. */
+const ReleaseRequestedSchema = z.object({ operation: OperationViewSchema, created: z.boolean() }).strict();
+
 const ListQuerySchema = z.object({
   state: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
@@ -111,7 +116,7 @@ export function createReleaseRouter(): Router {
   const router = Router();
   const anyRole = requireRole('operator', 'approver', 'assessor');
 
-  router.post('/operations/releases', requireRole('operator'), accepts({ body: ReleaseRequestSchema, example: EXAMPLES.release }), handle(async (req, res) => {
+  router.post('/operations/releases', requireRole('operator'), accepts({ body: ReleaseRequestSchema, example: EXAMPLES.release }), answers(ReleaseRequestedSchema, [201, 200]), handle(async (req, res) => {
     const { operation, created } = await getReleaseService().request(principalOf(res), req.body);
     res.status(created ? 201 : 200).json({ operation, created });
   }));
@@ -152,21 +157,21 @@ export function createReleaseRouter(): Router {
     });
   }));
 
-  router.get('/operations/:operationId', anyRole, readsNothing(), answers(z.object({ operation: OperationViewSchema }).strict()), handle((req, res) => {
+  router.get('/operations/:operationId', anyRole, readsNothing(), answers(OneOperationSchema), handle((req, res) => {
     res.json({ operation: getReleaseService().get(principalOf(res), req.params['operationId']!) });
   }));
 
-  router.post('/operations/:operationId/decision', requireRole('approver'), accepts({ body: DecisionSchema, example: EXAMPLES.decision }), handle(async (req, res) => {
+  router.post('/operations/:operationId/decision', requireRole('approver'), accepts({ body: DecisionSchema, example: EXAMPLES.decision }), answers(OneOperationSchema), handle(async (req, res) => {
     const body = DecisionSchema.parse(req.body);
     res.json({ operation: await getReleaseService().decide(principalOf(res), req.params['operationId']!, body) });
   }));
 
-  router.post('/operations/:operationId/execute', requireRole('operator'), accepts({ body: NoBody }), handle(async (req, res) => {
+  router.post('/operations/:operationId/execute', requireRole('operator'), accepts({ body: NoBody }), answers(OneOperationSchema), handle(async (req, res) => {
     NoBody.parse(req.body ?? {});
     res.json({ operation: await getReleaseService().execute(principalOf(res), req.params['operationId']!) });
   }));
 
-  router.post('/operations/:operationId/reconcile', requireRole('operator'), accepts({ body: NoBody }), handle(async (req, res) => {
+  router.post('/operations/:operationId/reconcile', requireRole('operator'), accepts({ body: NoBody }), answers(OneOperationSchema), handle(async (req, res) => {
     NoBody.parse(req.body ?? {});
     res.json({ operation: await getReleaseService().reconcile(principalOf(res), req.params['operationId']!) });
   }));

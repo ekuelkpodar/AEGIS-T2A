@@ -26,9 +26,9 @@ export interface RequestSchemas {
  * Put on a route to say what its answer looks like when it succeeds. It checks nothing itself: a test calls every
  * route that carries one and parses the real answer with this same schema (`tests/api/openapi-responses.test.ts`).
  */
-export function answers(schema: z.ZodType): RequestHandler & { responseSchema: z.ZodType } {
+export function answers(schema: z.ZodType, statuses: readonly number[] = [200]): RequestHandler & { responseSchema: z.ZodType; responseStatuses: readonly number[] } {
   const pass: RequestHandler = (_req, _res, next) => next();
-  return Object.assign(pass, { responseSchema: schema });
+  return Object.assign(pass, { responseSchema: schema, responseStatuses: statuses });
 }
 
 /**
@@ -50,7 +50,7 @@ export function readsNothing(refuses?: readonly string[]): RequestHandler & { re
   return accepts({ nothing: true, ...(refuses ? { refuses } : {}) });
 }
 
-interface Handle { requiredRoles?: readonly string[]; requestSchemas?: RequestSchemas; responseSchema?: z.ZodType; stack?: Layer[] }
+interface Handle { requiredRoles?: readonly string[]; requestSchemas?: RequestSchemas; responseSchema?: z.ZodType; responseStatuses?: readonly number[]; stack?: Layer[] }
 interface Layer {
   name?: string;
   handle: Handle;
@@ -68,6 +68,8 @@ export interface RouteFact {
   schemas?: RequestSchemas;
   /** What the route says a successful answer looks like, when it says so. */
   response?: z.ZodType;
+  /** The statuses that answer comes with; 200 unless the route says otherwise. */
+  responseStatuses?: readonly number[];
 }
 
 /** Every route of the router, in the order registered, with routers mounted inside it. */
@@ -79,9 +81,10 @@ export function routeFacts(router: Router): RouteFact[] {
       if (layer.route) {
         const guard = layer.route.stack.find((s) => Array.isArray(s.handle.requiredRoles));
         const schemas = layer.route.stack.find((s) => s.handle.requestSchemas)?.handle.requestSchemas;
-        const response = layer.route.stack.find((s) => s.handle.responseSchema)?.handle.responseSchema;
+        const answering = layer.route.stack.find((s) => s.handle.responseSchema)?.handle;
+        const response = answering?.responseSchema;
         for (const method of Object.keys(layer.route.methods)) {
-          facts.push({ method: method.toUpperCase(), path: layer.route.path, needsToken, roles: guard ? [...guard.handle.requiredRoles!] : null, ...(schemas ? { schemas } : {}), ...(response ? { response } : {}) });
+          facts.push({ method: method.toUpperCase(), path: layer.route.path, needsToken, roles: guard ? [...guard.handle.requiredRoles!] : null, ...(schemas ? { schemas } : {}), ...(response ? { response, responseStatuses: answering!.responseStatuses ?? [200] } : {}) });
         }
       } else if (Array.isArray(layer.handle.stack)) {
         walk(layer.handle.stack); // a router mounted with use()
@@ -104,7 +107,9 @@ export function buildOpenApi(router: Router, version: string): Record<string, un
   for (const fact of facts) {
     const path = fact.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
     const responses: Record<string, { description: string; content?: unknown }> = { default: { description: fact.response ? 'Any other answer: not described yet.' : 'Not described yet.' } };
-    if (fact.response) responses['200'] = { description: 'The answer when the request succeeds.', content: { 'application/json': { schema: jsonSchema(fact.response) } } };
+    for (const status of fact.response ? fact.responseStatuses ?? [200] : []) {
+      responses[String(status)] = { description: 'The answer when the request succeeds.', content: { 'application/json': { schema: jsonSchema(fact.response!) } } };
+    }
     const parameters: Record<string, unknown>[] = [...fact.path.matchAll(/:([A-Za-z0-9_]+)/g)].map((m) => ({ name: m[1]!, in: 'path', required: true, schema: { type: 'string' } }));
     if (fact.schemas?.query) {
       const q = jsonSchema(fact.schemas.query) as { properties?: Record<string, unknown>; required?: string[] };
