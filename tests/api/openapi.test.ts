@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveAuthSettings } from '../../src/api/auth.js';
 import { NOT_DESCRIBED, buildOpenApi, renderOpenApi, routeFacts } from '../../src/api/openapi.js';
 import { createRouter } from '../../src/api/routes.js';
+import { ReleaseRequestSchema } from '../../src/release/types.js';
 
 const auth = resolveAuthSettings({ nodeEnv: 'test', jwtSecret: 'openapi-test-secret-that-is-at-least-32-chars', jwtAlgorithm: 'HS256', jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined });
 const router = createRouter(auth);
@@ -47,7 +48,30 @@ describe('the generated API reference', () => {
     }
   });
 
-  it('is a well-formed OpenAPI 3 document that does not claim to describe bodies', () => {
+  it('a route that names the schema it validates with has its body and query generated from that schema', () => {
+    const doc = buildOpenApi(router, version) as { paths: Record<string, Record<string, { requestBody?: { required: boolean; content: { 'application/json': { schema: { required?: string[]; additionalProperties?: boolean; properties: Record<string, { pattern?: string; enum?: string[] }> } } } }; parameters?: { name: string; in: string; required: boolean; schema: Record<string, unknown> }[]; responses: Record<string, unknown> }>> };
+    const release = doc.paths['/operations/releases']!['post']!;
+    const schema = release.requestBody!.content['application/json'].schema;
+    // Straight from ReleaseRequestSchema: what is required, that nothing else is taken, and a pattern.
+    expect(schema.required).toEqual(['service', 'environment', 'artifact', 'agentId', 'idempotencyKey']);
+    expect(schema.additionalProperties).toBe(false);
+    expect(schema.properties['environment']!.enum).toEqual(['development', 'staging', 'production']);
+    expect(ReleaseRequestSchema.safeParse({ service: 'billing-api', environment: 'staging', artifact: { version: '1', digest: `sha256:${'a'.repeat(64)}` }, agentId: 'a', idempotencyKey: 'key-12345678' }).success).toBe(true);
+    expect(Object.keys(release.responses)).toContain('400');
+    expect(doc.paths['/operations']!['get']!.parameters).toEqual([
+      { name: 'state', in: 'query', required: false, schema: { type: 'string' } },
+      { name: 'limit', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 200 } },
+    ]);
+    expect(doc.paths['/operations/{operationId}/decision']!['post']!.requestBody!.content['application/json'].schema.required).toEqual(['decision', 'planDigest']);
+    expect(doc.paths['/operations/{operationId}/execute']!['post']!.requestBody!.content['application/json'].schema).toEqual({ type: 'object', properties: {}, additionalProperties: false });
+    // A route that names no schema shows none, and the document says that proves nothing.
+    expect(doc.paths['/tenant/targets']!['put']!.requestBody).toBeUndefined();
+    expect(routeFacts(router).filter((f) => f.schemas).map((f) => `${f.method} ${f.path}`).sort()).toEqual([
+      'GET /operations', 'POST /operations/:operationId/decision', 'POST /operations/:operationId/execute', 'POST /operations/:operationId/reconcile', 'POST /operations/releases',
+    ]);
+  });
+
+  it('is a well-formed OpenAPI 3 document that does not claim to describe responses', () => {
     const doc = buildOpenApi(router, version) as { openapi: string; info: { description: string; version: string }; servers: { url: string }[]; components: { securitySchemes: Record<string, unknown> } };
     expect(doc.openapi).toBe('3.0.3');
     expect(doc.info.version).toBe(version);
@@ -55,7 +79,8 @@ describe('the generated API reference', () => {
     expect(doc.servers).toEqual([{ url: '/api/v1' }]);
     expect(doc.components.securitySchemes).toEqual({ bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } });
     const text = JSON.stringify(doc);
-    expect(text).not.toMatch(/requestBody|"schema":\{"\$ref/);
+    expect(text).not.toMatch(/"schema":\{"\$ref|"example/);
+    expect(doc.info.description).toContain('Response bodies are not described yet');
     expect(text).not.toContain('openapi-test-secret');
   });
 });

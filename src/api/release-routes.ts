@@ -19,8 +19,9 @@ import { readModelUsage } from '../providers/llm/usage.js';
 import { priceUsage } from '../providers/llm/rate-card.js';
 import { ModelCallQueryError, readModelCalls } from '../providers/llm/calls.js';
 import { outcomeCost, periodOf, PeriodError } from '../release/outcome-cost.js';
-import { OPERATION_STATES, ReleaseError, type OperationState } from '../release/types.js';
+import { OPERATION_STATES, ReleaseError, ReleaseRequestSchema, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
+import { accepts } from './openapi.js';
 
 const DecisionSchema = z.object({
   decision: z.enum(['approved', 'rejected']),
@@ -61,12 +62,12 @@ export function createReleaseRouter(): Router {
   const router = Router();
   const anyRole = requireRole('operator', 'approver', 'assessor');
 
-  router.post('/operations/releases', requireRole('operator'), handle(async (req, res) => {
+  router.post('/operations/releases', requireRole('operator'), accepts({ body: ReleaseRequestSchema }), handle(async (req, res) => {
     const { operation, created } = await getReleaseService().request(principalOf(res), req.body);
     res.status(created ? 201 : 200).json({ operation, created });
   }));
 
-  router.get('/operations', anyRole, handle((req, res) => {
+  router.get('/operations', anyRole, accepts({ query: ListQuerySchema }), handle((req, res) => {
     const query = ListQuerySchema.parse(req.query);
     const states = query.state?.split(',').map((s) => s.trim()).filter(Boolean);
     const unknown = states?.filter((s) => !(OPERATION_STATES as readonly string[]).includes(s)) ?? [];
@@ -105,17 +106,17 @@ export function createReleaseRouter(): Router {
     res.json({ operation: getReleaseService().get(principalOf(res), req.params['operationId']!) });
   }));
 
-  router.post('/operations/:operationId/decision', requireRole('approver'), handle(async (req, res) => {
+  router.post('/operations/:operationId/decision', requireRole('approver'), accepts({ body: DecisionSchema }), handle(async (req, res) => {
     const body = DecisionSchema.parse(req.body);
     res.json({ operation: await getReleaseService().decide(principalOf(res), req.params['operationId']!, body) });
   }));
 
-  router.post('/operations/:operationId/execute', requireRole('operator'), handle(async (req, res) => {
+  router.post('/operations/:operationId/execute', requireRole('operator'), accepts({ body: NoBody }), handle(async (req, res) => {
     NoBody.parse(req.body ?? {});
     res.json({ operation: await getReleaseService().execute(principalOf(res), req.params['operationId']!) });
   }));
 
-  router.post('/operations/:operationId/reconcile', requireRole('operator'), handle(async (req, res) => {
+  router.post('/operations/:operationId/reconcile', requireRole('operator'), accepts({ body: NoBody }), handle(async (req, res) => {
     NoBody.parse(req.body ?? {});
     res.json({ operation: await getReleaseService().reconcile(principalOf(res), req.params['operationId']!) });
   }));

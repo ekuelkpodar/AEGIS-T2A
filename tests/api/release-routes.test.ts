@@ -149,6 +149,27 @@ describe('governed release API, enabled', () => {
     expect((await fetch(`${base}/api/v1/operations/${op.operationId}/options`)).status).toBe(401);
   });
 
+  it('the schemas the API reference shows for these routes are the ones the routes enforce', async () => {
+    const op = (await call('alice', ['operator'], 'POST', '/operations/releases', release())).json.operation;
+    const refused = async (sub: string, roles: Role[], method: string, path: string, body?: unknown) => { const r = await call(sub, roles, method, path, body); return [r.status, r.json.code]; };
+    // Body of a release: a field the schema does not name, a missing required one, a wrong pattern.
+    expect(await refused('alice', ['operator'], 'POST', '/operations/releases', { ...release(), tenantId: 'tenant-b' })).toEqual([400, 'invalid_request']);
+    expect(await refused('alice', ['operator'], 'POST', '/operations/releases', { ...release(), agentId: undefined })).toEqual([400, 'invalid_request']);
+    expect(await refused('alice', ['operator'], 'POST', '/operations/releases', { ...release(), environment: 'moon' })).toEqual([400, 'invalid_request']);
+    // Query of the list: out of range, and a parameter the schema does not name.
+    expect(await refused('bob', ['approver'], 'GET', '/operations?limit=0')).toEqual([400, 'invalid_request']);
+    expect(await refused('bob', ['approver'], 'GET', '/operations?limit=201')).toEqual([400, 'invalid_request']);
+    expect(await refused('bob', ['approver'], 'GET', '/operations?tenantId=tenant-b')).toEqual([400, 'invalid_request']);
+    expect((await call('bob', ['approver'], 'GET', '/operations?limit=200')).status).toBe(200);
+    // Decision: both required fields, the digest's pattern, nothing else.
+    expect(await refused('bob', ['approver'], 'POST', `/operations/${op.operationId}/decision`, { decision: 'approved' })).toEqual([400, 'invalid_request']);
+    expect(await refused('bob', ['approver'], 'POST', `/operations/${op.operationId}/decision`, { decision: 'approved', planDigest: 'sha256:short' })).toEqual([400, 'invalid_request']);
+    expect(await refused('bob', ['approver'], 'POST', `/operations/${op.operationId}/decision`, { decision: 'approved', planDigest: op.planDigest, reviewerId: 'alice' })).toEqual([400, 'invalid_request']);
+    // Execute and reconcile take an empty body and nothing else.
+    expect(await refused('alice', ['operator'], 'POST', `/operations/${op.operationId}/execute`, { force: true })).toEqual([400, 'invalid_request']);
+    expect(await refused('alice', ['operator'], 'POST', `/operations/${op.operationId}/reconcile`, { happened: true })).toEqual([400, 'invalid_request']);
+  });
+
   it('needs a token and the right role', async () => {
     expect((await fetch(`${base}/api/v1/operations`)).status).toBe(401);
     expect((await call('bob', ['approver'], 'POST', '/operations/releases', release())).status).toBe(403);
