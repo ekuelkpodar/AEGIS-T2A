@@ -199,6 +199,12 @@ administrator can reach.
   a checkpoint signed with a newer key can be checked against an older
   copy, and a tenant with no events yet still gets the keys. The copy holds events stored as the tenant's; events from
   before migration 16, which carry no tenant, are not in it.
+- `GET /api/v1/tenant/graph/services/<service>/reach` walks the caller's
+  own tenant's service dependencies as the registry records them
+  ([operational-graph.md](./operational-graph.md)). The tenant comes from
+  the token; another tenant's service is not found
+  (`tests/api/tenant-graph-route.test.ts`, two tenants with a service of
+  the same name).
 - `GET /api/v1/tenant/compliance/evidence` gives a tenant's administrator
   or assessor, per mapped policy rule, how many of that tenant's events
   record a decision under the rule, by outcome, with the first and latest

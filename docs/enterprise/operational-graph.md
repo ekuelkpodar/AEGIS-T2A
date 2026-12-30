@@ -1,7 +1,7 @@
 # Operational graph (M6)
 
-Maturity: first slice, local tests only. A module (`src/graph/index.ts`)
-with no route, no page and no storage of its own yet.
+Maturity: first slices, local tests only. A module (`src/graph/index.ts`)
+and one read-only route; no page and no storage of its own yet.
 
 ## What it is
 
@@ -30,6 +30,22 @@ relies on it (`dependents`).
 | An incomplete graph cannot imply zero impact | `complete` is false whenever anything above applies, and `unknowns` lists each reason. Looking for dependents is never complete: a service with no record of relying on this one cannot appear |
 | Deterministic | Nodes and edges are sorted; the same registry gives the same answer, byte for byte |
 
+## The route
+
+`GET /api/v1/tenant/graph/services/<service>/reach?environment=<name>`
+gives a member of a tenant (operator, approver, assessor or
+administrator) the traversal from one of their tenant's services:
+`direction=dependents` (the default: what relies on it) or
+`dependencies`, with optional `maxDepth` and `maxNodes`. The tenant is
+taken from the token; a tenant named in the request changes nothing, and
+a service of another tenant, or of another environment, answers 404 like
+one that does not exist. A limit out of range, a missing environment or
+a parameter given twice answers 400. The answer carries `unknowns` and
+`complete` as above, the age past which a link counts as stale
+(`freshHours`, 24) and when the registry was read. It reads only.
+Tested through the real router with two tenants in
+`tests/api/tenant-graph-route.test.ts`.
+
 ## Direction of a relation
 
 The registry stores the relation as free text. "calls", "reads from",
@@ -49,8 +65,9 @@ result says so, and it makes no circle.
   neither, and none is invented.
 - A dependency is taken to be in the same environment as the target that
   records it; the registry says no more.
-- A route, a page, and the comparison of release, defer and staged
-  rollout on one snapshot.
+- A page, and the comparison of release, defer and staged rollout on one
+  snapshot. Each call reads the registry afresh; there is no stored
+  snapshot to compare options against yet.
 - Sensitivity, business service and recovery feasibility per node.
 
 Tested in `tests/graph/tenant-graph.test.ts` on synthetic services: two
