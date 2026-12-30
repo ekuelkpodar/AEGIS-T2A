@@ -67,7 +67,7 @@ export interface GapsView {
   readonly note: string;
 }
 
-function selectFrameworkIds(catalog: Catalog, framework: string | undefined): string[] {
+export function selectFrameworkIds(catalog: Catalog, framework: string | undefined): string[] {
   const known = catalog.frameworks.map((f) => f.id);
   if (framework === undefined) return known;
   if (!known.includes(framework)) throw new UnknownFrameworkError(framework, known);

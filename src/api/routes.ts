@@ -24,6 +24,7 @@ import { recordWorkflowApproval } from '../workflow/approval-records.js';
 import { getIntegrationCatalog } from '../integrations/index.js';
 import { getCatalog } from '../compliance/catalog.js';
 import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/catalog-api.js';
+import { tenantEvidenceView } from '../compliance/tenant-evidence.js';
 import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
 import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../compliance/dpia.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -1028,6 +1029,30 @@ export function createRouter(auth: AuthSettings): Router {
 
   router.get('/compliance/controls', requireRole('assessor'), catalogRoute(controlsView));
   router.get('/compliance/gaps', requireRole('assessor'), catalogRoute(gapsView));
+
+  // What the caller's own tenant's ledger holds for each mapped rule: counts and dates, nothing called current or
+  // met. The tenant is taken from the token and never from the request.
+  router.get('/tenant/compliance/evidence', requireRole('admin', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const tenantId = callerTenant(principalOf(res));
+      if (!tenantId) {
+        res.status(403).json({ error: 'This view is of one tenant\'s ledger, for a member of that tenant', code: 'no_tenant' });
+        return;
+      }
+      const raw = req.query['framework'];
+      if (raw !== undefined && typeof raw !== 'string') {
+        res.status(400).json({ error: 'framework must be a single catalog id' });
+        return;
+      }
+      res.json(tenantEvidenceView(getCatalog(), tenantId, typeof raw === 'string' ? raw : undefined));
+    } catch (error) {
+      if (error instanceof UnknownFrameworkError) {
+        res.status(404).json({ error: error.message, frameworks: error.known });
+        return;
+      }
+      next(error);
+    }
+  });
 
   router.post('/compliance/ropa', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
     try {

@@ -541,6 +541,16 @@ export class AuditLedger {
   }
 
   /** Every event (or, with a tenant, every event stored as that tenant's), in the order it was written, as the object its signature covers plus the signature. */
+  /**
+   * One tenant's recorded policy decisions, grouped by the decision text ("policy[@revision]/rule/outcome"), with
+   * how many events carry each and the first and latest time. Counts of what is stored; it verifies nothing.
+   */
+  policyDecisionCounts(tenantId: string): Array<{ policyDecision: string; events: number; firstAt: string; latestAt: string }> {
+    return queryAll<{ policyDecision: string; events: number; firstAt: string; latestAt: string }>(
+      `SELECT policy_decision AS policyDecision, COUNT(*) AS events, MIN(timestamp) AS firstAt, MAX(timestamp) AS latestAt
+       FROM audit_events WHERE tenant_id = ? AND policy_decision IS NOT NULL GROUP BY policy_decision ORDER BY policy_decision`, [tenantId]);
+  }
+
   allInOrder(tenantId?: string): AuditEvent[] {
     const rows = tenantId === undefined
       ? queryAll<Record<string, unknown>>('SELECT * FROM audit_events ORDER BY rowid ASC')
