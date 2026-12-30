@@ -17,6 +17,7 @@ import { getPrincipal } from '../release/store.js';
 import { describeDeclaredOperations } from '../executor/named-operations.js';
 import { readModelUsage } from '../providers/llm/usage.js';
 import { priceUsage } from '../providers/llm/rate-card.js';
+import { outcomeCost, periodOf, PeriodError } from '../release/outcome-cost.js';
 import { OPERATION_STATES, ReleaseError, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
 
@@ -72,6 +73,17 @@ export function createReleaseRouter(): Router {
     res.json({ operations: getReleaseService().list(principalOf(res), { states: states as OperationState[] | undefined, limit: query.limit }) });
   }));
 
+  // The tenant's priced model cost over its verified live releases in a period, or why no figure can be given.
+  router.get('/operations/outcomes/cost', anyRole, handle((req, res) => {
+    const day = (raw: unknown): string | undefined => (raw === undefined ? undefined : typeof raw === 'string' ? raw : 'not a day');
+    let period;
+    try { period = periodOf(day(req.query['from']), day(req.query['to'])); } catch (error) {
+      if (error instanceof PeriodError) { res.status(400).json({ error: error.message, code: 'validation_error' }); return; }
+      throw error;
+    }
+    // The tenant is the caller's own, resolved as for the plain counts.
+    res.json(outcomeCost(getReleaseService().outcomes(principalOf(res)).tenantId, period));
+  }));
   router.get('/operations/outcomes', anyRole, handle((_req, res) => {
     res.json({ outcomes: getReleaseService().outcomes(principalOf(res)) });
   }));

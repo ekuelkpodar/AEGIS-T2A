@@ -653,6 +653,15 @@ export interface OutcomeCounts {
   countedOutcomes: number;
 }
 
+/** One tenant's operations whose record last changed in [fromInclusive, toExclusive), counted by mode and state. */
+export function operationCountsBetween(tenantId: string, fromInclusive: string, toExclusive: string): { mode: 'live' | 'simulated'; state: OperationState; count: number }[] {
+  return queryAll<{ mode: 'live' | 'simulated'; state: OperationState; count: number }>(
+    `SELECT mode, state, COUNT(*) AS count FROM governed_operations
+      WHERE tenant_id = ? AND updated_at >= ? AND updated_at < ? GROUP BY mode, state ORDER BY mode, state`,
+    [tenantId, fromInclusive, toExclusive],
+  );
+}
+
 export function outcomeCounts(tenantId: string): OutcomeCounts {
   const byState = queryAll<{ mode: 'live' | 'simulated'; state: OperationState; count: number }>(
     'SELECT mode, state, COUNT(*) AS count FROM governed_operations WHERE tenant_id = ? GROUP BY mode, state ORDER BY mode, state',

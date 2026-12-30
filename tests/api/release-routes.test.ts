@@ -184,6 +184,14 @@ describe('governed release API, enabled', () => {
     expect(byState.json.operations.map((o: any) => o.operationId)).toEqual([op.operationId]);
     expect((await call('bob', ['approver'], 'GET', '/operations?state=done')).status).toBe(400);
     expect((await call('bob', ['approver'], 'GET', '/operations/outcomes')).json.outcomes).toMatchObject({ verifiedLiveOutcomes: 1, countedOutcomes: 1 });
+    // One verified live release and no priced usage: no cost per outcome is made up.
+    const cost = await call('bob', ['approver'], 'GET', '/operations/outcomes/cost?tenantId=tenant-b');
+    expect(cost.json).toMatchObject({ schema: 'aegis.outcome-cost/v1', tenantId: 'tenant-a', period: { days: 30 }, outcomes: { verifiedLive: 1, simulated: 0 }, costPerVerifiedOutcome: { available: false, reasons: ['no_cost_recorded_in_period'] } });
+    for (const query of ['from=2026-12-31&to=2026-12-01', 'from=yesterday', 'to=2026-02-30', 'from=2020-01-01&to=2026-12-01', 'from=2026-12-01&from=2026-12-02']) {
+      expect((await call('bob', ['approver'], 'GET', `/operations/outcomes/cost?${query}`)).json.code, query).toBe('validation_error');
+    }
+    expect((await call('carol-not-registered', ['assessor'], 'GET', '/operations/outcomes/cost')).status).toBe(403);
+    expect((await fetch(`${base}/api/v1/operations/outcomes/cost`)).status).toBe(401);
 
     const evidence = await call('bob', ['approver'], 'GET', `/operations/${op.operationId}/evidence`);
     expect(evidence.status).toBe(200);

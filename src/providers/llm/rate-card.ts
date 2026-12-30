@@ -76,6 +76,12 @@ export function formatAmount(pico: bigint): string {
   return `${whole}.${fraction}`;
 }
 
+/** The whole number of 10^-12 units an amount text from `formatAmount` stands for. */
+export function parseAmount(text: string): bigint {
+  const [whole, fraction = ''] = text.split('.');
+  return BigInt(whole!) * PICO + BigInt(fraction.padEnd(12, '0') || '0');
+}
+
 function digestOf(card: RateCardInput): string {
   const prices = [...card.prices].sort((a, b) => `${a.provider}\u0000${a.model}`.localeCompare(`${b.provider}\u0000${b.model}`))
     .map((p) => [p.provider, p.model, p.inputPerMillionTokens, p.outputPerMillionTokens]);
