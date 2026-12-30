@@ -347,6 +347,16 @@ const ChannelTestAnswerSchema = z.object({
   success: z.literal(false), verified: z.literal(false), error: z.enum(['missing_configuration', 'not_verified']), message: z.string(),
 }).strict();
 
+/**
+ * What `POST /workflows/:workflowId/approve` answers: the workflow after the decision. After an approval it has
+ * run, and `approval` says which plan the approval covers and when it stops counting; after a rejection it is
+ * cancelled and there is no `approval`.
+ */
+const WorkflowDecidedAnswerSchema = z.object({
+  workflow: WorkflowStateSchema.strict(),
+  approval: z.object({ approvalId: z.string(), approverId: z.string(), planChecksum: z.string(), expiresAt: z.string() }).strict().optional(),
+}).strict();
+
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
 
@@ -864,7 +874,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/workflows/:workflowId/approve', requireRole('approver'), accepts({ body: ApprovalRequestSchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/workflows/:workflowId/approve', requireRole('approver'), accepts({ body: ApprovalRequestSchema }), answers(WorkflowDecidedAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       if (req.body && typeof req.body === 'object' && 'approverId' in req.body) {
         res.status(400).json({ error: 'approverId is taken from the bearer token, not the request body' });

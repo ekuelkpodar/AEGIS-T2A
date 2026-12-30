@@ -164,6 +164,7 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /intents': [],
   'POST /intents/:intentId/plan': [],
   'POST /plans/:planId/execute': [],
+  'POST /workflows/:workflowId/approve': [],
   'POST /compliance/ropa': [],
   'POST /plans/:planId/simulate': [],
   'POST /operations/releases': [],
@@ -412,7 +413,11 @@ beforeAll(async () => {
     // Executing a plan that needs approval makes a workflow that waits and sends nothing. The route reaches the real
     // step executor only for a plan that needs none, so this is checked before the call, which is otherwise not made.
     expect(planned.plan?.approvalRequired).toBe(true);
-    if (planned.plan?.approvalRequired === true) await post('POST /plans/:planId/execute', `/plans/${planned.plan.planId}/execute`, {});
+    const waiting = planned.plan?.approvalRequired === true ? ((await post('POST /plans/:planId/execute', `/plans/${planned.plan.planId}/execute`, {})) as { workflow?: { workflowId: string } }) : {};
+    // The waiting workflow is rejected through the approval route. A rejection starts nothing; an approval would start
+    // the plan with the real step executor, so none is given in this test.
+    const res = await fetch(`${base}/api/v1/workflows/${waiting.workflow?.workflowId}/approve`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'mallory', roles: ['approver'] })}` }, body: JSON.stringify({ decision: 'rejected', rationale: 'Synthetic rejection' }) });
+    WRITTEN['POST /workflows/:workflowId/approve']!.push({ status: res.status, json: await res.json() });
     expect(getLLMProvider().name).toBe(STAND_IN_MODEL);
   }
   // The channel test, which contacts no channel: once with nothing configured, and once for each channel with
@@ -565,7 +570,6 @@ afterAll(async () => {
  * fails the test below, so a new route says what it answers or is left out on purpose, in writing.
  */
 const NOT_DESCRIBED: Record<string, string> = {
-  'POST /workflows/:workflowId/approve': 'an approval starts the plan with the real step executor',
   'POST /workflows/:workflowId/resume': 'continues a plan with the real step executor',
   'GET /cloud/status': 'reads cloud credentials from the environment of the machine it runs on',
   'POST /cloud/test': 'tries a connection to a cloud provider',
@@ -811,6 +815,10 @@ describe('a described response is the response the server gives', () => {
     // The channel test never answered a success: a missing field, then "not verified" for each channel.
     expect((WRITTEN['POST /channels/test']! as { status: number; json: { success: boolean; verified: boolean; error: string } }[]).map((a) => [a.status, a.json.success, a.json.verified, a.json.error]))
       .toEqual([[200, false, false, 'missing_configuration'], [200, false, false, 'not_verified'], [200, false, false, 'not_verified'], [200, false, false, 'not_verified']]);
+    // The rejection was answered with the workflow as it then stood, and with no approval.
+    const decided = WRITTEN['POST /workflows/:workflowId/approve']![0] as { status: number; json: { workflow: Record<string, unknown>; approval?: unknown } };
+    expect([decided.status, decided.json.workflow['workflowId'], decided.json.workflow['status'], decided.json.workflow['error'], 'approval' in decided.json, decided.json.workflow['completedSteps'], 'startedAt' in decided.json.workflow])
+      .toEqual([200, executed.json.workflow['workflowId'], 'cancelled', 'Rejected by mallory: Synthetic rejection', false, [], false]);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });
