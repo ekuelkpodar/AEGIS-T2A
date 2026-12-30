@@ -24,6 +24,7 @@ that the path leaks.
 | Traces | a span's starting attributes, attributes given later, an error thrown inside the span, a thrown value that is not an Error | everything the span is given (attributes, the exception event and its stack, the status message), recorded in place of a tracer | `tests/security/trace-canary.test.ts`; `tests/observability/span-attributes.test.ts` for which values a span may carry |
 | Traces: the spans automatic instrumentation writes | a query parameter of each listed name, one unlisted, and two request headers, on a request made and received in one process | every span's name, attributes and events, kept in memory | `tests/security/span-canary.test.ts` |
 | API error answers | the text of an error a route raised on purpose, of a tenant-scope refusal, of a validation error that quotes what was sent, and of an unexpected error | the HTTP answer | `tests/security/api-error-canary.test.ts` |
+| A request body the server cannot read (JSON that stops early, a bare string, over the size limit, an unknown charset) | the body | the HTTP answer and everything given to any logger | `tests/security/unparseable-body.test.ts` |
 | Step outputs kept in a workflow's state | none: a later step may need an output, so what may be kept is a design question, not only a redaction | | |
 
 ## What the first row found

@@ -14,14 +14,21 @@ compliance.
 
 ## Exactly one next action
 
-**A body the server cannot parse is answered 500.** Measured on
-2026-12-30: a request whose JSON body is a bare string (and, to be
-confirmed, one that is not JSON at all or is too large) gets 500
-`Internal server error` from every route, because the central error
-handler does not know the body parser's errors. Next: pin what each
-of those gets today on two routes, then answer 400 (and 413 for too
-large) with a `validation_error` code, the request id, and no part of
-the body echoed. Nothing a route accepts changes.
+**M8, request schemas for the remaining writes, oldest first.** Next:
+`POST /intents` and `POST /intents/:intentId/plan`. Pin what each
+accepts and refuses today, word for word, then name its schema on the
+route with `accepts`, changing nothing it accepts or refuses.
+
+Fixed on 2026-12-30, found while measuring: a request body the server
+could not read (JSON that stops early, a bare string, number or null,
+a body over 10 MB, an unknown charset) was answered 500 on every
+route, with or without a token, and **its raw text was written to the
+error log**. It is now answered 400 `validation_error`, 413
+`body_too_large` or 415 `unsupported_body`, with a request id; the
+log line holds only the kind of refusal. A run of the real server
+with a synthetic marker in such a body found the marker on 1 log line
+before the change and on 0 after. Logs written before this change may
+hold such bodies; that is for the owner to weigh (open question 9).
 
 The generated reference describes 31 routes' requests; 20 writes are
 still undescribed (`/workflows/:id/cancel` and `/resume` take no
@@ -342,6 +349,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After `GET /audit/events` refuses what it cannot read (M8) | 151 | 1608 | 0 | 2 |
 | After the tenant evidence read's query became a schema (M8) | 151 | 1609 | 0 | 2 |
 | After the resolve-step and approve bodies were named on their routes (M8) | 151 | 1609 | 0 | 2 |
+| After an unreadable request body is refused and kept out of the log | 152 | 1618 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -397,6 +405,7 @@ change it; the governed release path does not use it.
 - Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
+- Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `GET /audit/events` answers 400 `validation_error` where it answered 500: a `limit` or `offset` that is not a number, or a `startTime`, `endTime`, `intentId` or `workflowId` given twice or as an object. Nothing it accepted before is refused.
 - M8 console browser check: npm script `check:console` (`scripts/console-check.ts`). No dependency was added; it uses a Playwright already on the machine and exits 2 when there is none.
 - M8 service impact page: `/impact.html` and a link to it on every console page. No route was added.
@@ -495,3 +504,4 @@ change it; the governed release path does not use it.
 6. Should the demonstration and fixture stay under `src/` (they compile into `dist/`; the fixture refuses to start in production) or move to a tools folder outside the build?
 7. Should Playwright become a dev dependency so that `npm run check:console` can run in CI? Today the check uses one already on the machine and reports NOT RUN where there is none.
 8. `GET /audit/events`: should `limit` have a largest value and be digits only? Today a negative `limit` returns every event of the tenant in one answer, and `5abc` is read as 5.
+9. Logs written before 2026-12-30 may hold the raw text of request bodies the server could not parse (malformed JSON sent to any route). Should deployed logs be searched or aged out? Nothing in this repository can tell whether any exist.
