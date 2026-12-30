@@ -91,7 +91,7 @@ Below the usage it lists the period's single model calls, one line per request s
 
 ### Recovery queue page
 
-The page at `/recovery.html` (linked as *Recovery queue* in the sidebar) lists, for an approver, the workflows of their own tenant that are held for a person: a step that changes something was sent and how it ended is not known, or a step ran and its audit record could not be written. It says why each is held, since when, the step and attempt, and what was recorded. It is read only: recording what happened, or resuming, is done through the API and is not offered on the page yet.
+The page at `/recovery.html` (linked as *Recovery queue* in the sidebar) lists, for an approver, the workflows of their own tenant that are held for a person: a step that changes something was sent and how it ended is not known, or a step ran and its audit record could not be written. It says why each is held, since when, the step and attempt, and what was recorded. An approver who did not request the workflow can record there what happened to a step whose outcome is not known: the page says what each answer sets off, shows exactly what will be recorded, and sends it once on confirmation. Resuming a workflow held for a missing audit record is not offered on the page.
 
 ![Recovery queue page listing two held workflows of one synthetic tenant with the reason each is held](./docs/images/console-recovery.png)
 

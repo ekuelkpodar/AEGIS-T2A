@@ -118,8 +118,22 @@ the error text stored with the hold. The page says in words why each
 kind is held and what ends the hold, and shows a reason it has no words
 for as exactly that.
 
-It is read only: it makes one read and no write, and says that
-recording what happened or resuming is done through the API. An empty
+For a workflow held for an unknown outcome the page offers one action,
+*Record outcome*, which uses `POST /api/v1/workflows/:id/resolve-step`
+(approver; body `{ happened, note }`, the note 3 to 500 characters; the
+resolver is taken from the token). The form says what each answer sets
+off, as the engine states it: "it happened" counts the step as
+completed and the rest of the plan runs; "it did not happen" counts it
+as failed and the earlier steps are undone. A second screen repeats
+exactly what will be recorded and by whom, and only its button sends
+the answer, once. The server's refusals are shown in words and say
+nothing was recorded: the caller requested the workflow, it is no
+longer held, it is held for a missing audit record, it is not the
+caller's tenant's. When no answer comes back the page says it is not
+known whether the answer was recorded and does not offer to send it
+again until the list is refreshed. A workflow held for a missing audit
+record gets no action on the page; resuming it is an operator's API
+call. An empty
 list says only that no workflow is held. A caller without the approver
 role, an unregistered caller and an unreachable server each get an
 explanation and no rows. The server lists at most two hundred and does
@@ -127,4 +141,8 @@ not say when it stopped there, so the page says there may be more when
 it shows two hundred.
 
 Checked by `tests/api/ui-assets.test.ts` and by hand in a browser at
-1280 and 390 wide with two synthetic tenants, each seeing only its own.
+1280 and 390 wide with two synthetic tenants, each seeing only its own. In the
+same check an approver's answer for their own request was refused and
+nothing was stored; an answer for another person's request, reviewed,
+gone back from once and then confirmed with a double click, was sent
+once and stored on the attempt with the approver's name and note.
