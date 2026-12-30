@@ -40,7 +40,7 @@ at most 366 days is checked by the route and not shown. A query
 parameter a route does not name is ignored and decides nothing.
 
 What it does not hold: the answer of any route that has not said what
-it answers (all but nine so far, see "A described answer" below), and
+it answers (all but eleven so far, see "A described answer" below), and
 the request body or query of any route that has not named its schema. A route that
 shows no request body may still take one. The document's own
 description says so. For those, the route's behaviour is in the
@@ -105,8 +105,10 @@ response, and the page shows it in the Answer column. The marker
 checks nothing by itself: `tests/api/openapi-responses.test.ts` calls
 every route that carries one on a running server and parses the real
 answer with the same schema, and it fails when a route carries a
-schema and the test has no call for it. So far nine routes are
+schema and the test has no call for it. So far eleven routes are
 described (`GET /health`, `GET /tenant/agents`, the four graph reads
 under `/tenant/graph`, `GET /tenant/compliance/evidence`, `GET
-/compliance/controls` and `GET /compliance/gaps`); every other
-operation says "Not described".
+/compliance/controls`, `GET /compliance/gaps`, `GET /operations` and
+`GET /operations/:operationId`); every other operation says "Not
+described". A part of an answer the test could not make the server
+send is named in the schema's own comment.
