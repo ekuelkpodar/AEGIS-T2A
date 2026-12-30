@@ -115,6 +115,9 @@ const CloudTestSchema = z.object({ provider: z.enum(['aws', 'azure', 'gcp', 'onp
 /** A check of a channel's configuration. The channel is one of three; the configuration's shape is not judged here. */
 const ChannelTestSchema = z.object({ channel: z.enum(['telegram', 'slack', 'whatsapp']), config: z.unknown().optional() });
 
+/** A checkpoint to check the ledger against, as `GET /audit/checkpoint` gave it. Its shape is judged by the check itself. */
+const CheckpointCheckSchema = z.object({ checkpoint: z.unknown().optional() });
+
 /** A hold on the audit ledger's retention. An installation's administrator may name the tenant it is for. */
 const AuditHoldSchema = z.object({ tenantId: z.string().min(1).max(128).optional(), reason: z.string().min(1).max(500) }).strict();
 
@@ -908,9 +911,11 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/audit/checkpoint/check', requireRole('admin'), installationOnly, (req: Request, res: Response, next: NextFunction) => {
+  router.post('/audit/checkpoint/check', requireRole('admin'), installationOnly, accepts({ body: CheckpointCheckSchema }), (req: Request, res: Response, next: NextFunction) => {
     try {
-      res.json(checkAgainstCheckpoint((req.body as { checkpoint?: unknown } | undefined)?.checkpoint));
+      // Whatever is sent is answered: what is not a checkpoint does not hold. The ledger's own check judges its shape.
+      const body = CheckpointCheckSchema.safeParse(req.body);
+      res.json(checkAgainstCheckpoint(body.success ? body.data.checkpoint : undefined));
     } catch (error) {
       next(error);
     }

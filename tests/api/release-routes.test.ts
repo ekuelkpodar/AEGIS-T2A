@@ -400,6 +400,13 @@ describe('governed release API, enabled', () => {
     const changed = await call('root.operator', ['admin'], 'POST', '/audit/checkpoint/check', { checkpoint: { ...taken.json.checkpoint, eventCount: 1 } });
     expect([changed.json.holds, changed.json.problems]).toEqual([false, ['The checkpoint was not signed with a key of this installation, or was changed after it was signed']]);
     expect((await call('root.operator', ['admin'], 'POST', '/audit/checkpoint/check', {})).json).toEqual({ holds: false, problems: ['This is not an audit checkpoint'], eventsSince: 0 });
+    // Anything that is not a checkpoint is answered, not refused: 200, and it does not hold.
+    for (const body of [[], { checkpoint: null }, { checkpoint: 'text' }, { checkpoint: [] }, { checkpoint: { version: 2 } }, { checkpoint: { ...taken.json.checkpoint, eventCount: '1' } }, { other: taken.json.checkpoint }]) {
+      const res = await call('root.operator', ['admin'], 'POST', '/audit/checkpoint/check', body);
+      expect([JSON.stringify(body).slice(0, 60), res.status, res.json]).toEqual([JSON.stringify(body).slice(0, 60), 200, { holds: false, problems: ['This is not an audit checkpoint'], eventsSince: 0 }]);
+    }
+    // A field beside the checkpoint is ignored.
+    expect((await call('root.operator', ['admin'], 'POST', '/audit/checkpoint/check', { checkpoint: taken.json.checkpoint, extra: 1 })).json.holds).toBe(true);
     for (const [who, roles] of [['alice', ['admin']], ['bob', ['assessor']], ['root.operator', ['assessor']], ['root', ['admin']]] as Array<[string, Role[]]>) {
       expect((await call(who, roles, 'GET', '/audit/checkpoint')).status, who).toBe(403);
       expect((await call(who, roles, 'POST', '/audit/checkpoint/check', { checkpoint: taken.json.checkpoint })).status, who).toBe(403);
@@ -566,7 +573,7 @@ describe('tenant registry API (Enterprise M2)', () => {
 
   it('every route that names a body schema for the API reference refuses a body that schema does not allow', async () => {
     const named = routeFacts(createRouter(auth)).filter((f) => f.schemas?.body);
-    expect(named.length).toBe(29);
+    expect(named.length).toBe(30);
     const everyRole: Role[] = ['admin', 'operator', 'approver', 'assessor', 'policy_author'];
     const answers: Record<string, unknown> = {};
     for (const f of named) {
@@ -587,6 +594,7 @@ describe('tenant registry API (Enterprise M2)', () => {
       'POST /build': installationOnly,
       'POST /cloud/test': installationOnly,
       'POST /channels/test': installationOnly,
+      'POST /audit/checkpoint/check': installationOnly,
     });
   });
 
