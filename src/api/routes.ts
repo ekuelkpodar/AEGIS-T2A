@@ -24,7 +24,7 @@ import { recordWorkflowApproval } from '../workflow/approval-records.js';
 import { getIntegrationCatalog } from '../integrations/index.js';
 import { getCatalog } from '../compliance/catalog.js';
 import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/catalog-api.js';
-import { tenantEvidenceView } from '../compliance/tenant-evidence.js';
+import { TenantEvidenceAnswerSchema, tenantEvidenceView } from '../compliance/tenant-evidence.js';
 import { ReachAnswerSchema, DEFAULT_FRESH_HOURS, GraphError, MAX_DEPTH, MAX_NODES, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
 import { OwnershipAnswerSchema, readTenantOwnership } from '../graph/ownership.js';
 import { GovernanceAnswerSchema, GovernanceLimitError, MAX_RELEASES, readTenantGovernance } from '../graph/governance.js';
@@ -1329,7 +1329,7 @@ export function createRouter(auth: AuthSettings): Router {
 
   // What the caller's own tenant's ledger holds for each mapped rule: counts and dates, nothing called current or
   // met. The tenant is taken from the token and never from the request.
-  router.get('/tenant/compliance/evidence', requireRole('admin', 'assessor'), accepts({ query: FrameworkQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/compliance/evidence', requireRole('admin', 'assessor'), accepts({ query: FrameworkQuerySchema }), answers(TenantEvidenceAnswerSchema), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {

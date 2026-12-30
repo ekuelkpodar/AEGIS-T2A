@@ -11,6 +11,7 @@
  * tenant's export, verified elsewhere, is what shows those events are
  * whole and signed.
  */
+import { z } from 'zod';
 import { getAuditLedger } from '../audit/index.js';
 import type { Catalog, CatalogSource, Coverage } from './catalog.js';
 import { selectFrameworkIds } from './catalog-api.js';
@@ -82,6 +83,43 @@ function toEvidence(tally: Tally | undefined): RuleEvidence {
   if (!tally) return { events: 0, byOutcome: {} };
   return { events: tally.events, byOutcome: tally.byOutcome, ...(tally.firstAt ? { firstAt: tally.firstAt } : {}), ...(tally.latestAt ? { latestAt: tally.latestAt } : {}) };
 }
+
+const ruleEvidenceFields = {
+  events: z.number(),
+  byOutcome: z.record(z.string(), z.number()),
+  /** Present exactly when `events` is above zero. */
+  firstAt: z.string().optional(),
+  latestAt: z.string().optional(),
+};
+
+/**
+ * What `GET /tenant/compliance/evidence` answers, for the API reference. Coverage is one of implements,
+ * supports or partial: there is no value here that says a control is met. A test parses the server's real
+ * answer with it. No field is taken that is not named here.
+ */
+export const TenantEvidenceAnswerSchema = z.object({
+  tenantId: z.string(),
+  frameworks: z.array(z.object({
+    id: z.string(),
+    name: z.string(),
+    version: z.string(),
+    source: z.object({ title: z.string(), url: z.string(), published: z.string(), retrieved: z.string().optional(), notes: z.string().optional() }).strict(),
+    controls: z.array(z.object({
+      id: z.string(),
+      title: z.string(),
+      mappings: z.array(z.object({
+        policy_id: z.string(),
+        rule_id: z.string(),
+        coverage: z.enum(['implements', 'supports', 'partial']),
+        tested: z.boolean(),
+        evidence: z.object(ruleEvidenceFields).strict(),
+      }).strict()),
+    }).strict()),
+  }).strict()),
+  unmappedDecisions: z.array(z.object({ policy_id: z.string(), rule_id: z.string(), ...ruleEvidenceFields }).strict()),
+  unreadableDecisions: z.number(),
+  note: z.string(),
+}).strict();
 
 /** `tenantId` must come from the caller's authenticated identity, never from the request. */
 export function tenantEvidenceView(catalog: Catalog, tenantId: string, framework?: string): TenantEvidenceView {

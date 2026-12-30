@@ -3813,6 +3813,200 @@
           "assessor"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tenantId": {
+                      "type": "string"
+                    },
+                    "frameworks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "object",
+                            "properties": {
+                              "title": {
+                                "type": "string"
+                              },
+                              "url": {
+                                "type": "string"
+                              },
+                              "published": {
+                                "type": "string"
+                              },
+                              "retrieved": {
+                                "type": "string"
+                              },
+                              "notes": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "title",
+                              "url",
+                              "published"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "controls": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "mappings": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "policy_id": {
+                                        "type": "string"
+                                      },
+                                      "rule_id": {
+                                        "type": "string"
+                                      },
+                                      "coverage": {
+                                        "type": "string",
+                                        "enum": [
+                                          "implements",
+                                          "supports",
+                                          "partial"
+                                        ]
+                                      },
+                                      "tested": {
+                                        "type": "boolean"
+                                      },
+                                      "evidence": {
+                                        "type": "object",
+                                        "properties": {
+                                          "events": {
+                                            "type": "number"
+                                          },
+                                          "byOutcome": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                              "type": "number"
+                                            }
+                                          },
+                                          "firstAt": {
+                                            "type": "string"
+                                          },
+                                          "latestAt": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "events",
+                                          "byOutcome"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "required": [
+                                      "policy_id",
+                                      "rule_id",
+                                      "coverage",
+                                      "tested",
+                                      "evidence"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "title",
+                                "mappings"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "version",
+                          "source",
+                          "controls"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "unmappedDecisions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "policy_id": {
+                            "type": "string"
+                          },
+                          "rule_id": {
+                            "type": "string"
+                          },
+                          "events": {
+                            "type": "number"
+                          },
+                          "byOutcome": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "number"
+                            }
+                          },
+                          "firstAt": {
+                            "type": "string"
+                          },
+                          "latestAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "policy_id",
+                          "rule_id",
+                          "events",
+                          "byOutcome"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "unreadableDecisions": {
+                      "type": "number"
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "tenantId",
+                    "frameworks",
+                    "unmappedDecisions",
+                    "unreadableDecisions",
+                    "note"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -3823,7 +4017,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

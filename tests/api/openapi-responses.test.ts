@@ -13,6 +13,8 @@ import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from
 import { buildOpenApi, routeFacts } from '../../src/api/openapi.js';
 import { createRouter } from '../../src/api/routes.js';
 import { resetConfig } from '../../src/core/config.js';
+import { getAuditLedger } from '../../src/audit/index.js';
+import { ActorType, EventType } from '../../src/core/types.js';
 import { importObservations } from '../../src/graph/observations.js';
 import { TenantRegistry } from '../../src/release/index.js';
 import { upsertTarget } from '../../src/release/store.js';
@@ -30,6 +32,7 @@ let auth: AuthSettings;
 const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?: string[] }> = {
   'GET /health': { path: '/health' },
   'GET /tenant/agents': { sub: 'bob', roles: ['admin'], path: '/tenant/agents' },
+  'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
   'GET /tenant/graph/governance': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/governance', also: ['/tenant/graph/governance?environment=staging&maxReleases=1', '/tenant/graph/governance?environment=production'] },
   'GET /tenant/graph/observations': { sub: 'bob', roles: ['operator'], path: '/tenant/graph/observations', also: ['/tenant/graph/observations?environment=staging', '/tenant/graph/observations?environment=production'] },
   'GET /tenant/graph/services/:service/reach': { sub: 'bob', roles: ['operator'], path: '/tenant/graph/services/billing-api/reach?environment=staging',
@@ -53,6 +56,10 @@ beforeAll(async () => {
   // Two releases on record, one live and one simulated, so the governance read has something to show.
   await harness.request();
   await harness.request({ mode: 'simulated' });
+  // Recorded decisions of tenant-a: two under a rule the catalog maps, one under a rule it does not.
+  for (const policyDecision of ['aegis.step@r1/default-deny/DENY', 'aegis.step@r2/default-deny/DENY', 'none/pdp-failure/UNAVAILABLE']) {
+    await getAuditLedger().record({ eventType: EventType.STEP_COMPLETED, tenantId: 'tenant-a', actorId: 'engine', actorType: ActorType.SYSTEM, action: 'step', inputs: {}, success: true, policyDecision });
+  }
   // Two more services, so that billing-api has something two steps away: storefront calls checkout, which calls billing-api.
   for (const [service, calls] of [['checkout', 'billing-api'], ['storefront', 'checkout']] as const) {
     upsertTarget({
@@ -111,6 +118,13 @@ describe('a described response is the response the server gives', () => {
     expect([...new Set(graph.nodes.map((n) => n.kind))].sort()).toEqual(['agent', 'service', 'team', 'user']);
     expect([...new Set(graph.edges.map((e) => e.kind))].sort()).toEqual(['DELEGATES_TO', 'OWNS']);
     expect(graph.unknowns.length).toBeGreaterThan(0);
+    // The evidence answer counted this tenant's recorded decisions under at least one mapped rule.
+    const evidence = answered['GET /tenant/compliance/evidence'] as { frameworks: { controls: { mappings: { evidence: { events: number; firstAt?: string } }[] }[] }[] };
+    const mappings = evidence.frameworks.flatMap((f) => f.controls.flatMap((c) => c.mappings));
+    expect(evidence.frameworks.length).toBeGreaterThan(1);
+    expect(mappings.some((m) => m.evidence.events > 0 && typeof m.evidence.firstAt === 'string')).toBe(true);
+    expect(mappings.some((m) => m.evidence.events === 0 && m.evidence.firstAt === undefined)).toBe(true);
+    expect((evidence as unknown as { unmappedDecisions: { rule_id: string }[] }).unmappedDecisions.map((d) => d.rule_id)).toContain('pdp-failure');
     // The reach answer went two steps, and said it was not the whole answer.
     const reach = answered['GET /tenant/graph/services/:service/reach'] as { visited: { service: string; depth: number }[]; complete: boolean; unknowns: string[] };
     expect(reach.visited.map((v) => [v.service, v.depth])).toEqual(expect.arrayContaining([['checkout', 1], ['storefront', 2]]));
