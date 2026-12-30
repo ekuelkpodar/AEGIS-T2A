@@ -75,6 +75,12 @@ The page at `/evidence.html` (linked as *Evidence* in the sidebar) is for an ass
 
 ![Evidence page showing rules with recorded decisions for one tenant](./docs/images/console-evidence.png)
 
+### Ownership page
+
+The page at `/ownership.html` (linked as *Ownership* in the sidebar) is for an operator, approver or assessor of a tenant. From the tenant's own registry and releases it shows each service with its owner, accountable team, the policy revision its releases were decided under and the releases read (live or simulated); each agent with its standing, owner and who may act through it; the dependencies an outside source recorded, with the source's own statement of confidence; and everything the page cannot tell you. A blank reads "not recorded", never "none". It only reads. The release detail page shows what relies on a release's service and sets release, wait and staged rollout side by side without a score. Details and limits: [docs/enterprise/operational-graph.md](./docs/enterprise/operational-graph.md).
+
+![Ownership page showing services, agents and imported observations for one synthetic tenant](./docs/images/console-ownership.png)
+
 ### Tenant registry
 
 Users, agents and release targets are managed per tenant. A host operator creates the tenant and its first administrator; after that, administrators work through the API inside their own tenant, and every change is recorded as a signed, hash-linked event. Suspending an agent or a tenant stops a release that was already approved. Roles are held in the registry too: a role in a token counts only if the tenant also grants it, so removing it takes effect at once. A new agent cannot act until an administrator other than its owner approves its record and it is activated, and it stops again when its review date passes. Retiring a principal is final, and taking the admin role away or retiring a user needs a second administrator to confirm.
