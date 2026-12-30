@@ -17,9 +17,9 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Ninety-five answers are described, each parsed from
+(open question 8). Ninety-six answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Sixty-two are reads: `GET /health`, the five graph
+Sixty-three are reads: `GET /health`, the five graph
 reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
 /compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the
@@ -33,7 +33,8 @@ four audit reads `GET /audit/checkpoint`, `/audit/export`,
 `GET /simulations/:simulationId`, `GET /compliance/ropa` and its
 `/:ropaId`, `GET /audit/events`, `GET /metrics` (text, not JSON), `GET /registry/adapters` and its
 `/:adapterId`, `GET /integrations/tools`, its `/:toolId` and `GET
-/integrations/search`, `GET /openapi.json`, `GET /settings/models`, the six release reads (`GET /operations`,
+/integrations/search`, `GET /openapi.json`, `GET /settings/models`, `GET
+/settings/model-usage`, the six release reads (`GET /operations`,
 `/operations/outcomes`, `/operations/outcomes/cost`, `/operations/:operationId`, and its `/options`
 and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/agents/:agentId` and its `/credentials`,
@@ -278,13 +279,19 @@ Not described, and why. `POST /workflows/:workflowId/approve` and
 `POST /channels/test` and the six `/settings/ollama` routes depend on
 the machine or reach out of the process. The four `/build` routes
 answer that the app builder is disabled. `GET /integrations/health`
-and `GET /settings/model-usage` answered empty lists.
+answered an empty list: its entries are kept in the process and only
+a real adapter call makes one.
+
+`GET /settings/model-usage` answers the usage rows that belong to no
+tenant, in the shape a tenant's own usage has, and reuses that
+schema. The test records one such row and reads back that one and
+none of a tenant's.
 
 Next: decide open question 19 with the owner, then, if the answer is
 to fix it, make a stored workflow answer `approvalRequired` from its
 status (`awaiting_approval`) or store the flag with an additive
 migration, with a characterization test of today's answer first.
-Until then nothing more of the remaining seventeen operations can
+Until then nothing more of the remaining sixteen operations can
 be described without a step executor that stands in, which the
 routes do not let a test put in place: that is the task after it.
 
@@ -713,6 +720,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the reference's own answer and the models list were described (M8) | 153 | 1635 | 0 | 2 |
 | After the intent and plan answers were described through a stand-in model (M8) | 153 | 1635 | 0 | 2 |
 | After the execute answer was described for a plan that waits (M8) | 153 | 1635 | 0 | 2 |
+| After the installation's model usage answer was described (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -772,6 +780,7 @@ change it; the governed release path does not use it.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `answers(schema, statuses, mediaType)` takes an optional third argument, the media type of an answer that is not JSON; a route fact carries `responseMediaType`. The reference shows a 200 `text/plain` response for `GET /metrics`.
+- The reference shows a 200 response for `GET /settings/model-usage`.
 - The reference shows a 201 response for `POST /plans/:planId/execute`.
 - The reference shows a 201 response for `POST /intents` and `POST /intents/:intentId/plan`. New test helper `tests/helpers/standin-model.ts` (not part of the application).
 - The reference shows a 200 response for `GET /openapi.json` and `GET /settings/models`.
