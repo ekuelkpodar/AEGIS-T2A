@@ -98,8 +98,7 @@ export interface ModelCallsPage {
 /**
  * What `GET /tenant/model-calls` answers, for the API reference. A call has no prompt and no completion in it,
  * and the row is strict, so there is no field for either. A test parses the server's real answer with it for a
- * call that reported tokens and one that did not. Not answered in that test, and so described from the types
- * alone: a cost that is `priced`.
+ * call that a rate card prices, one that none prices and one that reported no tokens.
  */
 export const ModelCallsAnswerSchema = z.object({
   schema: z.literal('aegis.model-calls/v1'),

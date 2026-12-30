@@ -17,6 +17,8 @@ import { getAuditLedger } from '../../src/audit/index.js';
 import { ActorType, EventType } from '../../src/core/types.js';
 import { importObservations } from '../../src/graph/observations.js';
 import { recordModelCall } from '../../src/providers/llm/calls.js';
+import { recordRateCard } from '../../src/providers/llm/rate-card.js';
+import { recordModelUsage } from '../../src/providers/llm/usage.js';
 import { TenantRegistry } from '../../src/release/index.js';
 import { upsertPrincipal, upsertTarget } from '../../src/release/store.js';
 import { ALICE, BOB, startHarness, type Harness } from '../helpers/release-harness.js';
@@ -47,6 +49,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /operations/:operationId/evidence': { sub: 'bob', roles: ['assessor'], path: '', also: [] },
   'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
   'GET /tenant/model-calls': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-calls', also: ['/tenant/model-calls?maxCalls=1', '/tenant/model-calls?intentId=int_answer_test', '/tenant/model-calls?from=2020-01-01&to=2020-01-02'] },
+  'GET /tenant/model-usage/cost': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage/cost' },
   'GET /tenant/policy': { sub: 'bob', roles: ['assessor'], path: '/tenant/policy' },
   'GET /tenant/policy/changes': { sub: 'bob', roles: ['assessor'], path: '/tenant/policy/changes' },
   'GET /tenant/graph/governance': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/governance', also: ['/tenant/graph/governance?environment=staging&maxReleases=1', '/tenant/graph/governance?environment=production'] },
@@ -94,6 +97,17 @@ beforeAll(async () => {
   const call = { tenantId: 'tenant-a', provider: 'synthetic', model: 'synthetic-small', purpose: 'plan', actorId: 'alice', outcome: 'answered' as const, policyDecision: 'aegis.model/model-allow-approved/ALLOW' };
   recordModelCall({ ...call, messages: [{ role: 'system', content: PROMPT_CANARY }], usage: { inputTokens: 10, outputTokens: 2 }, intentId: 'int_answer_test' });
   recordModelCall({ ...call, messages: [], usage: null });
+  // A third call for a model no card prices, and a synthetic rate card that prices the first: one cost is priced, one is not.
+  recordModelCall({ ...call, model: 'synthetic-unpriced', messages: [], usage: { inputTokens: 7, outputTokens: 7 } });
+  // The same three as measured usage, which is kept apart from the call ledger.
+  const used = { tenantId: 'tenant-a', provider: 'synthetic', purpose: 'plan' };
+  recordModelUsage({ ...used, model: 'synthetic-small', usage: { inputTokens: 10, outputTokens: 2 } });
+  recordModelUsage({ ...used, model: 'synthetic-small', usage: null });
+  recordModelUsage({ ...used, model: 'synthetic-unpriced', usage: { inputTokens: 7, outputTokens: 7 } });
+  await recordRateCard({
+    schema: 'aegis.rate-card/v1', cardId: 'synthetic-card', version: '1', currency: 'USD', effectiveFrom: '2026-01-01', source: 'Synthetic prices for the answer test',
+    prices: [{ provider: 'synthetic', model: 'synthetic-small', inputPerMillionTokens: '3', outputPerMillionTokens: '15' }],
+  }, 'local:test');
   // Two more services, so that billing-api has something two steps away: storefront calls checkout, which calls billing-api.
   for (const [service, calls] of [['checkout', 'billing-api'], ['storefront', 'checkout']] as const) {
     upsertTarget({
@@ -174,7 +188,11 @@ describe('a described response is the response the server gives', () => {
     for (const record of ['approval', 'receipt', 'verification', 'recovery']) expect([record, listed.some((op) => op[record] !== null), listed.some((op) => op[record] === null)]).toEqual([record, true, true]);
     // The model calls answered were one with tokens and one without, each with no cost given, and no prompt text.
     const calls = (answered['GET /tenant/model-calls'] as { calls: { inputTokens: number | null; cost: { status: string; reason?: string } }[] }).calls;
-    expect(calls.map((c) => [c.inputTokens, c.cost.status, c.cost.reason]).sort()).toEqual([[10, 'unknown', 'no_rate_card_for_day'], [null, 'unknown', 'tokens_not_reported']].sort());
+    expect(calls.map((c) => [c.inputTokens, c.cost.status, c.cost.reason ?? null]).sort()).toEqual([[10, 'priced', null], [7, 'unknown', 'model_not_on_rate_card'], [null, 'unknown', 'tokens_not_reported']].sort());
+    // The usage cost had a priced row and an unpriced one, one total in one currency, and said it was not complete.
+    const cost = answered['GET /tenant/model-usage/cost'] as { rows: { cost: { status: string } }[]; totals: { currency: string; amount: string }[]; complete: boolean; callsWithUnreportedTokens: number };
+    expect(cost.rows.map((r) => r.cost.status).sort()).toEqual(['priced', 'unknown']);
+    expect([cost.totals.map((t) => t.currency), cost.complete, cost.callsWithUnreportedTokens]).toEqual([['USD'], false, 1]);
     expect(JSON.stringify(calls)).not.toContain(PROMPT_CANARY);
     // The policy answered was the changed one, and the changes answered were in three states.
     expect(policyWrites).toEqual([200, 200]);

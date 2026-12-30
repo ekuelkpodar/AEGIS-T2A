@@ -17,7 +17,7 @@ import { ChangeSchema, PolicyChangesAnswerSchema, ReasonSchema as PolicyReasonSc
 import { getPrincipal } from '../release/store.js';
 import { describeDeclaredOperations } from '../executor/named-operations.js';
 import { readModelUsage } from '../providers/llm/usage.js';
-import { priceUsage } from '../providers/llm/rate-card.js';
+import { UsageCostAnswerSchema, priceUsage } from '../providers/llm/rate-card.js';
 import { ModelCallsAnswerSchema, ModelCallQueryError, readModelCalls } from '../providers/llm/calls.js';
 import { outcomeCost, periodOf, PeriodError } from '../release/outcome-cost.js';
 import { OPERATION_STATES, OperationViewSchema, OutcomesAnswerSchema, ReleaseError, ReleaseRequestSchema, type OperationState } from '../release/types.js';
@@ -215,7 +215,7 @@ export function createReleaseRouter(): Router {
     res.json({ usage: readModelUsage(tenantPolicy.current(principalOf(res)).tenantId) });
   }));
   // The same measured usage with its cost under the installation's recorded rate cards. A missing price is unknown, not zero.
-  router.get('/tenant/model-usage/cost', member, readsNothing(), handle((_req, res) => {
+  router.get('/tenant/model-usage/cost', member, readsNothing(), answers(UsageCostAnswerSchema), handle((_req, res) => {
     getReleaseService();
     res.json(priceUsage(readModelUsage(tenantPolicy.current(principalOf(res)).tenantId)));
   }));

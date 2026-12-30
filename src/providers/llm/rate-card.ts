@@ -168,6 +168,32 @@ export interface PricedUsage {
   cards: { cardId: string; version: string; currency: string; effectiveFrom: string; digest: string }[];
   note: string;
 }
+const rowCost = z.union([
+  z.object({ status: z.literal('priced'), currency: z.string(), amount: z.string(), cardId: z.string(), cardVersion: z.string() }).strict(),
+  z.object({ status: z.literal('unknown'), reason: z.enum(['no_rate_card_for_day', 'model_not_on_rate_card']) }).strict(),
+]);
+
+/**
+ * What `GET /tenant/model-usage/cost` answers, for the API reference. An amount is text, exact to the digit,
+ * and one total is given per currency: there is no field that adds currencies together. A test parses the
+ * server's real answer with it, for usage that a recorded rate card prices and usage that none does.
+ */
+export const UsageCostAnswerSchema = z.object({
+  schema: z.literal('aegis.model-usage-cost/v1'),
+  rows: z.array(z.object({
+    day: z.string(), provider: z.string(), model: z.string(), purpose: z.string(), calls: z.number(), unreportedCalls: z.number(),
+    inputTokens: z.number(), outputTokens: z.number(), cost: rowCost,
+  }).strict()),
+  totals: z.array(z.object({ currency: z.string(), amount: z.string(), rows: z.number() }).strict()),
+  /** What no price could be found for. Its cost is in no total and is not zero. */
+  unknown: z.object({ rows: z.number(), calls: z.number(), inputTokens: z.number(), outputTokens: z.number() }).strict(),
+  callsWithUnreportedTokens: z.number(),
+  /** False when anything above is left out of the totals. */
+  complete: z.boolean(),
+  cards: z.array(z.object({ cardId: z.string(), version: z.string(), currency: z.string(), effectiveFrom: z.string(), digest: z.string() }).strict()),
+  note: z.string(),
+}).strict();
+
 export const COST_NOTE =
   'Worked out from the token counts providers reported and the rate card recorded for the day of use. It is a computed charge, not an invoice: '
   + 'discounts, minimums, taxes and charges that are not per token are not in it. A cost shown as unknown is not zero.';
