@@ -86,6 +86,11 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /tenant/proposals/:proposalId/confirm': [],
   'POST /tenant/proposals/:proposalId/reject': [],
   'POST /tenant/users': [],
+  'PUT /tenant/targets': [],
+  'POST /tenant/agents/:agentId/approve': [],
+  'POST /tenant/agents/:agentId/activate': [],
+  'POST /tenant/agents/:agentId/credentials': [],
+  'POST /tenant/agents/:agentId/credentials/:credentialId/revoke': [],
   'PUT /tenant/agents': [],
   'POST /tenant/principals/:principalId/suspend': [],
   'POST /tenant/principals/:principalId/reactivate': [],
@@ -249,14 +254,28 @@ beforeAll(async () => {
   // reactivated, and its retirement asked for, which only becomes a proposal; an agent registered, changed, then retired.
   const admin = async (route: string, method: string, path: string, body: unknown) => {
     const res = await fetch(`${base}/api/v1${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['admin'] })}` }, body: JSON.stringify(body) });
-    WRITTEN[route]!.push({ status: res.status, json: await res.json() });
+    const json: unknown = await res.json();
+    WRITTEN[route]!.push({ status: res.status, json });
+    return json;
   };
   await admin('POST /tenant/users', 'POST', '/tenant/users', { principalId: 'temp.user', displayName: 'Temporary user (synthetic)', roles: ['assessor'] });
   for (const verb of ['suspend', 'reactivate', 'retire']) await admin(`POST /tenant/principals/:principalId/${verb}`, 'POST', `/tenant/principals/temp.user/${verb}`, { reason: `Synthetic ${verb}` });
   for (const purpose of ['Synthetic agent for the write answers', 'Synthetic agent, changed']) {
     await admin('PUT /tenant/agents', 'PUT', '/tenant/agents', { principalId: 'answer-agent', displayName: 'Answer agent (synthetic)', ownerId: 'alice', scopes: [], delegators: ['alice'], purpose });
   }
+  // The agent's record approved and made active, a credential issued to it and revoked, all before it is retired.
+  await admin('POST /tenant/agents/:agentId/approve', 'POST', '/tenant/agents/answer-agent/approve', { reason: 'Synthetic approval' });
+  await admin('POST /tenant/agents/:agentId/activate', 'POST', '/tenant/agents/answer-agent/activate', { reason: 'Synthetic activation' });
+  const issued = (await admin('POST /tenant/agents/:agentId/credentials', 'POST', '/tenant/agents/answer-agent/credentials', { ttlMinutes: 5 })) as { credential: string; record: { credentialId: string } };
+  issuedCredentials.push(issued.credential);
+  await admin('POST /tenant/agents/:agentId/credentials/:credentialId/revoke', 'POST', `/tenant/agents/answer-agent/credentials/${issued.record.credentialId}/revoke`, { reason: 'Synthetic revocation' });
   await admin('POST /tenant/principals/:principalId/retire', 'POST', '/tenant/principals/answer-agent/retire', { reason: 'Synthetic retirement' });
+  // A target recorded with everything a tenant may say about one.
+  await admin('PUT /tenant/targets', 'PUT', '/tenant/targets', {
+    project: 'payments', service: 'ledger', environment: 'development', owner: 'Ledger team (synthetic)', accountableTeam: 'Platform',
+    allowedArtifacts: [{ version: '0.0.1', digest: `sha256:${'f'.repeat(64)}`, commit: 'b'.repeat(40) }],
+    businessService: 'payments', sensitivity: 'internal', sourceRepository: { provider: 'github', owner: 'example-org', repo: 'ledger' },
+  });
 });
 
 afterAll(async () => {
@@ -282,7 +301,9 @@ describe('a described response is the response the server gives', () => {
       const got = WRITTEN[`${fact.method} ${fact.path}`]!;
       for (const answer of got) {
         const fits = fact.response!.safeParse(answer.json);
-        expect([fact.path, fact.responseStatuses!.includes(answer.status), fits.success ? [] : fits.error.issues], JSON.stringify(answer.json).slice(0, 300)).toEqual([fact.path, true, []]);
+        // A failure message shows the start of the answer, with a credential in it withheld.
+        const shown = JSON.stringify(answer.json, (key, value: unknown) => (key === 'credential' && typeof value === 'string' ? '[withheld]' : value)).slice(0, 300);
+        expect([fact.path, fact.responseStatuses!.includes(answer.status), fits.success ? [] : fits.error.issues], shown).toEqual([fact.path, true, []]);
       }
       expect([fact.path, [...new Set(got.map((a) => a.status))].sort()]).toEqual([fact.path, [...fact.responseStatuses!].sort()]);
     }
@@ -339,6 +360,11 @@ describe('a described response is the response the server gives', () => {
       expect.objectContaining({ type: 'remove_admin_role', subject: 'carol.admin', status: 'rejected', proposedBy: 'bob', decidedBy: 'dana.admin' }),
       expect.objectContaining({ type: 'retire_user', subject: 'temp.user', status: 'pending', proposedBy: 'bob', decidedBy: null }),
     ]);
+    // The agent's record went from registered to approved to active; the revoked credential's answer held no credential.
+    expect(['POST /tenant/agents/:agentId/approve', 'POST /tenant/agents/:agentId/activate'].map((route) => (WRITTEN[route]![0]!.json as { record: { lifecycle: string } }).record.lifecycle)).toEqual(['approved', 'active']);
+    const revoked = WRITTEN['POST /tenant/agents/:agentId/credentials/:credentialId/revoke']![0]!.json as { credential: { revokedAt: string | null; revokedBy: string | null } };
+    expect([revoked.credential.revokedAt !== null, revoked.credential.revokedBy, JSON.stringify(revoked).includes(issuedCredentials[2]!)]).toEqual([true, 'bob', false]);
+    expect((WRITTEN['PUT /tenant/targets']![0]!.json as { target: Record<string, unknown> }).target).toMatchObject({ service: 'ledger', businessService: 'payments', sensitivity: 'internal', sourceRepository: { provider: 'github', owner: 'example-org', repo: 'ledger' }, synthetic: false });
     // The user made for it was suspended and reactivated, and its retirement only waits; the agent was retired at once, for good.
     const principalStates = (route: string) => WRITTEN[route]!.map((a) => { const p = (a.json as { principal: { status: string; retiredAt: string | null } }).principal; return [a.status, p.status, p.retiredAt !== null]; });
     expect(['POST /tenant/users', 'POST /tenant/principals/:principalId/suspend', 'POST /tenant/principals/:principalId/reactivate', 'POST /tenant/principals/:principalId/retire'].map(principalStates))
@@ -350,7 +376,8 @@ describe('a described response is the response the server gives', () => {
     // The credentials answered were one usable and one revoked, and neither credential is in any answer of this test.
     const credentials = (answered['GET /tenant/agents/:agentId/credentials'] as { credentials: { revokedAt: string | null }[] }).credentials;
     expect(credentials.map((c) => c.revokedAt !== null).sort()).toEqual([false, true]);
-    expect(issuedCredentials).toHaveLength(2);
+    expect(issuedCredentials).toHaveLength(3);
+    expect(issuedCredentials.every((credential) => typeof credential === 'string' && credential.length >= 20)).toBe(true);
     for (const credential of issuedCredentials) expect(JSON.stringify(answered)).not.toContain(credential);
     // The registry's records answered were linked, each to the one before.
     const events = (answered['GET /tenant/registry-events'] as { events: { seq: number; prevHash: string; recordHash: string; type: string }[] }).events;
@@ -361,7 +388,7 @@ describe('a described response is the response the server gives', () => {
     expect([[...new Set(principals.map((p) => p.kind))].sort(), principals.some((p) => p.roles.includes('policy_author'))]).toEqual([['agent', 'user'], true]);
     const targets = (answered['GET /tenant/targets'] as { targets: { service: string; sourceRepository?: unknown; businessService?: string; sensitivity?: string; allowedArtifacts: { commit?: string }[] }[] }).targets;
     expect(targets.map((t) => [t.service, t.sourceRepository !== undefined, t.businessService ?? null, t.sensitivity ?? null, t.allowedArtifacts.some((a) => a.commit !== undefined)]))
-      .toEqual([['billing-api', false, null, null, false], ['checkout', true, 'payments', 'internal', true], ['storefront', false, null, null, false]]);
+      .toEqual([['billing-api', false, null, null, false], ['checkout', true, 'payments', 'internal', true], ['ledger', true, 'payments', 'internal', true], ['storefront', false, null, null, false]]);
     expect((answered['GET /tenant/agents/:agentId'] as { record: unknown }).record).not.toBeNull();
     // The policy answered was the changed one, and the changes answered were in three states.
     expect(policyWrites).toEqual([200, 200]);

@@ -10,7 +10,7 @@ import { Router, type NextFunction, type Request, type RequestHandler, type Resp
 import { z } from 'zod';
 import { EvidenceAnswerSchema, exportReleaseEvidence } from '../release/evidence.js';
 import { getReleaseService } from '../release/runtime.js';
-import { AgentAnswerSchema, AgentCredentialsAnswerSchema, AgentPutAnswerSchema, AgentSchema, OnePrincipalAnswerSchema, RetiredAnswerSchema, ProposalConfirmedAnswerSchema, ProposalRejectedAnswerSchema, ProposalsAnswerSchema, RolesSetAnswerSchema, RegistryEventsAnswerSchema, ApproveAgentSchema, PrincipalsAnswerSchema, TargetsAnswerSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
+import { AgentAnswerSchema, AgentCredentialsAnswerSchema, AgentRecordAnswerSchema, CredentialIssuedAnswerSchema, CredentialRevokedAnswerSchema, TargetPutAnswerSchema, AgentPutAnswerSchema, AgentSchema, OnePrincipalAnswerSchema, RetiredAnswerSchema, ProposalConfirmedAnswerSchema, ProposalRejectedAnswerSchema, ProposalsAnswerSchema, RolesSetAnswerSchema, RegistryEventsAnswerSchema, ApproveAgentSchema, PrincipalsAnswerSchema, TargetsAnswerSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
 import { DelegationService, GrantSchema, ReasonSchema as DelegationReasonSchema } from '../release/delegation.js';
 import { AgentInventorySchema } from '../release/agent-inventory.js';
 import { ChangeApprovedAnswerSchema, ChangeSchema, OneChangeAnswerSchema, PolicyChangesAnswerSchema, ReasonSchema as PolicyReasonSchema, TenantPolicyAnswerSchema, TenantPolicyService } from '../release/tenant-policy.js';
@@ -327,15 +327,15 @@ export function createReleaseRouter(): Router {
     const { agent, record } = registry.getAgent(principalOf(res), req.params['agentId']!);
     res.json({ principal: agent, record });
   }));
-  router.post('/tenant/agents/:agentId/approve', admin, accepts({ body: ApproveAgentSchema }), handle((req, res) => {
+  router.post('/tenant/agents/:agentId/approve', admin, accepts({ body: ApproveAgentSchema }), answers(AgentRecordAnswerSchema), handle((req, res) => {
     enabled();
     res.json({ record: registry.approveAgent(principalOf(res), req.params['agentId']!, req.body) });
   }));
-  router.post('/tenant/agents/:agentId/activate', admin, accepts({ body: ReasonSchema }), handle((req, res) => {
+  router.post('/tenant/agents/:agentId/activate', admin, accepts({ body: ReasonSchema }), answers(AgentRecordAnswerSchema), handle((req, res) => {
     enabled();
     res.json({ record: registry.activateAgent(principalOf(res), req.params['agentId']!, req.body) });
   }));
-  router.post('/tenant/agents/:agentId/credentials', admin, accepts({ body: IssueCredentialSchema }), handle((req, res) => {
+  router.post('/tenant/agents/:agentId/credentials', admin, accepts({ body: IssueCredentialSchema }), answers(CredentialIssuedAnswerSchema, [201]), handle((req, res) => {
     enabled();
     // The only time the credential is ever sent. Not cached by anything in between.
     res.setHeader('Cache-Control', 'no-store');
@@ -345,7 +345,7 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ credentials: registry.listAgentCredentials(principalOf(res), req.params['agentId']!) });
   }));
-  router.post('/tenant/agents/:agentId/credentials/:credentialId/revoke', admin, accepts({ body: ReasonSchema }), handle((req, res) => {
+  router.post('/tenant/agents/:agentId/credentials/:credentialId/revoke', admin, accepts({ body: ReasonSchema }), answers(CredentialRevokedAnswerSchema), handle((req, res) => {
     enabled();
     res.json({ credential: registry.revokeAgentCredential(principalOf(res), req.params['agentId']!, req.params['credentialId']!, req.body) });
   }));
@@ -353,7 +353,7 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ targets: registry.listTargets(principalOf(res)) });
   }));
-  router.put('/tenant/targets', admin, accepts({ body: TargetSchema, example: EXAMPLES.target }), handle((req, res) => {
+  router.put('/tenant/targets', admin, accepts({ body: TargetSchema, example: EXAMPLES.target }), answers(TargetPutAnswerSchema), handle((req, res) => {
     enabled();
     res.json({ target: registry.putTarget(principalOf(res), req.body) });
   }));

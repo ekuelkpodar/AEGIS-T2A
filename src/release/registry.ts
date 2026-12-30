@@ -120,19 +120,21 @@ const principalSchema = z.object({
 /** What `GET /tenant/principals` answers, for the API reference. A test parses the server's real answer with it. */
 export const PrincipalsAnswerSchema = z.object({ principals: z.array(principalSchema) }).strict();
 
+const agentRecordSchema = z.object({
+    tenantId: z.string(), agentId: z.string(), purpose: z.string(), accountableTeam: z.string(), approvedModels: z.array(z.string()),
+    dataClasses: z.array(z.string()), autonomyCeiling: z.enum(['read_only', 'propose', 'act_with_approval']), budgetMinor: z.number().nullable(),
+    governance: z.enum(['governed', 'inventory_only']), lifecycle: z.enum(['registered', 'approved', 'active']), registeredBy: z.string(),
+    approvedBy: z.string().nullable(), approvedAt: z.string().nullable(), lastReviewAt: z.string().nullable(), nextReviewAt: z.string().nullable(),
+    version: z.number(),
+  }).strict();
+
 /**
  * What `GET /tenant/agents/:agentId` answers, for the API reference: the agent and its record, which is null for
  * an agent registered before records existed. A test parses the server's real answer with it for each.
  */
 export const AgentAnswerSchema = z.object({
   principal: principalSchema,
-  record: z.object({
-    tenantId: z.string(), agentId: z.string(), purpose: z.string(), accountableTeam: z.string(), approvedModels: z.array(z.string()),
-    dataClasses: z.array(z.string()), autonomyCeiling: z.enum(['read_only', 'propose', 'act_with_approval']), budgetMinor: z.number().nullable(),
-    governance: z.enum(['governed', 'inventory_only']), lifecycle: z.enum(['registered', 'approved', 'active']), registeredBy: z.string(),
-    approvedBy: z.string().nullable(), approvedAt: z.string().nullable(), lastReviewAt: z.string().nullable(), nextReviewAt: z.string().nullable(),
-    version: z.number(),
-  }).strict().nullable(),
+  record: agentRecordSchema.nullable(),
 }).strict();
 
 const proposalSchema = z.object({
@@ -191,25 +193,19 @@ export const RegistryEventsAnswerSchema = z.object({
   }).strict()),
 }).strict();
 
+const credentialRowSchema = z.object({
+    credentialId: z.string(), tenantId: z.string(), agentId: z.string(), issuedBy: z.string(), issuedAt: z.string(), expiresAt: z.string(),
+    revokedAt: z.string().nullable(), revokedBy: z.string().nullable(),
+  }).strict();
+
 /**
  * What `GET /tenant/agents/:agentId/credentials` answers, for the API reference: what was issued, by whom and
  * until when. The row is strict and has no field for a credential or a digest of one. A test parses the
  * server's real answer with it and checks that an issued credential is not in it.
  */
-export const AgentCredentialsAnswerSchema = z.object({
-  credentials: z.array(z.object({
-    credentialId: z.string(), tenantId: z.string(), agentId: z.string(), issuedBy: z.string(), issuedAt: z.string(), expiresAt: z.string(),
-    revokedAt: z.string().nullable(), revokedBy: z.string().nullable(),
-  }).strict()),
-}).strict();
+export const AgentCredentialsAnswerSchema = z.object({ credentials: z.array(credentialRowSchema) }).strict();
 
-/**
- * What `GET /tenant/targets` answers, for the API reference. A source repository, a business service and a
- * sensitivity are present only when the tenant recorded one; absent never means "none". A test parses the
- * server's real answer with it, for a target that records them and one that does not.
- */
-export const TargetsAnswerSchema = z.object({
-  targets: z.array(z.object({
+const targetSchema = z.object({
     tenantId: z.string(),
     project: z.string(),
     service: z.string(),
@@ -224,8 +220,26 @@ export const TargetsAnswerSchema = z.object({
     sourceRepository: z.object({ provider: z.literal('github'), owner: z.string(), repo: z.string() }).strict().optional(),
     businessService: z.string().optional(),
     sensitivity: z.string().optional(),
-  }).strict()),
 }).strict();
+
+/**
+ * What `GET /tenant/targets` answers, for the API reference. A source repository, a business service and a
+ * sensitivity are present only when the tenant recorded one; absent never means "none". A test parses the
+ * server's real answer with it, for a target that records them and one that does not.
+ */
+export const TargetsAnswerSchema = z.object({ targets: z.array(targetSchema) }).strict();
+
+/** What recording a target answers: the target as it now stands. */
+export const TargetPutAnswerSchema = z.object({ target: targetSchema }).strict();
+/** What approving an agent and activating one answer: the agent's record as it now stands. */
+export const AgentRecordAnswerSchema = z.object({ record: agentRecordSchema }).strict();
+/**
+ * What issuing an agent credential answers (201): the credential itself, sent this once and never again, and the
+ * row that every later read shows in its place.
+ */
+export const CredentialIssuedAnswerSchema = z.object({ credential: z.string(), record: credentialRowSchema }).strict();
+/** What revoking an agent credential answers: its row, now revoked. No credential. */
+export const CredentialRevokedAnswerSchema = z.object({ credential: credentialRowSchema }).strict();
 
 export interface RegistryEvent {
   tenantId: string;
