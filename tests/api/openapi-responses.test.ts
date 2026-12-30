@@ -161,6 +161,7 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /workflows/:workflowId/cancel': [],
   'POST /intents': [],
   'POST /intents/:intentId/plan': [],
+  'POST /plans/:planId/execute': [],
   'POST /compliance/ropa': [],
   'POST /plans/:planId/simulate': [],
   'POST /operations/releases': [],
@@ -402,8 +403,12 @@ beforeAll(async () => {
       return json;
     };
     const submitted = await post('POST /intents', '/intents', { text: 'Read the synthetic status' });
-    await post('POST /intents/:intentId/plan', `/intents/${submitted.intent?.intentId}/plan`, {});
+    const planned = (await post('POST /intents/:intentId/plan', `/intents/${submitted.intent?.intentId}/plan`, {})) as { plan?: { planId: string; approvalRequired: boolean } };
     modelAsked.push(model.calls.length - before);
+    // Executing a plan that needs approval makes a workflow that waits and sends nothing. The route reaches the real
+    // step executor only for a plan that needs none, so this is checked before the call, which is otherwise not made.
+    expect(planned.plan?.approvalRequired).toBe(true);
+    if (planned.plan?.approvalRequired === true) await post('POST /plans/:planId/execute', `/plans/${planned.plan.planId}/execute`, {});
     expect(getLLMProvider().name).toBe(STAND_IN_MODEL);
   }
   // A workflow that was stored and never started, cancelled through the API. Nothing of it was ever sent.
@@ -757,6 +762,12 @@ describe('a described response is the response the server gives', () => {
       .toEqual([201, intentMade.json.intent['intentId'], [['http:request', false]], 'string', true]);
     expect(planMade.json.warnings).toEqual(['Plan appears weakly aligned with the original intent', 'Plan does not cover required capabilities from the intent']);
     expect([modelAsked, model.calls.length]).toEqual([[2], 2]);
+    // Executing that plan made a workflow that waits for approval, with no step started. Measured, and recorded as
+    // open question 19: the workflow read back says `approvalRequired: false` although it waits, because a stored
+    // workflow does not keep that flag. Its status is what says it waits.
+    const executed = WRITTEN['POST /plans/:planId/execute']![0] as { status: number; json: { workflow: Record<string, unknown> } };
+    expect([executed.status, executed.json.workflow['status'], executed.json.workflow['approvalRequired'], executed.json.workflow['completedSteps'], 'startedAt' in executed.json.workflow])
+      .toEqual([201, 'awaiting_approval', false, [], false]);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });

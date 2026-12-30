@@ -331,6 +331,13 @@ const PlanMadeAnswerSchema = z.object({
   warnings: z.array(z.string()).optional(),
 }).strict();
 
+/**
+ * What `POST /plans/:planId/execute` answers with 201: the workflow made for the plan. For a plan that needs
+ * approval it waits (`awaiting_approval`) and nothing has been sent; otherwise it is as it stood when its run ended.
+ * The status says whether it waits: a workflow read back from the store always carries `approvalRequired: false`.
+ */
+const PlanExecutedAnswerSchema = z.object({ workflow: WorkflowStateSchema.strict() }).strict();
+
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
 
@@ -718,7 +725,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Workflows
   // ==========================================================================
 
-  router.post('/plans/:planId/execute', requireRole('operator'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/plans/:planId/execute', requireRole('operator'), readsNothing(), answers(PlanExecutedAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const planner = getPlanner();
       const plan = await planner.getPlan(req.params['planId']!);
