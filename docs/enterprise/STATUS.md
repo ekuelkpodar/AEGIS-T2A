@@ -17,7 +17,7 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Forty-one answers are described, each parsed from
+(open question 8). Forty-six answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
 Twenty-six are reads: `GET /health`, the four graph reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
@@ -28,7 +28,7 @@ and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/principals`, `/tenant/targets`, `/tenant/registry-events`,
 `/tenant/proposals`, `/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
 `/tenant/model-usage`, `/tenant/model-usage/cost` and
-`/tenant/model-calls`. Fifteen are writes made through the API in the
+`/tenant/model-calls`. Twenty are writes made through the API in the
 test's setup, the release ones against the local fixture service only:
 `POST /operations/releases` (201, and 200 for the same request made
 again), `/operations/:operationId/decision`, `/execute` and
@@ -40,7 +40,11 @@ again), `/operations/:operationId/decision`, `/execute` and
 /tenant/users` (201), `PUT /tenant/agents` (201 for a new agent, 200
 for a change), and `POST /tenant/principals/:principalId/suspend`,
 `/reactivate` and `/retire` (200 for an agent, retired at once; 202
-for a user, whose retirement waits for a second administrator).
+for a user, whose retirement waits for a second administrator), `PUT
+/tenant/targets`, `POST /tenant/agents/:agentId/approve` and
+`/activate`, and `POST /tenant/agents/:agentId/credentials` (201; the
+only answer that holds a credential, which the test withholds from its
+failure messages) with its `/revoke`.
 
 Not answered in that test, and so described from the types alone: a
 release whose `deploymentCheck` is not null; a plan that names a
@@ -55,14 +59,12 @@ parsed.
 A proposal that expired, and a confirmed retirement of a user, are not
 answered in that test.
 
-Next: the tenant registry's writes that are left, `PUT
-/tenant/targets`, `POST /tenant/agents/:agentId/approve`, and `POST
-/tenant/agents/:agentId/credentials` with its `/revoke`. The answer to
-issuing a credential holds the credential itself, once: describe its
-shape, and keep the test from printing it or leaving it in a failure
-message. Make each write through the API in that test, write the
-answers as schemas from what the handlers send, and let the test show
-whether they fit before they are committed.
+Next: the three delegation routes, `GET /delegations`, `POST
+/delegations` (201) and `POST /delegations/:grantId/revoke`.
+Write each answer as a schema from what the handler sends today, make
+the calls in that test on the synthetic tenant, and let the test show
+whether the schemas fit before they are committed. Sixty-six
+operations still say "Not described" for their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -466,6 +468,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the proposals and role change answers were described (M8) | 153 | 1633 | 0 | 2 |
 | After the proposal decision answers were described (M8) | 153 | 1633 | 0 | 2 |
 | After the user and agent write answers were described (M8) | 153 | 1633 | 0 | 2 |
+| After the target, agent record and credential write answers were described (M8) | 153 | 1633 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -524,6 +527,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- Exported `TargetPutAnswerSchema`, `AgentRecordAnswerSchema`, `CredentialIssuedAnswerSchema` and `CredentialRevokedAnswerSchema`; the reference shows a 200 response for `PUT /tenant/targets`, `POST /tenant/agents/:agentId/approve`, `/activate` and `/credentials/:credentialId/revoke`, and a 201 for `POST /tenant/agents/:agentId/credentials`.
 - Exported `OnePrincipalAnswerSchema`, `AgentPutAnswerSchema` and `RetiredAnswerSchema`; the reference shows a 201 response for `POST /tenant/users`, a 201 and a 200 for `PUT /tenant/agents`, a 200 for `POST /tenant/principals/:principalId/suspend` and `/reactivate`, and a 200 and a 202 for `/retire`.
 - Exported `ProposalConfirmedAnswerSchema` and `ProposalRejectedAnswerSchema`; the reference shows a 200 response for `POST /tenant/proposals/:proposalId/confirm` and `/reject`.
 - Exported `ProposalsAnswerSchema` and `RolesSetAnswerSchema`; the reference shows a 200 response for `GET /tenant/proposals`, and a 200 and a 202 response for `PUT /tenant/principals/:principalId/roles`.
