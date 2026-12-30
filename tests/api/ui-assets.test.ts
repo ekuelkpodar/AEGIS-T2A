@@ -152,6 +152,33 @@ describe('UI assets', () => {
     expect(readFileSync('frontend/releases.html', 'utf8')).toContain('href="evidence.html"');
   });
 
+  it('the ownership page is served, loads nothing from another origin, never builds HTML from data, and has every element its script looks up', async () => {
+    const res = await fetch(`${base}/ownership.html`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const refs = [...html.matchAll(/<(?:link|script)[^>]+(?:href|src)="([^"]+)"/g)].map((m) => m[1]!);
+    expect(refs).toEqual(['css/fonts.css', 'vendor/fontawesome/css/all.min.css', 'css/releases.css', 'css/evidence.css', 'css/ownership.css', 'js/ownership.js']);
+    for (const ref of refs) expect((await fetch(`${base}/${ref}`)).status, ref).toBe(200);
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/); // no inline script
+    const js = readFileSync('frontend/js/ownership.js', 'utf8');
+    expect(js).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/);
+    expect(js).not.toMatch(/localStorage/);
+    expect(js).not.toMatch(/https?:\/\//);
+    const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]!));
+    const looked = [...new Set([...js.matchAll(/\$\('([a-z-]+)'\)/g)].map((m) => m[1]!))];
+    expect(looked.length).toBeGreaterThan(15);
+    expect(looked.filter((id) => !ids.has(id))).toEqual([]);
+    for (const button of [...html.matchAll(/<button[^>]*class="[^"]*\bicon\b[^"]*"[^>]*>/g)].map((m) => m[0])) expect(button).toMatch(/aria-label="[^"]+"/);
+    // It only reads, from the two tenant routes, and a blank is never shown as "none".
+    expect(js).not.toMatch(/method:/);
+    expect(js).toContain("api('/tenant/graph/ownership' + query), api('/tenant/graph/governance' + query)");
+    expect(js).toContain("'not recorded'");
+    expect(js).toContain('(simulated: changed nothing)');
+    expect(html).toContain('A blank is "not recorded", never "none".');
+    // Reachable from the other consoles.
+    for (const page of ['index.html', 'releases.html', 'evidence.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="ownership.html"');
+  });
+
   it('the main console shows one page at a time', () => {
     // A bare "#page-settings { display: flex }" once showed Settings under every page.
     for (const file of ['dashboard.css', 'ux-fixes.css', 'enhanced-features.css', 'styles.css']) {
