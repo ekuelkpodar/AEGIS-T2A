@@ -403,3 +403,18 @@ limit that is not a number, a limit out of range
 cannot show are kept as they were and are pinned: a parameter the
 route does not name is ignored, and a direction given more than once
 is read as the default (what relies on the service) and not refused.
+
+## One schema for the environment of three reads
+
+`GET /tenant/graph/ownership`, `/tenant/graph/observations` and
+`/tenant/graph/governance` each read an optional `environment`
+(development, staging or production) by hand, in three copies. They
+now share `GraphEnvironmentQuerySchema`, and the governance read's
+`maxReleases` is in `GovernanceQuerySchema`, which extends it; each
+route names its schema, so the generated reference describes them.
+Nothing they accept or refuse changed: an empty, doubled, capitalised
+or unknown environment gets the same words as before, the environment
+is judged before the limit, no environment still means every
+environment and is not echoed, and a parameter a route does not name
+is ignored (`tests/api/tenant-graph-route.test.ts`, pinned before the
+change).

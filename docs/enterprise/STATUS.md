@@ -14,14 +14,13 @@ compliance.
 
 ## Exactly one next action
 
-**M8, one schema for the environment query of three graph reads.**
-The reach route's query is now a schema named on the route, so the
-generated reference describes 25 routes' requests. Next: `GET
-/tenant/graph/ownership`, `/tenant/graph/governance` and
-`/tenant/graph/observations` each read an optional `environment` by
-hand. Pin what each refuses today, word for word, then give them one
-shared schema named with `accepts`, changing nothing they accept or
-refuse.
+**M8, request schemas for the evidence reads.** The queries of all
+five `/tenant/graph` reads are now schemas named on their routes, so
+the generated reference describes 28 routes' requests. Next: `GET
+/tenant/compliance/evidence` and `GET /audit/events` read their
+queries by hand. Pin what each accepts and refuses today, word for
+word, then give each a schema named with `accepts`, changing nothing
+they accept or refuse.
 
 The console browser check (`npm run check:console`,
 `scripts/console-check.ts`) now exists: 40 page visits (10 pages, 2
@@ -33,8 +32,8 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: the query of three
-`/tenant/graph` reads and of the evidence routes, every response body, and the older routes
+Still undescribed and listed for later: the query of the evidence
+routes, every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -316,6 +315,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the service impact page (M8) | 151 | 1604 | 0 | 2 |
 | After the repeatable console browser check (M8) | 151 | 1605 | 0 | 2 |
 | After the reach route's query became a schema (M8) | 151 | 1606 | 0 | 2 |
+| After one query schema for three graph reads (M8) | 151 | 1607 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
