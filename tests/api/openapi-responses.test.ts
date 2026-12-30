@@ -125,6 +125,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /openapi.json': { sub: 'bob', roles: ['assessor'], path: '/openapi.json' },
   // Always with a provider named: without one the route reads the machine's own LLM_PROVIDER.
   'GET /settings/models': { sub: 'root.operator', roles: ['admin'], path: '/settings/models?provider=anthropic', also: ['/settings/models?provider=gemini', '/settings/models?provider=openai', '/settings/models?provider=openrouter', '/settings/models?provider=ollama', '/settings/models?provider=no-such-provider'] },
+  'GET /settings/model-usage': { sub: 'root.operator', roles: ['admin'], path: '/settings/model-usage' },
   'GET /metrics': { sub: 'root.operator', roles: ['admin'], path: '/metrics' },
   'GET /simulations/:simulationId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /intents/:intentId': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}` },
@@ -260,6 +261,8 @@ beforeAll(async () => {
   recordModelUsage({ ...used, model: 'synthetic-small', usage: { inputTokens: 10, outputTokens: 2 } });
   recordModelUsage({ ...used, model: 'synthetic-small', usage: null });
   recordModelUsage({ ...used, model: 'synthetic-unpriced', usage: { inputTokens: 7, outputTokens: 7 } });
+  // One row that belongs to no tenant: the installation's own usage.
+  recordModelUsage({ tenantId: null, provider: 'synthetic', purpose: 'plan', model: 'synthetic-small', usage: { inputTokens: 3, outputTokens: 1 } });
   await recordRateCard({
     schema: 'aegis.rate-card/v1', cardId: 'synthetic-card', version: '1', currency: 'USD', effectiveFrom: '2026-01-01', source: 'Synthetic prices for the answer test',
     prices: [{ provider: 'synthetic', model: 'synthetic-small', inputPerMillionTokens: '3', outputPerMillionTokens: '15' }],
@@ -768,6 +771,9 @@ describe('a described response is the response the server gives', () => {
     const executed = WRITTEN['POST /plans/:planId/execute']![0] as { status: number; json: { workflow: Record<string, unknown> } };
     expect([executed.status, executed.json.workflow['status'], executed.json.workflow['approvalRequired'], executed.json.workflow['completedSteps'], 'startedAt' in executed.json.workflow])
       .toEqual([201, 'awaiting_approval', false, [], false]);
+    // The installation's own usage is the one row that belongs to no tenant, and none of a tenant's.
+    expect(answered['GET /settings/model-usage']).toMatchObject({ usage: [{ provider: 'synthetic', model: 'synthetic-small', purpose: 'plan', calls: 1, unreportedCalls: 0, inputTokens: 3, outputTokens: 1 }] });
+    expect((answered['GET /settings/model-usage'] as { usage: unknown[] }).usage).toHaveLength(1);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });

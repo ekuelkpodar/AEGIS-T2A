@@ -57,7 +57,7 @@ import { authenticate, principalOf, type AuthSettings } from './auth.js';
 import { isIP } from 'net';
 import { EgressBlockedError, blockedAddressReason, egressFetch, egressPolicyFromConfig, guardedLookup } from '../executor/egress.js';
 import { governedComplete } from '../providers/llm/governed.js';
-import { readModelUsage } from '../providers/llm/usage.js';
+import { readModelUsage, ModelUsageAnswerSchema } from '../providers/llm/usage.js';
 import { IntentModelCostAnswerSchema, modelCostOfIntent, WorkflowModelCostAnswerSchema } from '../providers/llm/calls.js';
 import { DOCKER_LOCAL_TEST, describeCloudTest, governedConnectionTest } from './connection-tests.js';
 import { callerTenant, installationOnly, requireRole, scopedTenant, visibleTo } from './tenancy.js';
@@ -1713,7 +1713,8 @@ export function createRouter(auth: AuthSettings): Router {
 
   // Measured model usage that belongs to no tenant: a single-tenant installation's, or the operators' own calls.
   // A tenant's usage is read by that tenant (GET /tenant/model-usage); operators do not see it here.
-  router.get('/settings/model-usage', requireRole('admin'), installationOnly, readsNothing(), (_req: Request, res: Response, next: NextFunction) => {
+  // The rows that belong to no tenant, in the shape a tenant's own usage is answered in.
+  router.get('/settings/model-usage', requireRole('admin'), installationOnly, readsNothing(), answers(ModelUsageAnswerSchema), (_req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({ usage: readModelUsage(null) });
     } catch (error) {
