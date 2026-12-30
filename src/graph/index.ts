@@ -119,6 +119,8 @@ export interface TraversalOptions {
   readonly now: Date;
 }
 
+/** The age past which an observation is stale, where the caller sets none: the release simulation's default. */
+export const DEFAULT_FRESH_HOURS = 24;
 export const MAX_DEPTH = 20;
 export const MAX_NODES = 1000;
 

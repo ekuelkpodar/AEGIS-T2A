@@ -67,6 +67,7 @@ const MATRIX: Record<string, Role[]> = {
   'GET /compliance/controls': ['assessor'],
   'GET /compliance/gaps': ['assessor'],
   'GET /tenant/compliance/evidence': ['admin', 'assessor'],
+  'GET /tenant/graph/services/:service/reach': ['operator', 'approver', 'assessor'],
   'POST /compliance/ropa': ['admin'],
   'GET /compliance/ropa': ['assessor'],
   'GET /compliance/ropa/:ropaId': ['assessor'],

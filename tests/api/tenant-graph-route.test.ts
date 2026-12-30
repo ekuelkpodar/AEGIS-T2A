@@ -1,0 +1,122 @@
+/**
+ * Enterprise M6: a service's reach in the caller's own tenant, through the
+ * real router. The tenant comes from the token; another tenant's service is
+ * not found; a short answer says what it could not see.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { existsSync, unlinkSync } from 'node:fs';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from '../../src/api/server.js';
+import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from '../../src/api/auth.js';
+import { resetConfig } from '../../src/core/config.js';
+import { closeDatabase, runMigrations } from '../../src/core/database.js';
+import { upsertTarget } from '../../src/release/store.js';
+import { seedRegistry } from '../helpers/release-harness.js';
+
+const SECRET = 'tenant-graph-route-test-secret-at-least-32-chars';
+const dbPath = join(tmpdir(), `aegis-graph-route-${randomUUID()}.db`);
+const saved: Record<string, string | undefined> = {};
+let server: Server;
+let base: string;
+let auth: AuthSettings;
+
+async function get(sub: string, roles: Role[], path: string) {
+  const res = await fetch(`${base}/api/v1${path}`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles })}` } });
+  return { status: res.status, json: (await res.json()) as any };
+}
+const reach = (sub: string, service: string, query = 'environment=staging', roles: Role[] = ['operator']) => get(sub, roles, `/tenant/graph/services/${service}/reach?${query}`);
+
+beforeAll(async () => {
+  for (const [name, value] of Object.entries({ DATABASE_PATH: dbPath, JWT_SECRET: SECRET, RATE_LIMIT_MAX_REQUESTS: '100000' })) {
+    saved[name] = process.env[name];
+    process.env[name] = value;
+  }
+  resetConfig();
+  runMigrations();
+  const at = new Date().toISOString();
+  // alice and bob in tenant-a, mallory in tenant-b; each tenant has billing-api in staging, which calls ledger-api
+  // (observed 2026-12-22), is called by invoice-worker (observed 2026-12-01) and reads from tax-rates (never observed).
+  seedRegistry(at);
+  const add = (tenantId: string, service: string, dependencies: Array<{ service: string; relation: string }>) => upsertTarget({
+    tenantId, project: 'payments', service, environment: 'staging', owner: `${service}-owner`, accountableTeam: 'platform', adapterId: 'synthetic', adapterVersion: '1',
+    allowedArtifacts: [], dependencies: dependencies.map((d) => ({ ...d, owner: `${d.service}-team`, observedAt: at })), synthetic: true,
+  }, at);
+  add('tenant-a', 'checkout', [{ service: 'billing-api', relation: 'calls' }]);
+  add('tenant-a', 'storefront', [{ service: 'checkout', relation: 'calls' }]);
+  add('tenant-b', 'only-in-b', [{ service: 'billing-api', relation: 'calls' }]);
+  auth = resolveAuthSettings({ nodeEnv: 'test', jwtSecret: SECRET, jwtAlgorithm: 'HS256', jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined });
+  server = createServer(auth).listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  closeDatabase();
+  for (const [name, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+  resetConfig();
+  for (const suffix of ['', '-wal', '-shm']) if (existsSync(dbPath + suffix)) unlinkSync(dbPath + suffix);
+});
+
+describe('GET /tenant/graph/services/:service/reach', () => {
+  it('lists what relies on a service in the caller\'s tenant, nearest first, and says it may not be all', async () => {
+    const { status, json } = await reach('alice', 'billing-api');
+    expect(status).toBe(200);
+    expect([json.tenantId, json.environment, json.service, json.direction, json.freshHours]).toEqual(['tenant-a', 'staging', 'billing-api', 'dependents', 24]);
+    expect(json.visited.map((v: any) => `${v.service}@${v.depth}`)).toEqual(['checkout@1', 'invoice-worker@1', 'storefront@2']);
+    expect(json.visited.find((v: any) => v.service === 'invoice-worker')).toMatchObject({ registered: false, via: { relation: 'is called by', freshness: 'stale' } });
+    expect(json.complete).toBe(false);
+    expect(json.unknowns.length).toBeGreaterThan(0);
+  });
+
+  it('lists what a service relies on, with links never observed and services not registered among the unknowns', async () => {
+    const { json } = await reach('bob', 'storefront', 'environment=staging&direction=dependencies', ['assessor']);
+    expect(json.visited.map((v: any) => `${v.service}@${v.depth}`)).toEqual(['checkout@1', 'billing-api@2', 'ledger-api@3', 'tax-rates@3']);
+    expect(json.unknowns.join('\n')).toMatch(/billing-api and tax-rates \("reads from"\) has never been observed/);
+    expect(json.unknowns.join('\n')).toMatch(/ledger-api is named as a dependency but is not registered/);
+  });
+
+  it('keeps tenants apart: each sees its own services, and the other\'s is not found', async () => {
+    const mine = await reach('mallory', 'billing-api');
+    expect(mine.json.tenantId).toBe('tenant-b');
+    expect(mine.json.visited.map((v: any) => v.service)).toEqual(['invoice-worker', 'only-in-b']);
+    expect(JSON.stringify(mine.json)).not.toMatch(/checkout|storefront|tenant-a/);
+    expect((await reach('mallory', 'checkout')).status).toBe(404);
+    expect((await reach('alice', 'only-in-b')).status).toBe(404);
+    // A tenant named in the request changes nothing.
+    const asked = await reach('mallory', 'billing-api', 'environment=staging&tenantId=tenant-a&tenant=tenant-a');
+    expect([asked.json.tenantId, asked.json.visited.map((v: any) => v.service)]).toEqual(['tenant-b', ['invoice-worker', 'only-in-b']]);
+  });
+
+  it('honours the limits and says where it stopped', async () => {
+    const { json } = await reach('alice', 'billing-api', 'environment=staging&maxDepth=1');
+    expect(json.visited.map((v: any) => v.service)).toEqual(['checkout', 'invoice-worker']);
+    expect(json.limits).toMatchObject({ maxDepth: 1, stoppedAtDepth: ['service:staging/checkout'] });
+    const few = await reach('alice', 'billing-api', 'environment=staging&maxNodes=1');
+    expect([few.json.visited.length, few.json.limits.stoppedAtNodeLimit]).toEqual([1, true]);
+  });
+
+  it('refuses what it cannot read: no or a doubled environment, a strange direction, limits out of range, a service that is not there', async () => {
+    for (const query of ['', 'environment=staging&environment=production', 'environment=Not%20A%20Name', 'environment=staging&direction=sideways',
+      'environment=staging&maxDepth=0', 'environment=staging&maxDepth=21', 'environment=staging&maxDepth=two', 'environment=staging&maxNodes=-1',
+      'environment=staging&maxNodes=1001', 'environment=staging&maxDepth=1&maxDepth=2']) {
+      const res = await reach('alice', 'billing-api', query);
+      expect([query, res.status, res.json.code]).toEqual([query, 400, 'validation_error']);
+    }
+    expect((await reach('alice', 'no-such-service')).status).toBe(404);
+    expect((await reach('alice', 'billing-api', 'environment=production')).status).toBe(404);
+    expect((await reach('alice', 'Bad%20Name')).status).toBe(404);
+  });
+
+  it('is for a member of a tenant', async () => {
+    expect((await reach('carol-not-registered', 'billing-api')).status).toBe(403);
+    for (const role of ['operator', 'approver', 'assessor', 'admin'] as Role[]) expect((await reach('alice', 'billing-api', 'environment=staging', [role])).status).toBe(200);
+  });
+});

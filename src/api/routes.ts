@@ -25,6 +25,7 @@ import { getIntegrationCatalog } from '../integrations/index.js';
 import { getCatalog } from '../compliance/catalog.js';
 import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/catalog-api.js';
 import { tenantEvidenceView } from '../compliance/tenant-evidence.js';
+import { DEFAULT_FRESH_HOURS, GraphError, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
 import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
 import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../compliance/dpia.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -1029,6 +1030,59 @@ export function createRouter(auth: AuthSettings): Router {
 
   router.get('/compliance/controls', requireRole('assessor'), catalogRoute(controlsView));
   router.get('/compliance/gaps', requireRole('assessor'), catalogRoute(gapsView));
+
+  // What one of the caller's tenant's services relies on, or what relies on it, as far as the registry records
+  // (docs/enterprise/operational-graph.md). The tenant is taken from the token; a service of another tenant is
+  // simply not found. The answer lists what it could not see, and is not "nothing is affected" when it is short.
+  router.get('/tenant/graph/services/:service/reach', requireRole('operator', 'approver', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const tenantId = callerTenant(principalOf(res));
+      if (!tenantId) {
+        res.status(403).json({ error: 'This view is of one tenant\'s services, for a member of that tenant', code: 'no_tenant' });
+        return;
+      }
+      const one = (name: string): string | undefined | null => {
+        const raw = req.query[name];
+        return raw === undefined ? undefined : typeof raw === 'string' ? raw : null;
+      };
+      const environment = one('environment');
+      const direction = one('direction') ?? 'dependents';
+      const name = /^[a-z0-9][a-z0-9-]{0,62}$/;
+      if (typeof environment !== 'string' || !name.test(environment)) {
+        res.status(400).json({ error: 'environment is required: one environment name, such as staging', code: 'validation_error' });
+        return;
+      }
+      if (direction !== 'dependents' && direction !== 'dependencies') {
+        res.status(400).json({ error: 'direction must be dependents or dependencies', code: 'validation_error' });
+        return;
+      }
+      const whole = (param: string): number | undefined | null => {
+        const raw = one(param);
+        if (raw === undefined) return undefined;
+        return raw !== null && /^[0-9]{1,6}$/.test(raw) ? Number(raw) : null;
+      };
+      const maxDepth = whole('maxDepth');
+      const maxNodes = whole('maxNodes');
+      if (maxDepth === null || maxNodes === null) {
+        res.status(400).json({ error: 'maxDepth and maxNodes must each be one whole number', code: 'validation_error' });
+        return;
+      }
+      const service = req.params['service'] ?? '';
+      const now = new Date();
+      const graph = readTenantGraph(tenantId, environment);
+      const result = traverse(graph, serviceNodeId(environment, name.test(service) ? service : ''), {
+        direction, freshHours: DEFAULT_FRESH_HOURS, now, ...(maxDepth !== undefined ? { maxDepth } : {}), ...(maxNodes !== undefined ? { maxNodes } : {}),
+      });
+      res.json({ tenantId, environment, service, freshHours: DEFAULT_FRESH_HOURS, readAt: now.toISOString(), ...result });
+    } catch (error) {
+      if (error instanceof GraphError) {
+        if (error.code === 'unknown_service') res.status(404).json({ error: 'No such service in this environment of your tenant', code: 'not_found' });
+        else res.status(400).json({ error: error.message, code: 'validation_error' });
+        return;
+      }
+      next(error);
+    }
+  });
 
   // What the caller's own tenant's ledger holds for each mapped rule: counts and dates, nothing called current or
   // met. The tenant is taken from the token and never from the request.
