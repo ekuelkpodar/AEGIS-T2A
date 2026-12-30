@@ -186,6 +186,32 @@
         "tags": [
           "audit"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tenantId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "security": [
           {
             "bearer": []
@@ -195,6 +221,9 @@
           "admin"
         ],
         "responses": {
+          "400": {
+            "description": "The request does not fit the schema shown."
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -277,6 +306,79 @@
         "tags": [
           "build"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "crud",
+                      "landing",
+                      "api",
+                      "dashboard",
+                      "custom"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "options": {
+                    "type": "object",
+                    "properties": {
+                      "database": {
+                        "type": "string",
+                        "enum": [
+                          "sqlite",
+                          "postgres",
+                          "mongodb",
+                          "none"
+                        ]
+                      },
+                      "framework": {
+                        "type": "string",
+                        "enum": [
+                          "react",
+                          "vue",
+                          "nextjs",
+                          "express",
+                          "fastapi"
+                        ]
+                      },
+                      "styling": {
+                        "type": "string",
+                        "enum": [
+                          "tailwind",
+                          "bootstrap",
+                          "material",
+                          "none"
+                        ]
+                      },
+                      "features": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "type",
+                  "name",
+                  "description"
+                ]
+              }
+            }
+          }
+        },
         "security": [
           {
             "bearer": []
@@ -286,6 +388,9 @@
           "admin"
         ],
         "responses": {
+          "400": {
+            "description": "The request does not fit the schema shown."
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -656,6 +761,70 @@
         "tags": [
           "compliance"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tenantId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "systemName": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "purpose": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "dataCategories": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "dataSubjects": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "recipients": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "retentionPeriod": {
+                    "type": "string"
+                  },
+                  "processingBasis": {
+                    "type": "string"
+                  },
+                  "crossBorderTransfers": {
+                    "type": "boolean"
+                  },
+                  "securityMeasures": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "systemName",
+                  "purpose",
+                  "dataCategories",
+                  "dataSubjects",
+                  "recipients"
+                ]
+              }
+            }
+          }
+        },
         "security": [
           {
             "bearer": []
@@ -665,6 +834,9 @@
           "admin"
         ],
         "responses": {
+          "400": {
+            "description": "The request does not fit the schema shown."
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -927,6 +1099,32 @@
         "tags": [
           "feature-flags"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "enabled"
+                ]
+              }
+            }
+          }
+        },
         "security": [
           {
             "bearer": []
@@ -936,6 +1134,9 @@
           "admin"
         ],
         "responses": {
+          "400": {
+            "description": "The request does not fit the schema shown."
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -1145,6 +1346,37 @@
         "tags": [
           "intents"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "context": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  },
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "development",
+                      "staging",
+                      "production"
+                    ]
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
         "security": [
           {
             "bearer": []
@@ -1154,6 +1386,9 @@
           "operator"
         ],
         "responses": {
+          "400": {
+            "description": "The request does not fit the schema shown."
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },

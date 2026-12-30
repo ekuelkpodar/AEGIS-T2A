@@ -106,6 +106,9 @@ const ApprovalRequestSchema = z
   })
   .strict();
 
+/** A hold on the audit ledger's retention. An installation's administrator may name the tenant it is for. */
+const AuditHoldSchema = z.object({ tenantId: z.string().min(1).max(128).optional(), reason: z.string().min(1).max(500) }).strict();
+
 /** What a second person found about a step whose outcome is not known. Who found it is the caller, never a field. */
 const ResolveStepSchema = z.object({ happened: z.boolean(), note: z.string().min(3).max(500) }).strict();
 
@@ -248,7 +251,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Intents
   // ==========================================================================
 
-  router.post('/intents', requireRole('operator'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/intents', requireRole('operator'), accepts({ body: IntentRequestSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = IntentRequestSchema.parse(req.body);
       const userId = principalOf(res).sub;
@@ -939,9 +942,9 @@ export function createRouter(auth: AuthSettings): Router {
     res.status(error.code === 'not_found' ? 404 : error.code === 'invalid' ? 400 : 409).json({ error: error.message, code: error.code });
     return true;
   };
-  router.post('/audit/holds', requireRole('admin'), installationOnly, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/audit/holds', requireRole('admin'), installationOnly, accepts({ body: AuditHoldSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const body = z.object({ tenantId: z.string().min(1).max(128).optional(), reason: z.string().min(1).max(500) }).strict().safeParse(req.body);
+      const body = AuditHoldSchema.safeParse(req.body);
       if (!body.success) {
         res.status(400).json({ error: 'A hold needs a reason, and may name one tenant', code: 'invalid' });
         return;
@@ -1110,7 +1113,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/feature-flags', requireRole('admin'), installationOnly, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/feature-flags', requireRole('admin'), installationOnly, accepts({ body: FeatureFlagSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = FeatureFlagSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -1301,7 +1304,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/compliance/ropa', requireRole('admin'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/compliance/ropa', requireRole('admin'), accepts({ body: RopaRequestSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = RopaRequestSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -2284,7 +2287,7 @@ export function createRouter(auth: AuthSettings): Router {
     return result;
   }
 
-  router.post('/build', requireRole('admin'), installationOnly, requireBuilderEnabled, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/build', requireRole('admin'), installationOnly, requireBuilderEnabled, accepts({ body: BuildRequestSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = BuildRequestSchema.parse(req.body);
       const buildId = `build-${Date.now()}-${randomBytes(6).toString('hex')}`;
