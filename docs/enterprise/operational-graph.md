@@ -137,12 +137,24 @@ of confidence, kept as text. Nothing here works out a confidence.
   observation stands against its window: in it, not yet, ended, or no
   window given.
 
+The graph reader adds each imported observation that is inside its
+window at the time of reading as a DEPENDS_ON edge whose `source` is
+`import:<source>`; the registry's own edges keep
+`registry:release_target`. A service's reach then includes it, each
+visited service says which source its link came from, and a service
+reached only through an outside source's link is named among the
+unknowns. An observation whose window has ended or not begun is not
+followed, and the unknowns say which and why. With nothing imported the
+graph and its digest are exactly what they were (the digest of the
+synthetic tenant is pinned in the test). A release requested after an
+import records the new reading with another digest; one requested
+before keeps the reading it had. The release detail page marks a link
+"recorded by an outside source".
+
 Maturity: a function and a synthetic fixture
 (`tests/fixtures/graph/observations-synthetic.json`,
-`tests/graph/observations.test.ts`). No route and no command calls it,
-no outside source is connected, and the observations are not yet part
-of the traversal: the reading recorded with a release does not move
-when they are imported.
+`tests/graph/observations.test.ts`). No route and no command calls the
+import, and no outside source is connected.
 
 ## Business service and sensitivity
 

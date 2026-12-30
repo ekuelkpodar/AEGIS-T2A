@@ -59,3 +59,10 @@ the audit events that record the imports stay.
 
 Which outside sources are connected, and who in a tenant may import, are
 the owner's. Today only a synthetic fixture is imported, in tests.
+
+## Since
+
+The traversal now follows imported observations that are inside their
+window (point 7 above was the first slice only): see
+[operational-graph.md](../operational-graph.md), "Imported
+observations". A graph with nothing imported has the digest it had.
