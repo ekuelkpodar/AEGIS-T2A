@@ -17,11 +17,11 @@ What it holds is what the router states, and no more:
   above;
 - for a route that names the schema it validates with, the request body
   and query parameters, generated from that same schema. A route does
-  this with `accepts({ body, query })` in its definition. Twenty-three
+  this with `accepts({ body, query })` in its definition. Twenty-four
   routes do so far: the release routes, delegation, the tenant's policy
   changes, the tenant registry (users, agents, credentials, roles,
-  proposals, targets), the cost per verified outcome and the model
-  call ledger. A test sends every one of the twenty with a body
+  proposals, targets), the cost per verified outcome, the model
+  call ledger and the workflows of the ownership view. A test sends every one of the twenty with a body
   schema a body that schema does not allow and checks each is refused
   with 400 (`tests/api/release-routes.test.ts`).
 

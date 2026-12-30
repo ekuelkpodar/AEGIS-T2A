@@ -89,7 +89,7 @@ The page at `/cost.html` (linked as *Usage and cost* in the sidebar) shows a ten
 
 ### API reference
 
-[docs/api/openapi.json](./docs/api/openapi.json) is generated from the routes themselves and a test fails when the two differ. It lists every path and method under `/api/v1`, whether a bearer token is needed and which roles may call. Request bodies and query parameters are shown for the routes that name the schema they validate with (twenty-three so far); response bodies are not described yet. See [docs/api](./docs/api/README.md). Regenerate with `npm run api:reference`.
+[docs/api/openapi.json](./docs/api/openapi.json) is generated from the routes themselves and a test fails when the two differ. It lists every path and method under `/api/v1`, whether a bearer token is needed and which roles may call. Request bodies and query parameters are shown for the routes that name the schema they validate with (twenty-four so far); response bodies are not described yet. See [docs/api](./docs/api/README.md). Regenerate with `npm run api:reference`.
 
 ### Tenant registry
 
