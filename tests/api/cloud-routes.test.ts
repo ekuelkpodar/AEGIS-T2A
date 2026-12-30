@@ -116,6 +116,26 @@ describe('POST /cloud/test', () => {
     expect([pdp.calls.length, events().length - before]).toEqual([0, 0]);
   });
 
+  it('reads the body as before: a provider that is not one of the four is refused, and a configuration of any shape goes to the policy first', async () => {
+    const pdp = stubPdp(() => deny);
+    setPolicyDecisionPoint(pdp);
+    const raw = async (body: string | undefined) => {
+      const res = await fetch(`${base}/cloud/test`, { method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body });
+      return { status: res.status, json: await res.json() as Record<string, unknown> };
+    };
+    for (const body of [undefined, '{}', '[]', '{"provider":"AWS"}', '{"provider":["aws"]}', '{"provider":null}', '{"provider":"toString"}', '{"config":{"type":"ssh"}}']) {
+      expect([body, await raw(body)]).toEqual([body, { status: 400, json: { success: false, error: 'Invalid cloud provider' } }]);
+    }
+    expect(pdp.calls.length).toBe(0);
+    // Whatever the configuration is, the policy is asked before anything else; here it says no, so nothing is sent.
+    const asked = ['{"provider":"aws"}', '{"provider":"aws","config":null}', '{"provider":"aws","config":"text"}', '{"provider":"aws","config":[]}', '{"provider":"aws","config":7}',
+      '{"provider":"gcp","config":{},"extra":1}', '{"provider":"azure","config":{"tenantId":7}}'];
+    for (const body of asked) expect([body, await raw(body)]).toEqual([body, { status: 403, json: { success: false, error: 'policy_denied', message: 'not this one', ruleId: 'stub-deny' } }]);
+    expect(pdp.calls.length).toBe(asked.length);
+    expect(await raw('{"provider":"onprem","config":{"type":"moon"}}')).toEqual({ status: 200, json: { success: false, message: 'Unknown on-premises type: moon' } });
+    expect(connections).toBe(0);
+  });
+
   it('puts the test to the policy as the server describes it, makes it on an ALLOW, and records it', async () => {
     const pdp = stubPdp(() => allow);
     setPolicyDecisionPoint(pdp);

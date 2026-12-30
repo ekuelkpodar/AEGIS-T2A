@@ -106,6 +106,12 @@ const ApprovalRequestSchema = z
   })
   .strict();
 
+/**
+ * A connection test. The provider is one of four; the configuration is read by the provider's own test, after the
+ * policy has been asked, so its shape is not judged here. A field this does not name is ignored.
+ */
+const CloudTestSchema = z.object({ provider: z.enum(['aws', 'azure', 'gcp', 'onprem']), config: z.unknown().optional() });
+
 /** A hold on the audit ledger's retention. An installation's administrator may name the tenant it is for. */
 const AuditHoldSchema = z.object({ tenantId: z.string().min(1).max(128).optional(), reason: z.string().min(1).max(500) }).strict();
 
@@ -1619,16 +1625,16 @@ export function createRouter(auth: AuthSettings): Router {
   // Cloud Provider Testing & Validation
   // ==========================================================================
 
-  router.post('/cloud/test', requireRole('admin'), installationOnly, refuseWhenOffline, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/cloud/test', requireRole('admin'), installationOnly, refuseWhenOffline, accepts({ body: CloudTestSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { provider, config } = req.body;
-
-      // Validate provider
-      const validProviders = ['aws', 'azure', 'gcp', 'onprem'];
-      if (!validProviders.includes(provider)) {
+      const body = CloudTestSchema.safeParse(req.body);
+      if (!body.success) {
         res.status(400).json({ success: false, error: 'Invalid cloud provider' });
         return;
       }
+      const provider = body.data.provider;
+      // Passed on as it was sent, as before: each provider's test says what it is missing.
+      const config = body.data.config as Record<string, unknown> | undefined;
 
       const facts = describeCloudTest(provider, config, 'request');
       if (!facts) {
