@@ -5,6 +5,7 @@
  * this program's own removals pass over while it is in force. Placing and
  * releasing one are audit events, written before the hold changes.
  */
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { execute, queryAll, queryOne } from '../core/database.js';
 import { ActorType, EventType } from '../core/types.js';
@@ -20,6 +21,15 @@ export interface LegalHold {
   releasedBy: string | null;
   releasedAt: string | null;
 }
+
+const holdSchema = z.object({
+  holdId: z.string(), tenantId: z.string().nullable(), reason: z.string(), placedBy: z.string(), placedAt: z.string(),
+  releasedBy: z.string().nullable(), releasedAt: z.string().nullable(),
+}).strict();
+/** What `GET /audit/holds` answers, for the API reference. A test parses the server's real answer with it. */
+export const LegalHoldsAnswerSchema = z.object({ holds: z.array(holdSchema) }).strict();
+/** What placing a hold (201) and releasing one answer: the hold as it now stands. A null tenant means the whole installation. */
+export const OneLegalHoldAnswerSchema = z.object({ hold: holdSchema }).strict();
 
 export class LegalHoldError extends Error {
   constructor(public readonly code: 'not_found' | 'already_released' | 'invalid', message: string) { super(message); }

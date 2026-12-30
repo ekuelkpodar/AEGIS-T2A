@@ -67,6 +67,12 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /approvals/inbox': { sub: 'bob', roles: ['approver'], path: '/approvals/inbox' },
   'GET /tenant/graph/workflows': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/workflows', also: ['/tenant/graph/workflows?maxWorkflows=1'] },
   'GET /tenant/audit/export': { sub: 'bob', roles: ['assessor'], path: '/tenant/audit/export' },
+  // The installation's own audit reads, as one of its administrators, who belongs to no tenant.
+  'GET /audit/checkpoint': { sub: 'root.operator', roles: ['admin'], path: '/audit/checkpoint' },
+  'GET /audit/export': { sub: 'root.operator', roles: ['admin'], path: '/audit/export' },
+  'GET /audit/holds': { sub: 'root.operator', roles: ['admin'], path: '/audit/holds' },
+  // Verifying is answered for the caller's own tenant. Where tenants exist, nobody is answered for the whole installation.
+  'GET /audit/verify': { sub: 'bob', roles: ['assessor'], path: '/audit/verify' },
   'GET /tenant/model-usage/cost': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage/cost' },
   'GET /tenant/model-usage': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage' },
   'GET /tenant/operations': { sub: 'bob', roles: ['assessor'], path: '/tenant/operations' },
@@ -93,6 +99,9 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /tenant/proposals/:proposalId/confirm': [],
   'POST /tenant/proposals/:proposalId/reject': [],
   'POST /tenant/users': [],
+  'POST /audit/checkpoint/check': [],
+  'POST /audit/holds': [],
+  'POST /audit/holds/:holdId/release': [],
   'POST /delegations': [],
   'POST /delegations/:grantId/revoke': [],
   'PUT /tenant/targets': [],
@@ -107,7 +116,7 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
 };
 
 beforeAll(async () => {
-  for (const [name, value] of Object.entries({ JWT_SECRET: SECRET, RATE_LIMIT_MAX_REQUESTS: '100000', GOVERNED_RELEASE_ENABLED: 'true', RELEASE_VERIFY_WINDOW_MS: '500', RELEASE_WRITE_TIMEOUT_MS: '300', RELEASE_SERVICE_URL: undefined, RELEASE_SERVICE_TOKEN: undefined })) {
+  for (const [name, value] of Object.entries({ JWT_SECRET: SECRET, RATE_LIMIT_MAX_REQUESTS: '100000', GOVERNED_RELEASE_ENABLED: 'true', AEGIS_HOST_OPERATORS: 'root.operator', RELEASE_VERIFY_WINDOW_MS: '500', RELEASE_WRITE_TIMEOUT_MS: '300', RELEASE_SERVICE_URL: undefined, RELEASE_SERVICE_TOKEN: undefined })) {
     saved[name] = process.env[name];
     if (value !== undefined) process.env[name] = value;
   }
@@ -306,6 +315,20 @@ beforeAll(async () => {
     const res = await fetch(`${base}/api/v1/delegations/${firstGrant}/revoke`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'alice', roles: ['operator'] })}` }, body: JSON.stringify({ reason: 'Synthetic revocation' }) });
     WRITTEN['POST /delegations/:grantId/revoke']!.push({ status: res.status, json: await res.json() });
   }
+  // The installation's audit writes, as one of its administrators: a checkpoint taken and checked as it is, changed,
+  // and with nothing sent; a hold on one tenant and one on the whole installation placed, and the first released.
+  const host = async (route: string, path: string, body: unknown) => {
+    const res = await fetch(`${base}/api/v1${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'root.operator', roles: ['admin'] })}` }, body: JSON.stringify(body) });
+    const json: unknown = await res.json();
+    WRITTEN[route]!.push({ status: res.status, json });
+    return json;
+  };
+  const taken = (await (await fetch(`${base}/api/v1/audit/checkpoint`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'root.operator', roles: ['admin'] })}` } })).json()) as { checkpoint: Record<string, unknown> };
+  for (const checkpoint of [taken.checkpoint, { ...taken.checkpoint, eventCount: 1 }, undefined]) await host('POST /audit/checkpoint/check', '/audit/checkpoint/check', checkpoint ? { checkpoint } : {});
+  const held = (await host('POST /audit/holds', '/audit/holds', { tenantId: 'tenant-a', reason: 'Synthetic hold on one tenant' })) as { hold: { holdId: string } };
+  // The second hold stays in force: the database is this test's own and is thrown away with it.
+  await host('POST /audit/holds', '/audit/holds', { reason: 'Synthetic hold on the installation' });
+  await host('POST /audit/holds/:holdId/release', `/audit/holds/${held.hold.holdId}/release`, {});
   // A target recorded with everything a tenant may say about one.
   await admin('PUT /tenant/targets', 'PUT', '/tenant/targets', {
     project: 'payments', service: 'ledger', environment: 'development', owner: 'Ledger team (synthetic)', accountableTeam: 'Platform',
@@ -424,6 +447,16 @@ describe('a described response is the response the server gives', () => {
     const copy = answered['GET /tenant/audit/export'] as { tenantId: string; eventCount: number; events: { tenantId: string }[]; publicKeys: { public_key_pem: string }[] };
     expect([copy.tenantId, copy.eventCount > 0, copy.events.length === copy.eventCount, [...new Set(copy.events.map((e) => e.tenantId))]]).toEqual(['tenant-a', true, true, ['tenant-a']]);
     expect([copy.publicKeys.length > 0, copy.publicKeys.every((k) => k.public_key_pem.startsWith('-----BEGIN PUBLIC KEY-----')), JSON.stringify(copy).includes('PRIVATE')]).toEqual([true, true, false]);
+    // The checkpoint held as taken, and not once changed or when nothing was sent.
+    expect(WRITTEN['POST /audit/checkpoint/check']!.map((a) => { const c = a.json as { holds: boolean; problems: string[] }; return [c.holds, c.problems.length > 0]; })).toEqual([[true, false], [false, true], [false, true]]);
+    // The holds answered were one on a tenant, released, and one on the whole installation, in force.
+    const holds = (answered['GET /audit/holds'] as { holds: { tenantId: string | null; placedBy: string; releasedBy: string | null }[] }).holds;
+    expect(holds.map((h) => [h.tenantId, h.placedBy, h.releasedBy]).sort()).toEqual([['tenant-a', 'root.operator', 'root.operator'], [null, 'root.operator', null]].sort());
+    // The installation's copy named no tenant and held no private key; the caller's own tenant's events verified.
+    const whole = answered['GET /audit/export'] as { eventCount: number; events: unknown[]; publicKeys: { public_key_pem: string }[] };
+    expect([whole.eventCount > 0, whole.events.length === whole.eventCount, 'tenantId' in whole, JSON.stringify(whole.publicKeys).includes('PRIVATE')]).toEqual([true, true, false, false]);
+    const verified = answered['GET /audit/verify'] as Record<string, unknown>;
+    expect([verified['valid'], verified['errors'], (verified['eventsChecked'] as number) > 0, 'tenantEvents' in verified, 'range' in verified]).toEqual([true, [], true, false, false]);
     // The reviewer's inbox held the release that waits for review, as one they could decide and not as their own.
     const inbox = answered['GET /approvals/inbox'] as { reviewable: { state: string; requesterId: string }[]; ownRequests: unknown[] };
     expect([inbox.reviewable.map((o) => [o.state, o.requesterId]), inbox.ownRequests]).toEqual([[['pending_review', 'alice']], []]);

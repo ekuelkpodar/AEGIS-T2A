@@ -12,9 +12,9 @@ import { getSimulator } from '../simulation/index.js';
 import { EVIDENCE_NOT_RECORDED, getWorkflowEngine, NOT_HELD_UNCERTAIN, PLAN_IN_PROGRESS } from '../workflow/index.js';
 import { explicitStateOf } from '../workflow/explicit-state.js';
 import { setOutboxGauges } from '../workflow/outbox-metrics.js';
-import { checkAgainstCheckpoint, takeAuditCheckpoint, takeTenantCheckpoint, TenantCheckpointAnswerSchema } from '../audit/checkpoint.js';
-import { LegalHoldError, listLegalHolds, placeLegalHold, releaseLegalHold } from '../audit/legal-hold.js';
-import { buildAuditExport, TenantAuditExportAnswerSchema } from '../audit/export.js';
+import { checkAgainstCheckpoint, takeAuditCheckpoint, takeTenantCheckpoint, TenantCheckpointAnswerSchema, AuditCheckpointAnswerSchema, CheckpointCheckAnswerSchema } from '../audit/checkpoint.js';
+import { LegalHoldError, listLegalHolds, placeLegalHold, releaseLegalHold, LegalHoldsAnswerSchema, OneLegalHoldAnswerSchema } from '../audit/legal-hold.js';
+import { buildAuditExport, TenantAuditExportAnswerSchema, AuditExportAnswerSchema } from '../audit/export.js';
 import { attemptsOfWorkflow, heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows, runningWorkflowOfPlan } from '../workflow/held.js';
 import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
@@ -123,6 +123,20 @@ const OllamaPullSchema = z.object({ model: z.unknown() });
 
 const auditEventId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 /** A part of the audit chain to verify: from one event id to another, both included; either may be left out. */
+/**
+ * What `GET /audit/verify` answers. A member of a tenant is told how many of that tenant's events were checked
+ * and never how many others exist; a test parses that answer from the running server. Only an installation
+ * with no tenant registered answers for every event, and that answer, like `range` (present only when a part
+ * was asked for), is described from the type alone.
+ */
+const AuditVerifyAnswerSchema = z.object({
+  valid: z.boolean(),
+  errors: z.array(z.string()),
+  eventsChecked: z.number(),
+  tenantEvents: z.number().optional(),
+  range: z.object({ from: z.string(), to: z.string(), entryLinkChecked: z.boolean() }).strict().optional(),
+}).strict();
+
 const AuditRangeQuerySchema = z.object({ from: auditEventId.optional(), to: auditEventId.optional() });
 
 /** The provider whose models to list; without one, the configured provider. */
@@ -910,7 +924,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/audit/verify', requireRole('assessor'), accepts({ query: AuditRangeQuerySchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/audit/verify', requireRole('assessor'), accepts({ query: AuditRangeQuerySchema }), answers(AuditVerifyAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const auditLedger = getAuditLedger();
       const tenantId = callerTenant(principalOf(res));
@@ -932,7 +946,7 @@ export function createRouter(auth: AuthSettings): Router {
   // A signed checkpoint of the whole ledger, to keep somewhere other than this database, and the check of the
   // ledger against one kept earlier. Both count every tenant's events, so they are for the installation's
   // own administrators and not for a tenant's.
-  router.get('/audit/checkpoint', requireRole('admin'), installationOnly, readsNothing(), (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/audit/checkpoint', requireRole('admin'), installationOnly, readsNothing(), answers(AuditCheckpointAnswerSchema), (_req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({ checkpoint: takeAuditCheckpoint() });
     } catch (error) {
@@ -940,7 +954,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/audit/checkpoint/check', requireRole('admin'), installationOnly, accepts({ body: CheckpointCheckSchema }), (req: Request, res: Response, next: NextFunction) => {
+  router.post('/audit/checkpoint/check', requireRole('admin'), installationOnly, accepts({ body: CheckpointCheckSchema }), answers(CheckpointCheckAnswerSchema), (req: Request, res: Response, next: NextFunction) => {
     try {
       // Whatever is sent is answered: what is not a checkpoint does not hold. The ledger's own check judges its shape.
       const body = CheckpointCheckSchema.safeParse(req.body);
@@ -953,7 +967,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Every event with the public keys that signed them, for checking somewhere else (aegis audit
   // --verify-export). Every tenant's events are in it, so it is for the installation's own administrators.
   // Who took the copy is written to the ledger first; if that cannot be written, no copy is handed out.
-  router.get('/audit/export', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/audit/export', requireRole('admin'), installationOnly, readsNothing(), answers(AuditExportAnswerSchema), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const file = buildAuditExport();
       try {
@@ -973,7 +987,7 @@ export function createRouter(auth: AuthSettings): Router {
 
   // Legal holds: placed and released by the installation's administrators, on one tenant or (no tenantId) on
   // the whole installation. The tenantId in the body says what is held; it gives the caller nothing.
-  router.get('/audit/holds', requireRole('admin'), installationOnly, readsNothing(), (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/audit/holds', requireRole('admin'), installationOnly, readsNothing(), answers(LegalHoldsAnswerSchema), (_req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({ holds: listLegalHolds() });
     } catch (error) {
@@ -985,7 +999,7 @@ export function createRouter(auth: AuthSettings): Router {
     res.status(error.code === 'not_found' ? 404 : error.code === 'invalid' ? 400 : 409).json({ error: error.message, code: error.code });
     return true;
   };
-  router.post('/audit/holds', requireRole('admin'), installationOnly, accepts({ body: AuditHoldSchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/audit/holds', requireRole('admin'), installationOnly, accepts({ body: AuditHoldSchema }), answers(OneLegalHoldAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = AuditHoldSchema.safeParse(req.body);
       if (!body.success) {
@@ -997,7 +1011,7 @@ export function createRouter(auth: AuthSettings): Router {
       if (!holdProblem(error, res)) next(error);
     }
   });
-  router.post('/audit/holds/:holdId/release', requireRole('admin'), installationOnly, readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/audit/holds/:holdId/release', requireRole('admin'), installationOnly, readsNothing(), answers(OneLegalHoldAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({ hold: await releaseLegalHold(String(req.params['holdId']), principalOf(res).sub) });
     } catch (error) {

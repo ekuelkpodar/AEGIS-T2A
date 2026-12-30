@@ -25,6 +25,12 @@ export const TenantAuditExportAnswerSchema = z.object({
   }).strict()),
 }).strict();
 
+/**
+ * What `GET /audit/export` answers, for the API reference: the same file for the whole installation. It names
+ * no tenant, and its events are every tenant's. A test parses the server's real answer with it.
+ */
+export const AuditExportAnswerSchema = TenantAuditExportAnswerSchema.omit({ tenantId: true }).strict();
+
 /** With a tenant: only the events stored as that tenant's. The installation's chain cannot be followed in such a copy; the tenant's own numbers can. */
 export function buildAuditExport(now: Date = new Date(), tenantId?: string): AuditExportFile {
   const events = getAuditLedger().allInOrder(tenantId);

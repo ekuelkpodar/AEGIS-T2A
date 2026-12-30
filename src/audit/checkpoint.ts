@@ -101,6 +101,24 @@ export interface TenantCheckpoint {
 }
 
 /**
+ * What `GET /audit/checkpoint` answers, for the API reference: how many events the installation's ledger held,
+ * the last of them, the chain hash after it, when it was read, and a signature over those. A test parses the
+ * server's real answer with it.
+ */
+export const AuditCheckpointAnswerSchema = z.object({
+  checkpoint: z.object({
+    version: z.literal(1), eventCount: z.number(), lastEventId: z.string().nullable(), headHash: z.string(), takenAt: z.string(), signature: z.string(),
+  }).strict(),
+}).strict();
+
+/**
+ * What `POST /audit/checkpoint/check` answers, for the API reference. Whatever is sent is answered with 200:
+ * `holds` is false, with the problems found, for anything that is not a checkpoint the ledger still holds.
+ * A test parses the server's real answers with it, for one that holds and two that do not.
+ */
+export const CheckpointCheckAnswerSchema = z.object({ holds: z.boolean(), problems: z.array(z.string()), eventsSince: z.number() }).strict();
+
+/**
  * What `GET /tenant/audit/checkpoint` answers, for the API reference: the tenant's highest event number, the
  * event that carries it, when it was read, and a signature over those. A test parses the server's real answer
  * with it for a tenant that has numbered events; one with none (`tenantSeq` 0, `lastEventId` null) is described
