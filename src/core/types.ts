@@ -141,6 +141,7 @@ export const EventType = {
   AUDIT_EXPORTED: 'audit_exported',
   LEGAL_HOLD_PLACED: 'legal_hold_placed',
   LEGAL_HOLD_RELEASED: 'legal_hold_released',
+  STORED_TEXT_REDACTED: 'stored_text_redacted',
 } as const;
 
 export type EventType = typeof EventType[keyof typeof EventType];

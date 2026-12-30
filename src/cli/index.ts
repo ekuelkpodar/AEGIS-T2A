@@ -257,6 +257,7 @@ program
   .option('--verify-checkpoints <dir>', 'Check a directory of kept checkpoints with public keys alone; opens no database or key store')
   .option('--trusted-keys <file>', 'With --verify-checkpoints or --verify-export: the public keys to trust, instead of those kept beside what is checked')
   .option('--export <file>', 'Write every audit event, in order, with the public keys that signed them, to a new file')
+  .option('--redact-stored', 'Rewrite the stored error texts of workflows and step executions that look like they hold a secret; never the ledger')
   .option('--scan-secrets', 'List the events whose stored text looks like it holds a secret (ids and field names only)')
   .option('--verify-export <file>', 'Check an export with public keys alone (and against a checkpoint given with --against); opens no database or key store')
   .action(async (options) => {
@@ -322,6 +323,17 @@ program
         console.log('Events written after the checkpoint (not covered by it):', check.eventsSince);
         check.problems.forEach((p: string) => console.log(`  • ${p}`));
         if (!check.holds) process.exitCode = 1;
+        return;
+      }
+
+      if (options.redactStored) {
+        const { redactStoredErrors } = await import('../audit/secret-scan.js');
+        const { userInfo } = await import('node:os');
+        // Who ran it, from the machine and not from what was typed.
+        const report = await redactStoredErrors(`local:${userInfo().username}`);
+        console.log('Stored error texts rewritten: workflows', report.workflows, 'step executions', report.stepExecutions);
+        if (report.leftActive > 0) console.log(`Left as they are, because their workflow is still running: ${report.leftActive}. Run this again once it has ended.`);
+        console.log('The ledger was not changed: an event cannot be. See what it holds with: aegis audit --scan-secrets');
         return;
       }
 

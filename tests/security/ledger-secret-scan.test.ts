@@ -8,10 +8,10 @@ import { existsSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { AuditLedger } from '../../src/audit/index.js';
-import { scanLedgerForSecrets } from '../../src/audit/secret-scan.js';
+import { redactStoredErrors, scanLedgerForSecrets } from '../../src/audit/secret-scan.js';
 import { resetConfig } from '../../src/core/config.js';
 import { resetKeystore } from '../../src/core/crypto.js';
-import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
+import { closeDatabase, execute, queryAll, runMigrations } from '../../src/core/database.js';
 import { ActorType, EventType } from '../../src/core/types.js';
 
 const dbPath = join(tmpdir(), `aegis-secret-scan-${randomUUID()}.db`);
@@ -61,5 +61,34 @@ describe('scanning the ledger for secrets already in it', () => {
     const report = scanLedgerForSecrets();
     expect(report.storedErrors).toEqual([{ table: 'workflows', id: 'wf-old' }, { table: 'step_executions', id: 'exec-wf-old' }]);
     expect(JSON.stringify(report).includes(CANARY)).toBe(false);
+  });
+
+  it('the stored texts are rewritten, on the record; the ledger and a running workflow are left as they are', async () => {
+    const now = new Date().toISOString();
+    execute(`INSERT INTO workflows (workflow_id, intent_id, plan_id, plan_version, status, error, updated_at) VALUES ('wf-running', 'int', 'plan', 1, 'running', ?, ?)`, [`retrying after: password=${CANARY}`, now]);
+    execute(`INSERT INTO step_executions (execution_id, workflow_id, step_id, status, inputs, error, started_at) VALUES ('exec-wf-running', 'wf-running', 'step', 'failed', '{}', ?, ?)`, [`password=${CANARY}`, now]);
+    const errors = () => Object.fromEntries([
+      ...queryAll<{ id: string; error: string }>('SELECT workflow_id AS id, error FROM workflows'),
+      ...queryAll<{ id: string; error: string }>('SELECT execution_id AS id, error FROM step_executions'),
+    ].map((r) => [r.id, r.error]));
+    const ledgerBefore = JSON.stringify(queryAll('SELECT * FROM audit_events ORDER BY rowid'));
+
+    expect(await redactStoredErrors('local:tester')).toEqual({ workflows: 1, stepExecutions: 1, leftActive: 2 });
+    expect(errors()).toMatchObject({ 'wf-clean': 'connection reset', 'exec-wf-clean': 'connection reset', 'wf-old': 'refused: [REDACTED]', 'exec-wf-old': 'refused: [REDACTED]' });
+    expect([errors()['wf-running'].includes(CANARY), errors()['exec-wf-running'].includes(CANARY)]).toEqual([true, true]);
+
+    // One event more, saying who and how many; every earlier event is as it was, the one with the secret included.
+    const ledgerAfter = queryAll<{ event_type: string; actor_id: string }>('SELECT * FROM audit_events ORDER BY rowid');
+    expect(JSON.stringify(ledgerAfter.slice(0, -1))).toBe(ledgerBefore);
+    expect([ledgerAfter.at(-1)!.event_type, ledgerAfter.at(-1)!.actor_id]).toEqual(['stored_text_redacted', 'local:tester']);
+    expect(scanLedgerForSecrets().matches).toEqual([{ eventId: ids[2], field: 'errorMessage' }]);
+
+    // Once the workflow has ended, a second pass takes its rows; a third finds nothing and records nothing.
+    execute(`UPDATE workflows SET status = 'failed' WHERE workflow_id = 'wf-running'`);
+    expect(await redactStoredErrors('local:tester')).toEqual({ workflows: 1, stepExecutions: 1, leftActive: 0 });
+    expect(scanLedgerForSecrets().storedErrors).toEqual([]);
+    const events = queryAll('SELECT event_id FROM audit_events').length;
+    expect(await redactStoredErrors('local:tester')).toEqual({ workflows: 0, stepExecutions: 0, leftActive: 0 });
+    expect(queryAll('SELECT event_id FROM audit_events').length).toBe(events);
   });
 });

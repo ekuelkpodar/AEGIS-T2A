@@ -65,7 +65,9 @@ describe('tables reached only by id', () => {
     // Housekeeping by expiry, for every tenant alike.
     // The scan for secret-looking error text: every tenant's rows, for the installation's operator at the command
     // line only (no route reaches it), and it gives out row ids, never a row's content.
-    "audit/secret-scan.ts: SELECT execution_id AS id, error FROM step_executions WHERE error IS NOT NULL ORDER BY execution_id",
+    "audit/secret-scan.ts: SELECT s.execution_id AS id, s.error, w.status FROM step_executions s LEFT JOIN workflows w ON w.workflow_id = s.workflow_id WHERE s.error IS NOT NULL ORDER BY s.execution_id",
+    // The correction of such text, one row by its id, and only if its text is still what was read.
+    "audit/secret-scan.ts: UPDATE step_executions SET error = ? WHERE execution_id = ? AND error = ?",
     "secrets/index.ts: DELETE FROM ephemeral_credentials WHERE expires_at < ?",
     // By the id of one credential, or of one workflow.
     "secrets/index.ts: SELECT * FROM ephemeral_credentials WHERE credential_id = ?",
