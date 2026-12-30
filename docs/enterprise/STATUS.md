@@ -14,14 +14,21 @@ compliance.
 
 ## Exactly one next action
 
-**M8, a graph impact page.** Of the brief's list of pages, graph
-impact and evaluations remain (no evaluations exist yet, so no page
-can honestly show any). `GET /tenant/graph` already answers what one
-of the caller's tenant's services relies on, or what relies on it, and
-lists what it could not see. Next: read that route's query and answer;
-then a read-only page where a member of a tenant names a service and
-a direction and sees the answer, with what could not be seen shown
-beside it and never read as "nothing is affected".
+**M8, the console pages in the generated checks.** Every page in the
+brief's M8 list that has something real behind it now exists (agent
+inventory, policy decisions, recovery queue, evidence, service impact,
+compliance gaps, cost; evaluations do not exist, so no page shows
+any). Each was checked in a browser by hand with scripts that are not
+in the repository. Next: one repeatable browser check, kept in the
+repository and run by an npm script against a server it starts with
+synthetic tenants, that opens every console page at two widths as two
+tenants and fails on a page error, a request to another origin, a
+write from a read-only page, sideways overflow, or one tenant's data
+on the other's screen. It needs no new dependency only if the
+Playwright already on the machine may be used as an optional tool;
+that is a question for the owner before it is added to
+`package.json`, so the slice starts by asking it in this file and
+doing the parts that need no dependency.
 
 Still undescribed and listed for later: the query of `/tenant/graph`
 and of the evidence routes, every response body, and the older routes
@@ -303,6 +310,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the agent inventory page (M8) | 151 | 1601 | 0 | 2 |
 | After the policy decisions page (M8) | 151 | 1602 | 0 | 2 |
 | After the compliance gaps page (M8) | 151 | 1603 | 0 | 2 |
+| After the service impact page (M8) | 151 | 1604 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -358,6 +366,7 @@ change it; the governed release path does not use it.
 - Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
+- M8 service impact page: `/impact.html` and a link to it on every console page. No route was added.
 - M8 compliance gaps page: `/gaps.html` and a link to it on every console page. No route was added.
 - M8 policy decisions page: `/policy.html` and a link to it on every console page. No route was added.
 - M8 agent inventory page: `/agents.html` and a link to it on every console page.

@@ -365,3 +365,27 @@ Tested in `tests/graph/tenant-graph.test.ts` on synthetic services: two
 tenants and two environments that must not mix, a shared dependency, a
 two-service and a three-service circle, a service that names itself, a
 chain of thirty, both limits, and every kind of unknown.
+
+## The service impact page
+
+`/impact.html` asks the reach route one question at a time for a
+member of a tenant: a service, an environment, and a direction (what
+relies on it, or what it relies on). It makes one read per question,
+`GET /api/v1/tenant/graph/services/:service/reach`, and no write; the
+tenant is the caller's and is never sent. Each service in the answer
+is shown with its distance, owners, whether it is registered, its
+sensitivity and business service when recorded, and whether its link
+was observed within the freshness window, with a text label as well
+as an icon. Circles are named. The server's list of what it could not
+see is shown under every answer. An empty answer says "That is what
+the registry holds, not proof that none does"; a service that is not
+registered in that environment of the tenant, another tenant's
+included, says nothing can be said about it; an unreachable server
+says to treat it as unknown. The earlier answer is taken off the page
+before a new question is sent, and a late answer to an older question
+is dropped. Limits: the page does not list a tenant's services to
+choose from, does not set the depth or node limits (the route's
+defaults apply), and draws no picture. Checked by
+`tests/api/ui-assets.test.ts` and by hand in a browser at 1280 and 390
+wide with two synthetic tenants: each saw its own services, and the
+other tenant's service was not found.
