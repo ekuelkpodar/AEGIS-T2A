@@ -17,15 +17,17 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Sixty-six answers are described, each parsed from
+(open question 8). Seventy answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Forty are reads: `GET /health`, the five graph
+Forty-four are reads: `GET /health`, the five graph
 reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
 /compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the
 four audit reads `GET /audit/checkpoint`, `/audit/export`,
 `/audit/verify` and `/audit/holds`, `GET /feature-flags`, `GET
-/settings`, `GET /integrations/fallbacks`, `GET /policy/rules`, the six release reads (`GET /operations`,
+/settings`, `GET /integrations/fallbacks`, `GET /policy/rules`,
+`GET /health/identity`, `GET /channels/status`, `GET
+/compliance/dpia/templates` and its `/:templateId`, the six release reads (`GET /operations`,
 `/operations/outcomes`, `/operations/outcomes/cost`, `/operations/:operationId`, and its `/options`
 and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/agents/:agentId` and its `/credentials`,
@@ -113,13 +115,34 @@ the two real rule catalogs, read from the policy files with an `opa`
 binary. Without that binary the call is reported as skipped (measured
 both ways: 11 passed with it; without it, that one skipped).
 
-Next: the workflow reads, `GET /workflows/held`, `GET
-/workflows/:workflowId` and `GET /workflows/:workflowId/model-cost`,
-on the two synthetic workflows that test already seeds. Read each
-handler and its guard first, write the answer as a schema from what
-the handler sends today, and let the test show whether it fits before
-it is committed. Forty-six operations still say "Not described" for
-their answer.
+`GET /channels/status` answers the same text whatever is configured:
+the handler sends four entries as written (web active; Telegram,
+Slack and WhatsApp inactive), reads no flag and asks no channel. It is
+described as that, and whether it should report the channel flags
+instead is open question 14.
+
+`GET /cloud/status` and `POST /cloud/test` are left out of that test
+on purpose. Measured once on 2026-12-30 while reading shapes: the
+route read AWS variables that happened to be set in this container's
+environment and refused them on their format, in the handler, without
+sending anything. A test of it would depend on the machine it runs on
+and, with other values, could try a real connection. Describing it
+needs the provider checks to be injectable first.
+
+Measured on the two seeded workflows and left undescribed because the
+answers were nearly empty (no step had run, so no attempt, no
+completed step, no model call): `GET /workflows/:workflowId`, its
+`/model-cost`, `GET /intents/:intentId/model-cost` and `GET
+/workflows/held`.
+
+Next: give that test one workflow that has really run, so the workflow,
+plan and intent reads have something to answer. Read how
+`tests/e2e/offline-flow.test.ts` and the workflow engine's own tests
+run a plan with a stub tool and no network, run one read-only step
+that way in the answer test's setup, then describe `GET
+/workflows/:workflowId`, `GET /plans/:planId` and `GET
+/intents/:intentId` from what they answer. Forty-two operations
+still say "Not described" for their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -532,6 +555,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the installation audit answers were described (M8) | 153 | 1634 | 0 | 2 |
 | After the feature flag, settings and fallbacks answers were described (M8) | 153 | 1634 | 0 | 2 |
 | After the policy rules answer was described (M8) | 153 | 1635 | 0 | 2 |
+| After the DPIA template, identity health and channel status answers were described (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -590,6 +614,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- The reference shows a 200 response for `GET /compliance/dpia/templates`, `GET /compliance/dpia/templates/:templateId`, `GET /health/identity` and `GET /channels/status`.
 - The reference shows a 200 response for `GET /policy/rules`.
 - The reference shows a 200 response for `GET /feature-flags`, `GET /settings` and `GET /integrations/fallbacks`, and a 201 for `POST /feature-flags`.
 - Exported `AuditCheckpointAnswerSchema`, `CheckpointCheckAnswerSchema`, `AuditExportAnswerSchema`, `LegalHoldsAnswerSchema` and `OneLegalHoldAnswerSchema`; the reference shows a 200 response for `GET /audit/checkpoint`, `/audit/export`, `/audit/verify`, `/audit/holds`, `POST /audit/checkpoint/check` and `POST /audit/holds/:holdId/release`, and a 201 for `POST /audit/holds`.
@@ -726,3 +751,4 @@ change it; the governed release path does not use it.
 11. `GET /settings/models` echoes a `provider` that is not one name (given twice, or an object) back as it was sent, with no models. Should it be refused?
 12. Where tenants are registered, `GET /audit/verify` refuses an administrator of the installation who belongs to no tenant (403 `unknown_principal`, measured 2026-12-30), so nobody can verify the whole chain through the API; `aegis audit --verify-export` on a copy from `GET /audit/export` still can. Should the installation's administrators be answered for the whole chain there? Unchanged until decided.
 13. `GET /settings` sends `server.port` as text when PORT is set and as the number 3000 when it is not, and `llm.temperature` as null when LLM_TEMPERATURE is not a number. Should both be made one type? Changing either changes the answer the console reads. Unchanged until decided.
+14. `GET /channels/status` sends fixed text and reads neither the channel flags nor any channel. Should it report the flags (and say "not checked" for whether a channel works), or be removed with the channels behind their default-off flags? Unchanged until decided.
