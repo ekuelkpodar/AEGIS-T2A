@@ -17,9 +17,9 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Eighty-three answers are described, each parsed from
+(open question 8). Eighty-four answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Fifty-three are reads: `GET /health`, the five graph
+Fifty-four are reads: `GET /health`, the five graph
 reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
 /compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the
@@ -31,7 +31,7 @@ four audit reads `GET /audit/checkpoint`, `/audit/export`,
 /workflows/:workflowId` and its `/model-cost`, `GET /plans/:planId`,
 `GET /intents/:intentId`, `GET /intents/:intentId/model-cost`,
 `GET /simulations/:simulationId`, `GET /compliance/ropa` and its
-`/:ropaId`, the six release reads (`GET /operations`,
+`/:ropaId`, `GET /audit/events`, the six release reads (`GET /operations`,
 `/operations/outcomes`, `/operations/outcomes/cost`, `/operations/:operationId`, and its `/options`
 and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/agents/:agentId` and its `/credentials`,
@@ -187,12 +187,23 @@ another tenant: an empty list, 404 for the record, and 403 when
 naming this tenant. Making a record writes no audit event (open
 question 16).
 
-Next: `GET /audit/events`. Read what the handler sends and how it
-scopes a tenant member, call it in the answer test as a tenant
-member with and without its query parameters, describe one event
-from what comes back and let the test show whether every event the
-test's own writes produced fits. Twenty-nine operations still say
-"Not described" for their answer.
+`GET /audit/events` is answered there with the existing
+`AuditEventSchema`, made strict; all seventeen events the test's
+tenant had fitted it. Measured in order: a read is on record once it
+completed; a write before it was sent (`step_started`) and again when
+its answer was lost (`step_failed`, `outcome_uncertain`); each finding
+and the cancellation under the name of the person who made it. The
+events are numbered 1 to 17 for the tenant without a gap. No event of
+the two simulations is among them (open question 15), and the
+release, policy and registry writes of that test are not audit-ledger
+events: they are in their own records, read through their own routes.
+
+Next: `GET /metrics`. Read what the handler sends and whether any of
+it depends on the machine or the clock; if it is text in the
+Prometheus format and not JSON, say so in the reference instead of
+naming a JSON schema, which needs `answers()` to carry a content
+type first: write that as the task. Twenty-eight operations still
+say "Not described" for their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -612,6 +623,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the cancel answer was described (M8) | 153 | 1635 | 0 | 2 |
 | After the simulation answers were described (M8) | 153 | 1635 | 0 | 2 |
 | After the records of processing answers were described (M8) | 153 | 1635 | 0 | 2 |
+| After the audit events answer was described (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -670,6 +682,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- The reference shows a 200 response for `GET /audit/events`.
 - Exported `RopaRecordAnswerSchema` and `RopaRecordsAnswerSchema`; the reference shows a 201 response for `POST /compliance/ropa` and a 200 response for `GET /compliance/ropa` and `GET /compliance/ropa/:ropaId`.
 - The reference shows a 200 response for `POST /plans/:planId/simulate` and `GET /simulations/:simulationId`.
 - The reference shows a 200 response for `POST /workflows/:workflowId/cancel`.
@@ -814,5 +827,5 @@ change it; the governed release path does not use it.
 12. Where tenants are registered, `GET /audit/verify` refuses an administrator of the installation who belongs to no tenant (403 `unknown_principal`, measured 2026-12-30), so nobody can verify the whole chain through the API; `aegis audit --verify-export` on a copy from `GET /audit/export` still can. Should the installation's administrators be answered for the whole chain there? Unchanged until decided.
 13. `GET /settings` sends `server.port` as text when PORT is set and as the number 3000 when it is not, and `llm.temperature` as null when LLM_TEMPERATURE is not a number. Should both be made one type? Changing either changes the answer the console reads. Unchanged until decided.
 14. `GET /channels/status` sends fixed text and reads neither the channel flags nor any channel. Should it report the flags (and say "not checked" for whether a channel works), or be removed with the channels behind their default-off flags? Unchanged until decided.
-15. A simulation of a read-only plan with risk 0 answers `humanReviewRequired: true`, and the audit event of a simulation names `system` as the actor, not the operator who asked. Should review be asked only above a risk, and should the event name the caller? Unchanged until decided.
+15. A simulation of a read-only plan with risk 0 answers `humanReviewRequired: true`, and the audit event of a simulation names `system` as the actor, not the operator who asked, and carries no tenant, so the tenant's own assessor does not see it in `GET /audit/events`. Should review be asked only above a risk, and should the event name the caller? Unchanged until decided.
 16. `POST /compliance/ropa` makes a record of processing and writes no audit event, so who recorded it and when is only on the record's own timestamps. Should it write one, as other writes do? Unchanged until decided.

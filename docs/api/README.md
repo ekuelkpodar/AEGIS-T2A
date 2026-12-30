@@ -40,7 +40,7 @@ at most 366 days is checked by the route and not shown. A query
 parameter a route does not name is ignored and decides nothing.
 
 What it does not hold: the answer of any route that has not said what
-it answers (all but eighty-three so far, see "A described answer" below), and
+it answers (all but eighty-four so far, see "A described answer" below), and
 the request body or query of any route that has not named its schema. A route that
 shows no request body may still take one. The document's own
 description says so. For those, the route's behaviour is in the
@@ -105,7 +105,7 @@ response, and the page shows it in the Answer column. The marker
 checks nothing by itself: `tests/api/openapi-responses.test.ts` calls
 every route that carries one on a running server and parses the real
 answer with the same schema, and it fails when a route carries a
-schema and the test has no call for it. So far eighty-three routes are
+schema and the test has no call for it. So far eighty-four routes are
 described (`GET /health`, `GET /tenant/agents`, the four graph reads
 under `/tenant/graph`, `GET /tenant/compliance/evidence`, `GET
 /compliance/controls`, `GET /compliance/gaps`, the release reads `GET
@@ -129,8 +129,8 @@ reported as skipped), `GET /health/identity`, `GET /channels/status`
 workflows that ran in the test, one to completion and one left
 held (`GET /workflows/held`, `GET /workflows/:workflowId` and its
 `/model-cost`, `GET /plans/:planId`, `GET /intents/:intentId` and
-its `/model-cost`) `GET /simulations/:simulationId`, and `GET /compliance/ropa` with
-its `/:ropaId`, those are fifty-three reads. Thirty
+its `/model-cost`) `GET /simulations/:simulationId`, `GET /compliance/ropa` with
+its `/:ropaId`, and `GET /audit/events`, those are fifty-four reads. Thirty
 writes are
 described too: `POST /compliance/ropa` (201), `POST /workflows/:workflowId/resolve-step` (a
 person's finding on a held workflow) and `/cancel`, `POST
