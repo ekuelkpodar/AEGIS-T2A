@@ -35,6 +35,16 @@ const OneOperationSchema = z.object({ operation: OperationViewSchema }).strict()
 /** The answer to a release request: 201 with `created` true, or 200 with `created` false when the same request was made before. */
 const ReleaseRequestedSchema = z.object({ operation: OperationViewSchema, created: z.boolean() }).strict();
 
+/**
+ * What `GET /approvals/inbox` answers: the releases waiting for review that the caller could decide, and the
+ * caller's own requests among those waiting, which someone else must review. A test parses the server's real
+ * answer with it for a reviewer and for the requester.
+ */
+const InboxAnswerSchema = z.object({
+  reviewable: z.array(OperationViewSchema),
+  ownRequests: z.array(z.object({ operationId: z.string(), reason: z.string() }).strict()),
+}).strict();
+
 const ListQuerySchema = z.object({
   state: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
@@ -146,7 +156,7 @@ export function createReleaseRouter(): Router {
   }));
 
   /** Plans waiting for a decision that the caller could give: pending, and not their own request. */
-  router.get('/approvals/inbox', requireRole('approver'), readsNothing(), handle((_req, res) => {
+  router.get('/approvals/inbox', requireRole('approver'), readsNothing(), answers(InboxAnswerSchema), handle((_req, res) => {
     const caller = principalOf(res);
     const pending = getReleaseService().list(caller, { states: ['pending_review'] });
     res.json({

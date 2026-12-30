@@ -63,6 +63,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /tenant/model-calls': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-calls', also: ['/tenant/model-calls?maxCalls=1', '/tenant/model-calls?intentId=int_answer_test', '/tenant/model-calls?from=2020-01-01&to=2020-01-02'] },
   'GET /operations/outcomes/cost': { sub: 'alice', roles: ['operator'], path: '/operations/outcomes/cost', also: ['/operations/outcomes/cost?from=2026-01-01&to=2026-01-02'] },
   'GET /tenant/audit/checkpoint': { sub: 'bob', roles: ['assessor'], path: '/tenant/audit/checkpoint' },
+  'GET /approvals/inbox': { sub: 'bob', roles: ['approver'], path: '/approvals/inbox' },
   'GET /tenant/model-usage/cost': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage/cost' },
   'GET /tenant/model-usage': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage' },
   'GET /tenant/operations': { sub: 'bob', roles: ['assessor'], path: '/tenant/operations' },
@@ -314,6 +315,13 @@ afterAll(async () => {
 });
 
 describe('a described response is the response the server gives', () => {
+  it('the requester sees their own waiting release in the inbox as one someone else must review', async () => {
+    const fact = routeFacts(createRouter(auth)).find((f) => f.method === 'GET' && f.path === '/approvals/inbox')!;
+    const res = await fetch(`${base}/api/v1/approvals/inbox`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'alice', roles: ['approver'] })}` } });
+    const json = (await res.json()) as { reviewable: unknown[]; ownRequests: { operationId: string; reason: string }[] };
+    expect([res.status, fact.response!.safeParse(json).success, json.reviewable, json.ownRequests.length]).toEqual([200, true, [], 1]);
+  });
+
   it('every route that says what it answers is called, and its real answer fits the schema it names', async () => {
     const described = routeFacts(createRouter(auth)).filter((f) => f.response);
     const answered: Record<string, unknown> = {};
@@ -389,6 +397,9 @@ describe('a described response is the response the server gives', () => {
       ['olive.operator', 'omar.operator', 2, [], null],
       ['alice', 'omar.operator', 1, ['release:deploy:billing-api:staging'], null],
     ]);
+    // The reviewer's inbox held the release that waits for review, as one they could decide and not as their own.
+    const inbox = answered['GET /approvals/inbox'] as { reviewable: { state: string; requesterId: string }[]; ownRequests: unknown[] };
+    expect([inbox.reviewable.map((o) => [o.state, o.requesterId]), inbox.ownRequests]).toEqual([[['pending_review', 'alice']], []]);
     // The checkpoint answered was the caller's own tenant's, with numbered events behind it and a signature.
     const checkpoint = (answered['GET /tenant/audit/checkpoint'] as { checkpoint: { tenantId: string; tenantSeq: number; lastEventId: string | null; signature: string } }).checkpoint;
     expect([checkpoint.tenantId, checkpoint.tenantSeq > 0, checkpoint.lastEventId !== null, checkpoint.signature.length > 20]).toEqual(['tenant-a', true, true, true]);
