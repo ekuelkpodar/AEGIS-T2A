@@ -172,7 +172,9 @@ describe('UI assets', () => {
     for (const button of [...html.matchAll(/<button[^>]*class="[^"]*\bicon\b[^"]*"[^>]*>/g)].map((m) => m[0])) expect(button).toMatch(/aria-label="[^"]+"/);
     // It only reads, from the two tenant routes, and a blank is never shown as "none".
     expect(js).not.toMatch(/method:/);
-    expect(js).toContain("api('/tenant/graph/ownership' + query), api('/tenant/graph/governance' + query)");
+    expect(js).toContain("api('/tenant/graph/ownership' + query), api('/tenant/graph/governance' + query), api('/tenant/graph/observations' + query)");
+    expect(js).toContain("'nothing stated'");
+    expect(html).toContain("Confidence is the source's own words, not a judgement made here.");
     expect(js).toContain("'not recorded'");
     expect(js).toContain('(simulated: changed nothing)');
     expect(html).toContain('A blank is "not recorded", never "none".');

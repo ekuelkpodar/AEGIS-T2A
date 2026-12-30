@@ -142,6 +142,19 @@
     });
     $('agents-empty').hidden = count > 0;
 
+    var WINDOW = { in_window: 'inside its window', not_yet: 'not begun: not followed', ended: 'ended: not followed', no_window: 'no window given' };
+    var observed = clear($('observations-body'));
+    data.observations.observations.forEach(function (o) {
+      var row = el('tr');
+      var th = el('th'); th.scope = 'row'; th.appendChild(el('strong', o.from)); th.appendChild(el('span', ' ' + o.relation + ' ', 'muted')); th.appendChild(el('strong', o.to)); th.appendChild(el('span', ' ' + o.environment, 'muted')); row.appendChild(th);
+      var source = cell(row, null); source.appendChild(el('div', o.source)); source.appendChild(el('div', o.externalId, 'mono release'));
+      cell(row, when(o.observedAt));
+      cell(row, WINDOW[o.validity] || o.validity, o.validity === 'not_yet' || o.validity === 'ended');
+      cell(row, o.confidence ? '\u201c' + o.confidence + '\u201d' : 'nothing stated', !o.confidence);
+      observed.appendChild(row);
+    });
+    $('observations-empty').hidden = data.observations.observations.length > 0;
+
     var unknowns = clear($('unknowns'));
     own.unknowns.concat(gov.unknowns).forEach(function (u) { var li = el('li'); li.appendChild(icon('fa-circle-question')); li.appendChild(el('span', u)); unknowns.appendChild(li); });
     $('read-at').textContent = 'Read ' + when(own.readAt) + '.';
@@ -150,8 +163,8 @@
   function load() {
     var query = $('environment').value ? '?environment=' + encodeURIComponent($('environment').value) : '';
     status('');
-    return Promise.all([api('/tenant/graph/ownership' + query), api('/tenant/graph/governance' + query)]).then(function (answers) {
-      data = { ownership: answers[0], governance: answers[1] };
+    return Promise.all([api('/tenant/graph/ownership' + query), api('/tenant/graph/governance' + query), api('/tenant/graph/observations' + query)]).then(function (answers) {
+      data = { ownership: answers[0], governance: answers[1], observations: answers[2] };
       show('ownership');
       $('ownership-error').hidden = true; $('ownership-body').hidden = false;
       render();

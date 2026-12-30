@@ -28,6 +28,7 @@ import { tenantEvidenceView } from '../compliance/tenant-evidence.js';
 import { DEFAULT_FRESH_HOURS, GraphError, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
 import { readTenantOwnership } from '../graph/ownership.js';
 import { GovernanceLimitError, readTenantGovernance } from '../graph/governance.js';
+import { listObservations } from '../graph/observations.js';
 import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
 import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../compliance/dpia.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -1051,6 +1052,32 @@ export function createRouter(auth: AuthSettings): Router {
         return;
       }
       res.json({ ...readTenantOwnership(tenantId, environment), ...(environment ? { environment } : {}), readAt: new Date().toISOString() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // What an outside source's observations hold for the caller's own tenant. Reads only; importing is a host operation.
+  router.get('/tenant/graph/observations', requireRole('operator', 'approver', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const tenantId = callerTenant(principalOf(res));
+      if (!tenantId) {
+        res.status(403).json({ error: 'This view is of one tenant\'s graph, for a member of that tenant', code: 'no_tenant' });
+        return;
+      }
+      const raw = req.query['environment'];
+      const environment = typeof raw === 'string' ? raw : undefined;
+      if (raw !== undefined && (environment === undefined || !['development', 'staging', 'production'].includes(environment))) {
+        res.status(400).json({ error: 'environment must be development, staging or production', code: 'validation_error' });
+        return;
+      }
+      const now = new Date();
+      // Who on the host ran the import is the host's to know; the tenant sees what was imported and when.
+      const observations = listObservations(tenantId, { environment, now }).map(({ importedBy: _importedBy, tenantId: _tenantId, ...rest }) => rest);
+      res.json({
+        tenantId, ...(environment ? { environment } : {}), readAt: now.toISOString(), observations,
+        note: 'Recorded by an outside source and imported by the installation\'s operator. Confidence is the source\'s own statement. An observation outside its window is not followed when a service\'s reach is read.',
+      });
     } catch (error) {
       next(error);
     }

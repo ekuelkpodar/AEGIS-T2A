@@ -14,6 +14,7 @@ import { createServer } from '../../src/api/server.js';
 import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from '../../src/api/auth.js';
 import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, runMigrations } from '../../src/core/database.js';
+import { importObservations } from '../../src/graph/observations.js';
 import { upsertTarget } from '../../src/release/store.js';
 import { seedRegistry } from '../helpers/release-harness.js';
 
@@ -159,5 +160,29 @@ describe('GET /tenant/graph/governance', () => {
     }
     expect((await get('alice', ['viewer' as Role], '/tenant/graph/governance')).status).toBe(403);
     expect((await fetch(`${base}/api/v1/tenant/graph/governance`)).status).toBe(401);
+  });
+});
+
+describe('GET /tenant/graph/observations', () => {
+  it('lists what was imported into the caller\'s own tenant, without who on the host imported it', async () => {
+    expect((await get('alice', ['operator'], '/tenant/graph/observations')).json).toMatchObject({ tenantId: 'tenant-a', observations: [] });
+    const observation = { externalId: 'dep/reports:billing-api', environment: 'staging', from: 'reports', to: 'billing-api', relation: 'reads from', observedAt: new Date().toISOString(), confidence: 'declared' };
+    await importObservations({ tenantId: 'tenant-a', source: 'synthetic-catalogue', by: 'local:someone', observations: [observation] });
+    const a = await get('alice', ['assessor'], '/tenant/graph/observations?environment=staging&tenantId=tenant-b');
+    expect(a.status).toBe(200);
+    expect(a.json.observations).toEqual([expect.objectContaining({ source: 'synthetic-catalogue', externalId: 'dep/reports:billing-api', from: 'reports', to: 'billing-api', validity: 'no_window', confidence: 'declared' })]);
+    expect(JSON.stringify(a.json)).not.toMatch(/local:someone|importedBy/);
+    expect((await get('alice', ['operator'], '/tenant/graph/observations?environment=production')).json.observations).toEqual([]);
+    expect((await get('mallory', ['operator'], '/tenant/graph/observations')).json).toMatchObject({ tenantId: 'tenant-b', observations: [] });
+    // And the reach of the tenant's own service now includes it, marked with its source.
+    const reached = await reach('alice', 'billing-api', 'environment=staging&direction=dependents');
+    expect(reached.json.visited.find((v: { service: string }) => v.service === 'reports').via.source).toBe('import:synthetic-catalogue');
+    expect((await reach('mallory', 'billing-api', 'environment=staging&direction=dependents')).json.visited.map((v: { service: string }) => v.service)).not.toContain('reports');
+  });
+
+  it('refuses a role outside the three, an environment that is not one, and no token', async () => {
+    expect((await get('alice', ['viewer' as Role], '/tenant/graph/observations')).status).toBe(403);
+    expect((await get('alice', ['operator'], '/tenant/graph/observations?environment=moon')).json.code).toBe('validation_error');
+    expect((await fetch(`${base}/api/v1/tenant/graph/observations`)).status).toBe(401);
   });
 });
