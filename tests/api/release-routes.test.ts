@@ -5,6 +5,7 @@
  */
 import { recordModelUsage } from '../../src/providers/llm/usage.js';
 import { recordRateCard } from '../../src/providers/llm/rate-card.js';
+import { recordModelCall } from '../../src/providers/llm/calls.js';
 import { parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
@@ -732,6 +733,32 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect(mine.json.usage).toEqual([{ day, provider: 'ollama', model: 'llama3', purpose: 'plan', calls: 2, unreportedCalls: 1, inputTokens: 11, outputTokens: 5 }]);
     expect((await call('alice', ['admin'], 'GET', '/tenant/model-usage')).json.usage).toEqual([{ day, provider: 'anthropic', model: 'x', purpose: 'intent', calls: 1, unreportedCalls: 0, inputTokens: 900, outputTokens: 90 }]);
     expect((await call('nobody.known', ['admin'], 'GET', '/tenant/model-usage')).status).toBe(403);
+  });
+
+  it('a tenant reads its own model calls, one row per request sent, and nobody else\'s', async () => {
+    const adas = (await call('ada.admin', ['admin'], 'GET', '/tenant/policy')).json.policy.tenantId as string;
+    const alices = (await call('alice', ['admin'], 'GET', '/tenant/policy')).json.policy.tenantId as string;
+    execute('DELETE FROM model_calls');
+    const entry = { provider: 'synthetic', model: 'synthetic-small', purpose: 'plan', actorId: 'someone', outcome: 'answered' as const, messages: [], policyDecision: 'aegis.model/x/ALLOW' };
+    const mine = recordModelCall({ ...entry, tenantId: adas, usage: { inputTokens: 10, outputTokens: 2 }, intentId: 'int_route_calls' });
+    const unreported = recordModelCall({ ...entry, tenantId: adas, usage: null });
+    const theirs = recordModelCall({ ...entry, tenantId: alices, usage: { inputTokens: 5, outputTokens: 5 } });
+    recordModelCall({ ...entry, tenantId: null, usage: { inputTokens: 1, outputTokens: 1 } });
+
+    const page = await call('ada.admin', ['assessor'], 'GET', `/tenant/model-calls?tenantId=${alices}`);
+    expect(page.status).toBe(200);
+    expect(page.json.calls.map((c: { callId: string }) => c.callId).sort()).toEqual([mine, unreported].sort());
+    expect(page.json.calls.find((c: { callId: string }) => c.callId === unreported)).toMatchObject({ inputTokens: null, cost: { status: 'unknown', reason: 'tokens_not_reported' } });
+    expect(page.json).toMatchObject({ schema: 'aegis.model-calls/v1', limits: { maxCalls: 100, callsRead: 2, stoppedAtLimit: false } });
+    expect((await call('ada.admin', ['operator'], 'GET', '/tenant/model-calls?intentId=int_route_calls')).json.calls.map((c: { callId: string }) => c.callId)).toEqual([mine]);
+    expect((await call('ada.admin', ['operator'], 'GET', '/tenant/model-calls?maxCalls=1')).json.limits).toEqual({ maxCalls: 1, callsRead: 1, stoppedAtLimit: true });
+    expect((await call('alice', ['approver'], 'GET', '/tenant/model-calls')).json.calls.map((c: { callId: string }) => c.callId)).toEqual([theirs]);
+    expect((await call('ada.admin', ['operator'], 'GET', '/tenant/model-calls?from=2020-01-01&to=2020-01-31')).json.calls).toEqual([]);
+    for (const query of ['maxCalls=0', 'maxCalls=501', 'maxCalls=x', 'from=2026-12-31&to=2026-12-01', "intentId=a'--", 'intentId=a&intentId=b']) {
+      expect((await call('ada.admin', ['operator'], 'GET', `/tenant/model-calls?${query}`)).json.code, query).toBe('validation_error');
+    }
+    expect((await call('nobody.known', ['admin'], 'GET', '/tenant/model-calls')).status).toBe(403);
+    expect((await call('ada.admin', ['viewer'], 'GET', '/tenant/model-calls')).status).toBe(403);
   });
 
   it('a tenant reads what its own usage costs under the recorded rate cards; with no price the cost is unknown, never zero', async () => {

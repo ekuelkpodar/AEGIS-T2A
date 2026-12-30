@@ -21,6 +21,7 @@ import { getCachedCompletion } from './prompt-cache.js';
 import { queryOne } from '../../core/database.js';
 import { logger } from '../../core/logger.js';
 import { recordModelUsage, tokensUsedOn } from './usage.js';
+import { recordModelCall } from './calls.js';
 import { getPrincipal } from '../../release/store.js';
 import { getTenantPolicy } from '../../release/tenant-policy.js';
 
@@ -89,11 +90,15 @@ export async function governedComplete(
   let guardrails: OutputGuardrailVerdict | 'not_reached' = 'not_reached';
   let blocked = false;
   let usage: LLMCompletionResult['usage'] | null = null;
+  let sent = false; // a request went to the provider, whether or not an answer came
+  let answeredModel: string | null = null;
   if (allowed) {
     try {
       const cached = context.cacheModel ? getCachedCompletion(context.cacheModel, options) : null;
       fromCache = cached !== null;
+      if (!cached) sent = true;
       const raw: LLMCompletionResult = cached ? { content: cached.content, model: cached.model } : await provider.complete(options);
+      if (!cached) answeredModel = raw.model;
       usage = raw.usage ?? null;
       if (!cached) {
         await reportUsage(options, raw);
@@ -104,6 +109,16 @@ export async function governedComplete(
       guardrails = checked.verdict;
       result = checked.result;
     } catch (error) { threw = error; }
+  }
+  const policyDecision = `${decision.policyId ?? 'none'}${decision.policyRevision ? `@${decision.policyRevision}` : ''}/${decision.ruleId}/${decision.failure ? 'UNAVAILABLE' : decision.outcome}`;
+  if (sent) {
+    // One row for the request that was sent. A failure to write it does not take the completion away.
+    try {
+      recordModelCall({
+        tenantId, provider: call.provider, model: answeredModel ?? call.model, purpose: call.purpose, actorId: context.actorId, intentId: context.intentId,
+        outcome: result !== undefined ? 'answered' : blocked ? 'blocked' : 'no_answer', usage: usage ?? null, messages: options.messages, policyDecision,
+      });
+    } catch (error) { logger.error({ error }, 'The model call was not added to the call ledger'); }
   }
   const errorCode = decision.failure ? 'policy_unavailable' : !allowed ? 'policy_denied' : blocked ? 'output_blocked' : 'model_error';
   await getAuditLedger().record({
@@ -121,7 +136,7 @@ export async function governedComplete(
     outputs: { made: allowed && !fromCache, fromCache, answered: result !== undefined, model: result?.model ?? null, usage, guardrails: blocked ? 'blocked' : guardrails },
     success: result !== undefined,
     ...(result === undefined ? { errorCode } : {}),
-    policyDecision: `${decision.policyId ?? 'none'}${decision.policyRevision ? `@${decision.policyRevision}` : ''}/${decision.ruleId}/${decision.failure ? 'UNAVAILABLE' : decision.outcome}`,
+    policyDecision,
   });
 
   if (threw !== undefined) throw threw;

@@ -17,6 +17,7 @@ import { getPrincipal } from '../release/store.js';
 import { describeDeclaredOperations } from '../executor/named-operations.js';
 import { readModelUsage } from '../providers/llm/usage.js';
 import { priceUsage } from '../providers/llm/rate-card.js';
+import { ModelCallQueryError, readModelCalls } from '../providers/llm/calls.js';
 import { outcomeCost, periodOf, PeriodError } from '../release/outcome-cost.js';
 import { OPERATION_STATES, ReleaseError, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
@@ -166,6 +167,22 @@ export function createReleaseRouter(): Router {
   router.get('/tenant/model-usage/cost', member, handle((_req, res) => {
     getReleaseService();
     res.json(priceUsage(readModelUsage(tenantPolicy.current(principalOf(res)).tenantId)));
+  }));
+  // The tenant's own model calls in a period, one row per request sent, each with its cost where one can be worked out.
+  router.get('/tenant/model-calls', member, handle((req, res) => {
+    getReleaseService();
+    const text = (raw: unknown): string | undefined => (raw === undefined ? undefined : typeof raw === 'string' ? raw : 'not text');
+    try {
+      const period = periodOf(text(req.query['from']), text(req.query['to']));
+      const intentId = text(req.query['intentId']);
+      if (intentId !== undefined && !/^[A-Za-z0-9_-]{1,80}$/.test(intentId)) throw new ModelCallQueryError('intentId must be an intent id');
+      const rawMax = text(req.query['maxCalls']);
+      const maxCalls = rawMax === undefined ? undefined : /^\d{1,4}$/.test(rawMax) ? Number(rawMax) : Number.NaN;
+      res.json(readModelCalls(tenantPolicy.current(principalOf(res)).tenantId, { from: period.from, to: period.to }, { intentId, maxCalls }));
+    } catch (error) {
+      if (error instanceof PeriodError || error instanceof ModelCallQueryError) { res.status(400).json({ error: error.message, code: 'validation_error' }); return; }
+      throw error;
+    }
   }));
   // What the installation declares, for the people who decide what their tenant enables.
   router.get('/tenant/operations', member, handle((_req, res) => {

@@ -1240,6 +1240,35 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       );
     `,
   },
+  {
+    // Rollback: DROP TABLE model_calls; then delete schema_version row 41. Version 40 code runs unchanged;
+    // the per-call rows are lost, the per-day totals and the model_called audit events are not
+    // (docs/enterprise/adr/0008-model-call-ledger.md).
+    version: 41,
+    name: 'model_calls',
+    sql: `
+      -- One row per request sent to a model provider. No prompt and no reply. tenant_id '' means no tenant.
+      CREATE TABLE IF NOT EXISTS model_calls (
+        call_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL DEFAULT '',
+        at TEXT NOT NULL,
+        day TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        actor_id TEXT NOT NULL,
+        intent_id TEXT,
+        outcome TEXT NOT NULL CHECK (outcome IN ('answered', 'blocked', 'no_answer')),
+        input_tokens INTEGER,                -- NULL: the provider reported no counts
+        output_tokens INTEGER,
+        prompt_template_digest TEXT,         -- of the system messages; NULL when there were none
+        data_classification TEXT,            -- the stored intent's sensitivity; NULL when there was no intent
+        policy_decision TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_model_calls_tenant_day ON model_calls(tenant_id, day);
+      CREATE INDEX IF NOT EXISTS idx_model_calls_intent ON model_calls(intent_id);
+    `,
+  },
 ];
 
 /**
