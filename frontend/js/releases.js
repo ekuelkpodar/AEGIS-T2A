@@ -399,41 +399,53 @@
     });
   }
 
-  // What relies on the release's service, several steps out (docs/enterprise/operational-graph.md). Read apart
-  // from the release itself: if it cannot be read, the page says so and the rest stands.
+  // What relies on the release's service, several steps out (docs/enterprise/operational-graph.md). A release
+  // carries the reading taken when it was requested, and that is what is shown: the same for everyone who looks.
+  // A release from before that was recorded gets a reading taken now, and the page says which it is.
+  function renderReach(reach, service, recorded) {
+    var list = clear($('detail-reach')), unknowns = clear($('detail-reach-unknowns')), circles = $('detail-reach-circles');
+    circles.hidden = true; $('detail-reach-error').hidden = true;
+    $('detail-reach-when').textContent = recorded
+      ? 'As your tenant\u2019s registry recorded it when this release was requested (' + when(reach.readAt) + ').'
+      : 'This release carries no reading from when it was requested; this one was read from your tenant\u2019s registry just now.';
+    reach.visited.forEach(function (v) {
+      var freshness = v.freshness || v.via.freshness, fresh = freshness === 'fresh';
+      var li = el('li', null, fresh ? 'fresh' : 'stale');
+      li.appendChild(icon(fresh ? 'fa-link' : 'fa-triangle-exclamation'));
+      var text = el('span');
+      text.appendChild(el('strong', v.service));
+      text.appendChild(document.createTextNode(' \u00b7 ' + (v.depth === 1 ? 'directly' : v.depth + ' steps away')
+        + ' \u00b7 ' + (v.owners.length ? 'owner ' + v.owners.join(', ') : 'owner not recorded')
+        + (v.registered ? '' : ' \u00b7 not registered here')
+        + ' \u00b7 link ' + (fresh ? 'observed within ' + reach.freshHours + ' h' : freshness === 'stale' ? 'observed more than ' + reach.freshHours + ' h before' : 'never observed')
+        + (v.reachedBy > 1 ? ' \u00b7 reached ' + v.reachedBy + ' ways' : '')));
+      li.appendChild(text);
+      list.appendChild(li);
+    });
+    if (reach.visited.length === 0) list.appendChild(el('li', 'No service is recorded as relying on ' + service + '. That is what the registry holds, not proof that none does.'));
+    if (reach.cycles.length > 0) {
+      circles.hidden = false;
+      circles.textContent = 'Services that depend on each other in a circle: ' + reach.cycles.map(function (group) {
+        return group.map(function (id) { return id.slice(id.indexOf('/') + 1); }).join(', ');
+      }).join('; ') + '.';
+    }
+    reach.unknowns.forEach(function (u) { var li = el('li'); li.appendChild(icon('fa-circle-question')); li.appendChild(el('span', u)); unknowns.appendChild(li); });
+    if (recorded) $('detail-reach-digest').textContent = 'Graph digest ' + reach.graphDigest;
+    $('detail-reach-digest').hidden = !recorded;
+  }
+
   function loadReach(op) {
-    var list = clear($('detail-reach')), unknowns = clear($('detail-reach-unknowns')), circles = $('detail-reach-circles'), error = $('detail-reach-error');
-    circles.hidden = true; error.hidden = true;
     var service = op.plan.target.service;
+    if (op.simulation.reach) { renderReach(op.simulation.reach, service, true); return Promise.resolve(); }
     return api('GET', '/tenant/graph/services/' + encodeURIComponent(service) + '/reach?direction=dependents&environment=' + encodeURIComponent(op.plan.target.environment))
       .then(function (reach) {
         if (!current || current.op.operationId !== op.operationId) return; // another release is shown by now
-        reach.visited.forEach(function (v) {
-          var fresh = v.via.freshness === 'fresh';
-          var li = el('li', null, fresh ? 'fresh' : 'stale');
-          li.appendChild(icon(fresh ? 'fa-link' : 'fa-triangle-exclamation'));
-          var text = el('span');
-          text.appendChild(el('strong', v.service));
-          text.appendChild(document.createTextNode(' \u00b7 ' + (v.depth === 1 ? 'directly' : v.depth + ' steps away')
-            + ' \u00b7 ' + (v.owners.length ? 'owner ' + v.owners.join(', ') : 'owner not recorded')
-            + (v.registered ? '' : ' \u00b7 not registered here')
-            + ' \u00b7 link ' + (fresh ? 'observed within ' + reach.freshHours + ' h' : v.via.freshness === 'stale' ? 'observed more than ' + reach.freshHours + ' h ago' : 'never observed')
-            + (v.reachedBy > 1 ? ' \u00b7 reached ' + v.reachedBy + ' ways' : '')));
-          li.appendChild(text);
-          list.appendChild(li);
-        });
-        if (reach.visited.length === 0) list.appendChild(el('li', 'No service is recorded as relying on ' + service + '. That is what the registry holds, not proof that none does.'));
-        if (reach.cycles.length > 0) {
-          circles.hidden = false;
-          circles.textContent = 'Services that depend on each other in a circle: ' + reach.cycles.map(function (group) {
-            return group.map(function (id) { return id.slice(id.indexOf('/') + 1); }).join(', ');
-          }).join('; ') + '.';
-        }
-        reach.unknowns.forEach(function (u) { var li = el('li'); li.appendChild(icon('fa-circle-question')); li.appendChild(el('span', u)); unknowns.appendChild(li); });
+        renderReach(reach, service, false);
       }, function (err) {
-        error.hidden = false;
-        error.textContent = 'What relies on this service could not be read: ' + explain(err) + ' Treat it as unknown.';
-        unknowns.appendChild(el('li', 'Everything: the list could not be read.'));
+        clear($('detail-reach')); $('detail-reach-circles').hidden = true; $('detail-reach-digest').hidden = true; $('detail-reach-when').textContent = '';
+        $('detail-reach-error').hidden = false;
+        $('detail-reach-error').textContent = 'What relies on this service could not be read: ' + explain(err) + ' Treat it as unknown.';
+        clear($('detail-reach-unknowns')).appendChild(el('li', 'Everything: the list could not be read.'));
       });
   }
 

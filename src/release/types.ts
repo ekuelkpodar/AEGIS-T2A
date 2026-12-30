@@ -166,6 +166,28 @@ export interface SimulationRecord {
   unknowns: string[];
   recoveryFeasibility: { feasible: boolean; reason: string };
   reviewRequired: { required: boolean; reason: string; ruleId: string };
+  /**
+   * What relies on the service, as the tenant's registry recorded it when the release was requested: taken once,
+   * so everyone who looks at this release sees the same reading. Absent on a release requested before this was
+   * recorded, and when the reading failed (`unknowns` then says so). A short list is not "nothing else is affected".
+   */
+  reach?: ServiceReachRecord;
+}
+
+export interface ServiceReachRecord {
+  schema: 'aegis.service-reach/v1';
+  direction: 'dependents';
+  /** Digest of the tenant's graph for this environment as it was read. */
+  graphDigest: string;
+  readAt: string;
+  maxDepth: number;
+  maxNodes: number;
+  freshHours: number;
+  visited: { service: string; depth: number; registered: boolean; owners: string[]; relation: string; freshness: 'fresh' | 'stale' | 'never_observed'; reachedBy: number }[];
+  /** Groups of service names that depend on each other in a circle. */
+  cycles: string[][];
+  unknowns: string[];
+  complete: boolean;
 }
 
 /** What the provider returned for a write, without anything secret. */

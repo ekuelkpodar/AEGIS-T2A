@@ -37,6 +37,7 @@ import { RegistryBoundPolicy } from './registry-publication.js';
 import { getAgentCredential, verifyAgentCredential } from './agent-credentials.js';
 import { agentStandingProblem, type StandingProblem } from './agent-records.js';
 import { delegationAuthority } from './delegation.js';
+import { graphDigest, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
 import * as store from './store.js';
 import type { GovernedPrincipal, NewEvent, OperationRow, ReleaseTarget } from './store.js';
 import {
@@ -45,6 +46,7 @@ import {
   type ReceiptRecord, type RecoveryRecord, type ReleasePlan, type ReleaseRequest, type SimulationRecord,
   type VerificationRecord,
 } from './types.js';
+import type { ServiceReachRecord } from './types.js';
 
 const logger = componentLogger('release');
 
@@ -432,6 +434,22 @@ export class GovernedReleaseService {
     if (target.dependencies.length === 0) unknowns.push('No dependencies are recorded for this service; that is not evidence that it has none');
     unknowns.push('Whether the new version will be healthy is not known until it runs');
 
+    // What relies on this service, read once here so the reviewer, the page and the evidence all carry one reading.
+    let reach: ServiceReachRecord | undefined;
+    try {
+      const graph = readTenantGraph(target.tenantId, target.environment);
+      const walk = traverse(graph, serviceNodeId(target.environment, target.service), { direction: 'dependents', freshHours: this.dependencyFreshHours, now: at });
+      const nameOf = (id: string): string => graph.nodes.get(id)?.service ?? id;
+      reach = {
+        schema: 'aegis.service-reach/v1', direction: 'dependents', graphDigest: graphDigest(graph), readAt: at.toISOString(),
+        maxDepth: walk.limits.maxDepth, maxNodes: walk.limits.maxNodes, freshHours: this.dependencyFreshHours,
+        visited: walk.visited.map((v) => ({ service: v.service, depth: v.depth, registered: v.registered, owners: [...v.owners], relation: v.via.relation, freshness: v.via.freshness, reachedBy: v.reachedBy })),
+        cycles: walk.cycles.map((group) => group.map(nameOf)), unknowns: [...walk.unknowns], complete: walk.complete,
+      };
+    } catch {
+      unknowns.push('What relies on this service could not be read from the registry; treat it as unknown');
+    }
+
     const feasible = plan.recovery.authorized && plan.recovery.feasible;
     return {
       schema: 'aegis.release-simulation/v1',
@@ -455,6 +473,7 @@ export class GovernedReleaseService {
           ? 'Every governed release needs a reviewer other than the requester'
           : policy.reason,
       },
+      ...(reach ? { reach } : {}),
     };
   }
 

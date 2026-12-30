@@ -11,6 +11,7 @@
  * are not known. A traversal says what it could not see. An incomplete
  * graph never means "nothing is affected".
  */
+import { hashObject } from '../core/crypto.js';
 import { listTargetsOfTenant } from '../release/store.js';
 
 export const GRAPH_SOURCE = 'registry:release_target';
@@ -99,6 +100,12 @@ export function readTenantGraph(tenantId: string, environment?: string): TenantG
   const order = (e: DependsOnEdge): string => `${e.from}\u0000${e.to}\u0000${e.relation}\u0000${e.recordedOn}`;
   edges.sort((a, b) => order(a).localeCompare(order(b)));
   return { tenantId, nodes, edges };
+}
+
+/** A digest of the graph's nodes and edges: two readings with the same digest held the same graph. */
+export function graphDigest(graph: TenantGraph): string {
+  const digest = hashObject({ tenantId: graph.tenantId, nodes: [...graph.nodes.values()], edges: graph.edges });
+  return digest.startsWith('sha256:') ? digest : `sha256:${digest}`;
 }
 
 // ---------------------------------------------------------------------------
