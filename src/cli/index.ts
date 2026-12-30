@@ -557,13 +557,14 @@ graphCmd
   .requiredOption('--tenant <tenantId>', 'The tenant the observations belong to')
   .requiredOption('--source <name>', 'A short lower-case name for where they came from')
   .requiredOption('--file <path>', 'A JSON array of observations, or an object with an "observations" array')
+  .option('--contract <name>', 'Read the file as an outside contract instead: cloud-ontology or network-dynamics')
   .action(async (options) => {
     try {
       await initializeAll();
       const { importObservationsFile } = await import('../graph/observations.js');
       const { userInfo } = await import('node:os');
       // Who ran it, from the machine and not from what was typed or from the file.
-      const result = await importObservationsFile({ tenantId: options.tenant, source: options.source, file: options.file, by: `local:${userInfo().username}` });
+      const result = await importObservationsFile({ tenantId: options.tenant, source: options.source, file: options.file, by: `local:${userInfo().username}`, contract: options.contract });
       console.log(`Imported from ${result.source} into ${options.tenant}: ${result.created} new, ${result.updated} changed, ${result.unchanged} unchanged.`);
       console.log('Nothing was removed: an observation the source no longer sends stays, with its last observed time.');
     } catch (error) {
@@ -588,6 +589,37 @@ graphCmd
       }
     } catch (error) {
       console.error('Listing failed:', (error as Error).message);
+      process.exitCode = 1;
+    }
+  });
+
+graphCmd
+  .command('notices')
+  .description('Set an outside source\'s notices of framework changes against the catalog; changes nothing')
+  .requiredOption('--file <path>', 'A JSON document of the regulatory-intelligence contract')
+  .action(async (options) => {
+    try {
+      const { readFileSync, statSync } = await import('node:fs');
+      const { regulatoryNoticesAgainstCatalog } = await import('../graph/outside-sources.js');
+      const { loadCatalog } = await import('../compliance/catalog.js');
+      let document: unknown;
+      try {
+        if (statSync(options.file).size > 2 * 1024 * 1024) throw new Error('too large');
+        document = JSON.parse(readFileSync(options.file, 'utf8'));
+      } catch {
+        throw new Error('The file could not be read as JSON of at most 2097152 bytes');
+      }
+      const report = regulatoryNoticesAgainstCatalog(document, loadCatalog());
+      if (report.notices.length === 0) console.log('The document holds no notice.');
+      for (const n of report.notices) {
+        const against = n.standing === 'not_in_catalog' ? 'the catalog holds no framework of this id'
+          : n.standing === 'same_version' ? `the catalog holds the same version text (${n.catalogVersion})`
+            : `the catalog holds "${n.catalogVersion}"`;
+        console.log(`${n.framework}  ${n.kind} "${n.noticeVersion}" on ${n.publishedAt.slice(0, 10)}  [${n.noticeId}]  ${against}`);
+      }
+      console.log(report.note);
+    } catch (error) {
+      console.error('Reading notices failed:', (error as Error).message);
       process.exitCode = 1;
     }
   });

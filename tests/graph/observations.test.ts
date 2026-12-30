@@ -158,6 +158,42 @@ describe('importing a file, as the host operator', () => {
     expect(stored()).toBe(0);
   });
 
+  it('reads a file as an outside contract when the operator names one, and refuses a file of another', async () => {
+    const as = (contract: string, name: string, source: string) => importObservationsFile({ tenantId: 'tenant-a', source, file: `tests/fixtures/graph/${name}-synthetic.json`, by: 'local:test', contract }, NOW);
+    expect(await as('cloud-ontology', 'cloud-ontology', 'cloud-ontologies')).toEqual({ source: 'cloud-ontologies', created: 3, updated: 0, unchanged: 0 });
+    expect(await as('cloud-ontology', 'cloud-ontology', 'cloud-ontologies')).toEqual({ source: 'cloud-ontologies', created: 0, updated: 0, unchanged: 3 });
+    expect(await as('network-dynamics', 'network-dynamics', 'network-dynamics')).toMatchObject({ created: 2 });
+    expect(listObservations('tenant-a').filter((o) => o.source === 'network-dynamics').map((o) => o.relation)).toEqual(['connects to', 'connects to']);
+    const before = stored();
+    expect(await code(as('cloud-ontology', 'network-dynamics', 'x'))).toBe('invalid');
+    expect(await code(as('network-dynamics', 'observations', 'x'))).toBe('invalid');
+    expect(await code(as('regulatory-intelligence', 'regulatory-intelligence', 'x'))).toBe('invalid'); // not a graph contract
+    expect(await code(as('__proto__', 'cloud-ontology', 'x'))).toBe('invalid');
+    // Without a named contract, a contract document is not taken for a plain list.
+    expect(await code(importObservationsFile({ tenantId: 'tenant-a', source: 'x', file: 'tests/fixtures/graph/cloud-ontology-synthetic.json', by: 'local:test' }, NOW))).toBe('unreadable_file');
+    expect(stored()).toBe(before);
+  });
+
+  it('the notices command sets a document against the catalog, changes nothing, and refuses another contract', () => {
+    const root = process.cwd();
+    const run = (file: string) => {
+      const r = spawnSync(join(root, 'node_modules/.bin/tsx'), [join(root, 'src/cli/index.ts'), 'graph', 'notices', '--file', file], {
+        cwd: root, encoding: 'utf8', timeout: 60_000, env: { ...process.env, LOG_LEVEL: 'fatal', DATABASE_PATH: join(dir, 'never-made.db'), AEGIS_KEYSTORE_DIR: join(dir, 'keys') },
+      });
+      return { code: r.status, out: `${r.stdout}${r.stderr}` };
+    };
+    const ok = run(join(root, 'tests/fixtures/graph/regulatory-intelligence-synthetic.json'));
+    expect(ok.code).toBe(0);
+    expect(ok.out).toContain('nist-ai-rmf-1.0  published "1.0" on 2023-01-26  [n-1]  the catalog holds the same version text (1.0)');
+    expect(ok.out).toContain('nist-800-171-r2  revised "Revision 3" on 2026-12-01  [n-2]  the catalog holds "Revision 2"');
+    expect(ok.out).toContain('synthetic-framework  draft "0.1" on 2026-12-10  [n-3]  the catalog holds no framework of this id');
+    expect(ok.out).toContain('Nothing in the catalog, its mappings or any claim about a control is changed by it');
+    const wrong = run(join(root, 'tests/fixtures/graph/cloud-ontology-synthetic.json'));
+    expect(wrong.code).toBe(1);
+    expect(wrong.out).toContain('Reading notices failed: This reader takes aegis.catalog-source.regulatory-intelligence/v1');
+    expect(run(join(dir, 'missing.json')).code).toBe(1);
+  }, 120_000);
+
   it('the commands are wired: an unknown tenant is refused with exit 1, and an empty listing says so', () => {
     const root = process.cwd();
     const aegis = (...args: string[]) => {

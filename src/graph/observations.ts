@@ -8,6 +8,7 @@
  * from an observation. Confidence is the source's own statement, kept as
  * text; nothing here works one out. The audit event is written first.
  */
+import { observationsFromCloudOntology, observationsFromNetworkDynamics, OutsideSourceError } from './outside-sources.js';
 import { readFileSync, statSync } from 'node:fs';
 import { z } from 'zod';
 import { getAuditLedger } from '../audit/index.js';
@@ -121,7 +122,14 @@ export const MAX_IMPORT_FILE_BYTES = 2 * 1024 * 1024;
  * a tenant that has registered principals. The file is outside data: it is size-limited, parsed, and each observation
  * goes through the same checks. A `source` or tenant written in the file is not read; both come from the operator.
  */
-export async function importObservationsFile(input: { tenantId: string; source: string; file: string; by: string }, now: Date = new Date()): Promise<ImportResult> {
+/** The outside contracts a file may be read as, by the short name the host operator types. */
+export const FILE_CONTRACTS = ['cloud-ontology', 'network-dynamics'] as const;
+export type FileContract = typeof FILE_CONTRACTS[number];
+
+export async function importObservationsFile(input: { tenantId: string; source: string; file: string; by: string; contract?: string | undefined }, now: Date = new Date()): Promise<ImportResult> {
+  if (input.contract !== undefined && !(FILE_CONTRACTS as readonly string[]).includes(input.contract)) {
+    throw new ObservationImportError('invalid', `No such contract; the ones a file may be read as are: ${FILE_CONTRACTS.join(', ')}`);
+  }
   if (!queryOne('SELECT 1 AS x FROM governed_principals WHERE tenant_id = ? LIMIT 1', [input.tenantId])) {
     throw new ObservationImportError('unknown_tenant', 'No such tenant in this installation\'s registry');
   }
@@ -131,6 +139,16 @@ export async function importObservationsFile(input: { tenantId: string; source: 
     parsed = JSON.parse(readFileSync(input.file, 'utf8'));
   } catch {
     throw new ObservationImportError('unreadable_file', `The file could not be read as JSON of at most ${MAX_IMPORT_FILE_BYTES} bytes`);
+  }
+  if (input.contract !== undefined) {
+    let converted: ObservationInput[];
+    try {
+      converted = input.contract === 'cloud-ontology' ? observationsFromCloudOntology(parsed) : observationsFromNetworkDynamics(parsed);
+    } catch (error) {
+      if (error instanceof OutsideSourceError) throw new ObservationImportError('invalid', error.message);
+      throw error;
+    }
+    return importObservations({ tenantId: input.tenantId, source: input.source, by: input.by, observations: converted }, now);
   }
   const observations = Array.isArray(parsed) ? parsed : (parsed as { observations?: unknown } | null)?.observations;
   if (!Array.isArray(observations)) throw new ObservationImportError('unreadable_file', 'The file holds no array of observations');
