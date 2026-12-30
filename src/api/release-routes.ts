@@ -19,7 +19,7 @@ import { DeclaredOperationsAnswerSchema, describeDeclaredOperations } from '../e
 import { ModelUsageAnswerSchema, readModelUsage } from '../providers/llm/usage.js';
 import { UsageCostAnswerSchema, priceUsage } from '../providers/llm/rate-card.js';
 import { ModelCallsAnswerSchema, ModelCallQueryError, readModelCalls } from '../providers/llm/calls.js';
-import { outcomeCost, periodOf, PeriodError } from '../release/outcome-cost.js';
+import { outcomeCost, periodOf, PeriodError, OutcomeCostAnswerSchema } from '../release/outcome-cost.js';
 import { OPERATION_STATES, OperationViewSchema, OutcomesAnswerSchema, ReleaseError, ReleaseRequestSchema, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
 import { accepts, answers, readsNothing } from './openapi.js';
@@ -130,7 +130,7 @@ export function createReleaseRouter(): Router {
   }));
 
   // The tenant's priced model cost over its verified live releases in a period, or why no figure can be given.
-  router.get('/operations/outcomes/cost', anyRole, accepts({ query: PeriodQuerySchema }), handle((req, res) => {
+  router.get('/operations/outcomes/cost', anyRole, accepts({ query: PeriodQuerySchema }), answers(OutcomeCostAnswerSchema), handle((req, res) => {
     const query = readQuery(PeriodQuerySchema, req.query);
     if ('refusal' in query && query.field !== 'other') { res.status(400).json({ error: query.refusal, code: 'validation_error' }); return; }
     let period;

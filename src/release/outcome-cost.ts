@@ -12,7 +12,8 @@
  * currency, and at least one live release was verified. Otherwise it is
  * unavailable, with the reason. A simulated release never counts as verified.
  */
-import { formatAmount, parseAmount, priceUsage, type PricedUsage } from '../providers/llm/rate-card.js';
+import { z } from 'zod';
+import { formatAmount, parseAmount, priceUsage, UsageCostAnswerSchema, type PricedUsage } from '../providers/llm/rate-card.js';
 import { readModelUsage } from '../providers/llm/usage.js';
 import { TERMINAL_STATES } from './types.js';
 import { operationCountsBetween } from './store.js';
@@ -49,6 +50,29 @@ export interface OutcomeCostReport {
   notIncluded: string[];
   note: string;
 }
+
+/**
+ * What `GET /operations/outcomes/cost` answers, for the API reference. The cost per verified outcome is either
+ * available with its amount, or not available with every reason why; it is never a number when a reason stands.
+ * A test parses the server's real answer with it for the case that is not available; the available case is
+ * described from the type alone.
+ */
+export const OutcomeCostAnswerSchema = z.object({
+  schema: z.literal('aegis.outcome-cost/v1'),
+  tenantId: z.string(),
+  period: z.object({ from: z.string(), to: z.string(), days: z.number() }).strict(),
+  outcomes: z.object({
+    verifiedLive: z.number(), recoveredLive: z.number(), failedLive: z.number(), otherEndedLive: z.number(), notEndedLive: z.number(), simulated: z.number(),
+  }).strict(),
+  cost: UsageCostAnswerSchema.pick({ totals: true, unknown: true, callsWithUnreportedTokens: true, complete: true, cards: true }).strict(),
+  costPerVerifiedOutcome: z.union([
+    z.object({ available: z.literal(true), currency: z.string(), amount: z.string(), exact: z.boolean(), verifiedOutcomes: z.number(), totalCost: z.string() }).strict(),
+    z.object({ available: z.literal(false), reasons: z.array(z.enum(['no_verified_outcomes', 'cost_unknown_for_some_usage', 'no_cost_recorded_in_period', 'several_currencies'])).min(1) }).strict(),
+  ]),
+  included: z.array(z.string()),
+  notIncluded: z.array(z.string()),
+  note: z.string(),
+}).strict();
 
 export const OUTCOME_COST_NOTE =
   'Model usage is recorded per tenant and day, not per release. The figure is the tenant\'s whole priced model cost in the period divided by its '

@@ -10993,6 +10993,271 @@
           "assessor"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema": {
+                      "type": "string",
+                      "enum": [
+                        "aegis.outcome-cost/v1"
+                      ]
+                    },
+                    "tenantId": {
+                      "type": "string"
+                    },
+                    "period": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        },
+                        "days": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to",
+                        "days"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "outcomes": {
+                      "type": "object",
+                      "properties": {
+                        "verifiedLive": {
+                          "type": "number"
+                        },
+                        "recoveredLive": {
+                          "type": "number"
+                        },
+                        "failedLive": {
+                          "type": "number"
+                        },
+                        "otherEndedLive": {
+                          "type": "number"
+                        },
+                        "notEndedLive": {
+                          "type": "number"
+                        },
+                        "simulated": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "verifiedLive",
+                        "recoveredLive",
+                        "failedLive",
+                        "otherEndedLive",
+                        "notEndedLive",
+                        "simulated"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "cost": {
+                      "type": "object",
+                      "properties": {
+                        "totals": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "currency": {
+                                "type": "string"
+                              },
+                              "amount": {
+                                "type": "string"
+                              },
+                              "rows": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "currency",
+                              "amount",
+                              "rows"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "unknown": {
+                          "type": "object",
+                          "properties": {
+                            "rows": {
+                              "type": "number"
+                            },
+                            "calls": {
+                              "type": "number"
+                            },
+                            "inputTokens": {
+                              "type": "number"
+                            },
+                            "outputTokens": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "rows",
+                            "calls",
+                            "inputTokens",
+                            "outputTokens"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "callsWithUnreportedTokens": {
+                          "type": "number"
+                        },
+                        "complete": {
+                          "type": "boolean"
+                        },
+                        "cards": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "cardId": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "string"
+                              },
+                              "currency": {
+                                "type": "string"
+                              },
+                              "effectiveFrom": {
+                                "type": "string"
+                              },
+                              "digest": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "cardId",
+                              "version",
+                              "currency",
+                              "effectiveFrom",
+                              "digest"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "totals",
+                        "unknown",
+                        "callsWithUnreportedTokens",
+                        "complete",
+                        "cards"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "costPerVerifiedOutcome": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "available": {
+                              "type": "boolean",
+                              "enum": [
+                                true
+                              ]
+                            },
+                            "currency": {
+                              "type": "string"
+                            },
+                            "amount": {
+                              "type": "string"
+                            },
+                            "exact": {
+                              "type": "boolean"
+                            },
+                            "verifiedOutcomes": {
+                              "type": "number"
+                            },
+                            "totalCost": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "available",
+                            "currency",
+                            "amount",
+                            "exact",
+                            "verifiedOutcomes",
+                            "totalCost"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "available": {
+                              "type": "boolean",
+                              "enum": [
+                                false
+                              ]
+                            },
+                            "reasons": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "no_verified_outcomes",
+                                  "cost_unknown_for_some_usage",
+                                  "no_cost_recorded_in_period",
+                                  "several_currencies"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "available",
+                            "reasons"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "included": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "notIncluded": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "schema",
+                    "tenantId",
+                    "period",
+                    "outcomes",
+                    "cost",
+                    "costPerVerifiedOutcome",
+                    "included",
+                    "notIncluded",
+                    "note"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -11003,7 +11268,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

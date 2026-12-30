@@ -61,6 +61,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /tenant/targets': { sub: 'bob', roles: ['admin'], path: '/tenant/targets' },
   'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
   'GET /tenant/model-calls': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-calls', also: ['/tenant/model-calls?maxCalls=1', '/tenant/model-calls?intentId=int_answer_test', '/tenant/model-calls?from=2020-01-01&to=2020-01-02'] },
+  'GET /operations/outcomes/cost': { sub: 'alice', roles: ['operator'], path: '/operations/outcomes/cost', also: ['/operations/outcomes/cost?from=2026-01-01&to=2026-01-02'] },
   'GET /tenant/model-usage/cost': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage/cost' },
   'GET /tenant/model-usage': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage' },
   'GET /tenant/operations': { sub: 'bob', roles: ['assessor'], path: '/tenant/operations' },
@@ -387,6 +388,10 @@ describe('a described response is the response the server gives', () => {
       ['olive.operator', 'omar.operator', 2, [], null],
       ['alice', 'omar.operator', 1, ['release:deploy:billing-api:staging'], null],
     ]);
+    // The cost per verified outcome was not available, and said why: some of the usage has no price. No amount stood beside the reason.
+    const outcomeCost = answered['GET /operations/outcomes/cost'] as { outcomes: Record<string, number>; cost: { complete: boolean }; costPerVerifiedOutcome: Record<string, unknown> };
+    expect(outcomeCost.outcomes).toEqual({ verifiedLive: 2, recoveredLive: 2, failedLive: 0, otherEndedLive: 0, notEndedLive: 1, simulated: 1 });
+    expect([outcomeCost.cost.complete, outcomeCost.costPerVerifiedOutcome]).toEqual([false, { available: false, reasons: ['cost_unknown_for_some_usage'] }]);
     // The agent's record went from registered to approved to active; the revoked credential's answer held no credential.
     expect(['POST /tenant/agents/:agentId/approve', 'POST /tenant/agents/:agentId/activate'].map((route) => (WRITTEN[route]![0]!.json as { record: { lifecycle: string } }).record.lifecycle)).toEqual(['approved', 'active']);
     const revoked = WRITTEN['POST /tenant/agents/:agentId/credentials/:credentialId/revoke']![0]!.json as { credential: { revokedAt: string | null; revokedBy: string | null } };
