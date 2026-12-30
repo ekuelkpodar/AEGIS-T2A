@@ -17,15 +17,15 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Sixty-five answers are described, each parsed from
+(open question 8). Sixty-six answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Thirty-nine are reads: `GET /health`, the five graph
+Forty are reads: `GET /health`, the five graph
 reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
 /compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the
 four audit reads `GET /audit/checkpoint`, `/audit/export`,
 `/audit/verify` and `/audit/holds`, `GET /feature-flags`, `GET
-/settings`, `GET /integrations/fallbacks`, the six release reads (`GET /operations`,
+/settings`, `GET /integrations/fallbacks`, `GET /policy/rules`, the six release reads (`GET /operations`,
 `/operations/outcomes`, `/operations/outcomes/cost`, `/operations/:operationId`, and its `/options`
 and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/agents/:agentId` and its `/credentials`,
@@ -102,19 +102,24 @@ number (open question 13).
 Measured in that test's harness on 2026-12-30 and left undescribed,
 because an empty answer would check nothing: `GET /registry/adapters`
 (no adapter registered there), `GET /integrations/health` (no entry)
-and `GET /settings/model-usage` (no usage for the installation). `GET
-/policy/rules` answered 500 there, where a stand-in decides policy;
-whether it answers with the real policy engine has not been measured
-in this test.
+and `GET /settings/model-usage` (no usage for the installation).
 
-Next: `GET /policy/rules`. First find out why it answers 500 with the
-stand-in policy point (read `tests/helpers/stub-pdp.ts` and the
-handler), and whether an existing test already calls it with rules
-loaded. If the 500 is only the stand-in's, give the stand-in what the
-route reads; if it is the route's, pin it and fix it as its own
-slice. Then describe the answer and let the test show whether it
-fits. Forty-seven operations still say "Not described" for their
-answer.
+`GET /policy/rules` first answered 500 there. The cause, measured, was
+the harness: it had not started the intent gateway, which the
+application starts when it starts. An earlier line of this file put
+it down to the stand-in that decides policy; that was a guess and
+was wrong. The test now starts the gateway, and serves the stand-in
+the two real rule catalogs, read from the policy files with an `opa`
+binary. Without that binary the call is reported as skipped (measured
+both ways: 11 passed with it; without it, that one skipped).
+
+Next: the workflow reads, `GET /workflows/held`, `GET
+/workflows/:workflowId` and `GET /workflows/:workflowId/model-cost`,
+on the two synthetic workflows that test already seeds. Read each
+handler and its guard first, write the answer as a schema from what
+the handler sends today, and let the test show whether it fits before
+it is committed. Forty-six operations still say "Not described" for
+their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -526,6 +531,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the tenant workflows and audit copy answers were described (M8) | 153 | 1634 | 0 | 2 |
 | After the installation audit answers were described (M8) | 153 | 1634 | 0 | 2 |
 | After the feature flag, settings and fallbacks answers were described (M8) | 153 | 1634 | 0 | 2 |
+| After the policy rules answer was described (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -584,6 +590,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- The reference shows a 200 response for `GET /policy/rules`.
 - The reference shows a 200 response for `GET /feature-flags`, `GET /settings` and `GET /integrations/fallbacks`, and a 201 for `POST /feature-flags`.
 - Exported `AuditCheckpointAnswerSchema`, `CheckpointCheckAnswerSchema`, `AuditExportAnswerSchema`, `LegalHoldsAnswerSchema` and `OneLegalHoldAnswerSchema`; the reference shows a 200 response for `GET /audit/checkpoint`, `/audit/export`, `/audit/verify`, `/audit/holds`, `POST /audit/checkpoint/check` and `POST /audit/holds/:holdId/release`, and a 201 for `POST /audit/holds`.
 - Exported `WorkflowsAnswerSchema` and `TenantAuditExportAnswerSchema`; the reference shows a 200 response for `GET /tenant/graph/workflows` and `GET /tenant/audit/export`.
