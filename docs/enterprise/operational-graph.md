@@ -151,10 +151,26 @@ import records the new reading with another digest; one requested
 before keeps the reading it had. The release detail page marks a link
 "recorded by an outside source".
 
-Maturity: a function and a synthetic fixture
+The host's operator imports a file and lists what a tenant holds:
+
+```bash
+aegis graph import --tenant <tenantId> --source <name> --file observations.json
+aegis graph observations --tenant <tenantId> [--environment staging]
+```
+
+The file is a JSON array of observations or an object with an
+`observations` array, at most 2 MB and 1000 observations. The tenant
+and the source come from the command; a tenant or source written in the
+file is not read, and a tenant with no registered principal is refused.
+The actor recorded is the local user of the machine. The import prints
+how many were new, changed and unchanged.
+
+Maturity: host commands and a synthetic fixture
 (`tests/fixtures/graph/observations-synthetic.json`,
-`tests/graph/observations.test.ts`). No route and no command calls the
-import, and no outside source is connected.
+`tests/graph/observations.test.ts`). The commands are run as a process
+in the tests only for a refusal and an empty listing; a successful
+import is tested through the function the command calls. No route
+imports, and no outside source is connected.
 
 ## Business service and sensitivity
 

@@ -95,3 +95,14 @@ events after the checkpoint are counted), an early copy verifies by
 itself and fails against the kept checkpoint, a restore without the key
 store is reported as that, and the kept checkpoints verify with no
 database and no key store.
+
+## Imported graph observations
+
+Observations imported with `aegis graph import` live in the application
+database (`graph_observations`, migration 39) and are restored with it.
+An import is safe to repeat, so after a restore the same files can be
+imported again: what is already there is reported unchanged. An import
+never removes anything. Rolling migration 39 back (drop the table, then
+delete schema_version row 39) loses the observations and keeps the audit
+events that record each import
+([ADR 0006](./adr/0006-imported-graph-observations.md)).
