@@ -17,14 +17,15 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Thirty answers are described, each parsed from the
-running server by `tests/api/openapi-responses.test.ts`. Twenty-three
-are reads: `GET /health`, the four graph reads under `/tenant/graph`,
+(open question 8). Thirty-two answers are described, each parsed from
+the running server by `tests/api/openapi-responses.test.ts`.
+Twenty-five are reads: `GET /health`, the four graph reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
 /compliance/gaps`, the five release reads (`GET /operations`,
 `/operations/outcomes`, `/operations/:operationId`, and its `/options`
 and `/evidence`), and the tenant reads `GET /tenant/agents`,
-`/tenant/agents/:agentId`, `/tenant/principals`, `/tenant/targets`,
+`/tenant/agents/:agentId` and its `/credentials`,
+`/tenant/principals`, `/tenant/targets`, `/tenant/registry-events`,
 `/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
 `/tenant/model-usage`, `/tenant/model-usage/cost` and
 `/tenant/model-calls`. Seven are writes made through the API in the
@@ -44,13 +45,13 @@ timeout-after-accept mode did not leave the release uncertain under
 the server's own settings, so no answer for an uncertain release was
 parsed.
 
-Next: the three tenant registry reads still undescribed, `GET
-/tenant/registry-events`, `GET /tenant/proposals` and `GET
-/tenant/agents/:agentId/credentials`. Write each answer as a schema
-from what the handler sends today, add the calls to that test (issue
-one synthetic agent credential there, and check the answer holds no
-credential and no digest of one), and let the test show whether the
-schemas fit before they are committed.
+Next: `GET /tenant/proposals`, the last tenant registry read without
+a described answer. An empty list would exercise nothing, so first
+make a proposal in that test through the API (removing an
+administrator's role needs a second administrator and so becomes a
+proposal), then write the answer as a schema from what the handler
+sends, and let the test show whether it fits before it is committed.
+After that, the tenant registry's writes.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -450,6 +451,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the release write answers were described (M8) | 153 | 1633 | 0 | 2 |
 | After the policy write answers were described (M8) | 153 | 1633 | 0 | 2 |
 | After three tenant registry read answers were described (M8) | 153 | 1633 | 0 | 2 |
+| After the registry events and agent credentials answers were described (M8) | 153 | 1633 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -508,6 +510,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- Exported `RegistryEventsAnswerSchema` and `AgentCredentialsAnswerSchema`; the reference shows a 200 response for `GET /tenant/registry-events` and `GET /tenant/agents/:agentId/credentials`.
 - Exported `PrincipalsAnswerSchema`, `AgentAnswerSchema` and `TargetsAnswerSchema`; the reference shows a 200 response for `GET /tenant/principals`, `GET /tenant/agents/:agentId` and `GET /tenant/targets`.
 - Exported `OneChangeAnswerSchema` and `ChangeApprovedAnswerSchema`; the reference shows a 201 response for `POST /tenant/policy/changes` and a 200 response for its `/approve` and `/reject`.
 - `answers(schema, statuses)` takes the statuses an answer comes with; the reference shows a 201 and a 200 response for `POST /operations/releases` and a 200 response for `POST /operations/:operationId/decision`, `/execute` and `/reconcile`.
