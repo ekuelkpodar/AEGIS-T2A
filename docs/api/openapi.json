@@ -3001,6 +3001,31 @@
         "tags": [
           "tenant"
         ],
+        "parameters": [
+          {
+            "name": "environment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "development",
+                "staging",
+                "production"
+              ]
+            }
+          },
+          {
+            "name": "maxReleases",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
         "security": [
           {
             "bearer": []
@@ -3012,6 +3037,9 @@
           "assessor"
         ],
         "responses": {
+          "400": {
+            "description": "The request does not fit the schema shown."
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -3030,6 +3058,21 @@
         "tags": [
           "tenant"
         ],
+        "parameters": [
+          {
+            "name": "environment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "development",
+                "staging",
+                "production"
+              ]
+            }
+          }
+        ],
         "security": [
           {
             "bearer": []
@@ -3041,6 +3084,9 @@
           "assessor"
         ],
         "responses": {
+          "400": {
+            "description": "The request does not fit the schema shown."
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -3059,6 +3105,21 @@
         "tags": [
           "tenant"
         ],
+        "parameters": [
+          {
+            "name": "environment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "development",
+                "staging",
+                "production"
+              ]
+            }
+          }
+        ],
         "security": [
           {
             "bearer": []
@@ -3070,6 +3131,9 @@
           "assessor"
         ],
         "responses": {
+          "400": {
+            "description": "The request does not fit the schema shown."
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },

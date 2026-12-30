@@ -171,6 +171,36 @@ describe('GET /tenant/graph/ownership', () => {
     expect(named.json.tenantId).toBe('tenant-b');
   });
 
+  it('the three graph reads take an environment the same way and say the same words when they cannot', async () => {
+    const ENV = 'environment must be development, staging or production';
+    const RELEASES = 'maxReleases must be a whole number from 1 to 200';
+    for (const path of ['/tenant/graph/ownership', '/tenant/graph/governance', '/tenant/graph/observations']) {
+      for (const query of ['environment=moon', 'environment=', 'environment=Staging', 'environment=staging&environment=production', 'environment=staging&environment=staging', 'environment[a]=staging']) {
+        const res = await get('alice', ['assessor'], `${path}?${query}`);
+        expect([path, query, res.status, res.json.code, res.json.error]).toEqual([path, query, 400, 'validation_error', ENV]);
+      }
+      // No environment is every environment and is not echoed; a named one is echoed; a parameter the route does not name decides nothing.
+      const all = await get('alice', ['assessor'], path);
+      expect([path, all.status, all.json.tenantId, 'environment' in all.json]).toEqual([path, 200, 'tenant-a', false]);
+      for (const environment of ['development', 'staging', 'production']) {
+        const one = await get('alice', ['assessor'], `${path}?environment=${environment}&tenantId=tenant-b&unknown=1`);
+        expect([path, one.status, one.json.tenantId, one.json.environment]).toEqual([path, 200, 'tenant-a', environment]);
+      }
+    }
+    // The governance read also takes a limit: the environment is judged first, then the limit.
+    for (const [query, error] of [['maxReleases=0', RELEASES], ['maxReleases=201', RELEASES], ['maxReleases=two', RELEASES], ['maxReleases=', RELEASES], ['maxReleases=1&maxReleases=2', RELEASES],
+      ['maxReleases=12345', RELEASES], ['maxReleases=-1', RELEASES], ['environment=moon&maxReleases=0', ENV]] as const) {
+      const res = await get('alice', ['assessor'], `/tenant/graph/governance?${query}`);
+      expect([query, res.status, res.json.code, res.json.error]).toEqual([query, 400, 'validation_error', error]);
+    }
+    for (const [query, limit] of [['maxReleases=1', 1], ['maxReleases=200', 200], ['maxReleases=007', 7], ['environment=staging&maxReleases=3', 3]] as const) {
+      const res = await get('alice', ['assessor'], `/tenant/graph/governance?${query}`);
+      expect([query, res.status, res.json.limits.maxReleases]).toEqual([query, 200, limit]);
+    }
+    // A limit means nothing to the other two, which ignore it.
+    for (const path of ['/tenant/graph/ownership', '/tenant/graph/observations']) expect((await get('alice', ['assessor'], `${path}?maxReleases=0`)).status).toBe(200);
+  });
+
   it('refuses a caller with no tenant, a role outside the three, and an environment that is not one', async () => {
     // A caller who is registered in no tenant is refused before the route is reached.
     const nobody = await get('nobody', ['operator'], '/tenant/graph/ownership');

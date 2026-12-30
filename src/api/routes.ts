@@ -27,7 +27,7 @@ import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/cat
 import { tenantEvidenceView } from '../compliance/tenant-evidence.js';
 import { DEFAULT_FRESH_HOURS, GraphError, MAX_DEPTH, MAX_NODES, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
 import { readTenantOwnership } from '../graph/ownership.js';
-import { GovernanceLimitError, readTenantGovernance } from '../graph/governance.js';
+import { GovernanceLimitError, MAX_RELEASES, readTenantGovernance } from '../graph/governance.js';
 import { listObservations } from '../graph/observations.js';
 import { MAX_WORKFLOWS, readTenantWorkflows, WorkflowGraphLimitError } from '../graph/workflows.js';
 import { accepts, buildOpenApi } from './openapi.js';
@@ -137,6 +137,19 @@ const WorkflowsQuerySchema = z.object({
   maxWorkflows: z.preprocess(
     (raw) => (typeof raw === 'string' && /^\d{1,4}$/.test(raw) ? Number(raw) : Number.NaN),
     z.number({ error: MAX_WORKFLOWS_MESSAGE }).int(MAX_WORKFLOWS_MESSAGE).min(1, MAX_WORKFLOWS_MESSAGE).max(MAX_WORKFLOWS, MAX_WORKFLOWS_MESSAGE),
+  ).optional(),
+});
+
+const GRAPH_ENVIRONMENT_MESSAGE = 'environment must be development, staging or production';
+/** The optional environment of the ownership, governance and observations reads, as each read it by hand before. */
+const GraphEnvironmentQuerySchema = z.object({
+  environment: z.preprocess((raw) => (typeof raw === 'string' ? raw : ''), z.enum(['development', 'staging', 'production'], { error: GRAPH_ENVIRONMENT_MESSAGE })).optional(),
+});
+const MAX_RELEASES_MESSAGE = `maxReleases must be a whole number from 1 to ${MAX_RELEASES}`;
+const GovernanceQuerySchema = GraphEnvironmentQuerySchema.extend({
+  maxReleases: z.preprocess(
+    (raw) => (typeof raw === 'string' && /^\d{1,4}$/.test(raw) ? Number(raw) : Number.NaN),
+    z.number({ error: MAX_RELEASES_MESSAGE }).int(MAX_RELEASES_MESSAGE).min(1, MAX_RELEASES_MESSAGE).max(MAX_RELEASES, MAX_RELEASES_MESSAGE),
   ).optional(),
 });
 
@@ -1114,19 +1127,19 @@ export function createRouter(auth: AuthSettings): Router {
   // (docs/enterprise/operational-graph.md). The tenant is taken from the token; a service of another tenant is
   // simply not found. The answer lists what it could not see, and is not "nothing is affected" when it is short.
   // Who owns what and who may act through which agent, in the caller's own tenant. Reads only.
-  router.get('/tenant/graph/ownership', requireRole('operator', 'approver', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/graph/ownership', requireRole('operator', 'approver', 'assessor'), accepts({ query: GraphEnvironmentQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {
         res.status(403).json({ error: 'This view is of one tenant\'s registry, for a member of that tenant', code: 'no_tenant' });
         return;
       }
-      const raw = req.query['environment'];
-      const environment = typeof raw === 'string' ? raw : undefined;
-      if (raw !== undefined && (environment === undefined || !['development', 'staging', 'production'].includes(environment))) {
-        res.status(400).json({ error: 'environment must be development, staging or production', code: 'validation_error' });
+      const query = GraphEnvironmentQuerySchema.safeParse(req.query);
+      if (!query.success) {
+        res.status(400).json({ error: query.error.issues[0]!.message, code: 'validation_error' });
         return;
       }
+      const { environment } = query.data;
       res.json({ ...readTenantOwnership(tenantId, environment), ...(environment ? { environment } : {}), readAt: new Date().toISOString() });
     } catch (error) {
       next(error);
@@ -1154,19 +1167,19 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // What an outside source's observations hold for the caller's own tenant. Reads only; importing is a host operation.
-  router.get('/tenant/graph/observations', requireRole('operator', 'approver', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/graph/observations', requireRole('operator', 'approver', 'assessor'), accepts({ query: GraphEnvironmentQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {
         res.status(403).json({ error: 'This view is of one tenant\'s graph, for a member of that tenant', code: 'no_tenant' });
         return;
       }
-      const raw = req.query['environment'];
-      const environment = typeof raw === 'string' ? raw : undefined;
-      if (raw !== undefined && (environment === undefined || !['development', 'staging', 'production'].includes(environment))) {
-        res.status(400).json({ error: 'environment must be development, staging or production', code: 'validation_error' });
+      const query = GraphEnvironmentQuerySchema.safeParse(req.query);
+      if (!query.success) {
+        res.status(400).json({ error: query.error.issues[0]!.message, code: 'validation_error' });
         return;
       }
+      const { environment } = query.data;
       const now = new Date();
       // Who on the host ran the import is the host's to know; the tenant sees what was imported and when.
       const observations = listObservations(tenantId, { environment, now }).map(({ importedBy: _importedBy, tenantId: _tenantId, ...rest }) => rest);
@@ -1180,21 +1193,19 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Which policy revision the tenant's releases were decided under, and which releases evidence which service. Reads only.
-  router.get('/tenant/graph/governance', requireRole('operator', 'approver', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/graph/governance', requireRole('operator', 'approver', 'assessor'), accepts({ query: GovernanceQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {
         res.status(403).json({ error: 'This view is of one tenant\'s releases, for a member of that tenant', code: 'no_tenant' });
         return;
       }
-      const raw = req.query['environment'];
-      const environment = typeof raw === 'string' ? raw : undefined;
-      if (raw !== undefined && (environment === undefined || !['development', 'staging', 'production'].includes(environment))) {
-        res.status(400).json({ error: 'environment must be development, staging or production', code: 'validation_error' });
+      const query = GovernanceQuerySchema.safeParse(req.query);
+      if (!query.success) {
+        res.status(400).json({ error: query.error.issues[0]!.message, code: 'validation_error' });
         return;
       }
-      const rawMax = req.query['maxReleases'];
-      const maxReleases = rawMax === undefined ? undefined : typeof rawMax === 'string' && /^\d{1,4}$/.test(rawMax) ? Number(rawMax) : Number.NaN;
+      const { environment, maxReleases } = query.data;
       res.json({ ...readTenantGovernance(tenantId, { environment, maxReleases }), ...(environment ? { environment } : {}), readAt: new Date().toISOString() });
     } catch (error) {
       if (error instanceof GovernanceLimitError) {

@@ -69,7 +69,7 @@ describe('the generated API reference', () => {
     expect(doc.paths['/intents']!['post']!.requestBody).toBeUndefined();
     const named = routeFacts(router).filter((f) => f.schemas);
     expect(named.filter((f) => f.schemas!.body)).toHaveLength(20);
-    expect(named.filter((f) => f.schemas!.query).map((f) => `${f.method} ${f.path}`)).toEqual(['GET /operations', 'GET /operations/outcomes/cost', 'GET /tenant/model-calls', 'GET /tenant/graph/workflows', 'GET /tenant/graph/services/:service/reach']);
+    expect(named.filter((f) => f.schemas!.query).map((f) => `${f.method} ${f.path}`)).toEqual(['GET /operations', 'GET /operations/outcomes/cost', 'GET /tenant/model-calls', 'GET /tenant/graph/ownership', 'GET /tenant/graph/workflows', 'GET /tenant/graph/observations', 'GET /tenant/graph/governance', 'GET /tenant/graph/services/:service/reach']);
     expect(doc.paths['/tenant/model-calls']!['get']!.parameters!.find((p) => p.name === 'maxCalls')).toEqual({ name: 'maxCalls', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 500 } });
     // A rule a schema states outside its shape is not in the document: the policy change needs at least one change.
     const change = doc.paths['/tenant/policy/changes']!['post']!.requestBody!.content['application/json'].schema;
