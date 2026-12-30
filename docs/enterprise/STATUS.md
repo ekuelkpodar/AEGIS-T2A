@@ -17,7 +17,7 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Ninety-four answers are described, each parsed from
+(open question 8). Ninety-five answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
 Sixty-two are reads: `GET /health`, the five graph
 reads under `/tenant/graph`,
@@ -41,10 +41,11 @@ and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/proposals`, `/tenant/audit/checkpoint`,
 `/tenant/audit/export`, `/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
 `/tenant/model-usage`, `/tenant/model-usage/cost` and
-`/tenant/model-calls`. Thirty-two are writes made through the API in
+`/tenant/model-calls`. Thirty-three are writes made through the API in
 the test's setup, the release ones against the local fixture service only:
 `POST /intents` (201) and `POST /intents/:intentId/plan` (201), both
-through a stand-in model provider,
+through a stand-in model provider, `POST /plans/:planId/execute`
+(201) for a plan that waits for approval,
 `POST /compliance/ropa` (201),
 `POST /workflows/:workflowId/resolve-step` and `/cancel`, `POST
 /plans/:planId/simulate`,
@@ -258,24 +259,34 @@ is the stand-in's one read, stored and signed, with
 aligned with the intent. The submission is made by an operator of the
 test's other tenant, so the first tenant's model calls stay as seeded.
 
-Not described, and why. `POST /plans/:planId/execute` and `POST
-/workflows/:workflowId/approve` and `/resume` continue a plan with
-the real step executor. `GET /cloud/status`, `POST /cloud/test`,
-`POST /settings/test-llm`, `POST /channels/test` and the six
-`/settings/ollama` routes depend on the machine or reach out of the
-process. The four `/build` routes answer that the app builder is
-disabled. `GET /integrations/health` and `GET /settings/model-usage`
-answered empty lists.
+`POST /plans/:planId/execute` is answered there for that plan only.
+Read first: the route reaches the real step executor only inside `if
+(!workflow.approvalRequired)`, and the plan needs approval, which the
+test asserts before it makes the call (and does not make it
+otherwise). Measured: 201 with a workflow in `awaiting_approval`, no
+step started, nothing sent. Found while pinning it: that workflow
+reads back with `approvalRequired: false`. A stored workflow does not
+keep the flag (`getWorkflow` always answers false), so every workflow
+read says false, whatever its status. The route's own decision uses
+the value from creation, which is right, and nothing else reads the
+stored one (searched on 2026-12-30). Open question 19.
 
-Next: `POST /plans/:planId/execute` with a step executor that stands
-in. Read how the route gets its executor (`getExecutor`,
-`authorizedStepExecutor`) and whether a test can put a stand-in in
-its place without touching the route; if it can, execute the plan
-made through the API in that test with a stand-in that sends nothing
-and counts its calls, describe the answer and let the test show
-whether it fits. If it cannot, write down what would have to change
-and ask before changing it. Eighteen operations still say "Not
-described" for their answer.
+Not described, and why. `POST /workflows/:workflowId/approve` and
+`/resume` continue a plan with the real step executor, and so does
+`POST /plans/:planId/execute` for a plan that needs no approval.
+`GET /cloud/status`, `POST /cloud/test`, `POST /settings/test-llm`,
+`POST /channels/test` and the six `/settings/ollama` routes depend on
+the machine or reach out of the process. The four `/build` routes
+answer that the app builder is disabled. `GET /integrations/health`
+and `GET /settings/model-usage` answered empty lists.
+
+Next: decide open question 19 with the owner, then, if the answer is
+to fix it, make a stored workflow answer `approvalRequired` from its
+status (`awaiting_approval`) or store the flag with an additive
+migration, with a characterization test of today's answer first.
+Until then nothing more of the remaining seventeen operations can
+be described without a step executor that stands in, which the
+routes do not let a test put in place: that is the task after it.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -701,6 +712,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the integration catalog answers were described (M8) | 153 | 1635 | 0 | 2 |
 | After the reference's own answer and the models list were described (M8) | 153 | 1635 | 0 | 2 |
 | After the intent and plan answers were described through a stand-in model (M8) | 153 | 1635 | 0 | 2 |
+| After the execute answer was described for a plan that waits (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -760,6 +772,7 @@ change it; the governed release path does not use it.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `answers(schema, statuses, mediaType)` takes an optional third argument, the media type of an answer that is not JSON; a route fact carries `responseMediaType`. The reference shows a 200 `text/plain` response for `GET /metrics`.
+- The reference shows a 201 response for `POST /plans/:planId/execute`.
 - The reference shows a 201 response for `POST /intents` and `POST /intents/:intentId/plan`. New test helper `tests/helpers/standin-model.ts` (not part of the application).
 - The reference shows a 200 response for `GET /openapi.json` and `GET /settings/models`.
 - The reference shows a 200 response for `GET /integrations/tools`, `GET /integrations/tools/:toolId` and `GET /integrations/search`.
@@ -913,3 +926,4 @@ change it; the governed release path does not use it.
 16. `POST /compliance/ropa` makes a record of processing and writes no audit event, so who recorded it and when is only on the record's own timestamps. Should it write one, as other writes do? Unchanged until decided.
 17. `GET /integrations/search` sends each matching entry as indexed, with its word counts (`terms`), its vector of 200 numbers and its `norm`. Should a search answer leave those out and keep the entry's name, key, kind and scores? Unchanged until decided, because it would change a public answer.
 18. `GET /settings/models` answers a list of model ids written into the code, with no date and no check against a provider, so it goes out of date without anyone noticing. Should the list carry the date it was last checked, be read from configuration, or be removed in favour of the approved list (`AEGIS_APPROVED_MODELS`)? Unchanged until decided.
+19. Every workflow read from the store answers `approvalRequired: false`, also one whose status is `awaiting_approval`: the flag is not stored. Should the answer be derived from the status, should the flag be stored (an additive migration), or should the field be dropped from workflow answers? It changes the value of a public answer, so unchanged until decided.
