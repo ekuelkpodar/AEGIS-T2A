@@ -4,7 +4,7 @@
 import { OPERATION_STATES } from '../../src/release/types.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'crypto';
-import { existsSync, readFileSync, unlinkSync } from 'fs';
+import { existsSync, readFileSync, readdirSync, unlinkSync } from 'fs';
 import type { Server } from 'http';
 import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
@@ -389,6 +389,18 @@ describe('UI assets', () => {
     expect(js).toContain("(reach.unknowns || []).forEach(");
     expect(`${html}${js}`).not.toMatch(/no impact|nothing is affected|safe to/i);
     for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html', 'cost.html', 'reference.html', 'recovery.html', 'agents.html', 'policy.html', 'gaps.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="impact.html"');
+  });
+
+  it('the browser check covers every console page that signs in with a token, and not run is not passed', () => {
+    const script = readFileSync('scripts/console-check.ts', 'utf8');
+    const listed = [...script.slice(script.indexOf('const PAGES = ['), script.indexOf('] as const;')).matchAll(/'([a-z]+)'/g)].map((m) => m[1]!).sort();
+    const withSignIn = readdirSync('frontend').filter((f) => f.endsWith('.html') && readFileSync(`frontend/${f}`, 'utf8').includes('id="token-form"')).map((f) => f.replace('.html', '')).sort();
+    expect(listed).toEqual(withSignIn);
+    expect(listed).toHaveLength(10);
+    expect(script).toContain("console.log('NOT RUN: no Playwright is installed on this machine, so the console pages were not checked.');\n    return 2;");
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+    expect(pkg.scripts['check:console']).toBe('tsx scripts/console-check.ts');
+    expect(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).filter((d) => d.includes('playwright'))).toEqual([]);
   });
 
   it('the usage and cost page is served, loads nothing from another origin, never builds HTML from data, and works nothing out itself', async () => {
