@@ -12,6 +12,7 @@ import { setKeystore } from '../core/crypto.js';
 import { bootstrapKeystore, Keystore, KeystoreError, resolveKek } from '../core/keystore.js';
 import { issueDevToken, resolveAuthSettings, ROLES, type Role } from '../api/auth.js';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { checkAgainstCheckpoint, takeAuditCheckpoint } from '../audit/checkpoint.js';
 import { verifyKeptCheckpoints } from '../audit/checkpoint-verify.js';
 import { buildAuditExport } from '../audit/export.js';
@@ -21,6 +22,7 @@ import { cliCancel, cliReject, cliReleaseFromWaiting, cliStatus } from './workfl
 import { loadCatalog, CatalogValidationError } from '../compliance/catalog.js';
 import { checkRuleMappings, computeGaps, formatGapReport } from '../compliance/catalog-gaps.js';
 import { listRegoRules } from '../compliance/rego-rules.js';
+import { TESTED_RULES_FILE, testedRulesDocument, testedRulesFromRego, testedRulesProblems } from '../compliance/tested-rules.js';
 
 // Component imports
 import { initializeGateway, getGateway } from '../gateway/index.js';
@@ -577,16 +579,26 @@ catalogCmd
 
 catalogCmd
   .command('rules')
-  .description('Check that every rule the Rego can emit is mapped, and every mapping names a real rule (needs opa)')
-  .action(() => {
+  .description('Check that every rule the Rego can emit is mapped, every mapping names a real rule, and the record of which rules a test names is current (needs opa)')
+  .option('--write-tested', 'Write compliance/catalog/tested-rules.json again from the Rego tests')
+  .action((options: { writeTested?: boolean }) => {
     try {
       const rego = listRegoRules();
-      const { unmapped, unknown } = checkRuleMappings(loadCatalog(), rego);
+      const catalog = loadCatalog();
+      if (options.writeTested) {
+        const { tested } = testedRulesFromRego(rego);
+        writeFileSync(join(catalog.dir, TESTED_RULES_FILE), testedRulesDocument(tested));
+        console.log(`Wrote ${TESTED_RULES_FILE}: ${tested.length} rule(s) named in a test of their policy`);
+      }
+      const { unmapped, unknown } = checkRuleMappings(catalog, rego);
       const total = [...rego.values()].reduce((n, p) => n + p.ruleIds.length, 0);
       for (const r of unmapped) console.error(`not mapped: ${r}`);
       for (const r of unknown) console.error(`mapped but not in the Rego: ${r}`);
-      if (unmapped.length || unknown.length) process.exit(1);
+      const testedProblems = testedRulesProblems(catalog.dir, rego);
+      for (const p of testedProblems) console.error(p);
+      if (unmapped.length || unknown.length || testedProblems.length) process.exit(1);
       console.log(`Rule mappings OK: ${total} rule(s) across ${rego.size} polic(ies), each mapped exactly once`);
+      console.log(`Tested rules OK: each of the ${total} rule(s) is named in a test of its policy, as ${TESTED_RULES_FILE} records`);
     } catch (error) {
       console.error(error instanceof Error ? error.message : error);
       process.exit(1);

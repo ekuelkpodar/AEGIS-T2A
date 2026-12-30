@@ -6,6 +6,7 @@ This directory holds data only. `src/compliance/catalog.ts` loads it, and `npm r
 - `schema/mapping.schema.json`: maps a policy decision (`policy_id` / `rule_id`) to controls.
 - `frameworks/<id>.json`: one file per framework, as published. Controls use the publisher's identifiers and titles, and `source` records the document, URL and publication date.
 - `mappings/<id>.json`: AEGIS policy-to-control mappings.
+- `tested-rules.json`: for each policy rule, the Rego test file of its policy that names its rule id. Written by `npm run catalog:rules -- --write-tested` and checked against the Rego by `npm run catalog:rules`. It shows that a test mentions the rule, nothing more (`docs/enterprise/compliance-claims.md`).
 - `sources/`: copies of the publishers' machine-readable files that frameworks are generated from. Generators live in `scripts/catalog/`, and a test checks that each generator rebuilds its framework file byte for byte.
 
 | Framework file | Source | Generator |
