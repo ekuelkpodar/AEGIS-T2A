@@ -17,14 +17,20 @@ compliance.
 **M8, the last 9 requests the reference does not describe.** Of 112
 operations, 44 have a described request, 59 are marked as reading
 nothing, and 9 say nothing about their request: the reads `GET
-/integrations/tools`, `/compliance/ropa`, `/settings/models`, `GET
-/audit/events` (kept loose on purpose, open question 8), the four
-Ollama routes whose guard reads the query to refuse a `url`, and
-`POST /settings/test-llm`. Next: `GET /integrations/tools`, which
-reads `limit` with `parseInt` by hand. Pin what it accepts and
-refuses today (it has no test of its query), then decide from what is
-measured whether a schema can describe it honestly or whether it
-joins `GET /audit/events` as an open question.
+/compliance/ropa`, `/settings/models`, `GET /audit/events` and `GET
+/integrations/tools` (both kept loose on purpose, open question 8),
+the four Ollama routes whose guard reads the query to refuse a `url`,
+and `POST /settings/test-llm`. Next: `GET /compliance/ropa`, which
+reads `tenantId` from the query by hand. Pin what it accepts and
+refuses today for a member of a tenant and for an installation's
+operator, word for word, then name a schema on it with `accepts`,
+changing nothing it accepts or refuses and taking no authority from
+the query.
+
+`GET /integrations/tools` was measured on 2026-12-30: it answered 500
+to a `limit` that is not a number or is an object, and now answers
+400 `validation_error`. What it read before it reads the same way
+(`parseInt`, base ten), and that is pinned.
 
 `POST /settings/test-llm` was measured on 2026-12-30 because it
 passes `ollamaUrl` or `geminiUrl` from the body to a provider and
@@ -382,6 +388,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the two compliance reads' query became a schema (M8) | 152 | 1626 | 0 | 2 |
 | After the audit verify range became a schema (M8) | 152 | 1626 | 0 | 2 |
 | After the integrations search query was named and tested (M8) | 152 | 1627 | 0 | 2 |
+| After the integrations tools list refuses a limit it cannot read | 152 | 1628 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -440,6 +447,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- `GET /integrations/tools` answers 400 `validation_error` where it answered 500: a `limit` that is not a number or is an object.
 - `GET /audit/events` answers 400 `validation_error` where it answered 500: a `limit` or `offset` that is not a number, or a `startTime`, `endTime`, `intentId` or `workflowId` given twice or as an object. Nothing it accepted before is refused.
 - M8 console browser check: npm script `check:console` (`scripts/console-check.ts`). No dependency was added; it uses a Playwright already on the machine and exits 2 when there is none.
 - M8 service impact page: `/impact.html` and a link to it on every console page. No route was added.
@@ -537,6 +545,6 @@ change it; the governed release path does not use it.
 5. OWASP LLM 2026 catalog, once a dated document exists.
 6. Should the demonstration and fixture stay under `src/` (they compile into `dist/`; the fixture refuses to start in production) or move to a tools folder outside the build?
 7. Should Playwright become a dev dependency so that `npm run check:console` can run in CI? Today the check uses one already on the machine and reports NOT RUN where there is none.
-8. `GET /audit/events`: should `limit` have a largest value and be digits only? Today a negative `limit` returns every event of the tenant in one answer, and `5abc` is read as 5.
+8. `GET /audit/events` and `GET /integrations/tools`: should `limit` have a largest value and be digits only? Today a negative `limit` returns every event of the tenant in one answer, and `5abc` is read as 5.
 9. Logs written before 2026-12-30 may hold the raw text of request bodies the server could not parse (malformed JSON sent to any route). Should deployed logs be searched or aged out? Nothing in this repository can tell whether any exist.
 10. `POST /settings/ollama/pull` passes on a `model` that is not text (a number, an object) and answers that it was pulled. Should a model that is not text be refused? It is pinned as it is today.
