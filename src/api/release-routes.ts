@@ -10,7 +10,7 @@ import { Router, type NextFunction, type Request, type RequestHandler, type Resp
 import { z } from 'zod';
 import { EvidenceAnswerSchema, exportReleaseEvidence } from '../release/evidence.js';
 import { getReleaseService } from '../release/runtime.js';
-import { AgentSchema, ApproveAgentSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
+import { AgentAnswerSchema, AgentSchema, ApproveAgentSchema, PrincipalsAnswerSchema, TargetsAnswerSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
 import { DelegationService, GrantSchema, ReasonSchema as DelegationReasonSchema } from '../release/delegation.js';
 import { AgentInventorySchema } from '../release/agent-inventory.js';
 import { ChangeApprovedAnswerSchema, ChangeSchema, OneChangeAnswerSchema, PolicyChangesAnswerSchema, ReasonSchema as PolicyReasonSchema, TenantPolicyAnswerSchema, TenantPolicyService } from '../release/tenant-policy.js';
@@ -275,7 +275,7 @@ export function createReleaseRouter(): Router {
   const admin = requireRole('admin');
   const enabled = (): void => { getReleaseService(); }; // same capability switch as the release routes
 
-  router.get('/tenant/principals', admin, readsNothing(), handle((_req, res) => {
+  router.get('/tenant/principals', admin, readsNothing(), answers(PrincipalsAnswerSchema), handle((_req, res) => {
     enabled();
     res.json({ principals: registry.listPrincipals(principalOf(res)) });
   }));
@@ -322,7 +322,7 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json(registry.listAgents(principalOf(res)));
   }));
-  router.get('/tenant/agents/:agentId', admin, readsNothing(), handle((req, res) => {
+  router.get('/tenant/agents/:agentId', admin, readsNothing(), answers(AgentAnswerSchema), handle((req, res) => {
     enabled();
     const { agent, record } = registry.getAgent(principalOf(res), req.params['agentId']!);
     res.json({ principal: agent, record });
@@ -349,7 +349,7 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ credential: registry.revokeAgentCredential(principalOf(res), req.params['agentId']!, req.params['credentialId']!, req.body) });
   }));
-  router.get('/tenant/targets', admin, readsNothing(), handle((_req, res) => {
+  router.get('/tenant/targets', admin, readsNothing(), answers(TargetsAnswerSchema), handle((_req, res) => {
     enabled();
     res.json({ targets: registry.listTargets(principalOf(res)) });
   }));

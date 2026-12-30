@@ -51,6 +51,9 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /operations/outcomes': { sub: 'alice', roles: ['operator'], path: '/operations/outcomes' },
   'GET /operations/:operationId/options': { sub: 'bob', roles: ['approver'], path: '', also: [] },
   'GET /operations/:operationId/evidence': { sub: 'bob', roles: ['assessor'], path: '', also: [] },
+  'GET /tenant/agents/:agentId': { sub: 'bob', roles: ['admin'], path: '/tenant/agents/recorded-agent', also: ['/tenant/agents/release-agent'] },
+  'GET /tenant/principals': { sub: 'bob', roles: ['admin'], path: '/tenant/principals' },
+  'GET /tenant/targets': { sub: 'bob', roles: ['admin'], path: '/tenant/targets' },
   'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
   'GET /tenant/model-calls': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-calls', also: ['/tenant/model-calls?maxCalls=1', '/tenant/model-calls?intentId=int_answer_test', '/tenant/model-calls?from=2020-01-01&to=2020-01-02'] },
   'GET /tenant/model-usage/cost': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage/cost' },
@@ -135,7 +138,10 @@ beforeAll(async () => {
   for (const [service, calls] of [['checkout', 'billing-api'], ['storefront', 'checkout']] as const) {
     upsertTarget({
       tenantId: 'tenant-a', project: 'payments', service, environment: 'staging', owner: `${service}-owner`, accountableTeam: 'platform', adapterId: 'synthetic', adapterVersion: '1',
-      allowedArtifacts: [], dependencies: [{ service: calls, relation: 'calls', owner: `${calls}-team`, observedAt: new Date().toISOString() }], synthetic: true,
+      allowedArtifacts: service === 'checkout' ? [{ version: '0.1.0', digest: `sha256:${'e'.repeat(64)}`, commit: 'a'.repeat(40) }] : [],
+      dependencies: [{ service: calls, relation: 'calls', owner: `${calls}-team`, observedAt: new Date().toISOString() }], synthetic: true,
+      // One target records where its source lives, its business service and its sensitivity; the other records none.
+      ...(service === 'checkout' ? { sourceRepository: { provider: 'github' as const, owner: 'example-org', repo: 'checkout' }, businessService: 'payments', sensitivity: 'internal' } : {}),
     }, new Date().toISOString());
   }
   // Two imported observations: one with every optional field and one with none, in each state a window can have.
@@ -268,6 +274,13 @@ describe('a described response is the response the server gives', () => {
     expect(declared.map((op) => [op.id, op.enabled, op.reviewed, op.usesCredential]).sort()).toEqual([['orders.add_note', true, true, true], ['orders.read_note', false, false, false]]);
     expect(JSON.stringify(declared)).not.toContain('orders_api_token');
     expect((answered['GET /tenant/model-usage'] as { usage: { unreportedCalls: number }[] }).usage.map((u) => u.unreportedCalls).sort()).toEqual([0, 1]);
+    // The registry answers held users and agents, and a target with and one without what a tenant may record about it.
+    const principals = (answered['GET /tenant/principals'] as { principals: { kind: string; roles: string[] }[] }).principals;
+    expect([[...new Set(principals.map((p) => p.kind))].sort(), principals.some((p) => p.roles.includes('policy_author'))]).toEqual([['agent', 'user'], true]);
+    const targets = (answered['GET /tenant/targets'] as { targets: { service: string; sourceRepository?: unknown; businessService?: string; sensitivity?: string; allowedArtifacts: { commit?: string }[] }[] }).targets;
+    expect(targets.map((t) => [t.service, t.sourceRepository !== undefined, t.businessService ?? null, t.sensitivity ?? null, t.allowedArtifacts.some((a) => a.commit !== undefined)]))
+      .toEqual([['billing-api', false, null, null, false], ['checkout', true, 'payments', 'internal', true], ['storefront', false, null, null, false]]);
+    expect((answered['GET /tenant/agents/:agentId'] as { record: unknown }).record).not.toBeNull();
     // The policy answered was the changed one, and the changes answered were in three states.
     expect(policyWrites).toEqual([200, 200]);
     expect((answered['GET /tenant/policy'] as { policy: Record<string, unknown> }).policy).toMatchObject({ version: 1, dailyTokenLimit: 1_000_000, approvedModels: ['ollama:synthetic-model'], updatedBy: 'bob', releaseFreeze: false });

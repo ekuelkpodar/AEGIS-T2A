@@ -14532,6 +14532,197 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "principal": {
+                      "type": "object",
+                      "properties": {
+                        "principalId": {
+                          "type": "string"
+                        },
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "agent"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "suspended"
+                          ]
+                        },
+                        "displayName": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "scopes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "delegators": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "ownerId": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "retiredAt": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "credentialRequired": {
+                          "type": "boolean"
+                        },
+                        "synthetic": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "principalId",
+                        "tenantId",
+                        "kind",
+                        "status",
+                        "displayName",
+                        "scopes",
+                        "delegators",
+                        "ownerId",
+                        "roles",
+                        "retiredAt",
+                        "credentialRequired",
+                        "synthetic"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "record": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "agentId": {
+                          "type": "string"
+                        },
+                        "purpose": {
+                          "type": "string"
+                        },
+                        "accountableTeam": {
+                          "type": "string"
+                        },
+                        "approvedModels": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "dataClasses": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "autonomyCeiling": {
+                          "type": "string",
+                          "enum": [
+                            "read_only",
+                            "propose",
+                            "act_with_approval"
+                          ]
+                        },
+                        "budgetMinor": {
+                          "nullable": true,
+                          "type": "number"
+                        },
+                        "governance": {
+                          "type": "string",
+                          "enum": [
+                            "governed",
+                            "inventory_only"
+                          ]
+                        },
+                        "lifecycle": {
+                          "type": "string",
+                          "enum": [
+                            "registered",
+                            "approved",
+                            "active"
+                          ]
+                        },
+                        "registeredBy": {
+                          "type": "string"
+                        },
+                        "approvedBy": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "approvedAt": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "lastReviewAt": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "nextReviewAt": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "tenantId",
+                        "agentId",
+                        "purpose",
+                        "accountableTeam",
+                        "approvedModels",
+                        "dataClasses",
+                        "autonomyCeiling",
+                        "budgetMinor",
+                        "governance",
+                        "lifecycle",
+                        "registeredBy",
+                        "approvedBy",
+                        "approvedAt",
+                        "lastReviewAt",
+                        "nextReviewAt",
+                        "version"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "principal",
+                    "record"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -14539,7 +14730,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -17739,6 +17930,101 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "principals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "principalId": {
+                            "type": "string"
+                          },
+                          "tenantId": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "user",
+                              "agent"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "suspended"
+                            ]
+                          },
+                          "displayName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scopes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "delegators": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "ownerId": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "roles": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "retiredAt": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "credentialRequired": {
+                            "type": "boolean"
+                          },
+                          "synthetic": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "principalId",
+                          "tenantId",
+                          "kind",
+                          "status",
+                          "displayName",
+                          "scopes",
+                          "delegators",
+                          "ownerId",
+                          "roles",
+                          "retiredAt",
+                          "credentialRequired",
+                          "synthetic"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "principals"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -17746,7 +18032,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -18181,6 +18467,150 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "targets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "tenantId": {
+                            "type": "string"
+                          },
+                          "project": {
+                            "type": "string"
+                          },
+                          "service": {
+                            "type": "string"
+                          },
+                          "environment": {
+                            "type": "string"
+                          },
+                          "owner": {
+                            "type": "string"
+                          },
+                          "accountableTeam": {
+                            "type": "string"
+                          },
+                          "adapterId": {
+                            "type": "string"
+                          },
+                          "adapterVersion": {
+                            "type": "string"
+                          },
+                          "allowedArtifacts": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "version": {
+                                  "type": "string"
+                                },
+                                "digest": {
+                                  "type": "string"
+                                },
+                                "commit": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "version",
+                                "digest"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "dependencies": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "service": {
+                                  "type": "string"
+                                },
+                                "relation": {
+                                  "type": "string"
+                                },
+                                "owner": {
+                                  "type": "string"
+                                },
+                                "observedAt": {
+                                  "nullable": true,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "service",
+                                "relation",
+                                "owner",
+                                "observedAt"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "synthetic": {
+                            "type": "boolean"
+                          },
+                          "sourceRepository": {
+                            "type": "object",
+                            "properties": {
+                              "provider": {
+                                "type": "string",
+                                "enum": [
+                                  "github"
+                                ]
+                              },
+                              "owner": {
+                                "type": "string"
+                              },
+                              "repo": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "provider",
+                              "owner",
+                              "repo"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "businessService": {
+                            "type": "string"
+                          },
+                          "sensitivity": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "tenantId",
+                          "project",
+                          "service",
+                          "environment",
+                          "owner",
+                          "accountableTeam",
+                          "adapterId",
+                          "adapterVersion",
+                          "allowedArtifacts",
+                          "dependencies",
+                          "synthetic"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "targets"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -18188,7 +18618,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       },
