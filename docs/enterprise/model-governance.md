@@ -188,6 +188,18 @@ its own usage; a token with no fitting role and an unregistered caller
 each got an explanation and no figures; no request left the server's
 origin; no overflow.
 
+Below the usage, the page lists the period's single calls from the
+ledger, newest first: when, the model, the purpose, how the call ended
+(answered; answered and the reply withheld by an output check; sent and
+no answer came back), the tokens or "not reported", the cost or why it
+is unknown, and the intent the call was for or "none recorded". It is a
+read of its own, so when it fails the figures above stay and the list
+says it could not be read and shows no earlier rows. A list cut at its
+limit says so and that earlier calls may be missing. An empty list says
+that this does not by itself mean no call was made, and names what the
+list does not hold. Checked by hand in a browser with two synthetic
+tenants, each seeing only its own calls.
+
 ## Not done
 
 From the brief's M7, with nothing built yet: recording region, tool

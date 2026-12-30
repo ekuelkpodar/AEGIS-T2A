@@ -14,15 +14,15 @@ compliance.
 
 ## Exactly one next action
 
-**M8, the model call ledger in the console.** The usage and cost page
-shows a tenant's usage by day and its cost; the ledger of single calls
-(`GET /tenant/model-calls`, M7) and the model cost of one workflow
-(`GET /workflows/:id/model-cost`) have no page. Next: a section on the
-usage and cost page that lists the period's calls from the ledger
-(when, model, purpose, how it ended, tokens, cost or why unknown, the
-intent it was for), says when the list stopped at its limit, and has
-its own empty, denied and unavailable states. Read-only, the amounts
-shown as the server gave them, and no figure worked out in the page.
+**M8, the model cost of a workflow in the console.** The model cost
+of one workflow (`GET /workflows/:id/model-cost`, M7) has no page. The
+ownership page already lists a tenant's workflows with the tools they
+use. Next: on that page, a control on a workflow's row that reads its
+model cost and shows how many calls were sent and how they ended, the
+tokens, the cost per currency and how many calls have no known cost;
+"no model call is tied to this workflow" where that is the answer,
+never a zero; and its own denied and unavailable states. One read per
+workflow, only when asked for.
 
 Still undescribed and listed for later: the query of `/tenant/graph`
 and of the evidence routes, every response body, and the older routes
@@ -296,6 +296,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the workflow limit as a schema (M8) | 150 | 1590 | 0 | 2 |
 | After examples in the API reference (M8) | 150 | 1591 | 0 | 2 |
 | After the API reference in the console (M8) | 150 | 1593 | 0 | 2 |
+| After single model calls on the cost page (M8) | 150 | 1593 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
