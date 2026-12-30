@@ -40,7 +40,7 @@ at most 366 days is checked by the route and not shown. A query
 parameter a route does not name is ignored and decides nothing.
 
 What it does not hold: the answer of any route that has not said what
-it answers (all but thirty-six so far, see "A described answer" below), and
+it answers (all but forty-one so far, see "A described answer" below), and
 the request body or query of any route that has not named its schema. A route that
 shows no request body may still take one. The document's own
 description says so. For those, the route's behaviour is in the
@@ -105,7 +105,7 @@ response, and the page shows it in the Answer column. The marker
 checks nothing by itself: `tests/api/openapi-responses.test.ts` calls
 every route that carries one on a running server and parses the real
 answer with the same schema, and it fails when a route carries a
-schema and the test has no call for it. So far thirty-six routes are
+schema and the test has no call for it. So far forty-one routes are
 described (`GET /health`, `GET /tenant/agents`, the four graph reads
 under `/tenant/graph`, `GET /tenant/compliance/evidence`, `GET
 /compliance/controls`, `GET /compliance/gaps`, the release reads `GET
@@ -116,7 +116,11 @@ its `/options` and `/evidence`, `GET /tenant/policy`,
 `/tenant/principals`, `/tenant/targets`, `/tenant/registry-events`,
 `/tenant/proposals` and `/tenant/agents/:agentId` with its
 `/credentials`); every other operation says "Not described". Those
-twenty-six are reads. Ten writes are described too: `PUT
+twenty-six are reads. Fifteen writes are described too: `POST
+/tenant/users` (201), `PUT /tenant/agents` (201 for a new agent, 200
+for a change), `POST /tenant/principals/:principalId/suspend`,
+`/reactivate` and `/retire` (200 for an agent, 202 for a user, whose
+retirement waits for a second administrator), `PUT
 /tenant/principals/:principalId/roles` (200 when the roles changed,
 202 when the change only became a proposal), `POST
 /tenant/proposals/:proposalId/confirm` and `/reject`, `POST /tenant/policy/changes` (201) with its
