@@ -97,7 +97,10 @@
         var media = op.requestBody && op.requestBody.content && op.requestBody.content['application/json'];
         // The answer when it succeeds: the first 2xx response the document describes with a schema.
         var okStatus = Object.keys(op.responses || {}).filter(function (status) { return status.charAt(0) === '2' && op.responses[status].content; }).sort()[0];
-        var ok = okStatus && op.responses[okStatus].content['application/json'];
+        var okContent = okStatus ? op.responses[okStatus].content : null;
+        // JSON when the answer is JSON; otherwise the one media type the document names, shown as text.
+        var okType = okContent ? (okContent['application/json'] ? 'application/json' : Object.keys(okContent)[0]) : null;
+        var ok = okType && okContent[okType];
         list.push({
           verb: method.toUpperCase(), path: path, area: (op.tags && op.tags[0]) || 'other',
           needsToken: Array.isArray(op.security) && op.security.length > 0,
@@ -107,7 +110,8 @@
           query: (op.parameters || []).filter(function (p) { return p['in'] === 'query'; }),
           nothing: op['x-request'] === 'none',
           refuses: Array.isArray(op['x-refuses']) ? op['x-refuses'] : [],
-          answer: ok && ok.schema ? ok.schema : null
+          answer: ok && ok.schema ? ok.schema : null,
+          answerType: okType
         });
       });
     });
@@ -200,6 +204,7 @@
         row.appendChild(req);
         var ans = el('td');
         if (!op.answer) ans.appendChild(el('span', 'Not described', 'none'));
+        else if (op.answerType !== 'application/json') ans.appendChild(el('span', 'Described: text (' + op.answerType + '), not JSON', 'muted'));
         else {
           var shown = el('details'), aProps = op.answer.properties || {}, aRequired = op.answer.required || [];
           shown.appendChild(el('summary', 'Described: ' + Object.keys(aProps).length + ' fields'));

@@ -108,6 +108,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   // The id is the second record's, the one with only what is required.
   'GET /compliance/ropa/:ropaId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /audit/events': { sub: 'bob', roles: ['assessor'], path: '/audit/events?limit=1000', also: ['/audit/events', '/audit/events?limit=2&offset=1', '/audit/events?startTime=2020-01-01T00:00:00.000Z&endTime=2020-01-02T00:00:00.000Z'] },
+  'GET /metrics': { sub: 'root.operator', roles: ['admin'], path: '/metrics' },
   'GET /simulations/:simulationId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /intents/:intentId': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}` },
   'GET /intents/:intentId/model-cost': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}/model-cost`, also: ['/intents/int_answers/model-cost'] },
@@ -531,7 +532,10 @@ describe('a described response is the response the server gives', () => {
       const how = CALLS[`${fact.method} ${fact.path}`]!;
       const headers: Record<string, string> = how.sub ? { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: how.sub, roles: how.roles ?? [] })}` } : {};
       const res = await fetch(`${base}/api/v1${how.path}`, { method: fact.method, headers });
-      const json: unknown = await res.json();
+      // An answer the route says is not JSON is read as text, and must say so itself.
+      const asText = fact.responseMediaType !== 'application/json';
+      expect([fact.path, res.headers.get('content-type')?.split(';')[0]]).toEqual([fact.path, fact.responseMediaType]);
+      const json: unknown = asText ? await res.text() : await res.json();
       const parsed = fact.response!.safeParse(json);
       expect([fact.path, res.status, parsed.success ? [] : parsed.error.issues], JSON.stringify(json).slice(0, 300)).toEqual([fact.path, 200, []]);
       answered[`${fact.method} ${fact.path}`] = json;
@@ -665,6 +669,10 @@ describe('a described response is the response the server gives', () => {
     ]);
     // No event of a simulation is among them: that event carries no tenant.
     expect(audit.events.some((e) => e.action === 'simulate_plan')).toBe(false);
+    // The metrics are text, not JSON, and count what this test did: six release requests, the one workflow still held.
+    const metricLines = (answered['GET /metrics'] as string).split('\n');
+    for (const line of ['# TYPE aegis_workflows_held gauge', 'aegis_workflows_held 1', 'aegis_workflows_audit_record_missing 0', 'aegis_release_operations_requested_total 6',
+      'aegis_release_outcomes_verified_total 2', 'aegis_release_outcomes_recovered_total 2', 'aegis_release_unknown_outcomes_total 1']) expect(metricLines).toContain(line);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });
@@ -826,5 +834,7 @@ describe('a described response is the response the server gives', () => {
     const nodes = (doc.paths['/tenant/graph/ownership']!['get']!.responses['200']!.content!['application/json'].schema as { properties: { nodes: { items: { oneOf?: unknown[]; anyOf?: unknown[] } } } }).properties.nodes.items;
     expect((nodes.oneOf ?? nodes.anyOf ?? []).length).toBe(4);
     expect(doc.paths['/builds']!['get']!.responses['default']!.description).toBe('Not described yet.');
+    // The one answer that is not JSON is shown under its own media type, as text.
+    expect(doc.paths['/metrics']!['get']!.responses['200']!.content).toMatchObject({ 'text/plain': { schema: { type: 'string' } } });
   });
 });

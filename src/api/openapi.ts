@@ -25,10 +25,11 @@ export interface RequestSchemas {
 /**
  * Put on a route to say what its answer looks like when it succeeds. It checks nothing itself: a test calls every
  * route that carries one and parses the real answer with this same schema (`tests/api/openapi-responses.test.ts`).
+ * An answer that is not JSON names its media type, and its schema then describes the whole body as text.
  */
-export function answers(schema: z.ZodType, statuses: readonly number[] = [200]): RequestHandler & { responseSchema: z.ZodType; responseStatuses: readonly number[] } {
+export function answers(schema: z.ZodType, statuses: readonly number[] = [200], mediaType: string = 'application/json'): RequestHandler & { responseSchema: z.ZodType; responseStatuses: readonly number[]; responseMediaType: string } {
   const pass: RequestHandler = (_req, _res, next) => next();
-  return Object.assign(pass, { responseSchema: schema, responseStatuses: statuses });
+  return Object.assign(pass, { responseSchema: schema, responseStatuses: statuses, responseMediaType: mediaType });
 }
 
 /**
@@ -50,7 +51,7 @@ export function readsNothing(refuses?: readonly string[]): RequestHandler & { re
   return accepts({ nothing: true, ...(refuses ? { refuses } : {}) });
 }
 
-interface Handle { requiredRoles?: readonly string[]; requestSchemas?: RequestSchemas; responseSchema?: z.ZodType; responseStatuses?: readonly number[]; stack?: Layer[] }
+interface Handle { requiredRoles?: readonly string[]; requestSchemas?: RequestSchemas; responseSchema?: z.ZodType; responseStatuses?: readonly number[]; responseMediaType?: string; stack?: Layer[] }
 interface Layer {
   name?: string;
   handle: Handle;
@@ -70,6 +71,8 @@ export interface RouteFact {
   response?: z.ZodType;
   /** The statuses that answer comes with; 200 unless the route says otherwise. */
   responseStatuses?: readonly number[];
+  /** The media type of that answer; JSON unless the route says otherwise. */
+  responseMediaType?: string;
 }
 
 /** Every route of the router, in the order registered, with routers mounted inside it. */
@@ -84,7 +87,7 @@ export function routeFacts(router: Router): RouteFact[] {
         const answering = layer.route.stack.find((s) => s.handle.responseSchema)?.handle;
         const response = answering?.responseSchema;
         for (const method of Object.keys(layer.route.methods)) {
-          facts.push({ method: method.toUpperCase(), path: layer.route.path, needsToken, roles: guard ? [...guard.handle.requiredRoles!] : null, ...(schemas ? { schemas } : {}), ...(response ? { response, responseStatuses: answering!.responseStatuses ?? [200] } : {}) });
+          facts.push({ method: method.toUpperCase(), path: layer.route.path, needsToken, roles: guard ? [...guard.handle.requiredRoles!] : null, ...(schemas ? { schemas } : {}), ...(response ? { response, responseStatuses: answering!.responseStatuses ?? [200], responseMediaType: answering!.responseMediaType ?? 'application/json' } : {}) });
         }
       } else if (Array.isArray(layer.handle.stack)) {
         walk(layer.handle.stack); // a router mounted with use()
@@ -108,7 +111,7 @@ export function buildOpenApi(router: Router, version: string): Record<string, un
     const path = fact.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
     const responses: Record<string, { description: string; content?: unknown }> = { default: { description: fact.response ? 'Any other answer: not described yet.' : 'Not described yet.' } };
     for (const status of fact.response ? fact.responseStatuses ?? [200] : []) {
-      responses[String(status)] = { description: 'The answer when the request succeeds.', content: { 'application/json': { schema: jsonSchema(fact.response!) } } };
+      responses[String(status)] = { description: 'The answer when the request succeeds.', content: { [fact.responseMediaType ?? 'application/json']: { schema: jsonSchema(fact.response!) } } };
     }
     const parameters: Record<string, unknown>[] = [...fact.path.matchAll(/:([A-Za-z0-9_]+)/g)].map((m) => ({ name: m[1]!, in: 'path', required: true, schema: { type: 'string' } }));
     if (fact.schemas?.query) {

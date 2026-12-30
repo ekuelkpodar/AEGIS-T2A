@@ -248,6 +248,12 @@ const SimulationAnswerSchema = z.object({ simulation: SimulationResultSchema.str
  */
 const AuditEventsAnswerSchema = z.object({ events: z.array(AuditEventSchema.strict()), count: z.number() }).strict();
 
+/**
+ * What `GET /metrics` answers: text in the Prometheus exposition format, not JSON. Each line is a `# HELP` or
+ * `# TYPE` comment or one series, a name and a number, and the text ends with a line break.
+ */
+const MetricsTextAnswerSchema = z.string().regex(/^(?:(?:# (?:HELP|TYPE) [A-Za-z_:][A-Za-z0-9_:]* .+|[A-Za-z_:][A-Za-z0-9_:]*(?:\{[^}\n]*\})? (?:-?[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?|NaN|[+-]Inf))\n)+$/);
+
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
 
@@ -405,7 +411,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Governed release (Enterprise M1). Answers capability_unavailable unless enabled.
   router.use(createReleaseRouter());
 
-  router.get('/metrics', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response) => {
+  router.get('/metrics', requireRole('admin'), installationOnly, readsNothing(), answers(MetricsTextAnswerSchema, [200], 'text/plain'), async (_req: Request, res: Response) => {
     const metrics = getMetricsRegistry();
     // Read when asked, so the numbers are the stored state and not a count kept in this process.
     const heldNow = heldWorkflowStats();
