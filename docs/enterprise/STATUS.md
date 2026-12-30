@@ -14,18 +14,19 @@ compliance.
 
 ## Exactly one next action
 
-**M7/M8, a usage and cost page in the console.** The brief (M8): "Build
-the UI alongside each milestone", with "cost reporting" among the
-screens, "Never populate live dashboards with hardcoded successes", and
-"loading, empty, stale, denied and unavailable states". The routes
-exist (`GET /tenant/model-usage/cost`,
-`GET /operations/outcomes/cost`, [model-governance.md](./model-governance.md)).
-Next: one static page in the existing console showing, for the caller's
-own tenant and a chosen period, the outcomes kept apart, the priced
-cost per currency, what is unknown and why, the usage rows as an
-accessible table, and cost per verified outcome or the words for why it
-is unavailable; text set with `textContent` only; an entry in the asset
-test; a browser check on two synthetic tenants.
+**M7, record on each model call what the brief asks that is already
+known at the call.** The brief: "Record model provider, version,
+approved deployment region, prompt template digest, tool schema
+versions, evaluation dataset version, provenance, data classification
+and owner." Today the `model_called` event holds provider, model,
+purpose, message count and character count
+([model-governance.md](./model-governance.md)). Next: first a test that
+pins the event's present fields; then add a digest of the prompt's
+system message (the template, not the user's text) and the
+classification of the stored intent where there is one, both computed
+from what the gate already holds, with no prompt text stored. Region,
+evaluation dataset, provenance and owner have no record to read and
+stay listed as not recorded until the owner says where they come from.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
 prices), and whether a tenant may have prices of its own.
@@ -281,6 +282,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After contracts for three optional outside sources (M6) | 145 | 1549 | 0 | 2 |
 | After rate cards and the cost of measured usage (M7) | 146 | 1559 | 0 | 2 |
 | After cost per verified outcome (M7) | 147 | 1565 | 0 | 2 |
+| After the usage and cost page (M7/M8) | 147 | 1566 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

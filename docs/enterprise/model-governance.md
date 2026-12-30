@@ -100,6 +100,20 @@ does not come out even the amount is cut to twelve decimals and
 Tests: `tests/release/outcome-cost.test.ts`,
 `tests/api/release-routes.test.ts`.
 
+## The page
+
+`/cost.html` in the console shows both answers for the caller's own
+tenant and a chosen period (`frontend/cost.html`, `frontend/js/cost.js`).
+It works nothing out: amounts are shown as the server gave them, an
+unknown cost is shown as unknown with its reason, and "Unavailable" is
+shown with each reason in words. A period the server refuses leaves the
+figures on the page and says they are not for the period asked for.
+Checked by the asset test (`tests/api/ui-assets.test.ts`) and by hand in
+a browser on two synthetic tenants at 1280 and 390 wide: each saw only
+its own usage; a token with no fitting role and an unregistered caller
+each got an explanation and no figures; no request left the server's
+origin; no overflow.
+
 ## Not done
 
 From the brief's M7, with nothing built yet: recording region, prompt
@@ -109,7 +123,6 @@ suspension and rollback of a model configuration; reserving budget
 before paid work and reconciling it; deduplicated billing events;
 connector and infrastructure charges, retries and review time; cost
 tied to one workflow or release; a baseline for cycle time and labor.
-The console does not show usage or cost yet.
 
 Known and left alone: the older in-memory tracker
 (`src/governance/budget/token-usage.ts`) prices an unknown model at a
