@@ -14,18 +14,16 @@ compliance.
 
 ## Exactly one next action
 
-**M8, the last 9 requests the reference does not describe.** Of 112
-operations, 44 have a described request, 59 are marked as reading
-nothing, and 9 say nothing about their request: the reads `GET
-/compliance/ropa`, `/settings/models`, `GET /audit/events` and `GET
-/integrations/tools` (both kept loose on purpose, open question 8),
-the four Ollama routes whose guard reads the query to refuse a `url`,
-and `POST /settings/test-llm`. Next: `GET /compliance/ropa`, which
-reads `tenantId` from the query by hand. Pin what it accepts and
-refuses today for a member of a tenant and for an installation's
-operator, word for word, then name a schema on it with `accepts`,
-changing nothing it accepts or refuses and taking no authority from
-the query.
+**M8, the last 8 requests the reference does not describe.** Of 112
+operations, 45 have a described request, 59 are marked as reading
+nothing, and 8 say nothing about their request: `GET
+/settings/models`, `GET /audit/events` and `GET /integrations/tools`
+(both kept loose on purpose, open question 8), the four Ollama routes
+whose guard reads the query to refuse a `url`, and `POST
+/settings/test-llm`. Next: `GET /settings/models`, which reads
+`provider` from the query by hand. Pin what it accepts and answers
+today, word for word, then name a schema on it with `accepts`,
+changing nothing it accepts or refuses.
 
 `GET /integrations/tools` was measured on 2026-12-30: it answered 500
 to a `limit` that is not a number or is an object, and now answers
@@ -88,7 +86,7 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: 9 requests, every response body, and the older routes
+Still undescribed and listed for later: 8 requests, every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -389,6 +387,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the audit verify range became a schema (M8) | 152 | 1626 | 0 | 2 |
 | After the integrations search query was named and tested (M8) | 152 | 1627 | 0 | 2 |
 | After the integrations tools list refuses a limit it cannot read | 152 | 1628 | 0 | 2 |
+| After the ROPA list query became a schema (M8) | 152 | 1628 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
