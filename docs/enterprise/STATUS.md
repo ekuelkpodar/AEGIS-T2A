@@ -14,17 +14,25 @@ compliance.
 
 ## Exactly one next action
 
-**M8, a request schema for `POST /settings/test-llm`.** Of 112
-operations, 46 have a described request, 59 are marked as reading
-nothing, and 7 say nothing about their request: `GET /audit/events`
+**M8, the four Ollama routes' refusal of a `url`.** Of 112
+operations, 47 have a described request, 59 are marked as reading
+nothing, and 6 say nothing about their request: `GET /audit/events`
 and `GET /integrations/tools` (both kept loose on purpose, open
-question 8), the four Ollama routes whose guard reads the query to
-refuse a `url`, and `POST /settings/test-llm`. Next: `POST
-/settings/test-llm`. Measure, with a local listener only, what it
-answers to an unknown `provider`, to fields that are not text, and to
-a body that is not an object; pin what it accepts today; then read
-the body with one schema named with `accepts`. Never record a key a
-test sends.
+question 8) and the four Ollama routes (`GET /settings/ollama/models`,
+`/discover`, `/models/:modelName` and `DELETE
+/settings/ollama/models/:modelName`), which take nothing but whose
+guard reads the query and body only to refuse a `url`. Next: let the
+reference say that for those four (a mark of its own, or a query
+schema that allows nothing), with the guard test still reading the
+handlers, and without changing what the guard refuses.
+
+`POST /settings/test-llm` was measured again on 2026-12-30 for its
+body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
+object) was answered 500 and is now answered 400 `validation_error`
+naming the five providers; nothing is contacted. The key, the model
+and the address are still passed on as they were sent. Not measured,
+because it would call an outside host: a request that names no
+provider (it is tried as `anthropic`).
 
 `GET /settings/models` was measured on 2026-12-30: for a `provider`
 named `toString` or `constructor` its answer had no `models` at all,
@@ -93,7 +101,7 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: 7 requests, every response body, and the older routes
+Still undescribed and listed for later: 6 requests, every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -396,6 +404,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the integrations tools list refuses a limit it cannot read | 152 | 1628 | 0 | 2 |
 | After the ROPA list query became a schema (M8) | 152 | 1628 | 0 | 2 |
 | After the settings models query became a schema (M8) | 152 | 1629 | 0 | 2 |
+| After the LLM test body became a schema (M8) | 152 | 1631 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -454,6 +463,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- `POST /settings/test-llm` answers 400 `validation_error` where it answered 500: a `provider` that is not one of the five.
 - `GET /integrations/tools` answers 400 `validation_error` where it answered 500: a `limit` that is not a number or is an object.
 - `GET /audit/events` answers 400 `validation_error` where it answered 500: a `limit` or `offset` that is not a number, or a `startTime`, `endTime`, `intentId` or `workflowId` given twice or as an object. Nothing it accepted before is refused.
 - M8 console browser check: npm script `check:console` (`scripts/console-check.ts`). No dependency was added; it uses a Playwright already on the machine and exits 2 when there is none.
