@@ -128,6 +128,19 @@ const AuditRangeQuerySchema = z.object({ from: auditEventId.optional(), to: audi
 /** The provider whose models to list; without one, the configured provider. */
 const SettingsModelsQuerySchema = z.object({ provider: z.string().optional() });
 
+const LLM_TEST_PROVIDERS = ['gemini', 'anthropic', 'openai', 'openrouter', 'ollama'] as const;
+/**
+ * A provider to try, for this test only. Without a provider it is anthropic, as before. The key, the model and
+ * the address are passed on as they were sent; a field this does not name is ignored.
+ */
+const LlmTestSchema = z.object({
+  provider: z.preprocess((raw) => raw || undefined, z.enum(LLM_TEST_PROVIDERS).optional()),
+  apiKey: z.unknown().optional(),
+  model: z.unknown().optional(),
+  ollamaUrl: z.unknown().optional(),
+  geminiUrl: z.unknown().optional(),
+});
+
 /** A hold on the audit ledger's retention. An installation's administrator may name the tenant it is for. */
 const AuditHoldSchema = z.object({ tenantId: z.string().min(1).max(128).optional(), reason: z.string().min(1).max(500) }).strict();
 
@@ -1473,9 +1486,15 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/settings/test-llm', requireRole('admin'), installationOnly, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/settings/test-llm', requireRole('admin'), installationOnly, accepts({ body: LlmTestSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { provider, apiKey, model, ollamaUrl, geminiUrl } = req.body;
+      // A body that is not an object names nothing, as before.
+      const body = LlmTestSchema.safeParse(req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
+      if (!body.success) {
+        res.status(400).json({ error: `provider must be one of ${LLM_TEST_PROVIDERS.join(', ')}`, code: 'validation_error' });
+        return;
+      }
+      const { provider, apiKey, model, ollamaUrl, geminiUrl } = body.data as { provider?: string; apiKey?: string; model?: string; ollamaUrl?: string; geminiUrl?: string };
 
       // A provider for this test only: the active provider stays as it was.
       const { success, name } = await testProviderConnection({

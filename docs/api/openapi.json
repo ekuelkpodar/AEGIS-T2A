@@ -2816,6 +2816,32 @@
         "tags": [
           "settings"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "gemini",
+                      "anthropic",
+                      "openai",
+                      "openrouter",
+                      "ollama"
+                    ]
+                  },
+                  "apiKey": {},
+                  "model": {},
+                  "ollamaUrl": {},
+                  "geminiUrl": {}
+                }
+              }
+            }
+          }
+        },
         "security": [
           {
             "bearer": []
@@ -2825,6 +2851,9 @@
           "admin"
         ],
         "responses": {
+          "400": {
+            "description": "The request does not fit the schema shown."
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },

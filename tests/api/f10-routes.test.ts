@@ -230,6 +230,28 @@ describe('GET /settings/models', () => {
   });
 });
 
+describe('POST /settings/test-llm reads its body', () => {
+  it('a provider it does not know is refused, where it failed before; nothing is contacted', async () => {
+    for (const provider of ['nope', 'OLLAMA', 'toString', ['ollama'], { a: 1 }, 7]) {
+      ollamaHits.length = 0;
+      const res = await call('POST', '/settings/test-llm', { provider, ollamaUrl });
+      expect([JSON.stringify(provider), res.status, res.json.code, res.json.error, ollamaHits.length])
+        .toEqual([JSON.stringify(provider), 400, 'validation_error', 'provider must be one of gemini, anthropic, openai, openrouter, ollama', 0]);
+    }
+  });
+
+  it('the other fields are passed on as they were sent, as before: an address that is not one fails the test and is not a refusal', async () => {
+    const failed = { status: 200, json: { success: false, provider: 'ollama', message: 'Connection failed' } };
+    for (const address of [7, { a: 1 }, 'not a url']) {
+      ollamaHits.length = 0;
+      expect([JSON.stringify(address), await call('POST', '/settings/test-llm', { provider: 'ollama', ollamaUrl: address }), ollamaHits.length]).toEqual([JSON.stringify(address), failed, 0]);
+    }
+    ollamaHits.length = 0;
+    expect((await call('POST', '/settings/test-llm', { provider: 'ollama', ollamaUrl, model: 7, apiKey: { a: 1 }, extra: 1 })).json).toEqual({ success: true, provider: 'ollama', message: 'Connection successful' });
+    expect(ollamaHits.length).toBe(1);
+  });
+});
+
 describe('app builder', () => {
   afterEach(() => {
     getFeatureFlags().setFlag('builder', false);

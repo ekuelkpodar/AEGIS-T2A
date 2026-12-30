@@ -92,7 +92,7 @@ describe('the generated API reference', () => {
       for (const o of Object.values(ops)) if (o['x-request'] === 'none') expect([o.requestBody, (o.parameters ?? []).filter((p) => p.in === 'query')]).toEqual([undefined, []]);
     }
     // A route that says nothing about its request still shows nothing, which proves nothing.
-    expect(doc.paths['/settings/test-llm']!['post']!['x-request']).toBeUndefined();
+    expect(doc.paths['/audit/events']!['get']!['x-request']).toBeUndefined();
     expect(doc.paths['/settings/models']!['get']!['x-request']).toBeUndefined();
   });
 
@@ -115,7 +115,7 @@ describe('the generated API reference', () => {
     // A route that names no schema shows none, and the document says that proves nothing.
     expect(doc.paths['/intents/{intentId}/plan']!['post']!.requestBody).toBeUndefined();
     const named = routeFacts(router).filter((f) => f.schemas);
-    expect(named.filter((f) => f.schemas!.body)).toHaveLength(31);
+    expect(named.filter((f) => f.schemas!.body)).toHaveLength(32);
     expect(named.filter((f) => f.schemas!.query).map((f) => `${f.method} ${f.path}`)).toEqual(['GET /operations', 'GET /operations/outcomes/cost', 'GET /tenant/model-calls', 'GET /audit/verify', 'GET /integrations/search', 'GET /compliance/controls', 'GET /compliance/gaps', 'GET /tenant/graph/ownership', 'GET /tenant/graph/workflows', 'GET /tenant/graph/observations', 'GET /tenant/graph/governance', 'GET /tenant/graph/services/:service/reach', 'GET /tenant/compliance/evidence', 'GET /compliance/ropa', 'GET /settings/models']);
     expect(doc.paths['/tenant/model-calls']!['get']!.parameters!.find((p) => p.name === 'maxCalls')).toEqual({ name: 'maxCalls', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 500 } });
     // A rule a schema states outside its shape is not in the document: the policy change needs at least one change.
