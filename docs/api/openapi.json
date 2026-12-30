@@ -300,6 +300,26 @@
         "tags": [
           "audit"
         ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$"
+            }
+          }
+        ],
         "security": [
           {
             "bearer": []
@@ -309,6 +329,9 @@
           "assessor"
         ],
         "responses": {
+          "400": {
+            "description": "The request does not fit the schema shown."
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },

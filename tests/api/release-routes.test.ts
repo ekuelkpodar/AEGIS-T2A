@@ -493,6 +493,15 @@ describe('governed release API, enabled', () => {
     expect((await call('bob', ['operator'], 'GET', '/tenant/audit/export')).status).toBe(403);
     expect((await call('carol-not-registered', ['assessor'], 'GET', '/tenant/audit/export')).status).toBe(403);
     expect((await call('bob', ['assessor'], 'GET', `/audit/verify?from=${system.eventId}&from=x`)).status).toBe(400);
+    // What the range may be, word for word: one event id each, of letters, digits, _ and -, up to 128 long.
+    const invalid = { error: 'invalid_range', message: 'from and to must each be one event id' };
+    for (const query of ['from=', 'to=', 'from=a%20b', 'to=a.b', `from=${'a'.repeat(129)}`, 'from[x]=a', `to=${system.eventId}&to=${system.eventId}`, `from=${system.eventId}&to=`]) {
+      const res = await call('bob', ['assessor'], 'GET', `/audit/verify?${query}`);
+      expect([query.slice(0, 40), res.status, res.json]).toEqual([query.slice(0, 40), 400, invalid]);
+    }
+    // An id of the longest length is read (and found or not by the ledger); a parameter the route does not name decides nothing.
+    expect((await call('bob', ['assessor'], 'GET', `/audit/verify?from=${'a'.repeat(128)}`)).status).not.toBe(400);
+    expect((await call('bob', ['assessor'], 'GET', '/audit/verify?tenantId=tenant-b&unknown=1')).status).toBe(200);
     expect((await call('carol-not-registered', ['assessor'], 'GET', '/audit/verify')).status).toBe(403);
     expect(mine.every((e) => ['alice', 'bob'].includes(e.actorId) || e.intentId === intentId)).toBe(true);
     expect(theirs.every((e) => e.actorId === 'mallory')).toBe(true); // nothing of tenant-a

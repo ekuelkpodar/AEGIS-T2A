@@ -121,6 +121,10 @@ const CheckpointCheckSchema = z.object({ checkpoint: z.unknown().optional() });
 /** The model to pull from the configured Ollama. Anything that is not empty is passed on as it was sent, as before. */
 const OllamaPullSchema = z.object({ model: z.unknown() });
 
+const auditEventId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+/** A part of the audit chain to verify: from one event id to another, both included; either may be left out. */
+const AuditRangeQuerySchema = z.object({ from: auditEventId.optional(), to: auditEventId.optional() });
+
 /** A hold on the audit ledger's retention. An installation's administrator may name the tenant it is for. */
 const AuditHoldSchema = z.object({ tenantId: z.string().min(1).max(128).optional(), reason: z.string().min(1).max(500) }).strict();
 
@@ -884,17 +888,17 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/audit/verify', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/audit/verify', requireRole('assessor'), accepts({ query: AuditRangeQuerySchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const auditLedger = getAuditLedger();
       const tenantId = callerTenant(principalOf(res));
       // Optionally a part of the chain: ?from=<event id>&to=<event id>, both included, either may be left out.
-      const idOf = (value: unknown): string | undefined | null => (value === undefined ? undefined : typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : null);
-      const [from, to] = [idOf(req.query['from']), idOf(req.query['to'])];
-      if (from === null || to === null) {
+      const range = AuditRangeQuerySchema.safeParse(req.query);
+      if (!range.success) {
         res.status(400).json({ error: 'invalid_range', message: 'from and to must each be one event id' });
         return;
       }
+      const { from, to } = range.data;
       const result = await auditLedger.verifyChain(from, to, tenantId ?? undefined);
       // A tenant is not told how many events other tenants have.
       res.json(tenantId ? { valid: result.valid, errors: result.errors, eventsChecked: result.tenantEvents, ...(result.range ? { range: result.range } : {}) } : result);
