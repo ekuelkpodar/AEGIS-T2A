@@ -148,3 +148,16 @@ describe('GET /tenant/graph/ownership', () => {
     expect((await fetch(`${base}/api/v1/tenant/graph/ownership`)).status).toBe(401);
   });
 });
+
+describe('GET /tenant/graph/governance', () => {
+  it('answers for the caller\'s own tenant and refuses what is out of range', async () => {
+    const a = await get('alice', ['assessor'], '/tenant/graph/governance?tenantId=tenant-b');
+    expect([a.status, a.json.tenantId, a.json.limits]).toEqual([200, 'tenant-a', { maxReleases: 50, releasesRead: 0, stoppedAtLimit: false }]);
+    expect((await get('mallory', ['operator'], '/tenant/graph/governance?environment=staging&maxReleases=5')).json).toMatchObject({ tenantId: 'tenant-b', environment: 'staging', limits: { maxReleases: 5 } });
+    for (const query of ['maxReleases=0', 'maxReleases=201', 'maxReleases=abc', 'maxReleases=1.5', 'environment=moon']) {
+      expect((await get('alice', ['operator'], `/tenant/graph/governance?${query}`)).json.code, query).toBe('validation_error');
+    }
+    expect((await get('alice', ['viewer' as Role], '/tenant/graph/governance')).status).toBe(403);
+    expect((await fetch(`${base}/api/v1/tenant/graph/governance`)).status).toBe(401);
+  });
+});

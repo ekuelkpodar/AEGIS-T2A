@@ -27,6 +27,7 @@ import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/cat
 import { tenantEvidenceView } from '../compliance/tenant-evidence.js';
 import { DEFAULT_FRESH_HOURS, GraphError, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
 import { readTenantOwnership } from '../graph/ownership.js';
+import { GovernanceLimitError, readTenantGovernance } from '../graph/governance.js';
 import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
 import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../compliance/dpia.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -1051,6 +1052,32 @@ export function createRouter(auth: AuthSettings): Router {
       }
       res.json({ ...readTenantOwnership(tenantId, environment), ...(environment ? { environment } : {}), readAt: new Date().toISOString() });
     } catch (error) {
+      next(error);
+    }
+  });
+
+  // Which policy revision the tenant's releases were decided under, and which releases evidence which service. Reads only.
+  router.get('/tenant/graph/governance', requireRole('operator', 'approver', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const tenantId = callerTenant(principalOf(res));
+      if (!tenantId) {
+        res.status(403).json({ error: 'This view is of one tenant\'s releases, for a member of that tenant', code: 'no_tenant' });
+        return;
+      }
+      const raw = req.query['environment'];
+      const environment = typeof raw === 'string' ? raw : undefined;
+      if (raw !== undefined && (environment === undefined || !['development', 'staging', 'production'].includes(environment))) {
+        res.status(400).json({ error: 'environment must be development, staging or production', code: 'validation_error' });
+        return;
+      }
+      const rawMax = req.query['maxReleases'];
+      const maxReleases = rawMax === undefined ? undefined : typeof rawMax === 'string' && /^\d{1,4}$/.test(rawMax) ? Number(rawMax) : Number.NaN;
+      res.json({ ...readTenantGovernance(tenantId, { environment, maxReleases }), ...(environment ? { environment } : {}), readAt: new Date().toISOString() });
+    } catch (error) {
+      if (error instanceof GovernanceLimitError) {
+        res.status(400).json({ error: error.message, code: 'validation_error' });
+        return;
+      }
       next(error);
     }
   });
