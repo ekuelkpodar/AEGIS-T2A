@@ -185,6 +185,36 @@ import is tested through the function the command calls. No route
 imports (the route above only reads), and no outside source is
 connected.
 
+## Workflows and tools
+
+`GET /tenant/graph/workflows?maxWorkflows=` (operator, approver or
+assessor; the caller's own tenant) returns a workflow node for each of
+the tenant's workflows and a tool node for each tool their plans name,
+with a `USES` edge between them (`src/graph/workflows.ts`).
+
+- A tool is named as the executor resolves it: `http:request` and `http`
+  are the one tool `http`. The node carries what the executor's own
+  declaration says (owner, maturity, whether it can reach any allowed
+  destination). A name the executor has no declaration for is shown with
+  `known: false` and listed among the unknowns; nothing is guessed.
+- The edge counts the plan's steps that name the tool by what the
+  executor says each would do (read, write, or unknown when it cannot
+  say) and the undo actions that name it. Unknown is never counted as a
+  read.
+- It is what the plan says it would use. Whether a step ran is in the
+  workflow's own record and the ledger, and the answer says so.
+- A workflow and its plan must both be stored for the tenant. A workflow
+  stored without a tenant (those from before tenants were recorded) is
+  shown to no tenant.
+- The newest workflows are read, fifty unless `maxWorkflows` says
+  otherwise (1 to 200), and a limit reached is reported. A plan that
+  cannot be read is named and breaks nothing.
+
+The ownership page shows them in the section "Workflows and the tools
+their plans name" (`tests/graph/workflows.test.ts`,
+`tests/api/tenant-graph-route.test.ts`; browser check by hand on two
+synthetic tenants, each seeing only its own workflow).
+
 ## Node kinds: what is there and what could back the rest
 
 The brief names eleven kinds of node. Read from the schema
@@ -197,17 +227,17 @@ The brief names eleven kinds of node. Read from the schema
 | agent | yes | `governed_principals`, kind agent |
 | policy | yes | the policy revision on each release |
 | evidence | yes | each release (`governed_operations`) |
-| workflow | no | `workflows` carries a tenant (since migration 16; older rows carry none). Not tied to a service: a workflow's plan names tools, not release targets |
+| workflow | yes | `workflows` (rows that carry the tenant). Not tied to a service: a workflow's plan names tools, not release targets |
 | model | no | `model_usage` is per tenant, day, provider, model and purpose. It is not attributed to an agent or a service, so a USES edge could only start from the tenant as a whole |
-| tool | no | `tool_adapters` is one list for the installation and carries no tenant. Which tenant's workflows used a tool could be read from its plans |
+| tool | yes | the tools a tenant's plans name, described by the executor's own declarations (one list for the installation) |
 | dataset | no | no table of datasets. `ropa_records` (records of processing) is per tenant and names a system, a purpose and data categories as free text |
 | deployment | no | not stored. A deployment is read from the provider when a release is checked, and kept only inside that release's records |
 | control | no | the catalog maps policy rules to controls for the whole installation (implements, supports or partial, never "met"). The brief's list of edges has none between a control and a policy |
 
-So three kinds could be added from tenant-scoped records without
-inventing anything (workflow, model as used by the tenant, tool as used
-by the tenant's plans), two have no record to stand on (dataset,
-deployment), and one needs a decision about its edge (control). The
+So workflow and tool were added from tenant-scoped records; a model
+could be shown only as used by the tenant as a whole, which needs a
+decision; two kinds have no record to stand on (dataset, deployment);
+and one needs a decision about its edge (control). The
 team node is in the list although a team is only a name; a user node is
 not in the list and is there because a delegation starts from a person.
 

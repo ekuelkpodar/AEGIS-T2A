@@ -218,6 +218,10 @@ administrator can reach.
   none of it, and the reach of the other tenant's service of the same
   name does not include it (`tests/api/tenant-graph-route.test.ts`,
   `tests/graph/observations.test.ts`).
+- `GET /api/v1/tenant/graph/workflows` shows the caller's own tenant's
+  workflows and the tools their plans name. A workflow of another
+  tenant, one stored without a tenant, and one whose plan is stored for
+  another tenant are none of them shown (`tests/graph/workflows.test.ts`).
 - `GET /api/v1/operations/<id>/options` sets out the options for a
   release of the caller's tenant; another tenant's operation is not
   found (`tests/api/release-routes.test.ts`).
