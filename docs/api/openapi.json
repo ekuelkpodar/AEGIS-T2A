@@ -1308,6 +1308,36 @@
         }
       }
     },
+    "/openapi.json": {
+      "get": {
+        "operationId": "get_openapi_json",
+        "tags": [
+          "openapi.json"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor",
+          "policy_author"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
     "/operations": {
       "get": {
         "operationId": "get_operations",

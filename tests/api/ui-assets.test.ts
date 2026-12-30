@@ -183,6 +183,35 @@ describe('UI assets', () => {
     for (const page of ['index.html', 'releases.html', 'evidence.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="ownership.html"');
   });
 
+  it('the API reference page is served, loads nothing from another origin, never builds HTML from data, and states no route itself', async () => {
+    const res = await fetch(`${base}/reference.html`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const refs = [...html.matchAll(/<(?:link|script)[^>]+(?:href|src)="([^"]+)"/g)].map((m) => m[1]!);
+    expect(refs).toEqual(['css/fonts.css', 'vendor/fontawesome/css/all.min.css', 'css/releases.css', 'css/evidence.css', 'css/ownership.css', 'css/reference.css', 'js/reference.js']);
+    for (const ref of refs) expect((await fetch(`${base}/${ref}`)).status, ref).toBe(200);
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/); // no inline script
+    const js = readFileSync('frontend/js/reference.js', 'utf8');
+    expect(js).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/);
+    expect(js).not.toMatch(/localStorage/);
+    expect(js).not.toMatch(/https?:\/\//);
+    const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]!));
+    const looked = [...new Set([...js.matchAll(/\$\('([a-z-]+)'\)/g)].map((m) => m[1]!))];
+    expect(looked.length).toBeGreaterThan(15);
+    expect(looked.filter((id) => !ids.has(id))).toEqual([]);
+    for (const button of [...html.matchAll(/<button[^>]*class="[^"]*\bicon\b[^"]*"[^>]*>/g)].map((m) => m[0])) expect(button).toMatch(/aria-label="[^"]+"/);
+    // One read, of the server's own document. No route path is written in the page or its script.
+    expect(js).not.toMatch(/method:/);
+    expect([...js.matchAll(/api\('([^']+)'/g)].map((m) => m[1])).toEqual(['/openapi.json']);
+    expect(`${html}${js}`).not.toMatch(/\/(operations|tenant|intents|workflows|delegations)\//);
+    // What the document does not describe is said to be not described, and state is words as well as style.
+    expect(js).toContain("'Not described'");
+    expect(js).toContain('The server could not be reached');
+    expect(html).toContain('Generated, and incomplete on purpose.');
+    expect(html).toContain('No route matches these filters.');
+    for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html', 'cost.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="reference.html"');
+  });
+
   it('the usage and cost page is served, loads nothing from another origin, never builds HTML from data, and works nothing out itself', async () => {
     const res = await fetch(`${base}/cost.html`);
     expect(res.status).toBe(200);

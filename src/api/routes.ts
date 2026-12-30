@@ -30,7 +30,7 @@ import { readTenantOwnership } from '../graph/ownership.js';
 import { GovernanceLimitError, readTenantGovernance } from '../graph/governance.js';
 import { listObservations } from '../graph/observations.js';
 import { MAX_WORKFLOWS, readTenantWorkflows, WorkflowGraphLimitError } from '../graph/workflows.js';
-import { accepts } from './openapi.js';
+import { accepts, buildOpenApi } from './openapi.js';
 import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
 import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../compliance/dpia.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -161,6 +161,11 @@ export function createRouter(auth: AuthSettings): Router {
 
   // Every route below needs a bearer token (F9)
   router.use(authenticate(auth));
+
+  // The API reference of this running server, generated from this router (Enterprise M8). It holds no data.
+  router.get('/openapi.json', requireRole('operator', 'approver', 'assessor', 'policy_author'), (_req: Request, res: Response) => {
+    res.json(buildOpenApi(router, process.env['npm_package_version'] ?? '0.1.0'));
+  });
 
   // Governed release (Enterprise M1). Answers capability_unavailable unless enabled.
   router.use(createReleaseRouter());

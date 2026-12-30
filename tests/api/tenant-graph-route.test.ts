@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 /**
  * Enterprise M6: a service's reach in the caller's own tenant, through the
  * real router. The tenant comes from the token; another tenant's service is
@@ -230,5 +231,18 @@ describe('GET /tenant/graph/workflows', () => {
     }
     expect((await get('alice', ['viewer' as Role], '/workflows/wf_route_graph/model-cost')).status).toBe(403);
     expect((await fetch(`${base}/api/v1/intents/int_route_graph/model-cost`)).status).toBe(401);
+  });
+
+  it('serves the API reference of the running server: the same routes as the checked-in document, behind a token', async () => {
+    const served = await get('alice', ['assessor'], '/openapi.json');
+    expect(served.status).toBe(200);
+    const checkedIn = JSON.parse(readFileSync('docs/api/openapi.json', 'utf8')) as { paths: Record<string, unknown>; components: unknown };
+    expect(served.json.paths).toEqual(checkedIn.paths);
+    expect(served.json.components).toEqual(checkedIn.components);
+    expect(served.json.paths['/openapi.json'].get).toMatchObject({ security: [{ bearer: [] }], 'x-required-roles': ['operator', 'approver', 'assessor', 'policy_author'] });
+    // The same for any tenant and for a caller of none: it describes the server and holds nothing of anyone's.
+    expect((await get('mallory', ['operator'], '/openapi.json')).json.paths).toEqual(served.json.paths);
+    expect((await fetch(`${base}/api/v1/openapi.json`)).status).toBe(401);
+    expect((await get('alice', ['viewer' as Role], '/openapi.json')).status).toBe(403);
   });
 });

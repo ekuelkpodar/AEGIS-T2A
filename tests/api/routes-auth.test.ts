@@ -31,6 +31,7 @@ const ALLOWED_ORIGIN = 'https://console.example.test';
 /** The role matrix agreed for F9 (admin passes every guard as well). */
 const MATRIX: Record<string, Role[]> = {
   'GET /metrics': ['admin'],
+  'GET /openapi.json': ['operator', 'approver', 'assessor', 'policy_author'],
   'GET /health/identity': ['admin'],
   'POST /intents': ['operator'],
   'GET /intents/:intentId': ['operator', 'approver', 'assessor'],
