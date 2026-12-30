@@ -14,19 +14,24 @@ compliance.
 
 ## Exactly one next action
 
-**`POST /settings/test-llm` takes an address from the request.** Read
-on 2026-12-30, not yet measured: the route passes `ollamaUrl` or
-`geminiUrl` from the body to a provider as its base address, and it
-does not carry `refuseWhenOffline`. The Ollama routes beside it
-refuse a caller's address (F10) for the reason that it lets a caller
-make the server fetch any address. Only an installation's
-administrator may call it. Next: measure, with a local listener and
-no outside host, whether the server connects to an address the body
-names, whether it does so in offline mode, and whether the API key
-the body carries reaches a log or an answer. Record what is found;
-fix only what the measurement shows, behind the same guard the cloud
-test uses, and ask the owner before refusing something an
-administrator may rely on.
+**M8, a request schema for `POST /settings/ollama/pull`.** Next: pin
+what the route accepts and refuses today (`model`; a `url` is already
+refused), word for word and with the local Ollama stand-in only, then
+read the body with one schema named with `accepts`, changing nothing
+it accepts or refuses.
+
+`POST /settings/test-llm` was measured on 2026-12-30 because it
+passes `ollamaUrl` or `geminiUrl` from the body to a provider and
+does not carry `refuseWhenOffline`. Measured with a listener on this
+machine only, outside the test harness (which blocks hosts that are
+not loopback): in offline mode, and with an allowlist that does not
+have the host, an address that is not loopback got 0 connections and
+loopback got 1; online with no allowlist the address got 1, which is
+what the route is for. The installation's own key was not sent to an
+address the request named (the request's own key, or none, was).
+Nothing needed fixing; the offline, allowlist and key results are now
+pinned in `tests/api/f10-routes.test.ts`. Not measured: an unknown
+`provider`.
 
 The generated reference describes 39 routes' requests; 12 writes are
 still undescribed.
@@ -365,6 +370,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the cloud test body became a schema (M8) | 152 | 1619 | 0 | 2 |
 | After the channels test body became a schema (M8) | 152 | 1620 | 0 | 2 |
 | After the checkpoint check body became a schema (M8) | 152 | 1620 | 0 | 2 |
+| After the LLM test route's address handling was measured and pinned | 152 | 1623 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
