@@ -17,12 +17,14 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Fifty-four answers are described, each parsed from
+(open question 8). Sixty-one answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Thirty-two are reads: `GET /health`, the five graph
+Thirty-six are reads: `GET /health`, the five graph
 reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
-/compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the six release reads (`GET /operations`,
+/compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the
+four audit reads `GET /audit/checkpoint`, `/audit/export`,
+`/audit/verify` and `/audit/holds`, the six release reads (`GET /operations`,
 `/operations/outcomes`, `/operations/outcomes/cost`, `/operations/:operationId`, and its `/options`
 and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/agents/:agentId` and its `/credentials`,
@@ -30,7 +32,7 @@ and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/proposals`, `/tenant/audit/checkpoint`,
 `/tenant/audit/export`, `/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
 `/tenant/model-usage`, `/tenant/model-usage/cost` and
-`/tenant/model-calls`. Twenty-two are writes made through the API in
+`/tenant/model-calls`. Twenty-five are writes made through the API in
 the test's setup, the release ones against the local fixture service only:
 `POST /operations/releases` (201, and 200 for the same request made
 again), `/operations/:operationId/decision`, `/execute` and
@@ -46,8 +48,10 @@ for a user, whose retirement waits for a second administrator), `PUT
 /tenant/targets`, `POST /tenant/agents/:agentId/approve` and
 `/activate`, and `POST /tenant/agents/:agentId/credentials` (201; the
 only answer that holds a credential, which the test withholds from its
-failure messages) with its `/revoke`, and `POST /delegations` (201)
-with `POST /delegations/:grantId/revoke`.
+failure messages) with its `/revoke`, `POST /delegations` (201)
+with `POST /delegations/:grantId/revoke`, and the installation's
+`POST /audit/checkpoint/check`, `POST /audit/holds` (201) and `POST
+/audit/holds/:holdId/release`.
 
 Not answered in that test, and so described from the types alone: a
 release whose `deploymentCheck` is not null; a plan that names a
@@ -80,14 +84,22 @@ event carries (`eventId`, `signature`, `previousEventHash`); an
 event's other fields are not described. A workflows answer that
 stopped at its limit is not answered in that test.
 
-Next: the installation's audit reads, `GET /audit/checkpoint`, `GET
-/audit/export`, `GET /audit/verify` and `GET /audit/holds`. They are
-for the installation's own administrators, not a tenant's: read each
-handler and its guard first, call each in that test as the role the
-guard asks for, write the answer as a schema from what the handler
-sends today, and let the test show whether it fits before it is
-committed. Fifty-eight operations still say "Not described" for
-their answer.
+`GET /audit/verify` was answered there for a member of a tenant.
+Measured on 2026-12-30: where tenants are registered, an
+administrator of the installation who belongs to no tenant is refused
+on that route (403 `unknown_principal`), so the answer for every event
+is given only by an installation with no tenant registered. That
+answer, and one for a part of the chain (`range`), are described from
+the type alone. Whether an installation's administrator should be
+able to verify the whole chain through the API is open question 12.
+
+Next: the remaining settings and status reads that need nothing
+outside this machine, `GET /feature-flags`, `GET /policy/rules`, `GET
+/registry/adapters` and `GET /registry/adapters/:adapterId`. Read each
+handler and its guard first, call each in that test, write the answer
+as a schema from what the handler sends today, and let the test show
+whether it fits before it is committed. Fifty-one operations still
+say "Not described" for their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -497,6 +509,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the tenant checkpoint answer was described (M8) | 153 | 1633 | 0 | 2 |
 | After the approvals inbox answer was described (M8) | 153 | 1634 | 0 | 2 |
 | After the tenant workflows and audit copy answers were described (M8) | 153 | 1634 | 0 | 2 |
+| After the installation audit answers were described (M8) | 153 | 1634 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -555,6 +568,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- Exported `AuditCheckpointAnswerSchema`, `CheckpointCheckAnswerSchema`, `AuditExportAnswerSchema`, `LegalHoldsAnswerSchema` and `OneLegalHoldAnswerSchema`; the reference shows a 200 response for `GET /audit/checkpoint`, `/audit/export`, `/audit/verify`, `/audit/holds`, `POST /audit/checkpoint/check` and `POST /audit/holds/:holdId/release`, and a 201 for `POST /audit/holds`.
 - Exported `WorkflowsAnswerSchema` and `TenantAuditExportAnswerSchema`; the reference shows a 200 response for `GET /tenant/graph/workflows` and `GET /tenant/audit/export`.
 - The reference shows a 200 response for `GET /approvals/inbox`.
 - Exported `TenantCheckpointAnswerSchema`; the reference shows a 200 response for `GET /tenant/audit/checkpoint`.
@@ -686,3 +700,4 @@ change it; the governed release path does not use it.
 9. Logs written before 2026-12-30 may hold the raw text of request bodies the server could not parse (malformed JSON sent to any route). Should deployed logs be searched or aged out? Nothing in this repository can tell whether any exist.
 10. `POST /settings/ollama/pull` passes on a `model` that is not text (a number, an object) and answers that it was pulled. Should a model that is not text be refused? It is pinned as it is today.
 11. `GET /settings/models` echoes a `provider` that is not one name (given twice, or an object) back as it was sent, with no models. Should it be refused?
+12. Where tenants are registered, `GET /audit/verify` refuses an administrator of the installation who belongs to no tenant (403 `unknown_principal`, measured 2026-12-30), so nobody can verify the whole chain through the API; `aegis audit --verify-export` on a copy from `GET /audit/export` still can. Should the installation's administrators be answered for the whole chain there? Unchanged until decided.
