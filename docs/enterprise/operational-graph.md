@@ -165,12 +165,25 @@ file is not read, and a tenant with no registered principal is refused.
 The actor recorded is the local user of the machine. The import prints
 how many were new, changed and unchanged.
 
+A member of the tenant sees what was imported into their own graph
+through `GET /tenant/graph/observations?environment=` (operator,
+approver or assessor; the caller's tenant from the token; reads only)
+and in the section "Recorded by an outside source" of the ownership
+page: each observation with its source and the source's id, when it was
+observed, where it stands against its window ("ended: not followed"),
+and the source's statement of confidence in quotation marks, or
+"nothing stated". Who on the host ran the import is not shown to the
+tenant. Checked by hand in a browser: tenant-a's approver saw the three
+fixture observations, tenant-b's assessor saw none, no overflow at 1280
+or 390 pixels wide, no request to another origin.
+
 Maturity: host commands and a synthetic fixture
 (`tests/fixtures/graph/observations-synthetic.json`,
 `tests/graph/observations.test.ts`). The commands are run as a process
 in the tests only for a refusal and an empty listing; a successful
 import is tested through the function the command calls. No route
-imports, and no outside source is connected.
+imports (the route above only reads), and no outside source is
+connected.
 
 ## Business service and sensitivity
 

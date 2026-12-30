@@ -213,6 +213,11 @@ administrator can reach.
   caller's own tenant's releases were decided under and which releases
   evidence which service; the other tenant's releases do not appear
   (`tests/graph/governance.test.ts`, same route test file).
+- `GET /api/v1/tenant/graph/observations` lists what an outside source's
+  observations hold for the caller's own tenant; the other tenant sees
+  none of it, and the reach of the other tenant's service of the same
+  name does not include it (`tests/api/tenant-graph-route.test.ts`,
+  `tests/graph/observations.test.ts`).
 - `GET /api/v1/operations/<id>/options` sets out the options for a
   release of the caller's tenant; another tenant's operation is not
   found (`tests/api/release-routes.test.ts`).
