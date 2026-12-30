@@ -291,6 +291,126 @@ export interface OperationView {
   expiresAt: string;
 }
 
+const REASON_CODES = [
+  'policy_denied', 'rejected_by_reviewer', 'plan_expired', 'approval_expired', 'approval_mismatch', 'principal_inactive', 'delegation_missing',
+  'role_missing', 'agent_credential_revoked', 'agent_not_governed', 'agent_not_active', 'agent_review_overdue', 'autonomy_exceeded',
+  'over_agent_budget', 'adapter_changed', 'policy_changed', 'target_changed', 'artifact_not_allowed', 'over_cost_ceiling', 'provider_refused',
+  'provider_unavailable', 'outcome_unknown', 'verification_unavailable', 'unhealthy_recovery_not_authorized', 'concurrent_change',
+  'deployment_differs', 'recovery_not_permitted', 'recovery_outcome_unknown', 'recovery_unverified', 'recovery_refused',
+] as const satisfies readonly ReasonCode[];
+
+const artifactRef = z.object({ version: z.string(), digest: z.string() }).strict();
+const adapterRef = z.object({ id: z.string(), version: z.string() }).strict();
+const money = { amountMinor: z.number(), currency: z.string() };
+const receiptSchema = z.object({
+  providerKey: z.string(), kind: z.enum(['deploy', 'restore']), adapter: adapterRef, artifact: artifactRef, previousVersion: z.string(),
+  resultingRevision: z.number(), acceptedAt: z.string(), replayed: z.boolean(), source: z.enum(['response', 'reconciliation']),
+}).strict();
+const verificationSchema = z.object({
+  result: z.enum(['verified', 'unhealthy', 'wrong_version', 'concurrent_change', 'unavailable']), expectedVersion: z.string(),
+  observedVersion: z.string().nullable(), observedRevision: z.number().nullable(), observedHealth: z.enum(['healthy', 'unhealthy']).nullable(),
+  checks: z.number(), windowMs: z.number(), verifiedAt: z.string(),
+}).strict();
+
+/**
+ * A release as the API sends it, for the API reference. A test parses the server's real answers with it for a
+ * release waiting for review, a simulated one, a verified one and a recovered one. Not answered in that test,
+ * and so described from the types alone: a `deploymentCheck` that is not null, and a `plan` that names a
+ * source commit, a source repository or a deployment. No field is taken that is not named here.
+ */
+export const OperationViewSchema = z.object({
+  operationId: z.string(),
+  tenantId: z.string(),
+  kind: z.literal('release.deploy'),
+  mode: z.enum(['live', 'simulated']),
+  state: z.enum(OPERATION_STATES),
+  reasonCode: z.enum(REASON_CODES).nullable(),
+  reasonDetail: z.string().nullable(),
+  requesterId: z.string(),
+  agentId: z.string(),
+  intentId: z.string().nullable(),
+  planId: z.string().nullable(),
+  plan: z.object({
+    schema: z.literal('aegis.release-plan/v1'),
+    operationKind: z.literal('release.deploy'),
+    revision: z.number(),
+    tenantId: z.string(),
+    project: z.string(),
+    target: z.object({ service: z.string(), environment: z.string(), owner: z.string(), accountableTeam: z.string() }).strict(),
+    requesterId: z.string(),
+    agentId: z.string(),
+    adapter: adapterRef,
+    artifact: artifactRef,
+    sourceCommit: z.string().optional(),
+    sourceRepository: z.object({ provider: z.literal('github'), owner: z.string(), repo: z.string() }).strict().optional(),
+    deploymentId: z.number().optional(),
+    preconditions: z.object({ currentVersion: z.string(), currentDigest: z.string(), currentRevision: z.number(), observedAt: z.string() }).strict(),
+    expectedEffects: z.array(z.object({ field: z.string(), before: z.string(), after: z.string() }).strict()),
+    verification: z.object({ expectedVersion: z.string(), expectedDigest: z.string(), expectedHealth: z.literal('healthy'), windowMs: z.number(), intervalMs: z.number() }).strict(),
+    recovery: z.object({
+      authorized: z.boolean(), strategy: z.literal('restore_previous_release'), restoreArtifact: artifactRef, feasible: z.boolean(), limitations: z.array(z.string()),
+    }).strict(),
+    riskFactors: z.array(z.string()),
+    estimatedCost: z.object({ ...money, basis: z.string() }).strict(),
+    costCeiling: z.object(money).strict(),
+    policy: z.object({ policyId: z.string(), revision: z.string() }).strict(),
+    createdAt: z.string(),
+    expiresAt: z.string(),
+  }).strict(),
+  planDigest: z.string(),
+  diff: z.array(z.string()),
+  policy: z.object({
+    outcome: z.enum(['ALLOW', 'AWAIT_APPROVAL', 'DENY']), policyId: z.string().nullable(), revision: z.string().nullable(), ruleId: z.string(),
+    ruleIds: z.array(z.string()), reason: z.string(), evaluatedAt: z.string(),
+  }).strict(),
+  simulation: z.object({
+    schema: z.literal('aegis.release-simulation/v1'),
+    providerWrites: z.literal(0),
+    observed: z.object({ version: z.string(), digest: z.string(), revision: z.number(), health: z.enum(['healthy', 'unhealthy', 'unknown']), observedAt: z.string() }).strict(),
+    diff: z.array(z.string()),
+    dependencies: z.array(z.object({
+      service: z.string(), relation: z.string(), owner: z.string(), observedAt: z.string().nullable(),
+      freshness: z.enum(['fresh', 'stale', 'unknown']), ageHours: z.number().nullable(),
+    }).strict()),
+    unknowns: z.array(z.string()),
+    recoveryFeasibility: z.object({ feasible: z.boolean(), reason: z.string() }).strict(),
+    reviewRequired: z.object({ required: z.boolean(), reason: z.string(), ruleId: z.string() }).strict(),
+    reach: z.object({
+      schema: z.literal('aegis.service-reach/v1'), direction: z.literal('dependents'), graphDigest: z.string(), readAt: z.string(),
+      maxDepth: z.number(), maxNodes: z.number(), freshHours: z.number(),
+      visited: z.array(z.object({
+        service: z.string(), depth: z.number(), registered: z.boolean(), owners: z.array(z.string()), relation: z.string(),
+        freshness: z.enum(['fresh', 'stale', 'never_observed']), reachedBy: z.number(), businessServices: z.array(z.string()),
+        sensitivities: z.array(z.string()), source: z.string().optional(),
+      }).strict()),
+      cycles: z.array(z.array(z.string())), unknowns: z.array(z.string()), complete: z.boolean(),
+    }).strict().optional(),
+  }).strict(),
+  approval: z.object({
+    approvalId: z.string(), operationId: z.string(), tenantId: z.string(), reviewerId: z.string(), requesterId: z.string(), agentId: z.string(),
+    decision: z.enum(['approved', 'rejected']), reason: z.string().nullable(), planRevision: z.number(), planDigest: z.string(), target: z.string(),
+    artifactDigest: z.string(), adapterId: z.string(), adapterVersion: z.string(), policyRevision: z.string(), decidedAt: z.string(),
+    expiresAt: z.string(), signature: z.string(),
+  }).strict().nullable(),
+  receipt: receiptSchema.nullable(),
+  verification: verificationSchema.nullable(),
+  recovery: z.object({
+    result: z.enum(['recovered', 'not_authorized', 'conflict', 'refused', 'unknown', 'unverified']), restoredVersion: z.string().nullable(),
+    receipt: receiptSchema.nullable(), verification: verificationSchema.nullable(), detail: z.string(),
+  }).strict().nullable(),
+  deploymentCheck: z.union([
+    z.object({
+      outcome: z.enum(['matches', 'differs']), expectedCommit: z.string(), deployedCommit: z.string(), deploymentId: z.number(),
+      environment: z.string().nullable(), latestStatus: z.object({ state: z.string(), at: z.string() }).strict().nullable(),
+    }).strict(),
+    z.object({ outcome: z.literal('not_checked'), reason: z.string(), code: z.string().optional() }).strict(),
+  ]).nullable(),
+  nextSteps: z.array(z.string()),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  expiresAt: z.string(),
+}).strict();
+
 export class ReleaseError extends Error {
   constructor(
     readonly code:

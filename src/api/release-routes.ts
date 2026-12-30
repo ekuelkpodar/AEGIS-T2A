@@ -20,7 +20,7 @@ import { readModelUsage } from '../providers/llm/usage.js';
 import { priceUsage } from '../providers/llm/rate-card.js';
 import { ModelCallQueryError, readModelCalls } from '../providers/llm/calls.js';
 import { outcomeCost, periodOf, PeriodError } from '../release/outcome-cost.js';
-import { OPERATION_STATES, ReleaseError, ReleaseRequestSchema, type OperationState } from '../release/types.js';
+import { OPERATION_STATES, OperationViewSchema, ReleaseError, ReleaseRequestSchema, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
 import { accepts, answers, readsNothing } from './openapi.js';
 
@@ -116,7 +116,7 @@ export function createReleaseRouter(): Router {
     res.status(created ? 201 : 200).json({ operation, created });
   }));
 
-  router.get('/operations', anyRole, accepts({ query: ListQuerySchema }), handle((req, res) => {
+  router.get('/operations', anyRole, accepts({ query: ListQuerySchema }), answers(z.object({ operations: z.array(OperationViewSchema) }).strict()), handle((req, res) => {
     const query = ListQuerySchema.parse(req.query);
     const states = query.state?.split(',').map((s) => s.trim()).filter(Boolean);
     const unknown = states?.filter((s) => !(OPERATION_STATES as readonly string[]).includes(s)) ?? [];
@@ -152,7 +152,7 @@ export function createReleaseRouter(): Router {
     });
   }));
 
-  router.get('/operations/:operationId', anyRole, readsNothing(), handle((req, res) => {
+  router.get('/operations/:operationId', anyRole, readsNothing(), answers(z.object({ operation: OperationViewSchema }).strict()), handle((req, res) => {
     res.json({ operation: getReleaseService().get(principalOf(res), req.params['operationId']!) });
   }));
 

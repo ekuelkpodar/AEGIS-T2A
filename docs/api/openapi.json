@@ -2171,6 +2171,1292 @@
           "assessor"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "operationId": {
+                            "type": "string"
+                          },
+                          "tenantId": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "release.deploy"
+                            ]
+                          },
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "live",
+                              "simulated"
+                            ]
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "pending_review",
+                              "approved",
+                              "denied",
+                              "simulated",
+                              "running",
+                              "uncertain",
+                              "reconciling",
+                              "verifying",
+                              "verified",
+                              "failed",
+                              "recovering",
+                              "recovered",
+                              "manual_review",
+                              "canceled"
+                            ]
+                          },
+                          "reasonCode": {
+                            "nullable": true,
+                            "type": "string",
+                            "enum": [
+                              "policy_denied",
+                              "rejected_by_reviewer",
+                              "plan_expired",
+                              "approval_expired",
+                              "approval_mismatch",
+                              "principal_inactive",
+                              "delegation_missing",
+                              "role_missing",
+                              "agent_credential_revoked",
+                              "agent_not_governed",
+                              "agent_not_active",
+                              "agent_review_overdue",
+                              "autonomy_exceeded",
+                              "over_agent_budget",
+                              "adapter_changed",
+                              "policy_changed",
+                              "target_changed",
+                              "artifact_not_allowed",
+                              "over_cost_ceiling",
+                              "provider_refused",
+                              "provider_unavailable",
+                              "outcome_unknown",
+                              "verification_unavailable",
+                              "unhealthy_recovery_not_authorized",
+                              "concurrent_change",
+                              "deployment_differs",
+                              "recovery_not_permitted",
+                              "recovery_outcome_unknown",
+                              "recovery_unverified",
+                              "recovery_refused"
+                            ]
+                          },
+                          "reasonDetail": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "requesterId": {
+                            "type": "string"
+                          },
+                          "agentId": {
+                            "type": "string"
+                          },
+                          "intentId": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "planId": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "plan": {
+                            "type": "object",
+                            "properties": {
+                              "schema": {
+                                "type": "string",
+                                "enum": [
+                                  "aegis.release-plan/v1"
+                                ]
+                              },
+                              "operationKind": {
+                                "type": "string",
+                                "enum": [
+                                  "release.deploy"
+                                ]
+                              },
+                              "revision": {
+                                "type": "number"
+                              },
+                              "tenantId": {
+                                "type": "string"
+                              },
+                              "project": {
+                                "type": "string"
+                              },
+                              "target": {
+                                "type": "object",
+                                "properties": {
+                                  "service": {
+                                    "type": "string"
+                                  },
+                                  "environment": {
+                                    "type": "string"
+                                  },
+                                  "owner": {
+                                    "type": "string"
+                                  },
+                                  "accountableTeam": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "service",
+                                  "environment",
+                                  "owner",
+                                  "accountableTeam"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "requesterId": {
+                                "type": "string"
+                              },
+                              "agentId": {
+                                "type": "string"
+                              },
+                              "adapter": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "version": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "version"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "artifact": {
+                                "type": "object",
+                                "properties": {
+                                  "version": {
+                                    "type": "string"
+                                  },
+                                  "digest": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "version",
+                                  "digest"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "sourceCommit": {
+                                "type": "string"
+                              },
+                              "sourceRepository": {
+                                "type": "object",
+                                "properties": {
+                                  "provider": {
+                                    "type": "string",
+                                    "enum": [
+                                      "github"
+                                    ]
+                                  },
+                                  "owner": {
+                                    "type": "string"
+                                  },
+                                  "repo": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "provider",
+                                  "owner",
+                                  "repo"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "deploymentId": {
+                                "type": "number"
+                              },
+                              "preconditions": {
+                                "type": "object",
+                                "properties": {
+                                  "currentVersion": {
+                                    "type": "string"
+                                  },
+                                  "currentDigest": {
+                                    "type": "string"
+                                  },
+                                  "currentRevision": {
+                                    "type": "number"
+                                  },
+                                  "observedAt": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "currentVersion",
+                                  "currentDigest",
+                                  "currentRevision",
+                                  "observedAt"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "expectedEffects": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "field": {
+                                      "type": "string"
+                                    },
+                                    "before": {
+                                      "type": "string"
+                                    },
+                                    "after": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "field",
+                                    "before",
+                                    "after"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "verification": {
+                                "type": "object",
+                                "properties": {
+                                  "expectedVersion": {
+                                    "type": "string"
+                                  },
+                                  "expectedDigest": {
+                                    "type": "string"
+                                  },
+                                  "expectedHealth": {
+                                    "type": "string",
+                                    "enum": [
+                                      "healthy"
+                                    ]
+                                  },
+                                  "windowMs": {
+                                    "type": "number"
+                                  },
+                                  "intervalMs": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "expectedVersion",
+                                  "expectedDigest",
+                                  "expectedHealth",
+                                  "windowMs",
+                                  "intervalMs"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "recovery": {
+                                "type": "object",
+                                "properties": {
+                                  "authorized": {
+                                    "type": "boolean"
+                                  },
+                                  "strategy": {
+                                    "type": "string",
+                                    "enum": [
+                                      "restore_previous_release"
+                                    ]
+                                  },
+                                  "restoreArtifact": {
+                                    "type": "object",
+                                    "properties": {
+                                      "version": {
+                                        "type": "string"
+                                      },
+                                      "digest": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "version",
+                                      "digest"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "feasible": {
+                                    "type": "boolean"
+                                  },
+                                  "limitations": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "authorized",
+                                  "strategy",
+                                  "restoreArtifact",
+                                  "feasible",
+                                  "limitations"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "riskFactors": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "estimatedCost": {
+                                "type": "object",
+                                "properties": {
+                                  "amountMinor": {
+                                    "type": "number"
+                                  },
+                                  "currency": {
+                                    "type": "string"
+                                  },
+                                  "basis": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "amountMinor",
+                                  "currency",
+                                  "basis"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "costCeiling": {
+                                "type": "object",
+                                "properties": {
+                                  "amountMinor": {
+                                    "type": "number"
+                                  },
+                                  "currency": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "amountMinor",
+                                  "currency"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "policy": {
+                                "type": "object",
+                                "properties": {
+                                  "policyId": {
+                                    "type": "string"
+                                  },
+                                  "revision": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "policyId",
+                                  "revision"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "createdAt": {
+                                "type": "string"
+                              },
+                              "expiresAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "schema",
+                              "operationKind",
+                              "revision",
+                              "tenantId",
+                              "project",
+                              "target",
+                              "requesterId",
+                              "agentId",
+                              "adapter",
+                              "artifact",
+                              "preconditions",
+                              "expectedEffects",
+                              "verification",
+                              "recovery",
+                              "riskFactors",
+                              "estimatedCost",
+                              "costCeiling",
+                              "policy",
+                              "createdAt",
+                              "expiresAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "planDigest": {
+                            "type": "string"
+                          },
+                          "diff": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "policy": {
+                            "type": "object",
+                            "properties": {
+                              "outcome": {
+                                "type": "string",
+                                "enum": [
+                                  "ALLOW",
+                                  "AWAIT_APPROVAL",
+                                  "DENY"
+                                ]
+                              },
+                              "policyId": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "revision": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "ruleId": {
+                                "type": "string"
+                              },
+                              "ruleIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "evaluatedAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "outcome",
+                              "policyId",
+                              "revision",
+                              "ruleId",
+                              "ruleIds",
+                              "reason",
+                              "evaluatedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "simulation": {
+                            "type": "object",
+                            "properties": {
+                              "schema": {
+                                "type": "string",
+                                "enum": [
+                                  "aegis.release-simulation/v1"
+                                ]
+                              },
+                              "providerWrites": {
+                                "type": "number",
+                                "enum": [
+                                  0
+                                ]
+                              },
+                              "observed": {
+                                "type": "object",
+                                "properties": {
+                                  "version": {
+                                    "type": "string"
+                                  },
+                                  "digest": {
+                                    "type": "string"
+                                  },
+                                  "revision": {
+                                    "type": "number"
+                                  },
+                                  "health": {
+                                    "type": "string",
+                                    "enum": [
+                                      "healthy",
+                                      "unhealthy",
+                                      "unknown"
+                                    ]
+                                  },
+                                  "observedAt": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "version",
+                                  "digest",
+                                  "revision",
+                                  "health",
+                                  "observedAt"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "diff": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "dependencies": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "service": {
+                                      "type": "string"
+                                    },
+                                    "relation": {
+                                      "type": "string"
+                                    },
+                                    "owner": {
+                                      "type": "string"
+                                    },
+                                    "observedAt": {
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "freshness": {
+                                      "type": "string",
+                                      "enum": [
+                                        "fresh",
+                                        "stale",
+                                        "unknown"
+                                      ]
+                                    },
+                                    "ageHours": {
+                                      "nullable": true,
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "service",
+                                    "relation",
+                                    "owner",
+                                    "observedAt",
+                                    "freshness",
+                                    "ageHours"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "unknowns": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "recoveryFeasibility": {
+                                "type": "object",
+                                "properties": {
+                                  "feasible": {
+                                    "type": "boolean"
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "feasible",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "reviewRequired": {
+                                "type": "object",
+                                "properties": {
+                                  "required": {
+                                    "type": "boolean"
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "ruleId": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "required",
+                                  "reason",
+                                  "ruleId"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "reach": {
+                                "type": "object",
+                                "properties": {
+                                  "schema": {
+                                    "type": "string",
+                                    "enum": [
+                                      "aegis.service-reach/v1"
+                                    ]
+                                  },
+                                  "direction": {
+                                    "type": "string",
+                                    "enum": [
+                                      "dependents"
+                                    ]
+                                  },
+                                  "graphDigest": {
+                                    "type": "string"
+                                  },
+                                  "readAt": {
+                                    "type": "string"
+                                  },
+                                  "maxDepth": {
+                                    "type": "number"
+                                  },
+                                  "maxNodes": {
+                                    "type": "number"
+                                  },
+                                  "freshHours": {
+                                    "type": "number"
+                                  },
+                                  "visited": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "service": {
+                                          "type": "string"
+                                        },
+                                        "depth": {
+                                          "type": "number"
+                                        },
+                                        "registered": {
+                                          "type": "boolean"
+                                        },
+                                        "owners": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "relation": {
+                                          "type": "string"
+                                        },
+                                        "freshness": {
+                                          "type": "string",
+                                          "enum": [
+                                            "fresh",
+                                            "stale",
+                                            "never_observed"
+                                          ]
+                                        },
+                                        "reachedBy": {
+                                          "type": "number"
+                                        },
+                                        "businessServices": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "sensitivities": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "source": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "service",
+                                        "depth",
+                                        "registered",
+                                        "owners",
+                                        "relation",
+                                        "freshness",
+                                        "reachedBy",
+                                        "businessServices",
+                                        "sensitivities"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "cycles": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "unknowns": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "complete": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "schema",
+                                  "direction",
+                                  "graphDigest",
+                                  "readAt",
+                                  "maxDepth",
+                                  "maxNodes",
+                                  "freshHours",
+                                  "visited",
+                                  "cycles",
+                                  "unknowns",
+                                  "complete"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "schema",
+                              "providerWrites",
+                              "observed",
+                              "diff",
+                              "dependencies",
+                              "unknowns",
+                              "recoveryFeasibility",
+                              "reviewRequired"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "approval": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "approvalId": {
+                                "type": "string"
+                              },
+                              "operationId": {
+                                "type": "string"
+                              },
+                              "tenantId": {
+                                "type": "string"
+                              },
+                              "reviewerId": {
+                                "type": "string"
+                              },
+                              "requesterId": {
+                                "type": "string"
+                              },
+                              "agentId": {
+                                "type": "string"
+                              },
+                              "decision": {
+                                "type": "string",
+                                "enum": [
+                                  "approved",
+                                  "rejected"
+                                ]
+                              },
+                              "reason": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "planRevision": {
+                                "type": "number"
+                              },
+                              "planDigest": {
+                                "type": "string"
+                              },
+                              "target": {
+                                "type": "string"
+                              },
+                              "artifactDigest": {
+                                "type": "string"
+                              },
+                              "adapterId": {
+                                "type": "string"
+                              },
+                              "adapterVersion": {
+                                "type": "string"
+                              },
+                              "policyRevision": {
+                                "type": "string"
+                              },
+                              "decidedAt": {
+                                "type": "string"
+                              },
+                              "expiresAt": {
+                                "type": "string"
+                              },
+                              "signature": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "approvalId",
+                              "operationId",
+                              "tenantId",
+                              "reviewerId",
+                              "requesterId",
+                              "agentId",
+                              "decision",
+                              "reason",
+                              "planRevision",
+                              "planDigest",
+                              "target",
+                              "artifactDigest",
+                              "adapterId",
+                              "adapterVersion",
+                              "policyRevision",
+                              "decidedAt",
+                              "expiresAt",
+                              "signature"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "receipt": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "providerKey": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "deploy",
+                                  "restore"
+                                ]
+                              },
+                              "adapter": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "version": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "version"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "artifact": {
+                                "type": "object",
+                                "properties": {
+                                  "version": {
+                                    "type": "string"
+                                  },
+                                  "digest": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "version",
+                                  "digest"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "previousVersion": {
+                                "type": "string"
+                              },
+                              "resultingRevision": {
+                                "type": "number"
+                              },
+                              "acceptedAt": {
+                                "type": "string"
+                              },
+                              "replayed": {
+                                "type": "boolean"
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": [
+                                  "response",
+                                  "reconciliation"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "providerKey",
+                              "kind",
+                              "adapter",
+                              "artifact",
+                              "previousVersion",
+                              "resultingRevision",
+                              "acceptedAt",
+                              "replayed",
+                              "source"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "verification": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "result": {
+                                "type": "string",
+                                "enum": [
+                                  "verified",
+                                  "unhealthy",
+                                  "wrong_version",
+                                  "concurrent_change",
+                                  "unavailable"
+                                ]
+                              },
+                              "expectedVersion": {
+                                "type": "string"
+                              },
+                              "observedVersion": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "observedRevision": {
+                                "nullable": true,
+                                "type": "number"
+                              },
+                              "observedHealth": {
+                                "nullable": true,
+                                "type": "string",
+                                "enum": [
+                                  "healthy",
+                                  "unhealthy"
+                                ]
+                              },
+                              "checks": {
+                                "type": "number"
+                              },
+                              "windowMs": {
+                                "type": "number"
+                              },
+                              "verifiedAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "result",
+                              "expectedVersion",
+                              "observedVersion",
+                              "observedRevision",
+                              "observedHealth",
+                              "checks",
+                              "windowMs",
+                              "verifiedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "recovery": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "result": {
+                                "type": "string",
+                                "enum": [
+                                  "recovered",
+                                  "not_authorized",
+                                  "conflict",
+                                  "refused",
+                                  "unknown",
+                                  "unverified"
+                                ]
+                              },
+                              "restoredVersion": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "receipt": {
+                                "nullable": true,
+                                "type": "object",
+                                "properties": {
+                                  "providerKey": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "deploy",
+                                      "restore"
+                                    ]
+                                  },
+                                  "adapter": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "version": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "version"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "artifact": {
+                                    "type": "object",
+                                    "properties": {
+                                      "version": {
+                                        "type": "string"
+                                      },
+                                      "digest": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "version",
+                                      "digest"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "previousVersion": {
+                                    "type": "string"
+                                  },
+                                  "resultingRevision": {
+                                    "type": "number"
+                                  },
+                                  "acceptedAt": {
+                                    "type": "string"
+                                  },
+                                  "replayed": {
+                                    "type": "boolean"
+                                  },
+                                  "source": {
+                                    "type": "string",
+                                    "enum": [
+                                      "response",
+                                      "reconciliation"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "providerKey",
+                                  "kind",
+                                  "adapter",
+                                  "artifact",
+                                  "previousVersion",
+                                  "resultingRevision",
+                                  "acceptedAt",
+                                  "replayed",
+                                  "source"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "verification": {
+                                "nullable": true,
+                                "type": "object",
+                                "properties": {
+                                  "result": {
+                                    "type": "string",
+                                    "enum": [
+                                      "verified",
+                                      "unhealthy",
+                                      "wrong_version",
+                                      "concurrent_change",
+                                      "unavailable"
+                                    ]
+                                  },
+                                  "expectedVersion": {
+                                    "type": "string"
+                                  },
+                                  "observedVersion": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "observedRevision": {
+                                    "nullable": true,
+                                    "type": "number"
+                                  },
+                                  "observedHealth": {
+                                    "nullable": true,
+                                    "type": "string",
+                                    "enum": [
+                                      "healthy",
+                                      "unhealthy"
+                                    ]
+                                  },
+                                  "checks": {
+                                    "type": "number"
+                                  },
+                                  "windowMs": {
+                                    "type": "number"
+                                  },
+                                  "verifiedAt": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "result",
+                                  "expectedVersion",
+                                  "observedVersion",
+                                  "observedRevision",
+                                  "observedHealth",
+                                  "checks",
+                                  "windowMs",
+                                  "verifiedAt"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "detail": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "result",
+                              "restoredVersion",
+                              "receipt",
+                              "verification",
+                              "detail"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "deploymentCheck": {
+                            "nullable": true,
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "outcome": {
+                                    "type": "string",
+                                    "enum": [
+                                      "matches",
+                                      "differs"
+                                    ]
+                                  },
+                                  "expectedCommit": {
+                                    "type": "string"
+                                  },
+                                  "deployedCommit": {
+                                    "type": "string"
+                                  },
+                                  "deploymentId": {
+                                    "type": "number"
+                                  },
+                                  "environment": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "latestStatus": {
+                                    "nullable": true,
+                                    "type": "object",
+                                    "properties": {
+                                      "state": {
+                                        "type": "string"
+                                      },
+                                      "at": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "state",
+                                      "at"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "outcome",
+                                  "expectedCommit",
+                                  "deployedCommit",
+                                  "deploymentId",
+                                  "environment",
+                                  "latestStatus"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "outcome": {
+                                    "type": "string",
+                                    "enum": [
+                                      "not_checked"
+                                    ]
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "code": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "outcome",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "nextSteps": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          },
+                          "expiresAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "operationId",
+                          "tenantId",
+                          "kind",
+                          "mode",
+                          "state",
+                          "reasonCode",
+                          "reasonDetail",
+                          "requesterId",
+                          "agentId",
+                          "intentId",
+                          "planId",
+                          "plan",
+                          "planDigest",
+                          "diff",
+                          "policy",
+                          "simulation",
+                          "approval",
+                          "receipt",
+                          "verification",
+                          "recovery",
+                          "deploymentCheck",
+                          "nextSteps",
+                          "createdAt",
+                          "updatedAt",
+                          "expiresAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "operations"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -2181,7 +3467,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -2214,6 +3500,1289 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operation": {
+                      "type": "object",
+                      "properties": {
+                        "operationId": {
+                          "type": "string"
+                        },
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "release.deploy"
+                          ]
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "live",
+                            "simulated"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "pending_review",
+                            "approved",
+                            "denied",
+                            "simulated",
+                            "running",
+                            "uncertain",
+                            "reconciling",
+                            "verifying",
+                            "verified",
+                            "failed",
+                            "recovering",
+                            "recovered",
+                            "manual_review",
+                            "canceled"
+                          ]
+                        },
+                        "reasonCode": {
+                          "nullable": true,
+                          "type": "string",
+                          "enum": [
+                            "policy_denied",
+                            "rejected_by_reviewer",
+                            "plan_expired",
+                            "approval_expired",
+                            "approval_mismatch",
+                            "principal_inactive",
+                            "delegation_missing",
+                            "role_missing",
+                            "agent_credential_revoked",
+                            "agent_not_governed",
+                            "agent_not_active",
+                            "agent_review_overdue",
+                            "autonomy_exceeded",
+                            "over_agent_budget",
+                            "adapter_changed",
+                            "policy_changed",
+                            "target_changed",
+                            "artifact_not_allowed",
+                            "over_cost_ceiling",
+                            "provider_refused",
+                            "provider_unavailable",
+                            "outcome_unknown",
+                            "verification_unavailable",
+                            "unhealthy_recovery_not_authorized",
+                            "concurrent_change",
+                            "deployment_differs",
+                            "recovery_not_permitted",
+                            "recovery_outcome_unknown",
+                            "recovery_unverified",
+                            "recovery_refused"
+                          ]
+                        },
+                        "reasonDetail": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "requesterId": {
+                          "type": "string"
+                        },
+                        "agentId": {
+                          "type": "string"
+                        },
+                        "intentId": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "planId": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "plan": {
+                          "type": "object",
+                          "properties": {
+                            "schema": {
+                              "type": "string",
+                              "enum": [
+                                "aegis.release-plan/v1"
+                              ]
+                            },
+                            "operationKind": {
+                              "type": "string",
+                              "enum": [
+                                "release.deploy"
+                              ]
+                            },
+                            "revision": {
+                              "type": "number"
+                            },
+                            "tenantId": {
+                              "type": "string"
+                            },
+                            "project": {
+                              "type": "string"
+                            },
+                            "target": {
+                              "type": "object",
+                              "properties": {
+                                "service": {
+                                  "type": "string"
+                                },
+                                "environment": {
+                                  "type": "string"
+                                },
+                                "owner": {
+                                  "type": "string"
+                                },
+                                "accountableTeam": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "service",
+                                "environment",
+                                "owner",
+                                "accountableTeam"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "requesterId": {
+                              "type": "string"
+                            },
+                            "agentId": {
+                              "type": "string"
+                            },
+                            "adapter": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "version": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "version"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "artifact": {
+                              "type": "object",
+                              "properties": {
+                                "version": {
+                                  "type": "string"
+                                },
+                                "digest": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "version",
+                                "digest"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "sourceCommit": {
+                              "type": "string"
+                            },
+                            "sourceRepository": {
+                              "type": "object",
+                              "properties": {
+                                "provider": {
+                                  "type": "string",
+                                  "enum": [
+                                    "github"
+                                  ]
+                                },
+                                "owner": {
+                                  "type": "string"
+                                },
+                                "repo": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "provider",
+                                "owner",
+                                "repo"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "deploymentId": {
+                              "type": "number"
+                            },
+                            "preconditions": {
+                              "type": "object",
+                              "properties": {
+                                "currentVersion": {
+                                  "type": "string"
+                                },
+                                "currentDigest": {
+                                  "type": "string"
+                                },
+                                "currentRevision": {
+                                  "type": "number"
+                                },
+                                "observedAt": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "currentVersion",
+                                "currentDigest",
+                                "currentRevision",
+                                "observedAt"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "expectedEffects": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "field": {
+                                    "type": "string"
+                                  },
+                                  "before": {
+                                    "type": "string"
+                                  },
+                                  "after": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "field",
+                                  "before",
+                                  "after"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "verification": {
+                              "type": "object",
+                              "properties": {
+                                "expectedVersion": {
+                                  "type": "string"
+                                },
+                                "expectedDigest": {
+                                  "type": "string"
+                                },
+                                "expectedHealth": {
+                                  "type": "string",
+                                  "enum": [
+                                    "healthy"
+                                  ]
+                                },
+                                "windowMs": {
+                                  "type": "number"
+                                },
+                                "intervalMs": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "expectedVersion",
+                                "expectedDigest",
+                                "expectedHealth",
+                                "windowMs",
+                                "intervalMs"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "recovery": {
+                              "type": "object",
+                              "properties": {
+                                "authorized": {
+                                  "type": "boolean"
+                                },
+                                "strategy": {
+                                  "type": "string",
+                                  "enum": [
+                                    "restore_previous_release"
+                                  ]
+                                },
+                                "restoreArtifact": {
+                                  "type": "object",
+                                  "properties": {
+                                    "version": {
+                                      "type": "string"
+                                    },
+                                    "digest": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "version",
+                                    "digest"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "feasible": {
+                                  "type": "boolean"
+                                },
+                                "limitations": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "authorized",
+                                "strategy",
+                                "restoreArtifact",
+                                "feasible",
+                                "limitations"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "riskFactors": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "estimatedCost": {
+                              "type": "object",
+                              "properties": {
+                                "amountMinor": {
+                                  "type": "number"
+                                },
+                                "currency": {
+                                  "type": "string"
+                                },
+                                "basis": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "amountMinor",
+                                "currency",
+                                "basis"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "costCeiling": {
+                              "type": "object",
+                              "properties": {
+                                "amountMinor": {
+                                  "type": "number"
+                                },
+                                "currency": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "amountMinor",
+                                "currency"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "policy": {
+                              "type": "object",
+                              "properties": {
+                                "policyId": {
+                                  "type": "string"
+                                },
+                                "revision": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "policyId",
+                                "revision"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "schema",
+                            "operationKind",
+                            "revision",
+                            "tenantId",
+                            "project",
+                            "target",
+                            "requesterId",
+                            "agentId",
+                            "adapter",
+                            "artifact",
+                            "preconditions",
+                            "expectedEffects",
+                            "verification",
+                            "recovery",
+                            "riskFactors",
+                            "estimatedCost",
+                            "costCeiling",
+                            "policy",
+                            "createdAt",
+                            "expiresAt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "planDigest": {
+                          "type": "string"
+                        },
+                        "diff": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "policy": {
+                          "type": "object",
+                          "properties": {
+                            "outcome": {
+                              "type": "string",
+                              "enum": [
+                                "ALLOW",
+                                "AWAIT_APPROVAL",
+                                "DENY"
+                              ]
+                            },
+                            "policyId": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "revision": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "ruleId": {
+                              "type": "string"
+                            },
+                            "ruleIds": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "evaluatedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "outcome",
+                            "policyId",
+                            "revision",
+                            "ruleId",
+                            "ruleIds",
+                            "reason",
+                            "evaluatedAt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "simulation": {
+                          "type": "object",
+                          "properties": {
+                            "schema": {
+                              "type": "string",
+                              "enum": [
+                                "aegis.release-simulation/v1"
+                              ]
+                            },
+                            "providerWrites": {
+                              "type": "number",
+                              "enum": [
+                                0
+                              ]
+                            },
+                            "observed": {
+                              "type": "object",
+                              "properties": {
+                                "version": {
+                                  "type": "string"
+                                },
+                                "digest": {
+                                  "type": "string"
+                                },
+                                "revision": {
+                                  "type": "number"
+                                },
+                                "health": {
+                                  "type": "string",
+                                  "enum": [
+                                    "healthy",
+                                    "unhealthy",
+                                    "unknown"
+                                  ]
+                                },
+                                "observedAt": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "version",
+                                "digest",
+                                "revision",
+                                "health",
+                                "observedAt"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "diff": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "dependencies": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "service": {
+                                    "type": "string"
+                                  },
+                                  "relation": {
+                                    "type": "string"
+                                  },
+                                  "owner": {
+                                    "type": "string"
+                                  },
+                                  "observedAt": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "freshness": {
+                                    "type": "string",
+                                    "enum": [
+                                      "fresh",
+                                      "stale",
+                                      "unknown"
+                                    ]
+                                  },
+                                  "ageHours": {
+                                    "nullable": true,
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "service",
+                                  "relation",
+                                  "owner",
+                                  "observedAt",
+                                  "freshness",
+                                  "ageHours"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "unknowns": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "recoveryFeasibility": {
+                              "type": "object",
+                              "properties": {
+                                "feasible": {
+                                  "type": "boolean"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "feasible",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "reviewRequired": {
+                              "type": "object",
+                              "properties": {
+                                "required": {
+                                  "type": "boolean"
+                                },
+                                "reason": {
+                                  "type": "string"
+                                },
+                                "ruleId": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "required",
+                                "reason",
+                                "ruleId"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "reach": {
+                              "type": "object",
+                              "properties": {
+                                "schema": {
+                                  "type": "string",
+                                  "enum": [
+                                    "aegis.service-reach/v1"
+                                  ]
+                                },
+                                "direction": {
+                                  "type": "string",
+                                  "enum": [
+                                    "dependents"
+                                  ]
+                                },
+                                "graphDigest": {
+                                  "type": "string"
+                                },
+                                "readAt": {
+                                  "type": "string"
+                                },
+                                "maxDepth": {
+                                  "type": "number"
+                                },
+                                "maxNodes": {
+                                  "type": "number"
+                                },
+                                "freshHours": {
+                                  "type": "number"
+                                },
+                                "visited": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "service": {
+                                        "type": "string"
+                                      },
+                                      "depth": {
+                                        "type": "number"
+                                      },
+                                      "registered": {
+                                        "type": "boolean"
+                                      },
+                                      "owners": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "relation": {
+                                        "type": "string"
+                                      },
+                                      "freshness": {
+                                        "type": "string",
+                                        "enum": [
+                                          "fresh",
+                                          "stale",
+                                          "never_observed"
+                                        ]
+                                      },
+                                      "reachedBy": {
+                                        "type": "number"
+                                      },
+                                      "businessServices": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "sensitivities": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "source": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "service",
+                                      "depth",
+                                      "registered",
+                                      "owners",
+                                      "relation",
+                                      "freshness",
+                                      "reachedBy",
+                                      "businessServices",
+                                      "sensitivities"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "cycles": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "unknowns": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "complete": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "schema",
+                                "direction",
+                                "graphDigest",
+                                "readAt",
+                                "maxDepth",
+                                "maxNodes",
+                                "freshHours",
+                                "visited",
+                                "cycles",
+                                "unknowns",
+                                "complete"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "schema",
+                            "providerWrites",
+                            "observed",
+                            "diff",
+                            "dependencies",
+                            "unknowns",
+                            "recoveryFeasibility",
+                            "reviewRequired"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "approval": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "approvalId": {
+                              "type": "string"
+                            },
+                            "operationId": {
+                              "type": "string"
+                            },
+                            "tenantId": {
+                              "type": "string"
+                            },
+                            "reviewerId": {
+                              "type": "string"
+                            },
+                            "requesterId": {
+                              "type": "string"
+                            },
+                            "agentId": {
+                              "type": "string"
+                            },
+                            "decision": {
+                              "type": "string",
+                              "enum": [
+                                "approved",
+                                "rejected"
+                              ]
+                            },
+                            "reason": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "planRevision": {
+                              "type": "number"
+                            },
+                            "planDigest": {
+                              "type": "string"
+                            },
+                            "target": {
+                              "type": "string"
+                            },
+                            "artifactDigest": {
+                              "type": "string"
+                            },
+                            "adapterId": {
+                              "type": "string"
+                            },
+                            "adapterVersion": {
+                              "type": "string"
+                            },
+                            "policyRevision": {
+                              "type": "string"
+                            },
+                            "decidedAt": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": "string"
+                            },
+                            "signature": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "approvalId",
+                            "operationId",
+                            "tenantId",
+                            "reviewerId",
+                            "requesterId",
+                            "agentId",
+                            "decision",
+                            "reason",
+                            "planRevision",
+                            "planDigest",
+                            "target",
+                            "artifactDigest",
+                            "adapterId",
+                            "adapterVersion",
+                            "policyRevision",
+                            "decidedAt",
+                            "expiresAt",
+                            "signature"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "receipt": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "providerKey": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "deploy",
+                                "restore"
+                              ]
+                            },
+                            "adapter": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "version": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "version"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "artifact": {
+                              "type": "object",
+                              "properties": {
+                                "version": {
+                                  "type": "string"
+                                },
+                                "digest": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "version",
+                                "digest"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "previousVersion": {
+                              "type": "string"
+                            },
+                            "resultingRevision": {
+                              "type": "number"
+                            },
+                            "acceptedAt": {
+                              "type": "string"
+                            },
+                            "replayed": {
+                              "type": "boolean"
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "response",
+                                "reconciliation"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "providerKey",
+                            "kind",
+                            "adapter",
+                            "artifact",
+                            "previousVersion",
+                            "resultingRevision",
+                            "acceptedAt",
+                            "replayed",
+                            "source"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "verification": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "result": {
+                              "type": "string",
+                              "enum": [
+                                "verified",
+                                "unhealthy",
+                                "wrong_version",
+                                "concurrent_change",
+                                "unavailable"
+                              ]
+                            },
+                            "expectedVersion": {
+                              "type": "string"
+                            },
+                            "observedVersion": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "observedRevision": {
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "observedHealth": {
+                              "nullable": true,
+                              "type": "string",
+                              "enum": [
+                                "healthy",
+                                "unhealthy"
+                              ]
+                            },
+                            "checks": {
+                              "type": "number"
+                            },
+                            "windowMs": {
+                              "type": "number"
+                            },
+                            "verifiedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "result",
+                            "expectedVersion",
+                            "observedVersion",
+                            "observedRevision",
+                            "observedHealth",
+                            "checks",
+                            "windowMs",
+                            "verifiedAt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "recovery": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "result": {
+                              "type": "string",
+                              "enum": [
+                                "recovered",
+                                "not_authorized",
+                                "conflict",
+                                "refused",
+                                "unknown",
+                                "unverified"
+                              ]
+                            },
+                            "restoredVersion": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "receipt": {
+                              "nullable": true,
+                              "type": "object",
+                              "properties": {
+                                "providerKey": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "deploy",
+                                    "restore"
+                                  ]
+                                },
+                                "adapter": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "version": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "version"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "artifact": {
+                                  "type": "object",
+                                  "properties": {
+                                    "version": {
+                                      "type": "string"
+                                    },
+                                    "digest": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "version",
+                                    "digest"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "previousVersion": {
+                                  "type": "string"
+                                },
+                                "resultingRevision": {
+                                  "type": "number"
+                                },
+                                "acceptedAt": {
+                                  "type": "string"
+                                },
+                                "replayed": {
+                                  "type": "boolean"
+                                },
+                                "source": {
+                                  "type": "string",
+                                  "enum": [
+                                    "response",
+                                    "reconciliation"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "providerKey",
+                                "kind",
+                                "adapter",
+                                "artifact",
+                                "previousVersion",
+                                "resultingRevision",
+                                "acceptedAt",
+                                "replayed",
+                                "source"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "verification": {
+                              "nullable": true,
+                              "type": "object",
+                              "properties": {
+                                "result": {
+                                  "type": "string",
+                                  "enum": [
+                                    "verified",
+                                    "unhealthy",
+                                    "wrong_version",
+                                    "concurrent_change",
+                                    "unavailable"
+                                  ]
+                                },
+                                "expectedVersion": {
+                                  "type": "string"
+                                },
+                                "observedVersion": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "observedRevision": {
+                                  "nullable": true,
+                                  "type": "number"
+                                },
+                                "observedHealth": {
+                                  "nullable": true,
+                                  "type": "string",
+                                  "enum": [
+                                    "healthy",
+                                    "unhealthy"
+                                  ]
+                                },
+                                "checks": {
+                                  "type": "number"
+                                },
+                                "windowMs": {
+                                  "type": "number"
+                                },
+                                "verifiedAt": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "result",
+                                "expectedVersion",
+                                "observedVersion",
+                                "observedRevision",
+                                "observedHealth",
+                                "checks",
+                                "windowMs",
+                                "verifiedAt"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "detail": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "result",
+                            "restoredVersion",
+                            "receipt",
+                            "verification",
+                            "detail"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "deploymentCheck": {
+                          "nullable": true,
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "outcome": {
+                                  "type": "string",
+                                  "enum": [
+                                    "matches",
+                                    "differs"
+                                  ]
+                                },
+                                "expectedCommit": {
+                                  "type": "string"
+                                },
+                                "deployedCommit": {
+                                  "type": "string"
+                                },
+                                "deploymentId": {
+                                  "type": "number"
+                                },
+                                "environment": {
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "latestStatus": {
+                                  "nullable": true,
+                                  "type": "object",
+                                  "properties": {
+                                    "state": {
+                                      "type": "string"
+                                    },
+                                    "at": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "at"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "outcome",
+                                "expectedCommit",
+                                "deployedCommit",
+                                "deploymentId",
+                                "environment",
+                                "latestStatus"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "outcome": {
+                                  "type": "string",
+                                  "enum": [
+                                    "not_checked"
+                                  ]
+                                },
+                                "reason": {
+                                  "type": "string"
+                                },
+                                "code": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "outcome",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "nextSteps": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "operationId",
+                        "tenantId",
+                        "kind",
+                        "mode",
+                        "state",
+                        "reasonCode",
+                        "reasonDetail",
+                        "requesterId",
+                        "agentId",
+                        "intentId",
+                        "planId",
+                        "plan",
+                        "planDigest",
+                        "diff",
+                        "policy",
+                        "simulation",
+                        "approval",
+                        "receipt",
+                        "verification",
+                        "recovery",
+                        "deploymentCheck",
+                        "nextSteps",
+                        "createdAt",
+                        "updatedAt",
+                        "expiresAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "operation"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -2221,7 +4790,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

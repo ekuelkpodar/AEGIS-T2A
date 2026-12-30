@@ -18,10 +18,12 @@ import { ActorType, EventType } from '../../src/core/types.js';
 import { importObservations } from '../../src/graph/observations.js';
 import { TenantRegistry } from '../../src/release/index.js';
 import { upsertTarget } from '../../src/release/store.js';
-import { startHarness, type Harness } from '../helpers/release-harness.js';
+import { ALICE, BOB, startHarness, type Harness } from '../helpers/release-harness.js';
+import { ARTIFACTS } from '../helpers/release-fixture.js';
 
 const SECRET = 'openapi-responses-test-secret-at-least-32-chars';
 let harness: Harness;
+let states: string[] = [];
 const IMPORTED_BY = 'local:synthetic-importer-7f3a';
 const saved: Record<string, string | undefined> = {};
 let server: Server;
@@ -34,6 +36,9 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /tenant/agents': { sub: 'bob', roles: ['admin'], path: '/tenant/agents' },
   'GET /compliance/controls': { sub: 'bob', roles: ['assessor'], path: '/compliance/controls', also: ['/compliance/controls?framework=owasp-llm-top10-2025'] },
   'GET /compliance/gaps': { sub: 'bob', roles: ['assessor'], path: '/compliance/gaps', also: ['/compliance/gaps?framework=owasp-llm-top10-2025'] },
+  'GET /operations': { sub: 'alice', roles: ['operator'], path: '/operations', also: ['/operations?state=verified,recovered', '/operations?limit=1', '/operations?state=canceled'] },
+  // The ids are filled in once the releases exist.
+  'GET /operations/:operationId': { sub: 'bob', roles: ['approver'], path: '', also: [] },
   'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
   'GET /tenant/graph/governance': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/governance', also: ['/tenant/graph/governance?environment=staging&maxReleases=1', '/tenant/graph/governance?environment=production'] },
   'GET /tenant/graph/observations': { sub: 'bob', roles: ['operator'], path: '/tenant/graph/observations', also: ['/tenant/graph/observations?environment=staging', '/tenant/graph/observations?environment=production'] },
@@ -55,9 +60,21 @@ beforeAll(async () => {
     principalId: 'recorded-agent', displayName: 'Recorded agent (synthetic)', ownerId: 'alice', scopes: [], delegators: ['alice'],
     purpose: 'Synthetic agent for the answer test', accountableTeam: 'platform',
   });
-  // Two releases on record, one live and one simulated, so the governance read has something to show.
-  await harness.request();
-  await harness.request({ mode: 'simulated' });
+  // Four releases on record: one verified, one that was unhealthy and recovered, one waiting for review, one simulated.
+  const approveAndRun = async (artifact: typeof ARTIFACTS.next) => {
+    const { operation } = await harness.request({ artifact });
+    harness.service.decide(BOB, operation.operationId, { decision: 'approved', planDigest: operation.planDigest, reason: 'Reviewed the diff' });
+    return harness.service.execute(ALICE, operation.operationId);
+  };
+  const verified = await approveAndRun(ARTIFACTS.next);
+  harness.running.fixture.setMode('unhealthy');
+  const recovered = await approveAndRun(ARTIFACTS.hotfix);
+  harness.running.fixture.setMode('healthy');
+  const pending = (await harness.request({ artifact: ARTIFACTS.hotfix })).operation;
+  const simulated = (await harness.request({ mode: 'simulated', artifact: ARTIFACTS.hotfix })).operation;
+  states = [verified, recovered, pending, simulated].map((op) => op.state);
+  const [first, ...rest] = [verified, recovered, pending, simulated].map((op) => `/operations/${op.operationId}`);
+  CALLS['GET /operations/:operationId'] = { sub: 'bob', roles: ['approver'], path: first!, also: rest };
   // Recorded decisions of tenant-a: two under a rule the catalog maps, one under a rule it does not.
   for (const policyDecision of ['aegis.step@r1/default-deny/DENY', 'aegis.step@r2/default-deny/DENY', 'none/pdp-failure/UNAVAILABLE']) {
     await getAuditLedger().record({ eventType: EventType.STEP_COMPLETED, tenantId: 'tenant-a', actorId: 'engine', actorType: ActorType.SYSTEM, action: 'step', inputs: {}, success: true, policyDecision });
@@ -120,6 +137,11 @@ describe('a described response is the response the server gives', () => {
     expect([...new Set(graph.nodes.map((n) => n.kind))].sort()).toEqual(['agent', 'service', 'team', 'user']);
     expect([...new Set(graph.edges.map((e) => e.kind))].sort()).toEqual(['DELEGATES_TO', 'OWNS']);
     expect(graph.unknowns.length).toBeGreaterThan(0);
+    // The releases answered were in the four states meant, and the list held all of them with every record filled in somewhere.
+    expect(states).toEqual(['verified', 'recovered', 'pending_review', 'simulated']);
+    const listed = (answered['GET /operations'] as { operations: Record<string, unknown>[] }).operations;
+    expect(listed.map((op) => op['state']).sort()).toEqual(['pending_review', 'recovered', 'simulated', 'verified']);
+    for (const record of ['approval', 'receipt', 'verification', 'recovery']) expect([record, listed.some((op) => op[record] !== null), listed.some((op) => op[record] === null)]).toEqual([record, true, true]);
     // The catalog answers held controls with and without a mapped rule, and gaps as well as covered controls.
     const controls = (answered['GET /compliance/controls'] as { frameworks: { controls: { mappings: { tested: boolean; test_file?: string }[] }[] }[] }).frameworks.flatMap((f) => f.controls);
     expect([controls.some((c) => c.mappings.length > 0), controls.some((c) => c.mappings.length === 0)]).toEqual([true, true]);
@@ -145,7 +167,7 @@ describe('a described response is the response the server gives', () => {
     const governance = answered['GET /tenant/graph/governance'] as { nodes: { kind: string; mode?: string }[]; edges: { kind: string }[] };
     expect([...new Set(governance.nodes.map((n) => n.kind))].sort()).toEqual(['evidence', 'policy', 'service']);
     expect([...new Set(governance.edges.map((e) => e.kind))].sort()).toEqual(['EVIDENCES', 'GOVERNED_BY']);
-    expect(governance.nodes.flatMap((n) => (n.mode ? [n.mode] : [])).sort()).toEqual(['live', 'simulated']);
+    expect(governance.nodes.flatMap((n) => (n.mode ? [n.mode] : [])).sort()).toEqual(['live', 'live', 'live', 'simulated']);
   });
 
   it('the reference shows that schema as the 200 answer, and shows no 200 for a route that says nothing', () => {
