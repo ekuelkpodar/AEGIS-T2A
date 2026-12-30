@@ -199,6 +199,13 @@ administrator can reach.
   a checkpoint signed with a newer key can be checked against an older
   copy, and a tenant with no events yet still gets the keys. The copy holds events stored as the tenant's; events from
   before migration 16, which carry no tenant, are not in it.
+- `GET /api/v1/tenant/compliance/evidence` gives a tenant's administrator
+  or assessor, per mapped policy rule, how many of that tenant's events
+  record a decision under the rule, by outcome, with the first and latest
+  time. The tenant comes from the token; a tenant named in the request
+  changes nothing (`tests/api/tenant-evidence.test.ts`, two tenants). It
+  counts what is stored and calls nothing current, expired or met; the
+  tenant's export is what shows the events are whole and signed.
 - The offline verifier of an export, against the brief's list of cases
   (`tests/audit/export-cases.test.ts`, one test each, plus the tests
   named):

@@ -15,7 +15,7 @@ judgement.
 | Mapped | A policy rule is mapped to the control | Yes | `compliance/catalog/mappings/aegis-policies.json`; `GET /compliance/controls` (`mappings`), `GET /compliance/gaps` (controls with none) |
 | Partially supported | How far the rule goes toward the control | Yes | `coverage` on each mapping: `implements`, `partial` or `supports`, with a written `rationale`. No entry is `implements`, because a rule covers only actions that pass through AEGIS |
 | Tested | A test exercises the rule | Narrowly | `tested` and `test_file` on each mapping, from `compliance/catalog/tested-rules.json`. It records that a test of the rule's own policy names the rule id (a comment, or another policy's test, does not count). `aegis catalog rules`, run in CI, fails if the record and the Rego disagree. It does not show the rule is right, and says nothing about the control |
-| Evidence current | A tenant's ledger holds a recent decision made under the rule | No | The ledger records `policy/rule/outcome` on decisions (`policy_decision`), per tenant and signed, but nothing reads it per control |
+| Evidence current | A tenant's ledger holds a recent decision made under the rule | Dates and counts only | `GET /tenant/compliance/evidence`: per mapped rule, how many of the caller's tenant's events record a decision under it (`policy_decision`, inside each event's signature), by outcome, with first and latest time. Nothing is called current: that needs a period. A rule no action has reached shows zero, which is not a failing |
 | Expired | The evidence is older than the period it is good for | No | Needs that period, which is the owner's decision (see retention in `STATUS.md`) |
 | Independently assessed | An assessor outside the installation has recorded a finding | No | Nothing, and nothing in the program may set it on its own. It needs a record that names the assessor and the artifact they signed |
 
@@ -31,12 +31,19 @@ once, each named in a test of its own policy.
 | Owner | No | No field names who answers for a mapping |
 | Scope | In prose only | The mapping file's description and each rationale say "actions that pass through AEGIS"; there is no field |
 | Review date | No | `source.retrieved` is when the framework text was fetched, not when a mapping was last reviewed |
-| Artifact reference | Partly | The rule (`policy_id`, `rule_id`), its rationale, and now the test file that names it. No reference to evidence in the ledger |
+| Artifact reference | Partly | The rule (`policy_id`, `rule_id`), its rationale, the test file that names it, and per tenant the count and dates of its recorded decisions. The events themselves are in the tenant's audit export, not referenced one by one |
 
 ## What this does not let anyone say
 
 - "Tested" on a mapping is about the rule, not the control.
 - A mapping with coverage `partial` or `supports` and a passing test is
   still not a met control.
-- The views are the same for every tenant: they describe the policies
-  shipped with the installation, not what a tenant did.
+- `/compliance/controls` and `/compliance/gaps` are the same for every
+  tenant: they describe the policies shipped with the installation, not
+  what a tenant did. `/tenant/compliance/evidence` is the one view of what
+  a tenant's ledger holds.
+- A decision recorded under a rule shows the rule was applied to an
+  action. Many decisions are not stronger proof of a control than few.
+- Decisions made under a policy and rule the catalog does not map (a
+  policy service that did not answer, for one) are listed apart, and
+  decision text that cannot be read is counted and not guessed at.
