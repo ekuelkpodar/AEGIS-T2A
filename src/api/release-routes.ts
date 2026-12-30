@@ -15,8 +15,8 @@ import { DelegationService, GrantSchema, ReasonSchema as DelegationReasonSchema 
 import { AgentInventorySchema } from '../release/agent-inventory.js';
 import { ChangeSchema, PolicyChangesAnswerSchema, ReasonSchema as PolicyReasonSchema, TenantPolicyAnswerSchema, TenantPolicyService } from '../release/tenant-policy.js';
 import { getPrincipal } from '../release/store.js';
-import { describeDeclaredOperations } from '../executor/named-operations.js';
-import { readModelUsage } from '../providers/llm/usage.js';
+import { DeclaredOperationsAnswerSchema, describeDeclaredOperations } from '../executor/named-operations.js';
+import { ModelUsageAnswerSchema, readModelUsage } from '../providers/llm/usage.js';
 import { UsageCostAnswerSchema, priceUsage } from '../providers/llm/rate-card.js';
 import { ModelCallsAnswerSchema, ModelCallQueryError, readModelCalls } from '../providers/llm/calls.js';
 import { outcomeCost, periodOf, PeriodError } from '../release/outcome-cost.js';
@@ -210,7 +210,7 @@ export function createReleaseRouter(): Router {
     res.json({ policy: tenantPolicy.current(principalOf(res)) });
   }));
   // Measured model usage for the caller's own tenant: calls a model answered and the token counts providers reported.
-  router.get('/tenant/model-usage', member, readsNothing(), handle((_req, res) => {
+  router.get('/tenant/model-usage', member, readsNothing(), answers(ModelUsageAnswerSchema), handle((_req, res) => {
     getReleaseService();
     res.json({ usage: readModelUsage(tenantPolicy.current(principalOf(res)).tenantId) });
   }));
@@ -236,7 +236,7 @@ export function createReleaseRouter(): Router {
     }
   }));
   // What the installation declares, for the people who decide what their tenant enables.
-  router.get('/tenant/operations', member, readsNothing(), handle((_req, res) => {
+  router.get('/tenant/operations', member, readsNothing(), answers(DeclaredOperationsAnswerSchema), handle((_req, res) => {
     getReleaseService();
     const policy = tenantPolicy.current(principalOf(res));
     res.json({

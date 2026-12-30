@@ -15,6 +15,7 @@ import { createRouter } from '../../src/api/routes.js';
 import { resetConfig } from '../../src/core/config.js';
 import { getAuditLedger } from '../../src/audit/index.js';
 import { ActorType, EventType } from '../../src/core/types.js';
+import { parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
 import { importObservations } from '../../src/graph/observations.js';
 import { recordModelCall } from '../../src/providers/llm/calls.js';
 import { recordRateCard } from '../../src/providers/llm/rate-card.js';
@@ -50,6 +51,8 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
   'GET /tenant/model-calls': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-calls', also: ['/tenant/model-calls?maxCalls=1', '/tenant/model-calls?intentId=int_answer_test', '/tenant/model-calls?from=2020-01-01&to=2020-01-02'] },
   'GET /tenant/model-usage/cost': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage/cost' },
+  'GET /tenant/model-usage': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage' },
+  'GET /tenant/operations': { sub: 'bob', roles: ['assessor'], path: '/tenant/operations' },
   'GET /tenant/policy': { sub: 'bob', roles: ['assessor'], path: '/tenant/policy' },
   'GET /tenant/policy/changes': { sub: 'bob', roles: ['assessor'], path: '/tenant/policy/changes' },
   'GET /tenant/graph/governance': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/governance', also: ['/tenant/graph/governance?environment=staging&maxReleases=1', '/tenant/graph/governance?environment=production'] },
@@ -127,6 +130,12 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
+  // Two declared operations (synthetic, at a reserved example host that is never contacted); the approved change enables one.
+  setNamedOperations(parseNamedOperations({ operations: [
+    { id: 'orders.add_note', description: 'Add a note to an order', owner: 'ops', origin: 'https://orders.example.com', method: 'POST', path: '/notes', effect: 'write',
+      parameters: { text: { type: 'string', in: 'body' } }, credential: { secret: 'orders_api_token' } },
+    { id: 'orders.read_note', description: 'Read a note of an order', owner: 'ops', origin: 'https://orders.example.com', method: 'GET', path: '/notes', effect: 'read', parameters: {} },
+  ] }));
   // Three policy changes, made through the API after the releases: one approved, one turned down, one waiting.
   upsertPrincipal({ principalId: 'pat.policy', tenantId: 'tenant-a', kind: 'user', status: 'active', displayName: 'Pat (synthetic)', scopes: [], delegators: [], roles: ['policy_author'], synthetic: true }, new Date().toISOString());
   const post = async (sub: string, roles: Role[], path: string, body: unknown) => {
@@ -138,13 +147,14 @@ beforeAll(async () => {
     if (!proposed.json.change) throw new Error(`A policy change was not accepted: ${proposed.status} ${JSON.stringify(proposed.json)}`);
     return proposed.json.change.changeId;
   };
-  policyWrites.push((await post('bob', ['admin'], `/tenant/policy/changes/${await propose({ dailyTokenLimit: 1_000_000, approvedModels: ['ollama:synthetic-model'], reason: 'A daily limit' })}/approve`, {})).status);
+  policyWrites.push((await post('bob', ['admin'], `/tenant/policy/changes/${await propose({ dailyTokenLimit: 1_000_000, approvedModels: ['ollama:synthetic-model'], enabledOperations: ['orders.add_note'], reason: 'A daily limit' })}/approve`, {})).status);
   policyWrites.push((await post('bob', ['admin'], `/tenant/policy/changes/${await propose({ maxCostCeilingMinor: 500, reason: 'A ceiling' })}/reject`, { reason: 'Not now' })).status);
   await propose({ releaseFreeze: true, reason: 'Year-end freeze' });
 });
 
 afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  setNamedOperations([]);
   await harness.close();
   for (const [name, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[name];
@@ -194,6 +204,11 @@ describe('a described response is the response the server gives', () => {
     expect(cost.rows.map((r) => r.cost.status).sort()).toEqual(['priced', 'unknown']);
     expect([cost.totals.map((t) => t.currency), cost.complete, cost.callsWithUnreportedTokens]).toEqual([['USD'], false, 1]);
     expect(JSON.stringify(calls)).not.toContain(PROMPT_CANARY);
+    // The declared operations answered were one enabled and reviewed and one not, and the usage held a day's rows.
+    const declared = (answered['GET /tenant/operations'] as { operations: { id: string; enabled: boolean; reviewed: boolean; usesCredential: boolean }[] }).operations;
+    expect(declared.map((op) => [op.id, op.enabled, op.reviewed, op.usesCredential]).sort()).toEqual([['orders.add_note', true, true, true], ['orders.read_note', false, false, false]]);
+    expect(JSON.stringify(declared)).not.toContain('orders_api_token');
+    expect((answered['GET /tenant/model-usage'] as { usage: { unreportedCalls: number }[] }).usage.map((u) => u.unreportedCalls).sort()).toEqual([0, 1]);
     // The policy answered was the changed one, and the changes answered were in three states.
     expect(policyWrites).toEqual([200, 200]);
     expect((answered['GET /tenant/policy'] as { policy: Record<string, unknown> }).policy).toMatchObject({ version: 1, dailyTokenLimit: 1_000_000, approvedModels: ['ollama:synthetic-model'], updatedBy: 'bob', releaseFreeze: false });

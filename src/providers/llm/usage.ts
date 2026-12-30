@@ -7,6 +7,7 @@
  * cache are not model calls and are not counted.
  */
 
+import { z } from 'zod';
 import { execute, queryAll } from '../../core/database.js';
 
 export interface ModelUsageRow {
@@ -20,6 +21,15 @@ export interface ModelUsageRow {
   inputTokens: number;
   outputTokens: number;
 }
+
+/** What `GET /tenant/model-usage` answers, for the API reference. A test parses the server's real answer with it. */
+export const ModelUsageAnswerSchema = z.object({
+  usage: z.array(z.object({
+    day: z.string(), provider: z.string(), model: z.string(), purpose: z.string(), calls: z.number(),
+    /** Calls whose provider reported no token counts. Their tokens are not in the totals. */
+    unreportedCalls: z.number(), inputTokens: z.number(), outputTokens: z.number(),
+  }).strict()),
+}).strict();
 
 /** '' stands for "no tenant": a single-tenant installation, or a call made by an installation operator. */
 const key = (tenantId: string | null) => tenantId ?? '';

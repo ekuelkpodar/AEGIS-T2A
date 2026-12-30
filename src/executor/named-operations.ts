@@ -330,6 +330,31 @@ function declaredNow(): NamedOperation[] {
   return file ? loadNamedOperationsFile(file) : [];
 }
 /**
+ * What `GET /tenant/operations` answers, for the API reference: each declared operation with whether this
+ * tenant has enabled it and reviewed the declaration in force. Fixed headers are as declared and are never a
+ * credential. A test parses the server's real answer with it.
+ */
+export const DeclaredOperationsAnswerSchema = z.object({
+  operations: z.array(z.object({
+    id: z.string(),
+    description: z.string(),
+    owner: z.string(),
+    effect: z.enum(['read', 'write']),
+    method: z.string(),
+    origin: z.string(),
+    path: z.string(),
+    usesCredential: z.boolean(),
+    dataClasses: z.array(z.string()),
+    parameters: z.array(z.string()),
+    digest: z.string(),
+    verifiedBy: z.string().nullable(),
+    fixedHeaders: z.record(z.string(), z.string()),
+    enabled: z.boolean(),
+    reviewed: z.boolean(),
+  }).strict()),
+}).strict();
+
+/**
  * What a person deciding whether to enable an operation needs to see: what it does, where it sends, whether it
  * carries a credential (not which), and the digest that stands for all of that.
  */
