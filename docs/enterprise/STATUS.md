@@ -14,11 +14,13 @@ compliance.
 
 ## Exactly one next action
 
-**M8, a request schema for `POST /settings/ollama/pull`.** Next: pin
-what the route accepts and refuses today (`model`; a `url` is already
-refused), word for word and with the local Ollama stand-in only, then
-read the body with one schema named with `accepts`, changing nothing
-it accepts or refuses.
+**M8, request schemas for the plan routes.** The generated reference
+describes 40 routes' requests; 11 writes are still undescribed. Next:
+`POST /intents/:intentId/plan`, `/plans/:planId/simulate` and
+`/plans/:planId/execute`. Read what each takes from its body (some
+may take nothing), pin what each accepts and refuses today, word for
+word, then name a schema on each with `accepts`, changing nothing
+they accept or refuse.
 
 `POST /settings/test-llm` was measured on 2026-12-30 because it
 passes `ollamaUrl` or `geminiUrl` from the body to a provider and
@@ -32,9 +34,6 @@ address the request named (the request's own key, or none, was).
 Nothing needed fixing; the offline, allowlist and key results are now
 pinned in `tests/api/f10-routes.test.ts`. Not measured: an unknown
 `provider`.
-
-The generated reference describes 39 routes' requests; 12 writes are
-still undescribed.
 
 Fixed on 2026-12-30, found while measuring: a request body the server
 could not read (JSON that stops early, a bare string, number or null,
@@ -79,7 +78,7 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: 12 writes, every response body, and the older routes
+Still undescribed and listed for later: 11 writes, every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -372,6 +371,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the checkpoint check body became a schema (M8) | 152 | 1620 | 0 | 2 |
 | After the LLM test route's address handling was measured and pinned | 152 | 1623 | 0 | 2 |
 | After the older validation refusal gained a code | 152 | 1623 | 0 | 2 |
+| After the Ollama pull body became a schema (M8) | 152 | 1624 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -528,3 +528,4 @@ change it; the governed release path does not use it.
 7. Should Playwright become a dev dependency so that `npm run check:console` can run in CI? Today the check uses one already on the machine and reports NOT RUN where there is none.
 8. `GET /audit/events`: should `limit` have a largest value and be digits only? Today a negative `limit` returns every event of the tenant in one answer, and `5abc` is read as 5.
 9. Logs written before 2026-12-30 may hold the raw text of request bodies the server could not parse (malformed JSON sent to any route). Should deployed logs be searched or aged out? Nothing in this repository can tell whether any exist.
+10. `POST /settings/ollama/pull` passes on a `model` that is not text (a number, an object) and answers that it was pulled. Should a model that is not text be refused? It is pinned as it is today.
