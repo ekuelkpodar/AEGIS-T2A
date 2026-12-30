@@ -17,7 +17,7 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Ninety-two answers are described, each parsed from
+(open question 8). Ninety-four answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
 Sixty-two are reads: `GET /health`, the five graph
 reads under `/tenant/graph`,
@@ -41,8 +41,10 @@ and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/proposals`, `/tenant/audit/checkpoint`,
 `/tenant/audit/export`, `/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
 `/tenant/model-usage`, `/tenant/model-usage/cost` and
-`/tenant/model-calls`. Thirty are writes made through the API in
+`/tenant/model-calls`. Thirty-two are writes made through the API in
 the test's setup, the release ones against the local fixture service only:
+`POST /intents` (201) and `POST /intents/:intentId/plan` (201), both
+through a stand-in model provider,
 `POST /compliance/ropa` (201),
 `POST /workflows/:workflowId/resolve-step` and `/cancel`, `POST
 /plans/:planId/simulate`,
@@ -238,29 +240,42 @@ price and context size it sends is null. The model ids in that list
 are the ones written into the code and are not checked against any
 provider (open question 18).
 
-Not described, and why. `POST /intents`, `POST
-/intents/:intentId/plan` and `POST /plans/:planId/execute` call the
-configured model provider or the real step executor. Measured on
-2026-12-30: this container's environment holds eight variables whose
-names mention a model provider (names counted, values not read), so
-calling those routes in a test here could reach a real, charged
-service. `GET /cloud/status`, `POST /cloud/test`, `POST
-/settings/test-llm`, `POST /channels/test` and the six
+`POST /intents` and `POST /intents/:intentId/plan` ask a model, so
+that test now installs a stand-in provider before anything else
+(`tests/helpers/standin-model.ts`): it runs in the process, reaches
+nothing, answers what a request means and the steps of a plan, and
+keeps every call. The test checks that the active provider is the
+stand-in before and after the two calls and that it was asked exactly
+twice. Read first: the intent parser and the planner reach a model
+only through the active provider. The reason for the care, measured
+on 2026-12-30: this container's environment holds eight variables
+whose names mention a model provider (names counted, values not
+read), so without the stand-in those routes could reach a real,
+charged service. Measured through it: the intent is stored for its
+caller as a read that policy allowed (`release-allow-read`); the plan
+is the stand-in's one read, stored and signed, with
+`approvalRequired: true` and two warnings that the plan is weakly
+aligned with the intent. The submission is made by an operator of the
+test's other tenant, so the first tenant's model calls stay as seeded.
+
+Not described, and why. `POST /plans/:planId/execute` and `POST
+/workflows/:workflowId/approve` and `/resume` continue a plan with
+the real step executor. `GET /cloud/status`, `POST /cloud/test`,
+`POST /settings/test-llm`, `POST /channels/test` and the six
 `/settings/ollama` routes depend on the machine or reach out of the
 process. The four `/build` routes answer that the app builder is
 disabled. `GET /integrations/health` and `GET /settings/model-usage`
-answered empty lists. `POST /workflows/:workflowId/approve` and
-`/resume` continue a plan with the real step executor.
+answered empty lists.
 
-Next: a model provider that stands in, for tests only. Read
-`setActiveProvider` in `src/providers/llm/index.ts` and what the
-intent parser and the planner expect back from a model; write a
-synthetic in-process provider under `tests/helpers/` that answers
-both and counts its calls; install it in the answer test before
-anything else and assert, in that test, that the active provider is
-the stand-in before `POST /intents` is called. Only then describe
-`POST /intents` and `POST /intents/:intentId/plan`. Twenty operations
-still say "Not described" for their answer.
+Next: `POST /plans/:planId/execute` with a step executor that stands
+in. Read how the route gets its executor (`getExecutor`,
+`authorizedStepExecutor`) and whether a test can put a stand-in in
+its place without touching the route; if it can, execute the plan
+made through the API in that test with a stand-in that sends nothing
+and counts its calls, describe the answer and let the test show
+whether it fits. If it cannot, write down what would have to change
+and ask before changing it. Eighteen operations still say "Not
+described" for their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -685,6 +700,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the tool adapter answers were described (M8) | 153 | 1635 | 0 | 2 |
 | After the integration catalog answers were described (M8) | 153 | 1635 | 0 | 2 |
 | After the reference's own answer and the models list were described (M8) | 153 | 1635 | 0 | 2 |
+| After the intent and plan answers were described through a stand-in model (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -744,6 +760,7 @@ change it; the governed release path does not use it.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `answers(schema, statuses, mediaType)` takes an optional third argument, the media type of an answer that is not JSON; a route fact carries `responseMediaType`. The reference shows a 200 `text/plain` response for `GET /metrics`.
+- The reference shows a 201 response for `POST /intents` and `POST /intents/:intentId/plan`. New test helper `tests/helpers/standin-model.ts` (not part of the application).
 - The reference shows a 200 response for `GET /openapi.json` and `GET /settings/models`.
 - The reference shows a 200 response for `GET /integrations/tools`, `GET /integrations/tools/:toolId` and `GET /integrations/search`.
 - The reference shows a 200 response for `GET /registry/adapters` and `GET /registry/adapters/:adapterId`.
