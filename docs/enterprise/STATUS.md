@@ -14,18 +14,18 @@ compliance.
 
 ## Exactly one next action
 
-**M8, query parameters and response shapes for the release routes in
-the API reference.** The reference ([docs/api](../api/README.md)) is
-generated from the router and holds paths, methods, the token
-requirement and roles; bodies and query parameters are "not described
-yet". The release routes already validate with zod schemas
-(`ReleaseRequestSchema`, `ListQuerySchema`, the decision body). Next:
-let a route carry its own request schema where the router can see it,
-as the role guard already does, starting with the release routes;
-generate the request body and query parameters from those same schemas
-so the document cannot say something the code does not check; keep the
-drift test. Response shapes follow only where a schema exists to
-generate them from.
+**M8, name the request schema on the tenant registry and policy
+routes.** Five release routes now carry the schema they validate with
+and the API reference shows their bodies and queries from it
+([docs/api](../api/README.md)). The registry and policy routes
+(`/tenant/users`, `/tenant/agents`, `/tenant/targets`,
+`/tenant/policy/changes`, `/delegations`) validate inside their
+services with zod schemas of their own. Next: for each, name that same
+schema on the route with `accepts`, regenerate, and add to the test
+that sends requests breaking the shown schema, one route at a time, so
+the reference never shows a schema the route does not enforce. A route
+whose handler validates by hand stays undescribed until it has a
+schema.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
 prices), and whether a tenant may have prices of its own; where a
@@ -289,6 +289,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the model cost of one intent (M7) | 148 | 1579 | 0 | 2 |
 | After a measurement of the token limit under calls at once (M7) | 149 | 1582 | 0 | 2 |
 | After a generated API reference (M8) | 150 | 1586 | 0 | 2 |
+| After request schemas in the API reference (M8) | 150 | 1588 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

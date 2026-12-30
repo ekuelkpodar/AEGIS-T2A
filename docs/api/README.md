@@ -14,13 +14,20 @@ What it holds is what the router states, and no more:
 - the roles a route's guard names, in `x-required-roles`. A token with
   the admin role passes every role guard;
 - path parameters, and the 401 and 403 answers that follow from the
-  above.
+  above;
+- for a route that names the schema it validates with, the request body
+  and query parameters, generated from that same schema. A route does
+  this with `accepts({ body, query })` in its definition. Five routes
+  do so far: requesting a release, listing operations, deciding,
+  executing and reconciling. A test sends each of them requests that
+  break the shown schema and checks they are refused
+  (`tests/api/release-routes.test.ts`).
 
-What it does not hold: request bodies, query parameters, response
-bodies and examples. They are not in the router, so they are not
-described, and the document's own description says so. Until they are
-added route by route, the route's behaviour is in the documents under
-[../enterprise](../enterprise/) and in its tests.
+What it does not hold: response bodies and examples, and the request
+body or query of any route that has not named its schema. A route that
+shows no request body may still take one. The document's own
+description says so. For those, the route's behaviour is in the
+documents under [../enterprise](../enterprise/) and in its tests.
 
 Regenerate after adding or changing a route:
 
