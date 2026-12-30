@@ -23,6 +23,7 @@ import { WorkflowEngine } from '../../src/workflow/index.js';
 import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
 import { resetReleaseService } from '../../src/release/runtime.js';
 import { initializeGateway } from '../../src/gateway/index.js';
+import { initializeRegistry } from '../../src/registry/index.js';
 import { getAuditLedger } from '../../src/audit/index.js';
 import { ActorType, EventType } from '../../src/core/types.js';
 import { parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
@@ -108,6 +109,9 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   // The id is the second record's, the one with only what is required.
   'GET /compliance/ropa/:ropaId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /audit/events': { sub: 'bob', roles: ['assessor'], path: '/audit/events?limit=1000', also: ['/audit/events', '/audit/events?limit=2&offset=1', '/audit/events?startTime=2020-01-01T00:00:00.000Z&endTime=2020-01-02T00:00:00.000Z'] },
+  'GET /registry/adapters': { sub: 'alice', roles: ['operator'], path: '/registry/adapters' },
+  // The id is filled in from the list once it has been answered.
+  'GET /registry/adapters/:adapterId': { sub: 'alice', roles: ['operator'], path: '' },
   'GET /metrics': { sub: 'root.operator', roles: ['admin'], path: '/metrics' },
   'GET /simulations/:simulationId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /intents/:intentId': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}` },
@@ -192,6 +196,8 @@ beforeAll(async () => {
   setPolicyDecisionPoint(harness.pdp);
   // The application starts the intent gateway when it starts; this harness is not the application, so it does so here.
   await initializeGateway();
+  // The tool adapters the application registers when it starts: rows in the database and an index in this process.
+  await initializeRegistry();
   // One agent with a record beside the seeded one that has none, so both shapes of an entry are answered.
   const registry = new TenantRegistry(() => new Date());
   registry.putAgent({ sub: 'bob', roles: ['admin'] }, {
@@ -467,6 +473,11 @@ beforeAll(async () => {
   // Two feature flags that nothing reads, one with a description and one without.
   await host('POST /feature-flags', '/feature-flags', { name: 'synthetic.answer-test.described', enabled: true, description: 'Synthetic flag, read by nothing' });
   await host('POST /feature-flags', '/feature-flags', { name: 'synthetic.answer-test.plain', enabled: false });
+  {
+    const res = await fetch(`${base}/api/v1/registry/adapters`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'alice', roles: ['operator'] })}` } });
+    const adapters = ((await res.json()) as { adapters: { adapterId: string }[] }).adapters;
+    CALLS['GET /registry/adapters/:adapterId']!.path = `/registry/adapters/${encodeURIComponent(adapters[0]!.adapterId)}`;
+  }
   // The one template's id, read from the list as a caller would find it.
   const listed = (await (await fetch(`${base}/api/v1/compliance/dpia/templates`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['assessor'] })}` } })).json()) as { templates: { templateId: string }[] };
   CALLS['GET /compliance/dpia/templates/:templateId']!.path = `/compliance/dpia/templates/${listed.templates[0]!.templateId}`;
@@ -673,6 +684,13 @@ describe('a described response is the response the server gives', () => {
     const metricLines = (answered['GET /metrics'] as string).split('\n');
     for (const line of ['# TYPE aegis_workflows_held gauge', 'aegis_workflows_held 1', 'aegis_workflows_audit_record_missing 0', 'aegis_release_operations_requested_total 6',
       'aegis_release_outcomes_verified_total 2', 'aegis_release_outcomes_recovered_total 2', 'aegis_release_unknown_outcomes_total 1']) expect(metricLines).toContain(line);
+    // The six adapters the application registers when it starts, each one said to write and each with its signature.
+    const adapterList = answered['GET /registry/adapters'] as { adapters: { adapterId: string; sideEffects: boolean; riskLevel: string; signature?: string }[]; count: number };
+    expect([adapterList.count, adapterList.adapters.map((a) => [a.adapterId, a.sideEffects, a.riskLevel, typeof a.signature])]).toEqual([6, [
+      ['http:request', true, 'medium', 'string'], ['shell:command', true, 'high', 'string'], ['database:query', true, 'high', 'string'],
+      ['notification:send', true, 'low', 'string'], ['zapier:mcp', true, 'medium', 'string'], ['webhook:invoke', true, 'medium', 'string'],
+    ]]);
+    expect(answered['GET /registry/adapters/:adapterId']).toEqual({ adapter: adapterList.adapters[0] });
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });

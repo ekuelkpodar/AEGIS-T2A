@@ -36,7 +36,7 @@ import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../co
 import { getFeatureFlags } from '../deployment/feature-flags.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
 import { getIntegrationHealth } from '../integrations/health.js';
-import { AuditEventSchema, EventType, ActorType, PlanManifestSchema, PlanStepSchema, SimulationResultSchema, TypedIntentSchema, WorkflowStateSchema } from '../core/types.js';
+import { AuditEventSchema, EventType, ActorType, ToolAdapterSchema, PlanManifestSchema, PlanStepSchema, SimulationResultSchema, TypedIntentSchema, WorkflowStateSchema } from '../core/types.js';
 import {
   testProviderConnection,
   getLLMProvider,
@@ -253,6 +253,14 @@ const AuditEventsAnswerSchema = z.object({ events: z.array(AuditEventSchema.stri
  * `# TYPE` comment or one series, a name and a number, and the text ends with a line break.
  */
 const MetricsTextAnswerSchema = z.string().regex(/^(?:(?:# (?:HELP|TYPE) [A-Za-z_:][A-Za-z0-9_:]* .+|[A-Za-z_:][A-Za-z0-9_:]*(?:\{[^}\n]*\})? (?:-?[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?|NaN|[+-]Inf))\n)+$/);
+
+/**
+ * What `GET /registry/adapters` answers: the tool adapters this installation has registered, each with what it
+ * takes and gives, whether it writes, and the signature it was registered with.
+ */
+const AdaptersAnswerSchema = z.object({ adapters: z.array(ToolAdapterSchema.strict()), count: z.number() }).strict();
+/** What `GET /registry/adapters/:adapterId` answers: one of them. */
+const AdapterAnswerSchema = z.object({ adapter: ToolAdapterSchema.strict() }).strict();
 
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
@@ -1199,7 +1207,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Registry
   // ==========================================================================
 
-  router.get('/registry/adapters', requireRole('operator', 'approver'), readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/registry/adapters', requireRole('operator', 'approver'), readsNothing(), answers(AdaptersAnswerSchema), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const registry = getRegistry();
       const adapters = registry.getAllAdapters();
@@ -1210,7 +1218,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/registry/adapters/:adapterId', requireRole('operator', 'approver'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/registry/adapters/:adapterId', requireRole('operator', 'approver'), readsNothing(), answers(AdapterAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const registry = getRegistry();
       const adapter = registry.getAdapter(req.params['adapterId']!);
