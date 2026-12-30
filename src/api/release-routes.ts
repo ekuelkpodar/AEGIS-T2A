@@ -36,6 +36,39 @@ const ListQuerySchema = z.object({
 
 const NoBody = z.object({}).strict();
 
+// Queries of the period reads. A parameter the schema does not name is not an error and decides nothing.
+const dayText = (which: 'from' | 'to') => {
+  const message = `${which} must be a day written as YYYY-MM-DD`;
+  return z.string({ error: message }).regex(/^\d{4}-\d{2}-\d{2}$/, message).optional();
+};
+const PeriodQuerySchema = z.object({ from: dayText('from'), to: dayText('to') });
+const INTENT_ID_MESSAGE = 'intentId must be an intent id';
+const MAX_CALLS_MESSAGE = 'maxCalls must be a whole number from 1 to 500';
+const ModelCallsQuerySchema = PeriodQuerySchema.extend({
+  intentId: z.string({ error: INTENT_ID_MESSAGE }).regex(/^[A-Za-z0-9_-]{1,80}$/, INTENT_ID_MESSAGE).optional(),
+  // Digits only, as before: "1e2" and " 5" are not whole numbers written plainly.
+  maxCalls: z.preprocess(
+    (raw) => (typeof raw === 'string' && /^\d{1,4}$/.test(raw) ? Number(raw) : Number.NaN),
+    z.number({ error: MAX_CALLS_MESSAGE }).int(MAX_CALLS_MESSAGE).min(1, MAX_CALLS_MESSAGE).max(500, MAX_CALLS_MESSAGE),
+  ).optional(),
+});
+
+/**
+ * A query read with its schema. When it does not fit, the refusal is the first one in the order these routes have
+ * always given them (the end of the period, its start, then anything else), and `value` holds the days that did fit,
+ * so that a period that is not one can still be named before a bad limit.
+ */
+function readQuery<S extends z.ZodType<{ from?: string | undefined; to?: string | undefined }>>(schema: S, raw: unknown):
+  { value: z.output<S> } | { refusal: string; field: 'to' | 'from' | 'other'; value: { from?: string | undefined; to?: string | undefined } } {
+  const parsed = schema.safeParse(raw);
+  if (parsed.success) return { value: parsed.data };
+  const of = (name: string) => parsed.error.issues.find((issue) => issue.path[0] === name);
+  const first = of('to') ?? of('from') ?? of('intentId') ?? parsed.error.issues[0]!;
+  const field = first.path[0] === 'to' ? 'to' : first.path[0] === 'from' ? 'from' : 'other';
+  const days = PeriodQuerySchema.safeParse(raw);
+  return { refusal: first.message, field, value: days.success ? days.data : {} };
+}
+
 function handle(fn: (req: Request, res: Response) => Promise<void> | void): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -76,10 +109,11 @@ export function createReleaseRouter(): Router {
   }));
 
   // The tenant's priced model cost over its verified live releases in a period, or why no figure can be given.
-  router.get('/operations/outcomes/cost', anyRole, handle((req, res) => {
-    const day = (raw: unknown): string | undefined => (raw === undefined ? undefined : typeof raw === 'string' ? raw : 'not a day');
+  router.get('/operations/outcomes/cost', anyRole, accepts({ query: PeriodQuerySchema }), handle((req, res) => {
+    const query = readQuery(PeriodQuerySchema, req.query);
+    if ('refusal' in query && query.field !== 'other') { res.status(400).json({ error: query.refusal, code: 'validation_error' }); return; }
     let period;
-    try { period = periodOf(day(req.query['from']), day(req.query['to'])); } catch (error) {
+    try { period = periodOf(query.value.from, query.value.to); } catch (error) {
       if (error instanceof PeriodError) { res.status(400).json({ error: error.message, code: 'validation_error' }); return; }
       throw error;
     }
@@ -170,15 +204,15 @@ export function createReleaseRouter(): Router {
     res.json(priceUsage(readModelUsage(tenantPolicy.current(principalOf(res)).tenantId)));
   }));
   // The tenant's own model calls in a period, one row per request sent, each with its cost where one can be worked out.
-  router.get('/tenant/model-calls', member, handle((req, res) => {
+  router.get('/tenant/model-calls', member, accepts({ query: ModelCallsQuerySchema }), handle((req, res) => {
     getReleaseService();
-    const text = (raw: unknown): string | undefined => (raw === undefined ? undefined : typeof raw === 'string' ? raw : 'not text');
+    const query = readQuery(ModelCallsQuerySchema, req.query);
     try {
-      const period = periodOf(text(req.query['from']), text(req.query['to']));
-      const intentId = text(req.query['intentId']);
-      if (intentId !== undefined && !/^[A-Za-z0-9_-]{1,80}$/.test(intentId)) throw new ModelCallQueryError('intentId must be an intent id');
-      const rawMax = text(req.query['maxCalls']);
-      const maxCalls = rawMax === undefined ? undefined : /^\d{1,4}$/.test(rawMax) ? Number(rawMax) : Number.NaN;
+      // A day that is not written as one is refused first; then a period that is not one; then the rest.
+      if ('refusal' in query && query.field !== 'other') throw new PeriodError(query.refusal);
+      const period = periodOf(query.value.from, query.value.to);
+      if ('refusal' in query) throw new ModelCallQueryError(query.refusal);
+      const { intentId, maxCalls } = query.value;
       res.json(readModelCalls(tenantPolicy.current(principalOf(res)).tenantId, { from: period.from, to: period.to }, { intentId, maxCalls }));
     } catch (error) {
       if (error instanceof PeriodError || error instanceof ModelCallQueryError) { res.status(400).json({ error: error.message, code: 'validation_error' }); return; }

@@ -172,6 +172,33 @@ describe('governed release API, enabled', () => {
     expect(await refused('alice', ['operator'], 'POST', `/operations/${op.operationId}/reconcile`, { happened: true })).toEqual([400, 'invalid_request']);
   });
 
+  it('the period and limit queries are refused with the same words as before they were stated as schemas', async () => {
+    const answer = async (path: string) => { const r = await call('bob', ['approver'], 'GET', path); return r.status === 200 ? 200 : [r.status, r.json.code, r.json.error]; };
+    const day = (which: string) => [400, 'validation_error', `${which} must be a day written as YYYY-MM-DD`];
+    for (const route of ['/operations/outcomes/cost', '/tenant/model-calls']) {
+      expect(await answer(`${route}?from=yesterday`), route).toEqual(day('from'));
+      expect(await answer(`${route}?to=2026-02-30`), route).toEqual(day('to'));
+      expect(await answer(`${route}?to=20261201`), route).toEqual(day('to'));
+      // Both wrong: the end of the period is named first.
+      expect(await answer(`${route}?from=x&to=y`), route).toEqual(day('to'));
+      expect(await answer(`${route}?from=2026-12-01&from=2026-12-02`), route).toEqual(day('from'));
+      expect(await answer(`${route}?from=2026-12-31&to=2026-12-01`), route).toEqual([400, 'validation_error', 'from must not be after to']);
+      expect(await answer(`${route}?from=2020-01-01&to=2026-12-01`), route).toEqual([400, 'validation_error', 'The period must be at most 366 days']);
+      // A parameter that is not one of the route's is not an error and decides nothing.
+      expect(await answer(`${route}?tenantId=tenant-b&from=2026-12-01&to=2026-12-02`), route).toBe(200);
+    }
+    const calls = (q: string) => answer(`/tenant/model-calls?${q}`);
+    const max = [400, 'validation_error', 'maxCalls must be a whole number from 1 to 500'];
+    for (const q of ['maxCalls=0', 'maxCalls=501', 'maxCalls=x', 'maxCalls=1.5', 'maxCalls=-1', 'maxCalls=99999', 'maxCalls=1&maxCalls=2', 'maxCalls=']) expect(await calls(q), q).toEqual(max);
+    for (const q of ["intentId=a'--", 'intentId=a&intentId=b', `intentId=${'a'.repeat(81)}`, 'intentId=']) expect(await calls(q), q).toEqual([400, 'validation_error', 'intentId must be an intent id']);
+    // A bad period is named before a bad intent or limit.
+    expect(await calls('from=x&intentId=!&maxCalls=0')).toEqual(day('from'));
+    expect(await calls('intentId=!&maxCalls=0')).toEqual([400, 'validation_error', 'intentId must be an intent id']);
+    expect(await calls('maxCalls=007&intentId=int_1')).toBe(200);
+    expect(await calls('from=2026-12-31&to=2026-12-01&maxCalls=0&intentId=!')).toEqual([400, 'validation_error', 'from must not be after to']);
+    for (const q of ['maxCalls=1e2', 'maxCalls=0x10', 'maxCalls=%205']) expect(await calls(q), q).toEqual(max);
+  });
+
   it('needs a token and the right role', async () => {
     expect((await fetch(`${base}/api/v1/operations`)).status).toBe(401);
     expect((await call('bob', ['approver'], 'POST', '/operations/releases', release())).status).toBe(403);
