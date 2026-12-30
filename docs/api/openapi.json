@@ -4553,6 +4553,202 @@
           "assessor"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tenantId": {
+                      "type": "string"
+                    },
+                    "environment": {
+                      "type": "string"
+                    },
+                    "service": {
+                      "type": "string"
+                    },
+                    "freshHours": {
+                      "type": "number"
+                    },
+                    "readAt": {
+                      "type": "string"
+                    },
+                    "start": {
+                      "type": "string"
+                    },
+                    "direction": {
+                      "type": "string",
+                      "enum": [
+                        "dependents",
+                        "dependencies"
+                      ]
+                    },
+                    "visited": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "service": {
+                            "type": "string"
+                          },
+                          "depth": {
+                            "type": "number"
+                          },
+                          "via": {
+                            "type": "object",
+                            "properties": {
+                              "from": {
+                                "type": "string"
+                              },
+                              "to": {
+                                "type": "string"
+                              },
+                              "relation": {
+                                "type": "string"
+                              },
+                              "observedAt": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "freshness": {
+                                "type": "string",
+                                "enum": [
+                                  "fresh",
+                                  "stale",
+                                  "never_observed"
+                                ]
+                              },
+                              "direction": {
+                                "type": "string",
+                                "enum": [
+                                  "known",
+                                  "unknown"
+                                ]
+                              },
+                              "source": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "from",
+                              "to",
+                              "relation",
+                              "observedAt",
+                              "freshness",
+                              "direction",
+                              "source"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "registered": {
+                            "type": "boolean"
+                          },
+                          "owners": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "businessServices": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "sensitivities": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "reachedBy": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "service",
+                          "depth",
+                          "via",
+                          "registered",
+                          "owners",
+                          "businessServices",
+                          "sensitivities",
+                          "reachedBy"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "cycles": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "limits": {
+                      "type": "object",
+                      "properties": {
+                        "maxDepth": {
+                          "type": "number"
+                        },
+                        "maxNodes": {
+                          "type": "number"
+                        },
+                        "stoppedAtDepth": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "stoppedAtNodeLimit": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "maxDepth",
+                        "maxNodes",
+                        "stoppedAtDepth",
+                        "stoppedAtNodeLimit"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "unknowns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "complete": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "tenantId",
+                    "environment",
+                    "service",
+                    "freshHours",
+                    "readAt",
+                    "start",
+                    "direction",
+                    "visited",
+                    "cycles",
+                    "limits",
+                    "unknowns",
+                    "complete"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -4563,7 +4759,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

@@ -11,6 +11,7 @@
  * are not known. A traversal says what it could not see. An incomplete
  * graph never means "nothing is affected".
  */
+import { z } from 'zod';
 import { hashObject } from '../core/crypto.js';
 import { listTargetsOfTenant } from '../release/store.js';
 import { listObservations } from './observations.js';
@@ -187,6 +188,40 @@ export interface TraversalResult {
   /** False whenever `unknowns` is not empty. A result that is not complete never means nothing else is affected. */
   readonly complete: boolean;
 }
+
+/**
+ * What `GET /tenant/graph/services/:service/reach` answers, for the API reference: a traversal's result with
+ * whose tenant, which service and when it was read. A test parses the server's real answer with it.
+ * No field is taken that is not named here.
+ */
+export const ReachAnswerSchema = z.object({
+  tenantId: z.string(),
+  environment: z.string(),
+  service: z.string(),
+  freshHours: z.number(),
+  readAt: z.string(),
+  start: z.string(),
+  direction: z.enum(['dependents', 'dependencies']),
+  visited: z.array(z.object({
+    id: z.string(),
+    service: z.string(),
+    depth: z.number(),
+    via: z.object({
+      from: z.string(), to: z.string(), relation: z.string(), observedAt: z.string().nullable(),
+      freshness: z.enum(['fresh', 'stale', 'never_observed']), direction: z.enum(['known', 'unknown']), source: z.string(),
+    }).strict(),
+    registered: z.boolean(),
+    owners: z.array(z.string()),
+    businessServices: z.array(z.string()),
+    sensitivities: z.array(z.string()),
+    reachedBy: z.number(),
+  }).strict()),
+  cycles: z.array(z.array(z.string())),
+  limits: z.object({ maxDepth: z.number(), maxNodes: z.number(), stoppedAtDepth: z.array(z.string()), stoppedAtNodeLimit: z.boolean() }).strict(),
+  unknowns: z.array(z.string()),
+  /** False whenever `unknowns` is not empty. */
+  complete: z.boolean(),
+}).strict();
 
 /**
  * The groups of services, among those given, that depend on each other in a circle: each group is every service

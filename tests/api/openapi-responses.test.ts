@@ -15,6 +15,7 @@ import { createRouter } from '../../src/api/routes.js';
 import { resetConfig } from '../../src/core/config.js';
 import { importObservations } from '../../src/graph/observations.js';
 import { TenantRegistry } from '../../src/release/index.js';
+import { upsertTarget } from '../../src/release/store.js';
 import { startHarness, type Harness } from '../helpers/release-harness.js';
 
 const SECRET = 'openapi-responses-test-secret-at-least-32-chars';
@@ -31,6 +32,9 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /tenant/agents': { sub: 'bob', roles: ['admin'], path: '/tenant/agents' },
   'GET /tenant/graph/governance': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/governance', also: ['/tenant/graph/governance?environment=staging&maxReleases=1', '/tenant/graph/governance?environment=production'] },
   'GET /tenant/graph/observations': { sub: 'bob', roles: ['operator'], path: '/tenant/graph/observations', also: ['/tenant/graph/observations?environment=staging', '/tenant/graph/observations?environment=production'] },
+  'GET /tenant/graph/services/:service/reach': { sub: 'bob', roles: ['operator'], path: '/tenant/graph/services/billing-api/reach?environment=staging',
+    also: ['/tenant/graph/services/billing-api/reach?environment=staging&direction=dependencies', '/tenant/graph/services/billing-api/reach?environment=staging&maxDepth=1',
+      '/tenant/graph/services/billing-api/reach?environment=staging&maxNodes=1', '/tenant/graph/services/storefront/reach?environment=staging'] },
   'GET /tenant/graph/ownership': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/ownership', also: ['/tenant/graph/ownership?environment=staging', '/tenant/graph/ownership?environment=production'] },
 };
 
@@ -49,6 +53,13 @@ beforeAll(async () => {
   // Two releases on record, one live and one simulated, so the governance read has something to show.
   await harness.request();
   await harness.request({ mode: 'simulated' });
+  // Two more services, so that billing-api has something two steps away: storefront calls checkout, which calls billing-api.
+  for (const [service, calls] of [['checkout', 'billing-api'], ['storefront', 'checkout']] as const) {
+    upsertTarget({
+      tenantId: 'tenant-a', project: 'payments', service, environment: 'staging', owner: `${service}-owner`, accountableTeam: 'platform', adapterId: 'synthetic', adapterVersion: '1',
+      allowedArtifacts: [], dependencies: [{ service: calls, relation: 'calls', owner: `${calls}-team`, observedAt: new Date().toISOString() }], synthetic: true,
+    }, new Date().toISOString());
+  }
   // Two imported observations: one with every optional field and one with none, in each state a window can have.
   const seen = new Date().toISOString();
   await importObservations({ tenantId: 'tenant-a', source: 'synthetic-catalogue', by: IMPORTED_BY, observations: [
@@ -100,6 +111,10 @@ describe('a described response is the response the server gives', () => {
     expect([...new Set(graph.nodes.map((n) => n.kind))].sort()).toEqual(['agent', 'service', 'team', 'user']);
     expect([...new Set(graph.edges.map((e) => e.kind))].sort()).toEqual(['DELEGATES_TO', 'OWNS']);
     expect(graph.unknowns.length).toBeGreaterThan(0);
+    // The reach answer went two steps, and said it was not the whole answer.
+    const reach = answered['GET /tenant/graph/services/:service/reach'] as { visited: { service: string; depth: number }[]; complete: boolean; unknowns: string[] };
+    expect(reach.visited.map((v) => [v.service, v.depth])).toEqual(expect.arrayContaining([['checkout', 1], ['storefront', 2]]));
+    expect([reach.complete, reach.unknowns.length > 0]).toEqual([false, true]);
     // The observations answer held one with a window that ended and one with none, and never who imported them.
     const observed = answered['GET /tenant/graph/observations'] as { observations: { validity: string }[] };
     expect(observed.observations.map((o) => o.validity).sort()).toEqual(['ended', 'no_window']);

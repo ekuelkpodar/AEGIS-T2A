@@ -25,7 +25,7 @@ import { getIntegrationCatalog } from '../integrations/index.js';
 import { getCatalog } from '../compliance/catalog.js';
 import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/catalog-api.js';
 import { tenantEvidenceView } from '../compliance/tenant-evidence.js';
-import { DEFAULT_FRESH_HOURS, GraphError, MAX_DEPTH, MAX_NODES, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
+import { ReachAnswerSchema, DEFAULT_FRESH_HOURS, GraphError, MAX_DEPTH, MAX_NODES, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
 import { OwnershipAnswerSchema, readTenantOwnership } from '../graph/ownership.js';
 import { GovernanceAnswerSchema, GovernanceLimitError, MAX_RELEASES, readTenantGovernance } from '../graph/governance.js';
 import { ObservationsAnswerSchema, listObservations } from '../graph/observations.js';
@@ -1296,7 +1296,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/tenant/graph/services/:service/reach', requireRole('operator', 'approver', 'assessor'), accepts({ query: ReachQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/graph/services/:service/reach', requireRole('operator', 'approver', 'assessor'), accepts({ query: ReachQuerySchema }), answers(ReachAnswerSchema), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {
