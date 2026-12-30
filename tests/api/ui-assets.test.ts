@@ -1,6 +1,7 @@
 /**
  * F12: the UI loads fonts and icons from the app itself, never a CDN.
  */
+import { OPERATION_STATES } from '../../src/release/types.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'crypto';
 import { existsSync, readFileSync, unlinkSync } from 'fs';
@@ -293,6 +294,37 @@ describe('UI assets', () => {
     expect(html).toContain('That says nothing about agents that run somewhere and were never registered here.');
     expect(html).not.toMatch(/-agent\b/);
     for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html', 'cost.html', 'reference.html', 'recovery.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="agents.html"');
+  });
+
+  it('the policy decisions page is served, loads nothing from another origin, never builds HTML from data, and changes nothing', async () => {
+    const res = await fetch(`${base}/policy.html`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const refs = [...html.matchAll(/<(?:link|script)[^>]+(?:href|src)="([^"]+)"/g)].map((m) => m[1]!);
+    expect(refs).toEqual(['css/fonts.css', 'vendor/fontawesome/css/all.min.css', 'css/releases.css', 'css/evidence.css', 'css/ownership.css', 'css/policy.css', 'js/policy.js']);
+    for (const ref of refs) expect((await fetch(`${base}/${ref}`)).status, ref).toBe(200);
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/); // no inline script
+    const js = readFileSync('frontend/js/policy.js', 'utf8');
+    expect(js).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/);
+    expect(js).not.toMatch(/localStorage/);
+    expect(js).not.toMatch(/https?:\/\//);
+    const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]!));
+    for (const m of js.matchAll(/\$\('([a-z-]+)'\)/g)) expect(ids.has(m[1]!), m[1]).toBe(true);
+    // One read, of the tenant-scoped operations list at the most it returns, and no write.
+    expect([...js.matchAll(/api\('([^']+)'/g)].map((m) => m[1])).toEqual(['/operations?limit=']);
+    expect(js).toContain('var LIMIT = 200;');
+    expect(js).not.toMatch(/method:|POST|PUT|DELETE|PATCH/);
+    // Words for every outcome and state the server can name; one it does not know is shown as it came.
+    for (const outcome of ['ALLOW', 'AWAIT_APPROVAL', 'DENY']) { expect(js, outcome).toContain(`${outcome}: [`); expect(html, outcome).toContain(`value="${outcome}"`); }
+    for (const state of OPERATION_STATES) expect(js, state).toMatch(new RegExp(`\\b${state}: '`));
+    expect(js).toContain("'Reported by the server as: ' + p.outcome");
+    expect(js).toContain('STATES[op.state] || op.state');
+    // It says what it is not: one decision per request, counts of what is listed only, and no finding of compliance.
+    expect(html).toContain('those later decisions are in the operation\'s evidence, not here');
+    expect(html).toContain('A policy decision is not a finding of compliance.');
+    expect(html).toContain('the counts below cover only what is listed');
+    expect(html).not.toMatch(/op_[a-z0-9]/);
+    for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html', 'cost.html', 'reference.html', 'recovery.html', 'agents.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="policy.html"');
   });
 
   it('the usage and cost page is served, loads nothing from another origin, never builds HTML from data, and works nothing out itself', async () => {
