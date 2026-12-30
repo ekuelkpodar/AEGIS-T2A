@@ -207,6 +207,19 @@ const WorkflowAnswerSchema = z.object({
   explicitState: z.enum(EXPLICIT_STATES),
 }).strict();
 
+/**
+ * What `GET /workflows/held` answers: the workflows that wait for a person, among those the caller may see.
+ * `reason` says what ends the hold: a finding about a write whose outcome is not known, or a resume once a
+ * missing audit record can be written. `explicitState` is the word the single-workflow answer gives.
+ */
+const HeldWorkflowsAnswerSchema = z.object({
+  held: z.array(z.object({
+    workflowId: z.string(), planId: z.string(), reason: z.enum(['unknown_outcome', 'audit_record_missing']), stepId: z.string(),
+    attempt: z.number().nullable(), heldSince: z.string().nullable(), error: z.string(), explicitState: z.enum(EXPLICIT_STATES),
+  }).strict()),
+  count: z.number(),
+}).strict();
+
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
 
@@ -677,7 +690,7 @@ export function createRouter(auth: AuthSettings): Router {
 
   // Workflows held because a write was sent and how it ended is not known, for the people who can resolve them.
   // Only the caller's tenant's; its newest 200 at most.
-  router.get('/workflows/held', requireRole('approver'), readsNothing(), (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/workflows/held', requireRole('approver'), readsNothing(), answers(HeldWorkflowsAnswerSchema), (_req: Request, res: Response, next: NextFunction) => {
     try {
       const held = listHeldWorkflows((w) => visibleTo(principalOf(res), { intentId: w.intentId, planId: w.planId }))
         .map((w) => ({

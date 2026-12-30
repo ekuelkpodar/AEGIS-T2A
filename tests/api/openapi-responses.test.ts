@@ -17,7 +17,7 @@ import { resetConfig } from '../../src/core/config.js';
 import { execute } from '../../src/core/database.js';
 import { computePlanChecksum } from '../../src/core/crypto.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
-import type { PlanManifest, PlanStep } from '../../src/core/types.js';
+import type { PlanManifest, PlanStep, StepExecutionResult } from '../../src/core/types.js';
 import { WorkflowEngine } from '../../src/workflow/index.js';
 import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
 import { resetReleaseService } from '../../src/release/runtime.js';
@@ -42,6 +42,8 @@ const writeStates: string[] = [];
 const issuedCredentials: string[] = [];
 /** The workflow that ran: its id, its plan's id, and the status it ended with. */
 const ran: string[] = [];
+/** The workflow that is held: its id, its plan's id, its status and its one step's id. */
+const heldWorkflow: string[] = [];
 const PROMPT_CANARY = 'CANARY-prompt-5c2e91';
 const IMPORTED_BY = 'local:synthetic-importer-7f3a';
 const saved: Record<string, string | undefined> = {};
@@ -93,6 +95,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   // The id is filled in from the list once it has been answered.
   'GET /compliance/dpia/templates/:templateId': { sub: 'bob', roles: ['assessor'], path: '' },
   // The ids are filled in once the workflow has run.
+  'GET /workflows/held': { sub: 'bob', roles: ['approver'], path: '/workflows/held' },
   'GET /workflows/:workflowId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /workflows/:workflowId/model-cost': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /plans/:planId': { sub: 'bob', roles: ['assessor'], path: '' },
@@ -289,32 +292,39 @@ beforeAll(async () => {
     execute("INSERT INTO workflows (workflow_id, intent_id, plan_id, plan_version, status, updated_at, tenant_id) VALUES (?, 'int_answers', ?, 1, 'completed', ?, 'tenant-a')", [`wf_answers_${n}`, `pln_answers_${n}`, at]);
   }
 
-  // One workflow that has really run: two read-only steps, each completed by a stand-in executor that touches nothing.
-  // Its intent is the one a model call above was recorded for.
-  {
+  // Two workflows that have really run, each with a stand-in executor that touches nothing. The first is two
+  // read-only steps that complete, for the intent a model call above was recorded for. The second is one write
+  // whose answer the executor reports as lost, which leaves the workflow held for a person.
+  const runPlan = async (intentId: string, sideEffect: boolean, stepCount: number, executor: (step: PlanStep) => StepExecutionResult) => {
     const planId = generatePlanId();
-    const steps: PlanStep[] = [0, 1].map((i) => ({
-      stepId: generateStepId(), planId, sequenceNumber: i, action: 'read', description: `Synthetic read ${i}`, toolAdapter: 'http',
-      parameters: { method: 'GET', url: 'http://127.0.0.1:9/synthetic' }, sideEffect: false, dependencies: [], requiredCapabilities: [], idempotencyKey: `idem-${planId}-${i}`,
+    const steps: PlanStep[] = Array.from({ length: stepCount }, (_, i) => ({
+      stepId: generateStepId(), planId, sequenceNumber: i, action: sideEffect ? 'write' : 'read', description: `Synthetic step ${i}`, toolAdapter: 'http',
+      parameters: { method: sideEffect ? 'POST' : 'GET', url: 'http://127.0.0.1:9/synthetic' }, sideEffect, dependencies: [], requiredCapabilities: [], idempotencyKey: `idem-${planId}-${i}`,
       estimatedCost: 0, estimatedDuration: 1, riskLevel: 'low', approvalRequired: false, timeout: 1000,
     }));
-    const plan: PlanManifest = { planId, intentId: RAN_INTENT, version: 1, createdAt: at, updatedAt: at, steps, totalEstimatedCost: 0, totalEstimatedDuration: 1, riskLevel: 'low', approvalRequired: false, checksum: '' };
+    const plan: PlanManifest = { planId, intentId, version: 1, createdAt: at, updatedAt: at, steps, totalEstimatedCost: 0, totalEstimatedDuration: 1, riskLevel: 'low', approvalRequired: false, checksum: '' };
     plan.checksum = computePlanChecksum(plan);
     execute(`INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at, tenant_id)
-             VALUES (?, 'alice', 'synthetic', '{}', 'low', 'internal', '{}', 'approved', 0.9, ?, ?, 'tenant-a')`, [RAN_INTENT, at, at]);
+             VALUES (?, 'alice', 'synthetic', '{}', 'low', 'internal', '{}', 'approved', 0.9, ?, ?, 'tenant-a')`, [intentId, at, at]);
     execute(`INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at, tenant_id)
-             VALUES (?, ?, 1, ?, 0, 1, 'low', 0, ?, ?, ?, 'tenant-a')`, [planId, RAN_INTENT, JSON.stringify(steps), plan.checksum, at, at]);
+             VALUES (?, ?, 1, ?, 0, 1, 'low', 0, ?, ?, ?, 'tenant-a')`, [planId, intentId, JSON.stringify(steps), plan.checksum, at, at]);
     const engine = new WorkflowEngine();
     await engine.initialize();
-    engine.setStepExecutor(async (step) => ({ stepId: step.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 }));
+    engine.setStepExecutor(async (step) => executor(step));
     const created = await engine.createWorkflow(plan);
     const state = await engine.startWorkflow(created.workflowId, plan);
-    ran.push(created.workflowId, planId, state.status);
-    // The workflow that ran. Its cost is also asked for a workflow that was only stored and has no model call.
-    CALLS['GET /workflows/:workflowId']!.path = `/workflows/${created.workflowId}`;
-    CALLS['GET /workflows/:workflowId/model-cost'] = { sub: 'bob', roles: ['assessor'], path: `/workflows/${created.workflowId}/model-cost`, also: ['/workflows/wf_answers_1/model-cost'] };
-    CALLS['GET /plans/:planId']!.path = `/plans/${planId}`;
-  }
+    return { workflowId: created.workflowId, planId, status: state.status, stepId: steps[0]!.stepId };
+  };
+  const completed = await runPlan(RAN_INTENT, false, 2, (step) => ({ stepId: step.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 }));
+  ran.push(completed.workflowId, completed.planId, completed.status);
+  const heldOne = await runPlan(generateIntentId(), true, 1, (step) => ({
+    stepId: step.stepId, status: 'failed', outputs: {}, error: 'outcome_uncertain: Execution timed out after 300ms; the request may have been acted on', errorCode: 'outcome_uncertain', durationMs: 1, costIncurred: 0,
+  }));
+  heldWorkflow.push(heldOne.workflowId, heldOne.planId, heldOne.status, heldOne.stepId);
+  // The workflow that completed, and the one that is held. The cost is also asked for a workflow that was only stored and has no model call.
+  CALLS['GET /workflows/:workflowId'] = { sub: 'bob', roles: ['assessor'], path: `/workflows/${completed.workflowId}`, also: [`/workflows/${heldOne.workflowId}`] };
+  CALLS['GET /workflows/:workflowId/model-cost'] = { sub: 'bob', roles: ['assessor'], path: `/workflows/${completed.workflowId}/model-cost`, also: ['/workflows/wf_answers_1/model-cost'] };
+  CALLS['GET /plans/:planId'] = { sub: 'bob', roles: ['assessor'], path: `/plans/${completed.planId}`, also: [`/plans/${heldOne.planId}`] };
 
   const propose = async (changes: Record<string, unknown>) => {
     const proposed = await post('pat.policy', ['policy_author'], '/tenant/policy/changes', changes);
@@ -534,17 +544,30 @@ describe('a described response is the response the server gives', () => {
     expect(workflowCost).toMatchObject({ workflowId: ran[0], intentId: RAN_INTENT, tied: true, calls: { sent: 1, answered: 1 }, tokens: { input: 10, output: 2 }, cost: { totals: [{ currency: 'USD', amount: '0.00006', rows: 1 }], unknownCalls: 0, complete: true } });
     const { workflowId: _named, ...sameCost } = workflowCost;
     expect(answered['GET /intents/:intentId/model-cost']).toEqual(sameCost);
+    // The held list answered the one workflow whose write has an outcome nobody knows, and said what ends the hold.
+    const heldList = answered['GET /workflows/held'] as { held: Record<string, unknown>[]; count: number };
+    expect([heldWorkflow[2], heldList.count]).toEqual(['paused', 1]);
+    expect(heldList.held[0]).toMatchObject({ workflowId: heldWorkflow[0], planId: heldWorkflow[1], stepId: heldWorkflow[3], reason: 'unknown_outcome', attempt: 1, explicitState: 'uncertain' });
+    expect(heldList.held[0]!['error']).toBe('outcome_uncertain: Execution timed out after 300ms; the request may have been acted on');
+    // The same workflow read alone says the same: paused at its one write, whose single send is uncertain.
+    const pausedRes = await fetch(`${base}/api/v1/workflows/${heldWorkflow[0]}`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['assessor'] })}` } });
+    const paused = (await pausedRes.json()) as { workflow: { status: string; currentStepId: string }; attempts: { writes: boolean; state: string; errorCode: string }[]; explicitState: string };
+    expect([paused.workflow.status, paused.workflow.currentStepId, paused.explicitState, paused.attempts.map((a) => [a.writes, a.state, a.errorCode])])
+      .toEqual(['paused', heldWorkflow[3], 'uncertain', [[true, 'uncertain', 'outcome_uncertain']]]);
     // The workflows answered named a tool the executor knows, a declared operation, and a name it has no manifest for.
     const workflows = answered['GET /tenant/graph/workflows'] as { nodes: Record<string, unknown>[]; edges: { from: string; to: string; steps: Record<string, number> }[]; limits: Record<string, unknown>; unknowns: string[] };
     expect(workflows.nodes.filter((n) => n['kind'] === 'tool').map((n) => [n['name'], n['known'], n['namedOperation'], n['generic'] ?? null]))
       .toEqual([['http', true, false, true], ['no-such-tool', false, false, null], ['op:orders.add_note', true, true, false]]);
-    expect(workflows.edges.map((e) => [e.from, e.to, e.steps])).toEqual([
+    const seeded = (e: { from: string }) => e.from.startsWith('workflow:wf_answers_');
+    const ranEdges = workflows.edges.filter((e) => !seeded(e)).map((e) => [e.from, e.to, e.steps]).sort((x, y) => String(x[0]).localeCompare(String(y[0])));
+    expect(workflows.edges.filter(seeded).map((e) => [e.from, e.to, e.steps])).toEqual([
       ['workflow:wf_answers_1', 'tool:http', { read: 0, write: 1, unknown: 0 }],
       ['workflow:wf_answers_1', 'tool:op:orders.add_note', { read: 0, write: 1, unknown: 0 }],
       ['workflow:wf_answers_2', 'tool:no-such-tool', { read: 0, write: 0, unknown: 1 }],
-      [`workflow:${ran[0]}`, 'tool:http', { read: 2, write: 0, unknown: 0 }],
     ]);
-    expect([workflows.limits, workflows.unknowns.some((u) => u.includes('no-such-tool'))]).toEqual([{ maxWorkflows: 50, workflowsRead: 3, stoppedAtLimit: false }, true]);
+    // The two workflows that ran have made-up ids, so they come in either order: two reads for one, one write for the other.
+    expect(ranEdges).toEqual([[`workflow:${heldWorkflow[0]}`, 'tool:http', { read: 0, write: 1, unknown: 0 }], [`workflow:${ran[0]}`, 'tool:http', { read: 2, write: 0, unknown: 0 }]].sort((x, y) => String(x[0]).localeCompare(String(y[0]))));
+    expect([workflows.limits, workflows.unknowns.some((u) => u.includes('no-such-tool'))]).toEqual([{ maxWorkflows: 50, workflowsRead: 4, stoppedAtLimit: false }, true]);
     // The audit copy answered was the caller's own tenant's, every event in it that tenant's, with a public key and no private one.
     const copy = answered['GET /tenant/audit/export'] as { tenantId: string; eventCount: number; events: { tenantId: string }[]; publicKeys: { public_key_pem: string }[] };
     expect([copy.tenantId, copy.eventCount > 0, copy.events.length === copy.eventCount, [...new Set(copy.events.map((e) => e.tenantId))]]).toEqual(['tenant-a', true, true, ['tenant-a']]);
@@ -677,6 +700,6 @@ describe('a described response is the response the server gives', () => {
     // A list of several shapes is shown as one of them, each with its own fields.
     const nodes = (doc.paths['/tenant/graph/ownership']!['get']!.responses['200']!.content!['application/json'].schema as { properties: { nodes: { items: { oneOf?: unknown[]; anyOf?: unknown[] } } } }).properties.nodes.items;
     expect((nodes.oneOf ?? nodes.anyOf ?? []).length).toBe(4);
-    expect(doc.paths['/workflows/held']!['get']!.responses['default']!.description).toBe('Not described yet.');
+    expect(doc.paths['/builds']!['get']!.responses['default']!.description).toBe('Not described yet.');
   });
 });
