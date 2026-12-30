@@ -14,21 +14,24 @@ compliance.
 
 ## Exactly one next action
 
-**M8, the console pages in the generated checks.** Every page in the
-brief's M8 list that has something real behind it now exists (agent
-inventory, policy decisions, recovery queue, evidence, service impact,
-compliance gaps, cost; evaluations do not exist, so no page shows
-any). Each was checked in a browser by hand with scripts that are not
-in the repository. Next: one repeatable browser check, kept in the
-repository and run by an npm script against a server it starts with
-synthetic tenants, that opens every console page at two widths as two
-tenants and fails on a page error, a request to another origin, a
-write from a read-only page, sideways overflow, or one tenant's data
-on the other's screen. It needs no new dependency only if the
-Playwright already on the machine may be used as an optional tool;
-that is a question for the owner before it is added to
-`package.json`, so the slice starts by asking it in this file and
-doing the parts that need no dependency.
+**M8, request schemas for the graph and evidence reads.** The
+generated reference still describes the request of only 24 routes.
+Next: move the hand validation of `GET
+/tenant/graph/services/:service/reach` (environment, direction,
+maxDepth, maxNodes) into one schema named on the route with `accepts`,
+after pinning its present refusals word for word, so that the
+reference describes it and the handler and the reference cannot
+disagree. Then the same for the evidence routes' queries.
+
+The console browser check (`npm run check:console`,
+`scripts/console-check.ts`) now exists: 40 page visits (10 pages, 2
+widths, 2 synthetic tenants), 0 failures on 2026-12-30, in about 30
+seconds. It was shown to fail on a planted write and a planted
+overflow. It was not shown to fail on a planted tenant leak, because
+none could be planted without changing the server. It opens the pages
+and does not act on them (the recovery page's one write is not
+exercised). It is not in `npm test` or CI because Playwright is not a
+dependency of the project (open question 7).
 
 Still undescribed and listed for later: the query of `/tenant/graph`
 and of the evidence routes, every response body, and the older routes
@@ -311,6 +314,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the policy decisions page (M8) | 151 | 1602 | 0 | 2 |
 | After the compliance gaps page (M8) | 151 | 1603 | 0 | 2 |
 | After the service impact page (M8) | 151 | 1604 | 0 | 2 |
+| After the repeatable console browser check (M8) | 151 | 1605 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -366,6 +370,7 @@ change it; the governed release path does not use it.
 - Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
+- M8 console browser check: npm script `check:console` (`scripts/console-check.ts`). No dependency was added; it uses a Playwright already on the machine and exits 2 when there is none.
 - M8 service impact page: `/impact.html` and a link to it on every console page. No route was added.
 - M8 compliance gaps page: `/gaps.html` and a link to it on every console page. No route was added.
 - M8 policy decisions page: `/policy.html` and a link to it on every console page. No route was added.
@@ -460,3 +465,4 @@ change it; the governed release path does not use it.
 4. License choice.
 5. OWASP LLM 2026 catalog, once a dated document exists.
 6. Should the demonstration and fixture stay under `src/` (they compile into `dist/`; the fixture refuses to start in production) or move to a tools folder outside the build?
+7. Should Playwright become a dev dependency so that `npm run check:console` can run in CI? Today the check uses one already on the machine and reports NOT RUN where there is none.

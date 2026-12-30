@@ -89,6 +89,10 @@ The page at `/cost.html` (linked as *Usage and cost* in the sidebar) shows a ten
 
 Below the usage it lists the period's single model calls, one line per request sent: how each ended, its tokens, its cost or why that is unknown, and the intent it was for. The prompt and the reply are not kept.
 
+### Checking the console in a browser
+
+`npm run check:console` starts the server on the loopback address with a temporary database and two synthetic tenants, opens each of the ten console pages that sign in with a token at 1280 and 390 wide as a member of each tenant, and fails on a page error, a console error, a request to another origin, a request that is not a read, sideways overflow, or one tenant's names on the other's screen. It uses a Playwright with Chromium already on the machine and is not a dependency of the project; without one it prints `NOT RUN` and exits 2. It is not part of `npm test` or CI.
+
 ### Service impact page
 
 `/impact.html`, for a member of a tenant: name one of the tenant's services and an environment, and see the services recorded as relying on it, or the ones it relies on, with how far away each is, its owner, and whether the link was observed recently. Every answer lists what could not be seen. It reads `GET /api/v1/tenant/graph/services/:service/reach` and changes nothing. A short or empty answer is what the registry holds, not proof that nothing else is affected.
@@ -1238,7 +1242,7 @@ npm test -- tests/security/enterprise-security.test.ts
 npm test -- tests/security/phase2-components.test.ts
 ```
 
-> **Test status (measured 2026-12-28):** TypeScript 1604 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
+> **Test status (measured 2026-12-28):** TypeScript 1605 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
 
 ---
 
