@@ -1063,7 +1063,12 @@ export function createRouter(auth: AuthSettings): Router {
   router.get('/integrations/tools', requireRole('operator', 'approver'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const catalog = getIntegrationCatalog();
-      const limit = req.query['limit'] ? parseInt(req.query['limit'] as string, 10) : undefined;
+      // Read as before (parseInt, base ten; a doubled one by its first). What cannot be read is refused.
+      const limit = req.query['limit'] ? parseInt(String(req.query['limit']), 10) : undefined;
+      if (limit !== undefined && Number.isNaN(limit)) {
+        res.status(400).json({ error: 'limit must be a whole number', code: 'validation_error' });
+        return;
+      }
       const tools = catalog.listTools(limit);
       res.json({ tools, count: tools.length });
     } catch (error) {

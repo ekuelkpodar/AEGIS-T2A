@@ -760,6 +760,22 @@ describe('records of processing in a single-tenant installation (no registry)', 
     expect((await call('GET', '/integrations/search?q=git&limit=1', { bearer: operator })).json.count).toBeLessThanOrEqual(1);
   });
 
+  it('the integrations tools list reads its limit as before, and a limit it cannot read is refused instead of failing', async () => {
+    const operator = token('alice', ['operator']);
+    const all = (await call('GET', '/integrations/tools', { bearer: operator })).json.count as number;
+    expect(all).toBeGreaterThan(0);
+    // As it was: a number as parseInt reads it in base ten (0x10 is 0), an empty one as no limit, a doubled one by its first.
+    for (const [query, expected] of [['limit=1', 1], ['limit=0', 0], ['limit=0x10', 0], ['limit=1.9', 1], ['limit=1abc', 1], ['limit=', all], ['limit=1&limit=0', 1], ['unknown=1&tenantId=other', all]] as const) {
+      const res = await call('GET', `/integrations/tools?${query}`, { bearer: operator });
+      expect([query, res.status, res.json.count, res.json.tools.length]).toEqual([query, 200, expected, expected]);
+    }
+    // These two failed with a 500 before.
+    for (const query of ['limit=abc', 'limit[x]=1']) {
+      const res = await call('GET', `/integrations/tools?${query}`, { bearer: operator });
+      expect([query, res.status, res.json.code, res.json.error]).toEqual([query, 400, 'validation_error', 'limit must be a whole number']);
+    }
+  });
+
   it('audit events carry no tenant, so they are signed and checked as before', async () => {
     const assessor = token('ivy', ['assessor']);
     const events = (await call('GET', '/audit/events?limit=5', { bearer: assessor })).json.events as Record<string, unknown>[];
