@@ -6,23 +6,18 @@
  * this test, so a description cannot be added without being checked.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { randomUUID } from 'node:crypto';
-import { existsSync, unlinkSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { createServer } from '../../src/api/server.js';
 import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from '../../src/api/auth.js';
 import { buildOpenApi, routeFacts } from '../../src/api/openapi.js';
 import { createRouter } from '../../src/api/routes.js';
 import { resetConfig } from '../../src/core/config.js';
-import { closeDatabase, runMigrations } from '../../src/core/database.js';
 import { TenantRegistry } from '../../src/release/index.js';
-import { seedRegistry } from '../helpers/release-harness.js';
+import { startHarness, type Harness } from '../helpers/release-harness.js';
 
 const SECRET = 'openapi-responses-test-secret-at-least-32-chars';
-const dbPath = join(tmpdir(), `aegis-openapi-responses-${randomUUID()}.db`);
+let harness: Harness;
 const saved: Record<string, string | undefined> = {};
 let server: Server;
 let base: string;
@@ -32,22 +27,25 @@ let auth: AuthSettings;
 const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?: string[] }> = {
   'GET /health': { path: '/health' },
   'GET /tenant/agents': { sub: 'bob', roles: ['admin'], path: '/tenant/agents' },
+  'GET /tenant/graph/governance': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/governance', also: ['/tenant/graph/governance?environment=staging&maxReleases=1', '/tenant/graph/governance?environment=production'] },
   'GET /tenant/graph/ownership': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/ownership', also: ['/tenant/graph/ownership?environment=staging', '/tenant/graph/ownership?environment=production'] },
 };
 
 beforeAll(async () => {
-  for (const [name, value] of Object.entries({ DATABASE_PATH: dbPath, JWT_SECRET: SECRET, RATE_LIMIT_MAX_REQUESTS: '100000', GOVERNED_RELEASE_ENABLED: 'true' })) {
+  for (const [name, value] of Object.entries({ JWT_SECRET: SECRET, RATE_LIMIT_MAX_REQUESTS: '100000', GOVERNED_RELEASE_ENABLED: 'true' })) {
     saved[name] = process.env[name];
     process.env[name] = value;
   }
-  resetConfig();
-  runMigrations();
-  seedRegistry(new Date().toISOString());
+  // The release harness makes the database, seeds the synthetic registry and runs a local fixture service.
+  harness = await startHarness();
   // One agent with a record beside the seeded one that has none, so both shapes of an entry are answered.
   new TenantRegistry(() => new Date()).putAgent({ sub: 'bob', roles: ['admin'] }, {
     principalId: 'recorded-agent', displayName: 'Recorded agent (synthetic)', ownerId: 'alice', scopes: [], delegators: ['alice'],
     purpose: 'Synthetic agent for the answer test', accountableTeam: 'platform',
   });
+  // Two releases on record, one live and one simulated, so the governance read has something to show.
+  await harness.request();
+  await harness.request({ mode: 'simulated' });
   auth = resolveAuthSettings({ nodeEnv: 'test', jwtSecret: SECRET, jwtAlgorithm: 'HS256', jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined });
   server = createServer(auth).listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
@@ -56,8 +54,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  closeDatabase();
-  for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) if (existsSync(file)) unlinkSync(file);
+  await harness.close();
   for (const [name, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
@@ -93,6 +90,11 @@ describe('a described response is the response the server gives', () => {
     expect([...new Set(graph.nodes.map((n) => n.kind))].sort()).toEqual(['agent', 'service', 'team', 'user']);
     expect([...new Set(graph.edges.map((e) => e.kind))].sort()).toEqual(['DELEGATES_TO', 'OWNS']);
     expect(graph.unknowns.length).toBeGreaterThan(0);
+    // The governance answer held every kind of node, both kinds of edge, and a live and a simulated release.
+    const governance = answered['GET /tenant/graph/governance'] as { nodes: { kind: string; mode?: string }[]; edges: { kind: string }[] };
+    expect([...new Set(governance.nodes.map((n) => n.kind))].sort()).toEqual(['evidence', 'policy', 'service']);
+    expect([...new Set(governance.edges.map((e) => e.kind))].sort()).toEqual(['EVIDENCES', 'GOVERNED_BY']);
+    expect(governance.nodes.flatMap((n) => (n.mode ? [n.mode] : [])).sort()).toEqual(['live', 'simulated']);
   });
 
   it('the reference shows that schema as the 200 answer, and shows no 200 for a route that says nothing', () => {

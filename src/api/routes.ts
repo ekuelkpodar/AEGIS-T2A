@@ -27,7 +27,7 @@ import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/cat
 import { tenantEvidenceView } from '../compliance/tenant-evidence.js';
 import { DEFAULT_FRESH_HOURS, GraphError, MAX_DEPTH, MAX_NODES, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
 import { OwnershipAnswerSchema, readTenantOwnership } from '../graph/ownership.js';
-import { GovernanceLimitError, MAX_RELEASES, readTenantGovernance } from '../graph/governance.js';
+import { GovernanceAnswerSchema, GovernanceLimitError, MAX_RELEASES, readTenantGovernance } from '../graph/governance.js';
 import { listObservations } from '../graph/observations.js';
 import { MAX_WORKFLOWS, readTenantWorkflows, WorkflowGraphLimitError } from '../graph/workflows.js';
 import { accepts, answers, buildOpenApi, readsNothing } from './openapi.js';
@@ -1273,7 +1273,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Which policy revision the tenant's releases were decided under, and which releases evidence which service. Reads only.
-  router.get('/tenant/graph/governance', requireRole('operator', 'approver', 'assessor'), accepts({ query: GovernanceQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/graph/governance', requireRole('operator', 'approver', 'assessor'), accepts({ query: GovernanceQuerySchema }), answers(GovernanceAnswerSchema), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {

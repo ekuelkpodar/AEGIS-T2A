@@ -11,6 +11,7 @@
  * only, one tenant only, newest releases first up to a limit that is
  * reported when reached.
  */
+import { z } from 'zod';
 import { listOperations } from '../release/store.js';
 import { serviceNodeId } from './index.js';
 
@@ -40,6 +41,33 @@ export interface TenantGovernance {
   readonly limits: { readonly maxReleases: number; readonly releasesRead: number; readonly stoppedAtLimit: boolean };
   readonly unknowns: readonly string[];
 }
+
+/**
+ * What `GET /tenant/graph/governance` answers, for the API reference: the governance read and when it was read.
+ * A test parses the server's real answer with it. No field is taken that is not named here.
+ */
+export const GovernanceAnswerSchema = z.object({
+  tenantId: z.string(),
+  nodes: z.array(z.discriminatedUnion('kind', [
+    z.object({ id: z.string(), kind: z.literal('service'), service: z.string(), environment: z.string() }).strict(),
+    z.object({ id: z.string(), kind: z.literal('policy'), policyId: z.string(), revision: z.string().nullable() }).strict(),
+    z.object({ id: z.string(), kind: z.literal('evidence'), operationId: z.string(), mode: z.enum(['live', 'simulated']), state: z.string(), planDigest: z.string() }).strict(),
+  ])),
+  edges: z.array(z.object({
+    kind: z.enum(['GOVERNED_BY', 'EVIDENCES']),
+    from: z.string(),
+    to: z.string(),
+    source: z.enum(['release:policy_decision', 'release:operation']),
+    recordedAt: z.string(),
+    /** On GOVERNED_BY only: how many of the releases read were decided under this revision for this service. */
+    releases: z.number().optional(),
+  }).strict()),
+  limits: z.object({ maxReleases: z.number(), releasesRead: z.number(), stoppedAtLimit: z.boolean() }).strict(),
+  unknowns: z.array(z.string()),
+  /** The environment asked for, when one was. */
+  environment: z.string().optional(),
+  readAt: z.string(),
+}).strict();
 
 export const policyNodeId = (policyId: string, revision: string | null): string => `policy:${policyId}${revision ? `@${revision}` : ''}`;
 export const evidenceNodeId = (operationId: string): string => `evidence:${operationId}`;
