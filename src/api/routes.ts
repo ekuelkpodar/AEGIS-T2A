@@ -118,6 +118,9 @@ const ChannelTestSchema = z.object({ channel: z.enum(['telegram', 'slack', 'what
 /** A checkpoint to check the ledger against, as `GET /audit/checkpoint` gave it. Its shape is judged by the check itself. */
 const CheckpointCheckSchema = z.object({ checkpoint: z.unknown().optional() });
 
+/** The model to pull from the configured Ollama. Anything that is not empty is passed on as it was sent, as before. */
+const OllamaPullSchema = z.object({ model: z.unknown() });
+
 /** A hold on the audit ledger's retention. An installation's administrator may name the tenant it is for. */
 const AuditHoldSchema = z.object({ tenantId: z.string().min(1).max(128).optional(), reason: z.string().min(1).max(500) }).strict();
 
@@ -1538,10 +1541,10 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Pull an Ollama model
-  router.post('/settings/ollama/pull', requireRole('admin'), installationOnly, refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/settings/ollama/pull', requireRole('admin'), installationOnly, refuseUrlOverride, accepts({ body: OllamaPullSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { model } = req.body;
-
+      const body = OllamaPullSchema.safeParse(req.body);
+      const model = body.success ? body.data.model : undefined;
       if (!model) {
         res.status(400).json({ error: 'Model name is required' });
         return;
@@ -1551,7 +1554,7 @@ export function createRouter(auth: AuthSettings): Router {
       const ollamaProvider = new OllamaProvider({ baseUrl: ollamaUrl });
 
       // Start the pull (this is async and may take time)
-      await ollamaProvider.pullModel(model);
+      await ollamaProvider.pullModel(model as string);
 
       res.json({ success: true, message: `Model ${model} pulled successfully` });
     } catch (error) {

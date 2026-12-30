@@ -573,7 +573,7 @@ describe('tenant registry API (Enterprise M2)', () => {
 
   it('every route that names a body schema for the API reference refuses a body that schema does not allow', async () => {
     const named = routeFacts(createRouter(auth)).filter((f) => f.schemas?.body);
-    expect(named.length).toBe(30);
+    expect(named.length).toBe(31);
     const everyRole: Role[] = ['admin', 'operator', 'approver', 'assessor', 'policy_author'];
     const answers: Record<string, unknown> = {};
     for (const f of named) {
@@ -595,6 +595,7 @@ describe('tenant registry API (Enterprise M2)', () => {
       'POST /cloud/test': installationOnly,
       'POST /channels/test': installationOnly,
       'POST /audit/checkpoint/check': installationOnly,
+      'POST /settings/ollama/pull': installationOnly,
     });
   });
 

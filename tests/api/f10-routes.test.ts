@@ -113,6 +113,24 @@ describe('Ollama routes', () => {
   });
 });
 
+describe('POST /settings/ollama/pull reads its body as before', () => {
+  it('needs a model, and asks only the configured Ollama for it', async () => {
+    for (const body of [{}, [], { model: '' }, { model: null }, { model: 0 }, { model: false }, { name: 'llama3.2' }]) {
+      ollamaHits.length = 0;
+      const res = await call('POST', '/settings/ollama/pull', body);
+      expect([JSON.stringify(body), res.status, res.json, ollamaHits]).toEqual([JSON.stringify(body), 400, { error: 'Model name is required' }, []]);
+    }
+    ollamaHits.length = 0;
+    expect(await call('POST', '/settings/ollama/pull', { model: 'llama3.2', extra: 1 })).toEqual({ status: 200, json: { success: true, message: 'Model llama3.2 pulled successfully' } });
+    expect(ollamaHits).toEqual(['POST /api/pull']);
+    // Recorded, not endorsed: a model that is not text is passed on as it was sent (open question 10).
+    ollamaHits.length = 0;
+    expect((await call('POST', '/settings/ollama/pull', { model: 7 })).json).toEqual({ success: true, message: 'Model 7 pulled successfully' });
+    expect((await call('POST', '/settings/ollama/pull', { model: { a: 1 } })).json).toEqual({ success: true, message: 'Model [object Object] pulled successfully' });
+    expect(ollamaHits).toEqual(['POST /api/pull', 'POST /api/pull']);
+  });
+});
+
 describe('POST /settings/test-llm', () => {
   it('tries the endpoint it is given and leaves the active provider as it was', async () => {
     const active = { name: 'active-stub', complete: async () => ({ content: '', model: 'stub' }), testConnection: async () => true } as unknown as LLMProvider;
