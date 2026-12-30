@@ -750,4 +750,37 @@ describe('records of processing in a single-tenant installation (no registry)', 
     expect(Object.keys(verify).sort()).toEqual(['errors', 'eventsChecked', 'valid']);
     expect(verify.eventsChecked).toBeGreaterThan(0);
   });
+
+  it('reads the audit events query as before, and a query it cannot read is refused instead of failing', async () => {
+    const assessor = token('ivy', ['assessor']);
+    const count = async (query: string): Promise<number> => {
+      const res = await call('GET', `/audit/events?${query}`, { bearer: assessor });
+      expect([query, res.status]).toEqual([query, 200]);
+      expect(res.json.events).toHaveLength(res.json.count);
+      return res.json.count as number;
+    };
+    // As it was before this test: a negative limit reads everything, a limit of 0 reads nothing, no limit or an empty one reads 100, and a
+    // number is read the way parseInt reads it (2.9 and 2e1 as 2, 5abc as 5, 0x10 as 16, a doubled one by its first).
+    const total = await count('limit=-1');
+    expect(total).toBeGreaterThan(5);
+    for (const [query, expected] of [['', 100], ['limit=0', 0], ['limit=', 100], ['limit=2', 2], ['limit=2.9', 2], ['limit=2e1', 2], ['limit=2&limit=3', 2], ['limit=5abc', 5], ['limit=0x10', 16],
+      ['limit=99999999999', total]] as const) expect([query, await count(query)]).toEqual([query, Math.min(expected, total)]);
+    expect(await count('limit=-1&offset=1')).toBe(total - 1);
+    expect(await count('limit=-1&offset=1&offset=2')).toBe(total - 1);
+    expect(await count('limit=-1&offset=')).toBe(total);
+    expect(await count('limit=-1&startTime=2999-01-01T00:00:00.000Z')).toBe(0);
+    expect(await count('limit=-1&endTime=1999-01-01T00:00:00.000Z')).toBe(0);
+    expect(await count('limit=-1&intentId=no-such-intent')).toBe(0);
+    expect(await count('limit=-1&startTime=not-a-date')).toBe(0); // compared as text, as before
+    expect(await count('limit=-1&tenantId=other&actorId=nobody&eventType=nope')).toBe(total); // parameters the route does not name decide nothing
+    // These five failed with a 500 before. Each is now refused, saying which parameter.
+    for (const [query, error] of [
+      ['limit=abc', 'limit must be a whole number'], ['offset=abc', 'offset must be a whole number'], ['limit[x]=1', 'limit must be a whole number'],
+      ['startTime=2020-01-01&startTime=2021-01-01', 'startTime must be given once, as text'], ['endTime[x]=1', 'endTime must be given once, as text'],
+      ['intentId=a&intentId=b', 'intentId must be given once, as text'], ['workflowId[x]=1', 'workflowId must be given once, as text'],
+    ] as const) {
+      const res = await call('GET', `/audit/events?${query}`, { bearer: assessor });
+      expect([query, res.status, res.json.code, res.json.error]).toEqual([query, 400, 'validation_error', error]);
+    }
+  });
 });

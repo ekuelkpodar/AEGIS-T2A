@@ -819,16 +819,38 @@ export function createRouter(auth: AuthSettings): Router {
   router.get('/audit/events', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const auditLedger = getAuditLedger();
-      const events = await auditLedger.query({
-        startTime: req.query['startTime'] as string,
-        endTime: req.query['endTime'] as string,
-        intentId: req.query['intentId'] as string,
-        workflowId: req.query['workflowId'] as string,
+      // A query this cannot read is refused. What it could read before, it reads the same way: a number as parseInt
+      // reads it, a doubled number by its first, an empty one as the default.
+      let unreadable: string | null = null;
+      const text = (name: string): string | undefined => {
+        const raw = req.query[name];
+        if (raw === undefined) return undefined;
+        if (typeof raw === 'string') return raw;
+        unreadable ??= `${name} must be given once, as text`;
+        return undefined;
+      };
+      const whole = (name: string, fallback: number): number => {
+        const raw = req.query[name];
+        if (!raw) return fallback;
+        const n = parseInt(String(raw)); // no radix, as before: 0x10 is read as 16
+        if (Number.isNaN(n)) unreadable ??= `${name} must be a whole number`;
+        return n;
+      };
+      const query = {
+        startTime: text('startTime'),
+        endTime: text('endTime'),
+        intentId: text('intentId'),
+        workflowId: text('workflowId'),
         // Once the registry is in use, an assessor sees their own tenant's events only.
         tenantId: callerTenant(principalOf(res)) ?? undefined,
-        limit: req.query['limit'] ? parseInt(req.query['limit'] as string) : 100,
-        offset: req.query['offset'] ? parseInt(req.query['offset'] as string) : 0,
-      });
+        limit: whole('limit', 100),
+        offset: whole('offset', 0),
+      };
+      if (unreadable !== null) {
+        res.status(400).json({ error: unreadable, code: 'validation_error' });
+        return;
+      }
+      const events = await auditLedger.query(query);
 
       res.json({ events, count: events.length });
     } catch (error) {
