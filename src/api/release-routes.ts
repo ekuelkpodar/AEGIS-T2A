@@ -21,7 +21,7 @@ import { ModelCallQueryError, readModelCalls } from '../providers/llm/calls.js';
 import { outcomeCost, periodOf, PeriodError } from '../release/outcome-cost.js';
 import { OPERATION_STATES, ReleaseError, ReleaseRequestSchema, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
-import { accepts } from './openapi.js';
+import { accepts, readsNothing } from './openapi.js';
 
 const DecisionSchema = z.object({
   decision: z.enum(['approved', 'rejected']),
@@ -82,8 +82,9 @@ function readQuery<S extends z.ZodType<{ from?: string | undefined; to?: string 
   return { refusal: first.message, field, value: days.success ? days.data : {} };
 }
 
+/** The wrapped function is kept on the handler as `inner`, so that a test can read what the route really does. */
 function handle(fn: (req: Request, res: Response) => Promise<void> | void): RequestHandler {
-  return async (req: Request, res: Response, next: NextFunction) => {
+  const wrapped: RequestHandler = async (req: Request, res: Response, next: NextFunction) => {
     try {
       await fn(req, res);
     } catch (error) {
@@ -102,6 +103,7 @@ function handle(fn: (req: Request, res: Response) => Promise<void> | void): Requ
       next(error);
     }
   };
+  return Object.assign(wrapped, { inner: fn });
 }
 
 export function createReleaseRouter(): Router {
@@ -253,7 +255,7 @@ export function createReleaseRouter(): Router {
     getReleaseService();
     res.status(201).json({ change: tenantPolicy.propose(principalOf(res), req.body) });
   }));
-  router.post('/tenant/policy/changes/:changeId/approve', requireRole('admin'), handle((req, res) => {
+  router.post('/tenant/policy/changes/:changeId/approve', requireRole('admin'), readsNothing(), handle((req, res) => {
     getReleaseService();
     res.json(tenantPolicy.approve(principalOf(res), req.params['changeId']!));
   }));
@@ -301,7 +303,7 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ proposals: registry.listProposals(principalOf(res)) });
   }));
-  router.post('/tenant/proposals/:proposalId/confirm', admin, handle((req, res) => {
+  router.post('/tenant/proposals/:proposalId/confirm', admin, readsNothing(), handle((req, res) => {
     enabled();
     res.json(registry.confirmProposal(principalOf(res), req.params['proposalId']!));
   }));
