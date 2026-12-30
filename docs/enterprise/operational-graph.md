@@ -86,6 +86,37 @@ already needs a reviewer other than the requester, and the reviewer now
 sees it. Nothing scores it, and no count of affected services approves
 or denies anything.
 
+## Release, defer and staged rollout
+
+`GET /operations/:operationId/options` (any role, the caller's own
+tenant; another tenant's operation is not found) sets the three options
+side by side from the one reading recorded with the release
+(`src/graph/options.ts`, a pure function). Each option has statements
+and what is not known. There is no number, no ranking and no
+recommendation, and the policy decision on the release is not touched:
+reading the route changes nothing. `basedOn` names the graph digest and
+the time of the reading.
+
+- **release**: the version change, what is recorded as relying on the
+  service with any sensitivity, business service, stale link and circle,
+  and whether the previous version can be restored. Every unknown of the
+  simulation and of the reading is carried.
+- **defer**: the running version stays. What waiting costs is not
+  recorded anywhere, and the comparison says so.
+- **staged**: the registry records no stages for a target, so this
+  option is marked `describable: false` and nothing is invented for it.
+
+`needsReview` is true, with its reasons, whenever the reading is
+missing or not complete, anything about it is unknown, the previous
+version cannot be restored, the running version was not observed
+healthy, or an option cannot be described. Today that is always: a
+"dependents" reading is never complete and no stages are recorded. An
+empty reading reads "that is what the registry holds, not proof that
+none does". The release detail page shows the comparison under the
+reach (`tests/graph/options.test.ts`,
+`tests/api/release-routes.test.ts`; browser check by hand at 1280 and
+390 pixels wide, no overflow, no console error).
+
 ## On the release detail page
 
 The release detail page of the console has a section "What relies on
@@ -122,9 +153,10 @@ result says so, and it makes no circle.
   neither, and none is invented.
 - A dependency is taken to be in the same environment as the target that
   records it; the registry says no more.
-- The comparison of release, defer and staged rollout on one snapshot.
-  The digest names the snapshot; the graph itself is not stored, only
-  the reading taken from it. Each call reads the registry afresh; there is no stored
+- Stages for a target, so a staged rollout can be described. The digest
+  names the snapshot; the graph itself is not stored, only the reading
+  taken from it. The comparison is not part of the evidence export; it
+  is derived from the simulation, which is. Each call reads the registry afresh; there is no stored
   snapshot to compare options against yet.
 - Sensitivity, business service and recovery feasibility per node.
 
