@@ -166,6 +166,28 @@ export interface IntentModelCost {
   cost: { totals: { currency: string; amount: string; rows: number }[]; unknownCalls: number; complete: boolean; cards: { cardId: string; version: string; currency: string; effectiveFrom: string; digest: string }[] };
   note: string;
 }
+/**
+ * What `GET /intents/:intentId/model-cost` answers, for the API reference: what the model calls recorded for
+ * one intent add up to. `tied` false means no recorded call names the intent, which is not a cost of zero.
+ * A test parses the server's real answer with it for an intent with one priced call.
+ */
+export const IntentModelCostAnswerSchema = z.object({
+  schema: z.literal('aegis.intent-model-cost/v1'),
+  intentId: z.string(),
+  tied: z.boolean(),
+  calls: z.object({ sent: z.number(), answered: z.number(), blocked: z.number(), noAnswer: z.number(), tokensNotReported: z.number() }).strict(),
+  tokens: z.object({ input: z.number(), output: z.number() }).strict(),
+  cost: z.object({
+    totals: z.array(z.object({ currency: z.string(), amount: z.string(), rows: z.number() }).strict()),
+    unknownCalls: z.number(),
+    complete: z.boolean(),
+    cards: z.array(z.object({ cardId: z.string(), version: z.string(), currency: z.string(), effectiveFrom: z.string(), digest: z.string() }).strict()),
+  }).strict(),
+  note: z.string(),
+}).strict();
+/** What `GET /workflows/:workflowId/model-cost` answers: the same, for the workflow's intent, with the workflow named. */
+export const WorkflowModelCostAnswerSchema = IntentModelCostAnswerSchema.extend({ workflowId: z.string() }).strict();
+
 export const INTENT_COST_NOTE =
   'Added up from the ledger rows that name this intent: requests sent to a model provider for it, at the rate card recorded for each day. '
   + 'Calls from before the ledger was added, calls made for no stored intent, and anything that is not a model token charge are not in it. '

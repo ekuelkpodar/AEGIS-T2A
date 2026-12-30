@@ -10,7 +10,7 @@ import { getGateway } from '../gateway/index.js';
 import { getPlanner } from '../planner/index.js';
 import { getSimulator } from '../simulation/index.js';
 import { EVIDENCE_NOT_RECORDED, getWorkflowEngine, NOT_HELD_UNCERTAIN, PLAN_IN_PROGRESS } from '../workflow/index.js';
-import { explicitStateOf } from '../workflow/explicit-state.js';
+import { EXPLICIT_STATES, explicitStateOf } from '../workflow/explicit-state.js';
 import { setOutboxGauges } from '../workflow/outbox-metrics.js';
 import { checkAgainstCheckpoint, takeAuditCheckpoint, takeTenantCheckpoint, TenantCheckpointAnswerSchema, AuditCheckpointAnswerSchema, CheckpointCheckAnswerSchema } from '../audit/checkpoint.js';
 import { LegalHoldError, listLegalHolds, placeLegalHold, releaseLegalHold, LegalHoldsAnswerSchema, OneLegalHoldAnswerSchema } from '../audit/legal-hold.js';
@@ -36,7 +36,7 @@ import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../co
 import { getFeatureFlags } from '../deployment/feature-flags.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
 import { getIntegrationHealth } from '../integrations/health.js';
-import { EventType, ActorType } from '../core/types.js';
+import { EventType, ActorType, PlanManifestSchema, PlanStepSchema, WorkflowStateSchema } from '../core/types.js';
 import {
   testProviderConnection,
   getLLMProvider,
@@ -58,7 +58,7 @@ import { isIP } from 'net';
 import { EgressBlockedError, blockedAddressReason, egressFetch, egressPolicyFromConfig, guardedLookup } from '../executor/egress.js';
 import { governedComplete } from '../providers/llm/governed.js';
 import { readModelUsage } from '../providers/llm/usage.js';
-import { modelCostOfIntent } from '../providers/llm/calls.js';
+import { IntentModelCostAnswerSchema, modelCostOfIntent, WorkflowModelCostAnswerSchema } from '../providers/llm/calls.js';
 import { DOCKER_LOCAL_TEST, describeCloudTest, governedConnectionTest } from './connection-tests.js';
 import { callerTenant, installationOnly, requireRole, scopedTenant, visibleTo } from './tenancy.js';
 import { createReleaseRouter } from './release-routes.js';
@@ -190,6 +190,25 @@ const channelAnswer = z.object({ enabled: z.boolean(), status: z.string() }).str
 const ChannelsStatusAnswerSchema = z.object({
   channels: z.object({ web: channelAnswer, telegram: channelAnswer, slack: channelAnswer, whatsapp: channelAnswer }).strict(),
 }).strict();
+
+/**
+ * What `GET /workflows/:workflowId` answers: the workflow as stored, each send of each step, and one word for
+ * where it stands. What a step put out is in `checkpointData` and is not described further.
+ */
+const WorkflowAnswerSchema = z.object({
+  workflow: WorkflowStateSchema.strict(),
+  attempts: z.array(z.object({
+    stepId: z.string(), attempt: z.number(), writes: z.boolean(), state: z.string(), errorCode: z.string().nullable(),
+    startedAt: z.string(), endedAt: z.string().nullable(),
+    resolution: z.string().nullable(), resolvedBy: z.string().nullable(), resolvedAt: z.string().nullable(), resolutionNote: z.string().nullable(),
+    receipt: z.object({ status: z.number(), reference: z.string().nullable() }).strict().nullable(),
+    planChecksum: z.string().nullable(), deadlineAt: z.string().nullable(), approvalId: z.string().nullable(),
+  }).strict()),
+  explicitState: z.enum(EXPLICIT_STATES),
+}).strict();
+
+/** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
+const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
 
 /**
  * What `GET /audit/verify` answers. A member of a tenant is told how many of that tenant's events were checked
@@ -443,7 +462,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // What the model calls made for this intent add up to. Seen by whoever may see the intent.
-  router.get('/intents/:intentId/model-cost', requireRole('operator', 'approver', 'assessor'), readsNothing(), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/intents/:intentId/model-cost', requireRole('operator', 'approver', 'assessor'), readsNothing(), answers(IntentModelCostAnswerSchema), (req: Request, res: Response, next: NextFunction) => {
     try {
       // Only the stored row's tenant is needed, so the intent itself is not loaded.
       const intentId = req.params['intentId']!;
@@ -503,7 +522,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/plans/:planId', requireRole('operator', 'approver', 'assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/plans/:planId', requireRole('operator', 'approver', 'assessor'), readsNothing(), answers(PlanAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const planner = getPlanner();
       const plan = await planner.getPlan(req.params['planId']!);
@@ -672,7 +691,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/workflows/:workflowId', requireRole('operator', 'approver', 'assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/workflows/:workflowId', requireRole('operator', 'approver', 'assessor'), readsNothing(), answers(WorkflowAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const workflowEngine = getWorkflowEngine();
       const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);
@@ -691,7 +710,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // What the model calls made for this workflow's intent add up to. Seen by whoever may see the workflow.
-  router.get('/workflows/:workflowId/model-cost', requireRole('operator', 'approver', 'assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/workflows/:workflowId/model-cost', requireRole('operator', 'approver', 'assessor'), readsNothing(), answers(WorkflowModelCostAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const workflow = await getWorkflowEngine().getWorkflow(req.params['workflowId']!);
       const cost = workflow && visibleTo(principalOf(res), { intentId: workflow.intentId, planId: workflow.planId }) ? modelCostOfIntent(workflow.intentId) : null;

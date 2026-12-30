@@ -25,7 +25,7 @@ describe('the generated API reference', () => {
     expect(facts.length).toBeGreaterThan(100);
     expect(new Set(facts.map((f) => `${f.method} ${f.path}`)).size).toBe(facts.length);
     // One from the main router, one from the release router mounted inside it.
-    expect(facts).toContainEqual({ method: 'GET', path: '/workflows/:workflowId/model-cost', needsToken: true, roles: ['operator', 'approver', 'assessor'], schemas: { nothing: true } });
+    expect(facts).toContainEqual(expect.objectContaining({ method: 'GET', path: '/workflows/:workflowId/model-cost', needsToken: true, roles: ['operator', 'approver', 'assessor'], schemas: { nothing: true } }));
     // This one also says what it answers, so the fact carries that schema too.
     expect(facts).toContainEqual(expect.objectContaining({ method: 'GET', path: '/operations/:operationId/options', needsToken: true, roles: ['operator', 'approver', 'assessor'], schemas: { nothing: true } }));
     const doc = buildOpenApi(router, version) as { paths: Record<string, Record<string, { operationId: string }>> };
@@ -42,7 +42,7 @@ describe('the generated API reference', () => {
     expect(doc.paths['/health']!['get']!.security).toEqual([]);
     const one = doc.paths['/workflows/{workflowId}/model-cost']!['get']!;
     expect(one).toMatchObject({ security: [{ bearer: [] }], 'x-required-roles': ['operator', 'approver', 'assessor'], parameters: [{ name: 'workflowId', in: 'path', required: true }] });
-    expect(Object.keys(one.responses).sort()).toEqual(['401', '403', 'default']);
+    expect(Object.keys(one.responses).sort()).toEqual(['200', '401', '403', 'default']);
     for (const f of facts.filter((x) => x.needsToken)) {
       const op = doc.paths[f.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}')]![f.method.toLowerCase()]!;
       expect(op.security, `${f.method} ${f.path}`).toEqual([{ bearer: [] }]);
