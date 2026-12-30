@@ -10,7 +10,7 @@ import { Router, type NextFunction, type Request, type RequestHandler, type Resp
 import { z } from 'zod';
 import { EvidenceAnswerSchema, exportReleaseEvidence } from '../release/evidence.js';
 import { getReleaseService } from '../release/runtime.js';
-import { AgentAnswerSchema, AgentSchema, ApproveAgentSchema, PrincipalsAnswerSchema, TargetsAnswerSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
+import { AgentAnswerSchema, AgentCredentialsAnswerSchema, AgentSchema, RegistryEventsAnswerSchema, ApproveAgentSchema, PrincipalsAnswerSchema, TargetsAnswerSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
 import { DelegationService, GrantSchema, ReasonSchema as DelegationReasonSchema } from '../release/delegation.js';
 import { AgentInventorySchema } from '../release/agent-inventory.js';
 import { ChangeApprovedAnswerSchema, ChangeSchema, OneChangeAnswerSchema, PolicyChangesAnswerSchema, ReasonSchema as PolicyReasonSchema, TenantPolicyAnswerSchema, TenantPolicyService } from '../release/tenant-policy.js';
@@ -341,7 +341,7 @@ export function createReleaseRouter(): Router {
     res.setHeader('Cache-Control', 'no-store');
     res.status(201).json(registry.issueAgentCredential(principalOf(res), req.params['agentId']!, req.body));
   }));
-  router.get('/tenant/agents/:agentId/credentials', admin, readsNothing(), handle((req, res) => {
+  router.get('/tenant/agents/:agentId/credentials', admin, readsNothing(), answers(AgentCredentialsAnswerSchema), handle((req, res) => {
     enabled();
     res.json({ credentials: registry.listAgentCredentials(principalOf(res), req.params['agentId']!) });
   }));
@@ -357,7 +357,7 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ target: registry.putTarget(principalOf(res), req.body) });
   }));
-  router.get('/tenant/registry-events', admin, readsNothing(), handle((_req, res) => {
+  router.get('/tenant/registry-events', admin, readsNothing(), answers(RegistryEventsAnswerSchema), handle((_req, res) => {
     enabled();
     res.json({ events: registry.events(principalOf(res)) });
   }));

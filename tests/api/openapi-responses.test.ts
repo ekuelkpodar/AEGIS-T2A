@@ -32,6 +32,7 @@ let harness: Harness;
 let states: string[] = [];
 const policyWrites: number[] = [];
 const writeStates: string[] = [];
+const issuedCredentials: string[] = [];
 const PROMPT_CANARY = 'CANARY-prompt-5c2e91';
 const IMPORTED_BY = 'local:synthetic-importer-7f3a';
 const saved: Record<string, string | undefined> = {};
@@ -52,6 +53,8 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /operations/:operationId/options': { sub: 'bob', roles: ['approver'], path: '', also: [] },
   'GET /operations/:operationId/evidence': { sub: 'bob', roles: ['assessor'], path: '', also: [] },
   'GET /tenant/agents/:agentId': { sub: 'bob', roles: ['admin'], path: '/tenant/agents/recorded-agent', also: ['/tenant/agents/release-agent'] },
+  'GET /tenant/agents/:agentId/credentials': { sub: 'bob', roles: ['admin'], path: '/tenant/agents/recorded-agent/credentials', also: ['/tenant/agents/release-agent/credentials'] },
+  'GET /tenant/registry-events': { sub: 'bob', roles: ['admin'], path: '/tenant/registry-events' },
   'GET /tenant/principals': { sub: 'bob', roles: ['admin'], path: '/tenant/principals' },
   'GET /tenant/targets': { sub: 'bob', roles: ['admin'], path: '/tenant/targets' },
   'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
@@ -94,10 +97,17 @@ beforeAll(async () => {
   resetReleaseService();
   setPolicyDecisionPoint(harness.pdp);
   // One agent with a record beside the seeded one that has none, so both shapes of an entry are answered.
-  new TenantRegistry(() => new Date()).putAgent({ sub: 'bob', roles: ['admin'] }, {
+  const registry = new TenantRegistry(() => new Date());
+  registry.putAgent({ sub: 'bob', roles: ['admin'] }, {
     principalId: 'recorded-agent', displayName: 'Recorded agent (synthetic)', ownerId: 'alice', scopes: [], delegators: ['alice'],
     purpose: 'Synthetic agent for the answer test', accountableTeam: 'platform',
   });
+  // Two credentials issued to that agent, one of them revoked. The credentials themselves are kept to check they are not answered.
+  for (const revoke of [false, true]) {
+    const issued = registry.issueAgentCredential({ sub: 'bob', roles: ['admin'] }, 'recorded-agent', {});
+    issuedCredentials.push(issued.credential);
+    if (revoke) registry.revokeAgentCredential({ sub: 'bob', roles: ['admin'] }, 'recorded-agent', issued.record.credentialId, { reason: 'Synthetic revocation' });
+  }
   // Four releases on record: one verified, one that was unhealthy and recovered, one waiting for review, one simulated.
   const approveAndRun = async (artifact: typeof ARTIFACTS.next) => {
     const { operation } = await harness.request({ artifact });
@@ -274,6 +284,15 @@ describe('a described response is the response the server gives', () => {
     expect(declared.map((op) => [op.id, op.enabled, op.reviewed, op.usesCredential]).sort()).toEqual([['orders.add_note', true, true, true], ['orders.read_note', false, false, false]]);
     expect(JSON.stringify(declared)).not.toContain('orders_api_token');
     expect((answered['GET /tenant/model-usage'] as { usage: { unreportedCalls: number }[] }).usage.map((u) => u.unreportedCalls).sort()).toEqual([0, 1]);
+    // The credentials answered were one usable and one revoked, and neither credential is in any answer of this test.
+    const credentials = (answered['GET /tenant/agents/:agentId/credentials'] as { credentials: { revokedAt: string | null }[] }).credentials;
+    expect(credentials.map((c) => c.revokedAt !== null).sort()).toEqual([false, true]);
+    expect(issuedCredentials).toHaveLength(2);
+    for (const credential of issuedCredentials) expect(JSON.stringify(answered)).not.toContain(credential);
+    // The registry's records answered were linked, each to the one before.
+    const events = (answered['GET /tenant/registry-events'] as { events: { seq: number; prevHash: string; recordHash: string; type: string }[] }).events;
+    expect(events.length).toBeGreaterThan(3);
+    expect(events.every((e, i) => i === 0 || e.prevHash === events[i - 1]!.recordHash)).toBe(true);
     // The registry answers held users and agents, and a target with and one without what a tenant may record about it.
     const principals = (answered['GET /tenant/principals'] as { principals: { kind: string; roles: string[] }[] }).principals;
     expect([[...new Set(principals.map((p) => p.kind))].sort(), principals.some((p) => p.roles.includes('policy_author'))]).toEqual([['agent', 'user'], true]);

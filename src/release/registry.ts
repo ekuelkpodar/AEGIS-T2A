@@ -136,6 +136,31 @@ export const AgentAnswerSchema = z.object({
 }).strict();
 
 /**
+ * What `GET /tenant/registry-events` answers, for the API reference: the tenant's registry records in order,
+ * each linked to the one before and signed. A record's payload is described only as an object.
+ * A test parses the server's real answer with it.
+ */
+export const RegistryEventsAnswerSchema = z.object({
+  events: z.array(z.object({
+    tenantId: z.string(), seq: z.number(), type: z.string(), occurredAt: z.string(),
+    actor: z.object({ id: z.string(), type: z.enum(['user', 'host']) }).strict(),
+    subject: z.string(), payload: z.record(z.string(), z.unknown()), prevHash: z.string(), recordHash: z.string(), signature: z.string(),
+  }).strict()),
+}).strict();
+
+/**
+ * What `GET /tenant/agents/:agentId/credentials` answers, for the API reference: what was issued, by whom and
+ * until when. The row is strict and has no field for a credential or a digest of one. A test parses the
+ * server's real answer with it and checks that an issued credential is not in it.
+ */
+export const AgentCredentialsAnswerSchema = z.object({
+  credentials: z.array(z.object({
+    credentialId: z.string(), tenantId: z.string(), agentId: z.string(), issuedBy: z.string(), issuedAt: z.string(), expiresAt: z.string(),
+    revokedAt: z.string().nullable(), revokedBy: z.string().nullable(),
+  }).strict()),
+}).strict();
+
+/**
  * What `GET /tenant/targets` answers, for the API reference. A source repository, a business service and a
  * sensitivity are present only when the tenant recorded one; absent never means "none". A test parses the
  * server's real answer with it, for a target that records them and one that does not.
