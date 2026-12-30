@@ -14,17 +14,15 @@ compliance.
 
 ## Exactly one next action
 
-**M8, the four Ollama routes' refusal of a `url`.** Of 112
-operations, 47 have a described request, 59 are marked as reading
-nothing, and 6 say nothing about their request: `GET /audit/events`
-and `GET /integrations/tools` (both kept loose on purpose, open
-question 8) and the four Ollama routes (`GET /settings/ollama/models`,
-`/discover`, `/models/:modelName` and `DELETE
-/settings/ollama/models/:modelName`), which take nothing but whose
-guard reads the query and body only to refuse a `url`. Next: let the
-reference say that for those four (a mark of its own, or a query
-schema that allows nothing), with the guard test still reading the
-handlers, and without changing what the guard refuses.
+**M8, describe the first responses.** Of 112 operations, 47 have a
+described request and 63 are marked as reading nothing (four of them
+also say they refuse a `url`). The two left say nothing on purpose:
+`GET /audit/events` and `GET /integrations/tools` read a `limit` too
+loosely to describe honestly (open question 8). No response body is
+described yet. Next: the smallest honest start, one route. Give `GET
+/health` a response schema the handler's answer is parsed with in a
+test, let `accepts`-style marking carry it into the reference as the
+200 response, and keep "Not described yet" on every other operation.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -101,7 +99,7 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: 6 requests, every response body, and the older routes
+Still undescribed and listed for later: 2 requests (on purpose), every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -405,6 +403,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the ROPA list query became a schema (M8) | 152 | 1628 | 0 | 2 |
 | After the settings models query became a schema (M8) | 152 | 1629 | 0 | 2 |
 | After the LLM test body became a schema (M8) | 152 | 1631 | 0 | 2 |
+| After the Ollama routes said they refuse a url (M8) | 152 | 1631 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

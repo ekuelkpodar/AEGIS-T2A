@@ -87,3 +87,11 @@ wrapper keeps the function it wraps, and that is what is read. The
 test was shown to fail when a route that reads its query was marked.
 A route with neither a schema nor this
 mark is still shown as not described, which proves nothing about it.
+
+Four Ollama routes take nothing, but a guard on them reads the query
+and the body to refuse a `url` (the server uses its configured
+address). They carry `readsNothing(['url'])`: the document adds
+`"x-refuses": ["url"]` and says so in the 400 answer, and the page
+adds "Refused if sent: url". The guard itself carries the names it
+refuses, and the test fails if a route's mark and its guards disagree;
+`POST /settings/ollama/pull`, which also has a body, says the same.
