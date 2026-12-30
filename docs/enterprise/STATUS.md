@@ -14,26 +14,38 @@ compliance.
 
 ## Exactly one next action
 
-**M8, describe the answers of the writes the console makes.** Of 112
+**M8, describe the answers of the tenant's own writes.** Of 112
 operations, 110 say what they take; `GET /audit/events` and `GET
-/integrations/tools` say nothing on purpose (open question 8). Twenty
-answers are described, each parsed from the running server by
-`tests/api/openapi-responses.test.ts`: `GET /health`, `GET
-/tenant/agents`, the four graph reads under `/tenant/graph`, `GET
-/tenant/compliance/evidence`, `GET /compliance/controls`, `GET
-/compliance/gaps`, the five release reads (`GET /operations`,
-`/operations/outcomes`, `/operations/:operationId`, and its `/options`
-and `/evidence`), and the tenant reads `GET /tenant/policy`,
-`/tenant/policy/changes`, `/tenant/operations`, `/tenant/model-usage`,
-`/tenant/model-usage/cost` and `/tenant/model-calls`. Every read the
-console's pages make is described. Not answered in that test, and so
-described from the types alone: a release whose `deploymentCheck` is
-not null, a plan that names a source commit, repository or deployment,
-and a policy change that expired or was superseded. The test covers
-answers to a GET only. Next: let that test send a body, then describe
-`POST /operations` (the answer to a release request, 201) from what
-the handler sends today, with its call made against the local fixture
-service only.
+/integrations/tools` say nothing on purpose (open question 8).
+Twenty-four answers are described, each parsed from the running server
+by `tests/api/openapi-responses.test.ts`. Twenty are reads: `GET
+/health`, `GET /tenant/agents`, the four graph reads under
+`/tenant/graph`, `GET /tenant/compliance/evidence`, `GET
+/compliance/controls`, `GET /compliance/gaps`, the five release reads
+(`GET /operations`, `/operations/outcomes`, `/operations/:operationId`,
+and its `/options` and `/evidence`), and the tenant reads `GET
+/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
+`/tenant/model-usage`, `/tenant/model-usage/cost` and
+`/tenant/model-calls`. Four are the release writes, made through the
+API against the local fixture service only: `POST /operations/releases`
+(201, and 200 for the same request made again), and
+`/operations/:operationId/decision`, `/execute` and `/reconcile`.
+
+Not answered in that test, and so described from the types alone: a
+release whose `deploymentCheck` is not null; a plan that names a
+source commit, repository or deployment; a policy change that expired
+or was superseded; and a release in any state but verified, recovered,
+waiting for review or simulated. The reconcile answered there was for
+a release that was already verified: the fixture's
+timeout-after-accept mode did not leave the release uncertain under
+the server's own settings, so no answer for an uncertain release was
+parsed.
+
+Next: `POST /tenant/policy/changes` (201) and its `/approve` and
+`/reject`. The test already makes all three in its setup; record their
+answers there as it does for the release writes, write the answer
+schemas from the policy and change shapes that exist, and let the test
+show whether they fit before they are committed.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -430,6 +442,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the model calls answer was described (M8) | 153 | 1633 | 0 | 2 |
 | After the usage cost answer was described (M8) | 153 | 1633 | 0 | 2 |
 | After the declared operations and usage answers were described (M8) | 153 | 1633 | 0 | 2 |
+| After the release write answers were described (M8) | 153 | 1633 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -488,6 +501,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- `answers(schema, statuses)` takes the statuses an answer comes with; the reference shows a 201 and a 200 response for `POST /operations/releases` and a 200 response for `POST /operations/:operationId/decision`, `/execute` and `/reconcile`.
 - Exported `DeclaredOperationsAnswerSchema` and `ModelUsageAnswerSchema`; the reference shows a 200 response for `GET /tenant/operations` and `GET /tenant/model-usage`.
 - Exported `UsageCostAnswerSchema`; the reference shows a 200 response for `GET /tenant/model-usage/cost`.
 - Exported `ModelCallsAnswerSchema`; the reference shows a 200 response for `GET /tenant/model-calls`.
