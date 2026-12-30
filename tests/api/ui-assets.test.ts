@@ -327,6 +327,39 @@ describe('UI assets', () => {
     for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html', 'cost.html', 'reference.html', 'recovery.html', 'agents.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="policy.html"');
   });
 
+  it('the compliance gaps page is served, loads nothing from another origin, never builds HTML from data, and claims nothing', async () => {
+    const res = await fetch(`${base}/gaps.html`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const refs = [...html.matchAll(/<(?:link|script)[^>]+(?:href|src)="([^"]+)"/g)].map((m) => m[1]!);
+    expect(refs).toEqual(['css/fonts.css', 'vendor/fontawesome/css/all.min.css', 'css/releases.css', 'css/evidence.css', 'css/ownership.css', 'css/gaps.css', 'js/gaps.js']);
+    for (const ref of refs) expect((await fetch(`${base}/${ref}`)).status, ref).toBe(200);
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/); // no inline script
+    const js = readFileSync('frontend/js/gaps.js', 'utf8');
+    expect(js).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/);
+    expect(js).not.toMatch(/localStorage/);
+    expect(js).not.toMatch(/https?:\/\//);
+    const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]!));
+    for (const m of js.matchAll(/\$\('([a-z-]+)'\)/g)) expect(ids.has(m[1]!), m[1]).toBe(true);
+    // Two reads of the catalog and no write; a source's address is shown as text and never followed.
+    expect([...js.matchAll(/api\('([^']+)'/g)].map((m) => m[1])).toEqual(['/compliance/gaps', '/compliance/controls']);
+    expect(js).not.toMatch(/method:|POST|PUT|DELETE|PATCH|\.href\s*=/);
+    // The counts are the server's: nothing is added up or turned into a share or a score.
+    expect(js).not.toMatch(/reduce\(|percent|%|score/i);
+    // It claims nothing: the server's note is shown, the page says what it is not, and the words "met" and "compliant" are only ever denied.
+    expect(js).toContain("$('gaps-note').textContent = answers[0].note;");
+    expect(html).toContain('<strong>A mapped control is not a met control.</strong>');
+    expect(html).toContain('it is not a certification or a legal finding');
+    expect(js).toContain('That is not a statement that any control is met.');
+    expect(`${html}${js}`).not.toMatch(/\bcompliant\b|\bcertified\b|is met\b(?!\.)/i);
+    // The pending-verification label is the catalog's own and is shown with the source's notes in full.
+    expect(js).toContain('var PENDING = /^PENDING VERIFICATION/;');
+    expect(js).toContain("notes.appendChild(el('p', src.notes))");
+    for (const coverage of ['implements', 'partial', 'supports']) expect(js, coverage).toContain(`${coverage}: '`);
+    expect(js).toContain("'Reported by the server as: ' + x.coverage");
+    for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html', 'cost.html', 'reference.html', 'recovery.html', 'agents.html', 'policy.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="gaps.html"');
+  });
+
   it('the usage and cost page is served, loads nothing from another origin, never builds HTML from data, and works nothing out itself', async () => {
     const res = await fetch(`${base}/cost.html`);
     expect(res.status).toBe(200);
