@@ -113,6 +113,11 @@ describe('UI assets', () => {
     for (const button of iconOnly) expect(button).toMatch(/aria-label="[^"]+"/);
     // Both consoles link to each other.
     expect(html).toContain('href="index.html#settings"');
+    // What relies on the service: read from the tenant's own route, and never offered as the whole answer.
+    expect(js).toContain("'/tenant/graph/services/' + encodeURIComponent(service) + '/reach?direction=dependents&environment='");
+    expect(html).toContain('A short list does not mean nothing else is affected.');
+    expect(js).toContain('That is what the registry holds, not proof that none does.');
+    expect(js).toContain('Treat it as unknown.');
   });
 
   it('the evidence page is served, loads nothing from another origin, never builds HTML from data, and has every element its script looks up', async () => {
