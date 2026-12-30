@@ -49,13 +49,13 @@ hold such bodies; that is for the owner to weigh (open question 9).
 
 `/workflows/:id/cancel` and `/resume` take no body.
 
-Recorded limit: refusals of a body come in two shapes. The governed
+Recorded limit: refusals of a body come in two codes. The governed
 release routes answer 400 with `code: invalid_request`; the older
 routes in `src/api/routes.ts`, `/intents`, `/workflows/:id/approve`
 and `/resolve-step` among them, answer 400 `Validation error` with
-`details` and no code, and `/compliance/ropa` answers 400 `Invalid
-payload`. A test pins which is which. Giving the older
-answer a code would be additive.
+`details` and, since 2026-12-30, `code: validation_error` (added; the
+words and `details` are as they were). `/compliance/ropa` answers 400
+`Invalid payload` with no code. A test pins which is which.
 
 `GET /audit/events` was measured on 2026-12-30 and is deliberately
 not described yet. It answered 500 to a `limit` or `offset` that is
@@ -371,6 +371,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the channels test body became a schema (M8) | 152 | 1620 | 0 | 2 |
 | After the checkpoint check body became a schema (M8) | 152 | 1620 | 0 | 2 |
 | After the LLM test route's address handling was measured and pinned | 152 | 1623 | 0 | 2 |
+| After the older validation refusal gained a code | 152 | 1623 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -426,6 +427,7 @@ change it; the governed release path does not use it.
 - Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
+- Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `GET /audit/events` answers 400 `validation_error` where it answered 500: a `limit` or `offset` that is not a number, or a `startTime`, `endTime`, `intentId` or `workflowId` given twice or as an object. Nothing it accepted before is refused.
 - M8 console browser check: npm script `check:console` (`scripts/console-check.ts`). No dependency was added; it uses a Playwright already on the machine and exits 2 when there is none.
