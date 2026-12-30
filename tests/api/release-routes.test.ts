@@ -301,6 +301,17 @@ describe('governed release API, enabled', () => {
     expect(ids(await call('bob', ['assessor'], 'GET', '/compliance/ropa'))).toEqual([mine.json.record.ropaId, named.json.record.ropaId].sort());
     expect(ids(await call('mallory', ['assessor'], 'GET', '/compliance/ropa'))).toEqual([theirs.json.record.ropaId]);
     expect((await call('mallory', ['assessor'], 'GET', '/compliance/ropa?tenantId=tenant-a')).status).toBe(403);
+    // The query gives no authority: a member may name only their own tenant, and what is not one name is not a name at all.
+    const own = (await call('mallory', ['assessor'], 'GET', '/compliance/ropa')).json;
+    for (const query of ['tenantId=tenant-b', 'tenantId=tenant-a&tenantId=tenant-a', 'tenantId[x]=tenant-a', 'unknown=1']) {
+      const res = await call('mallory', ['assessor'], 'GET', `/compliance/ropa?${query}`);
+      expect([query, res.status, res.json]).toEqual([query, 200, own]);
+    }
+    expect(own.records.every((r: { tenantId: string }) => r.tenantId === 'tenant-b')).toBe(true);
+    for (const query of ['tenantId=tenant-a', 'tenantId=', 'tenantId=TENANT-B']) {
+      const res = await call('mallory', ['assessor'], 'GET', `/compliance/ropa?${query}`);
+      expect([query, res.status === 403 || (res.status === 200 && JSON.stringify(res.json) === JSON.stringify(own))]).toEqual([query, true]);
+    }
 
     const other = await call('mallory', ['assessor'], 'GET', `/compliance/ropa/${mine.json.record.ropaId}`);
     const missing = await call('mallory', ['assessor'], 'GET', '/compliance/ropa/no-such-record');

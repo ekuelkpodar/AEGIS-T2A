@@ -136,6 +136,9 @@ const IntegrationSearchSchema = z.object({
   limit: z.coerce.number().int().positive().optional(),
 });
 
+/** A tenant to narrow the list to. What is not one name is read as no name, as before; it is never refused here. */
+const RopaListQuerySchema = z.object({ tenantId: z.preprocess((raw) => (typeof raw === 'string' ? raw : undefined), z.string().optional()) });
+
 const RopaRequestSchema = z.object({
   // Optional for a registered caller: the record goes to the caller's own tenant, and naming another is refused.
   tenantId: z.string().min(1).optional(),
@@ -1348,9 +1351,10 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/compliance/ropa', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/compliance/ropa', requireRole('assessor'), accepts({ query: RopaListQuerySchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const named = typeof req.query['tenantId'] === 'string' ? req.query['tenantId'] : undefined;
+      // The name gives no authority: `scopedTenant` refuses a member who names a tenant that is not their own.
+      const named = RopaListQuerySchema.parse(req.query).tenantId;
       const records = listRopaRecords(scopedTenant(principalOf(res), named));
       res.json({ records, count: records.length });
     } catch (error) {
