@@ -218,6 +218,12 @@ administrator can reach.
   none of it, and the reach of the other tenant's service of the same
   name does not include it (`tests/api/tenant-graph-route.test.ts`,
   `tests/graph/observations.test.ts`).
+- `GET /api/v1/tenant/model-calls`, `GET /api/v1/tenant/model-usage/cost`
+  and `GET /api/v1/operations/outcomes/cost` each read the caller's own
+  tenant only; a tenant named in the query is ignored, and an intent id
+  of another tenant narrows to nothing
+  (`tests/providers/model-call-ledger.test.ts`,
+  `tests/release/outcome-cost.test.ts`, `tests/api/release-routes.test.ts`).
 - `GET /api/v1/tenant/graph/workflows` shows the caller's own tenant's
   workflows and the tools their plans name. A workflow of another
   tenant, one stored without a tenant, and one whose plan is stored for

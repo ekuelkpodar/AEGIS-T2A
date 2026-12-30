@@ -7,29 +7,30 @@ see `git log` for the hash.
 **Milestone:** M0 complete. M1 complete at *local integration tested*
 maturity (merged as PR #23). M2 in progress: the managed tenant registry
 (PR #24), registry facts as policy data, roles held in the registry, retirement, the two-administrator rule, agent credentials, registry records in evidence, the agent record and lifecycle and delegation grants are done; the rest of M2 and
-M3 in progress (see the table below). M7 has a first part: approved models and a daily token limit per tenant, measured usage, its cost under recorded rate cards where a missing price is unknown, and cost per verified outcome for a period or the reason none can be given ([model-governance.md](./model-governance.md)). M4 has a first part: step attempts are recorded, a write is not blindly sent again, and a workflow whose write has an unknown outcome is held for a person's recorded resolution, or goes on when the write's declared read confirms it (native engine). M5 has one slice. M6 and M8–M10 not started.
+M3 in progress (see the table below). M7 has a first part: approved models and a daily token limit per tenant, measured usage, its cost under recorded rate cards where a missing price is unknown, cost per verified outcome for a period or the reason none can be given, and a ledger with one row per sent model request that holds no prompt or reply ([model-governance.md](./model-governance.md)). M4 has a first part: step attempts are recorded, a write is not blindly sent again, and a workflow whose write has an unknown outcome is held for a person's recorded resolution, or goes on when the write's declared read confirms it (native engine). M5 has one slice. M6 and M8–M10 not started.
 
 No statement here is a claim of certification or of legal or framework
 compliance.
 
 ## Exactly one next action
 
-**M7, record on each model call what the brief asks that is already
-known at the call.** The brief: "Record model provider, version,
-approved deployment region, prompt template digest, tool schema
-versions, evaluation dataset version, provenance, data classification
-and owner." Today the `model_called` event holds provider, model,
-purpose, message count and character count
-([model-governance.md](./model-governance.md)). Next: first a test that
-pins the event's present fields; then add a digest of the prompt's
-system message (the template, not the user's text) and the
-classification of the stored intent where there is one, both computed
-from what the gate already holds, with no prompt text stored. Region,
-evaluation dataset, provenance and owner have no record to read and
-stay listed as not recorded until the owner says where they come from.
+**M7, the model cost of one piece of work.** The call ledger
+([ADR 0008](./adr/0008-model-call-ledger.md)) carries the stored intent
+each call was for, and an intent leads to its plan and workflow. Next:
+a tenant-scoped read that, for one intent of the caller's tenant, adds
+up its calls: how many were sent, how each ended, the reported tokens,
+the priced cost per currency, and what is unknown (calls that reported
+no tokens, models with no price), with `complete` false when anything
+is left out; shown beside a workflow where the tenant already reads
+one. First a test that pins how a workflow's intent is found from
+stored rows. A release that named an intent gets the same figure; one
+that named none says no model call is tied to it, not that it cost
+nothing.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
-prices), and whether a tenant may have prices of its own.
+prices), and whether a tenant may have prices of its own; where a
+model's approved region, provenance and owner are to come from; how
+long model call rows are kept.
 
 Needs the owner's decision: who in a tenant may import graph observations
 from an outside source, and which sources are connected. Today only the
@@ -283,6 +284,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After rate cards and the cost of measured usage (M7) | 146 | 1559 | 0 | 2 |
 | After cost per verified outcome (M7) | 147 | 1565 | 0 | 2 |
 | After the usage and cost page (M7/M8) | 147 | 1566 | 0 | 2 |
+| After the model call ledger (M7) | 148 | 1574 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

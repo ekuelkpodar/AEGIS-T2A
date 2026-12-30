@@ -11,18 +11,44 @@ whether or not a request was sent.
 
 | The brief asks to record | Today | Where |
 | --- | --- | --- |
-| Model provider | recorded | `model_called` event, `model_usage.provider` |
-| Model version | partly: the model name the provider answered with; no separate version or digest | `model_called` outputs |
+| Model provider | recorded | `model_calls.provider`, `model_called` event |
+| Model version | partly: the model name the provider answered with; no separate version or digest | `model_calls.model` |
 | Approved deployment region | not recorded | |
-| Prompt template digest | not recorded (message count and character count only) | `model_called` inputs |
+| Prompt template digest | recorded: sha256 of the system messages as sent | `model_calls.prompt_template_digest` |
 | Tool schema versions | not recorded on the call; named operations carry a digest of their own | `src/executor/named-operations.ts` |
 | Evaluation dataset version | not recorded; there are no evaluations | |
 | Provenance | not recorded | |
-| Data classification | not recorded on the call | |
+| Data classification | recorded where the call is for a stored intent: the intent's sensitivity | `model_calls.data_classification` |
 | Owner | not recorded per model | |
 | Which models may be called | recorded: an installation list and a tenant's own list, enforced by policy | `policies/model.rego`, `tenant_policy.approved_models` |
-| Tokens used | recorded as the provider reported them, per tenant and day; a call with no reported counts is counted as such | `model_usage` |
+| Tokens used | recorded as the provider reported them, per call and as totals per tenant and day; a call with no reported counts says so | `model_calls`, `model_usage` |
 | A limit on use | recorded: a tenant's daily token limit, enforced by policy | `tenant_policy.daily_token_limit` |
+
+The audit event keeps hashes of a call's sizes and token counts, not
+the values, so they cannot be read back from it. The per-call ledger
+([ADR 0008](./adr/0008-model-call-ledger.md)) is where they can be read.
+
+## The call ledger
+
+`GET /api/v1/tenant/model-calls?from=&to=&intentId=&maxCalls=`
+(operator, approver, assessor or policy author; the caller's own
+tenant; the thirty UTC days ending today unless a period is given; 100
+calls unless `maxCalls` says otherwise, at most 500) returns one row per
+request sent to a provider, newest first: when, provider and model,
+purpose, the actor, the stored intent, how it ended (`answered`,
+`blocked` by the output checks, `no_answer`), the reported token counts
+or null, the prompt template digest, the intent's classification, the
+policy decision, and its cost or the reason it has none
+(`tokens_not_reported`, `no_rate_card_for_day`,
+`model_not_on_rate_card`).
+
+No prompt and no reply is kept. A call the policy refused and a
+completion the prompt cache served sent nothing and are not rows. Calls
+from before the ledger was added are in the per-day totals only. The
+answer lists these under `notHere`.
+
+Tests: `tests/providers/model-call-ledger.test.ts`,
+`tests/api/release-routes.test.ts`.
 
 ## What usage costs
 
@@ -116,13 +142,13 @@ origin; no overflow.
 
 ## Not done
 
-From the brief's M7, with nothing built yet: recording region, prompt
-template digest, tool schema versions, provenance, classification and
-owner per call; offline evaluation, shadow mode, limited rollout,
+From the brief's M7, with nothing built yet: recording region, tool
+schema versions, provenance and owner per call; offline evaluation, shadow mode, limited rollout,
 suspension and rollback of a model configuration; reserving budget
 before paid work and reconciling it; deduplicated billing events;
-connector and infrastructure charges, retries and review time; cost
-tied to one workflow or release; a baseline for cycle time and labor.
+connector and infrastructure charges and review time; a cost summed for
+one workflow or release (the call ledger now carries the intent each
+call was for, but nothing adds them up yet); a baseline for cycle time and labor.
 
 Known and left alone: the older in-memory tracker
 (`src/governance/budget/token-usage.ts`) prices an unknown model at a
