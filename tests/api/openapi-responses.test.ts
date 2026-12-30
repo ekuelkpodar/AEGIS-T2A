@@ -160,6 +160,7 @@ const readCatalog = (path: string): unknown => {
 const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /workflows/:workflowId/resolve-step': [],
   'POST /workflows/:workflowId/cancel': [],
+  'POST /channels/test': [],
   'POST /intents': [],
   'POST /intents/:intentId/plan': [],
   'POST /plans/:planId/execute': [],
@@ -414,6 +415,17 @@ beforeAll(async () => {
     if (planned.plan?.approvalRequired === true) await post('POST /plans/:planId/execute', `/plans/${planned.plan.planId}/execute`, {});
     expect(getLLMProvider().name).toBe(STAND_IN_MODEL);
   }
+  // The channel test, which contacts no channel: once with nothing configured, and once for each channel with
+  // made-up values in the fields it looks for. The values are words, not credentials.
+  for (const body of [
+    { channel: 'telegram' },
+    { channel: 'telegram', config: { botToken: 'synthetic-value' } },
+    { channel: 'slack', config: { botToken: 'synthetic-value', signingSecret: 'synthetic-value' } },
+    { channel: 'whatsapp', config: { phoneNumberId: 'synthetic-value', accessToken: 'synthetic-value' } },
+  ]) {
+    const res = await fetch(`${base}/api/v1/channels/test`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'root.operator', roles: ['admin'] })}` }, body: JSON.stringify(body) });
+    WRITTEN['POST /channels/test']!.push({ status: res.status, json: await res.json() });
+  }
   // A workflow that was stored and never started, cancelled through the API. Nothing of it was ever sent.
   {
     const neverStarted = await runPlan(generateIntentId(), true, 1, lost, false);
@@ -547,6 +559,28 @@ afterAll(async () => {
   }
   resetConfig();
 });
+
+/**
+ * The routes whose answer is not described, each with the reason. A route that is neither described nor here
+ * fails the test below, so a new route says what it answers or is left out on purpose, in writing.
+ */
+const NOT_DESCRIBED: Record<string, string> = {
+  'POST /workflows/:workflowId/approve': 'an approval starts the plan with the real step executor',
+  'POST /workflows/:workflowId/resume': 'continues a plan with the real step executor',
+  'GET /cloud/status': 'reads cloud credentials from the environment of the machine it runs on',
+  'POST /cloud/test': 'tries a connection to a cloud provider',
+  'POST /settings/test-llm': 'tries a connection to a model provider',
+  'GET /settings/ollama/discover': 'asks the configured Ollama server',
+  'GET /settings/ollama/models': 'asks an Ollama server',
+  'GET /settings/ollama/models/:modelName': 'asks an Ollama server',
+  'DELETE /settings/ollama/models/:modelName': 'asks an Ollama server to delete a model',
+  'POST /settings/ollama/pull': 'asks an Ollama server to download a model',
+  'POST /build': 'the app builder is off by default and starts containers',
+  'GET /build/:buildId': 'the app builder is off by default',
+  'POST /build/:buildId/stop': 'the app builder is off by default',
+  'GET /builds': 'the app builder is off by default',
+  'GET /integrations/health': 'its entries exist only after a real adapter call',
+};
 
 describe('a described response is the response the server gives', () => {
   it.skipIf(!haveOpa)('the policy rules answered are the real catalogs of both policies, and fit the schema the route names', async () => {
@@ -774,6 +808,9 @@ describe('a described response is the response the server gives', () => {
     // The installation's own usage is the one row that belongs to no tenant, and none of a tenant's.
     expect(answered['GET /settings/model-usage']).toMatchObject({ usage: [{ provider: 'synthetic', model: 'synthetic-small', purpose: 'plan', calls: 1, unreportedCalls: 0, inputTokens: 3, outputTokens: 1 }] });
     expect((answered['GET /settings/model-usage'] as { usage: unknown[] }).usage).toHaveLength(1);
+    // The channel test never answered a success: a missing field, then "not verified" for each channel.
+    expect((WRITTEN['POST /channels/test']! as { status: number; json: { success: boolean; verified: boolean; error: string } }[]).map((a) => [a.status, a.json.success, a.json.verified, a.json.error]))
+      .toEqual([[200, false, false, 'missing_configuration'], [200, false, false, 'not_verified'], [200, false, false, 'not_verified'], [200, false, false, 'not_verified']]);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });
@@ -935,6 +972,10 @@ describe('a described response is the response the server gives', () => {
     const nodes = (doc.paths['/tenant/graph/ownership']!['get']!.responses['200']!.content!['application/json'].schema as { properties: { nodes: { items: { oneOf?: unknown[]; anyOf?: unknown[] } } } }).properties.nodes.items;
     expect((nodes.oneOf ?? nodes.anyOf ?? []).length).toBe(4);
     expect(doc.paths['/builds']!['get']!.responses['default']!.description).toBe('Not described yet.');
+    // Every route either says what it answers or is on the written list of those that do not, and never both.
+    const all = routeFacts(createRouter(auth));
+    expect(all.filter((f) => !f.response).map((f) => `${f.method} ${f.path}`).sort()).toEqual(Object.keys(NOT_DESCRIBED).sort());
+    expect(all.filter((f) => f.response).length + Object.keys(NOT_DESCRIBED).length).toBe(all.length);
     // The one answer that is not JSON is shown under its own media type, as text.
     expect(doc.paths['/metrics']!['get']!.responses['200']!.content).toMatchObject({ 'text/plain': { schema: { type: 'string' } } });
   });

@@ -338,6 +338,15 @@ const PlanMadeAnswerSchema = z.object({
  */
 const PlanExecutedAnswerSchema = z.object({ workflow: WorkflowStateSchema.strict() }).strict();
 
+/**
+ * What `POST /channels/test` answers. It contacts no channel, so it never answers a success: it says either
+ * that a field is missing (`missing_configuration`) or that the fields are there and were not checked
+ * against the provider (`not_verified`).
+ */
+const ChannelTestAnswerSchema = z.object({
+  success: z.literal(false), verified: z.literal(false), error: z.enum(['missing_configuration', 'not_verified']), message: z.string(),
+}).strict();
+
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
 
@@ -2437,7 +2446,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Channel Testing
   // ==========================================================================
 
-  router.post('/channels/test', requireRole('admin'), installationOnly, refuseWhenOffline, accepts({ body: ChannelTestSchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/channels/test', requireRole('admin'), installationOnly, refuseWhenOffline, accepts({ body: ChannelTestSchema }), answers(ChannelTestAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = ChannelTestSchema.safeParse(req.body);
       if (!body.success) {
