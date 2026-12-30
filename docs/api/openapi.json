@@ -5547,6 +5547,62 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "openapi": {
+                      "type": "string"
+                    },
+                    "info": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title",
+                        "version"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    "paths": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "responses": {
+                              "type": "object",
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "responses"
+                          ],
+                          "additionalProperties": {}
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "openapi",
+                    "info",
+                    "paths"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -5554,7 +5610,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -18225,6 +18281,67 @@
           "admin"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "string"
+                    },
+                    "models": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "modality": {
+                            "type": "string",
+                            "enum": [
+                              "text",
+                              "multimodal"
+                            ]
+                          },
+                          "contextTokens": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "priceInputPerMTokens": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "priceOutputPerMTokens": {
+                            "nullable": true,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "models"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -18235,7 +18352,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

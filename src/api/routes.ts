@@ -288,6 +288,29 @@ const IntegrationSearchAnswerSchema = z.object({
   count: z.number(),
 }).strict();
 
+/**
+ * What `GET /openapi.json` answers: this reference itself, an OpenAPI 3.1 document made from the routes when asked.
+ * Each path holds its operations by method; what an operation holds is what this reference shows for it.
+ */
+const OpenApiAnswerSchema = z.object({
+  openapi: z.string(),
+  info: z.object({ title: z.string(), version: z.string() }).passthrough(),
+  paths: z.record(z.string(), z.record(z.string(), z.object({ responses: z.record(z.string(), z.unknown()) }).passthrough())),
+}).passthrough();
+
+/**
+ * What `GET /settings/models` answers: the models this installation lists for one provider, from a list kept in
+ * the code. Nothing is asked of the provider, so a price or a context size that is not known is null, and a
+ * provider with no list (Ollama, whose models are read elsewhere, or a name that is not a provider) has none.
+ */
+const SettingsModelsAnswerSchema = z.object({
+  provider: z.string(),
+  models: z.array(z.object({
+    id: z.string(), name: z.string(), description: z.string().optional(), modality: z.enum(['text', 'multimodal']).optional(),
+    contextTokens: z.number().nullable().optional(), priceInputPerMTokens: z.number().nullable().optional(), priceOutputPerMTokens: z.number().nullable().optional(),
+  }).strict()),
+}).strict();
+
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
 
@@ -438,7 +461,7 @@ export function createRouter(auth: AuthSettings): Router {
   router.use(authenticate(auth));
 
   // The API reference of this running server, generated from this router (Enterprise M8). It holds no data.
-  router.get('/openapi.json', requireRole('operator', 'approver', 'assessor', 'policy_author'), readsNothing(), (_req: Request, res: Response) => {
+  router.get('/openapi.json', requireRole('operator', 'approver', 'assessor', 'policy_author'), readsNothing(), answers(OpenApiAnswerSchema), (_req: Request, res: Response) => {
     res.json(buildOpenApi(router, process.env['npm_package_version'] ?? '0.1.0'));
   });
 
@@ -1801,7 +1824,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/settings/models', requireRole('admin'), installationOnly, accepts({ query: SettingsModelsQuerySchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/models', requireRole('admin'), installationOnly, accepts({ query: SettingsModelsQuerySchema }), answers(SettingsModelsAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       // One provider's name. What is not one name is passed on as it was sent, as before, and has no models.
       const named = SettingsModelsQuerySchema.safeParse(req.query);

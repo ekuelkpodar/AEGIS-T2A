@@ -116,6 +116,9 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   // The id is filled in from the list once it has been answered.
   'GET /integrations/tools/:toolId': { sub: 'alice', roles: ['operator'], path: '' },
   'GET /integrations/search': { sub: 'alice', roles: ['operator'], path: '/integrations/search?q=http', also: ['/integrations/search?q=send%20notification&limit=2', '/integrations/search?q=zzzz-no-such-word'] },
+  'GET /openapi.json': { sub: 'bob', roles: ['assessor'], path: '/openapi.json' },
+  // Always with a provider named: without one the route reads the machine's own LLM_PROVIDER.
+  'GET /settings/models': { sub: 'root.operator', roles: ['admin'], path: '/settings/models?provider=anthropic', also: ['/settings/models?provider=gemini', '/settings/models?provider=openai', '/settings/models?provider=openrouter', '/settings/models?provider=ollama', '/settings/models?provider=no-such-provider'] },
   'GET /metrics': { sub: 'root.operator', roles: ['admin'], path: '/metrics' },
   'GET /simulations/:simulationId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /intents/:intentId': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}` },
@@ -710,6 +713,14 @@ describe('a described response is the response the server gives', () => {
     expect(answered['GET /integrations/tools/:toolId']).toEqual({ tool: toolList.tools[0] });
     const found = answered['GET /integrations/search'] as { results: { entry: { capabilityKey: string }; tool: { name: string }; score: number }[]; count: number };
     expect([found.count > 0, found.results[0]!.tool.name, found.results[0]!.entry.capabilityKey.startsWith('http:'), found.results.map((r) => r.score)]).toEqual([true, 'HTTP Request', true, found.results.map((r) => r.score).sort((x, y) => y - x)]);
+    // The reference the server answers holds the same paths and methods as the one built here from the same routes.
+    const served = answered['GET /openapi.json'] as { openapi: string; paths: Record<string, Record<string, unknown>> };
+    const built = buildOpenApi(createRouter(auth), '0.0.0') as { openapi: string; paths: Record<string, Record<string, unknown>> };
+    const operations = (doc: { paths: Record<string, Record<string, unknown>> }) => Object.entries(doc.paths).flatMap(([path, ops]) => Object.keys(ops).map((method) => `${method} ${path}`)).sort();
+    expect([served.openapi, operations(served)]).toEqual([built.openapi, operations(built)]);
+    // The models listed for a provider come from the code: every one named, and no price or context size claimed.
+    const modelList = answered['GET /settings/models'] as { provider: string; models: { id: string; priceInputPerMTokens: unknown; priceOutputPerMTokens: unknown; contextTokens: unknown }[] };
+    expect([modelList.provider, modelList.models.length > 0, modelList.models.every((m) => m.priceInputPerMTokens === null && m.priceOutputPerMTokens === null && m.contextTokens === null)]).toEqual(['anthropic', true, true]);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });
