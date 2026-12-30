@@ -1194,6 +1194,31 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       ALTER TABLE release_targets ADD COLUMN sensitivity TEXT;
     `,
   },
+  {
+    // Rollback: DROP TABLE graph_observations; then delete schema_version row 39. Version 38 code runs unchanged;
+    // the imported observations are lost (docs/enterprise/adr/0006-imported-graph-observations.md).
+    version: 39,
+    name: 'graph_observations',
+    sql: `
+      CREATE TABLE IF NOT EXISTS graph_observations (
+        tenant_id TEXT NOT NULL,
+        source TEXT NOT NULL,                -- the outside source's name
+        external_id TEXT NOT NULL,           -- the source's own id for this observation
+        environment TEXT NOT NULL,
+        from_service TEXT NOT NULL,          -- the service the observation sits on
+        to_service TEXT NOT NULL,
+        relation TEXT NOT NULL,              -- as the source words it
+        observed_at TEXT NOT NULL,
+        valid_from TEXT,
+        valid_until TEXT,
+        confidence TEXT,                     -- the source's own statement, never worked out here
+        imported_by TEXT NOT NULL,
+        imported_at TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, source, external_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_graph_observations_tenant_env ON graph_observations(tenant_id, environment);
+    `,
+  },
 ];
 
 /**

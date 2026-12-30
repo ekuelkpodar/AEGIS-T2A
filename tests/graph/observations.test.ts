@@ -1,0 +1,91 @@
+/**
+ * Enterprise M6: dependency observations imported from an outside source
+ * (docs/enterprise/adr/0006-imported-graph-observations.md). Safe to repeat,
+ * one tenant only, the audit event first, nothing stored from a bad import.
+ */
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { getAuditLedger } from '../../src/audit/index.js';
+import { queryAll } from '../../src/core/database.js';
+import { graphDigest, readTenantGraph } from '../../src/graph/index.js';
+import { importObservations, listObservations, MAX_OBSERVATIONS_PER_IMPORT } from '../../src/graph/observations.js';
+import { startHarness, type Harness } from '../helpers/release-harness.js';
+
+const fixture = JSON.parse(readFileSync('tests/fixtures/graph/observations-synthetic.json', 'utf8')) as { source: string; observations: Array<Record<string, unknown>> };
+const NOW = new Date('2026-12-22T10:00:00.000Z');
+const run = (tenantId: string, observations: unknown[] = fixture.observations, source = fixture.source) => importObservations({ tenantId, source, by: 'host:test', observations }, NOW);
+const stored = () => queryAll<{ n: number }>('SELECT COUNT(*) AS n FROM graph_observations')[0]!.n;
+const code = async (p: Promise<unknown>): Promise<string> => p.then(() => 'no error', (e: { code?: string }) => e.code ?? `other: ${String(e)}`);
+
+let h: Harness;
+beforeEach(async () => { h = await startHarness(); });
+afterEach(async () => { await h.close(); });
+
+describe('importing graph observations', () => {
+  it('stores each once, and the same import again changes nothing', async () => {
+    expect(await run('tenant-a')).toEqual({ source: 'synthetic-catalogue', created: 3, updated: 0, unchanged: 0 });
+    const first = listObservations('tenant-a', { now: NOW });
+    expect(await run('tenant-a')).toEqual({ source: 'synthetic-catalogue', created: 0, updated: 0, unchanged: 3 });
+    expect(await run('tenant-a')).toEqual({ source: 'synthetic-catalogue', created: 0, updated: 0, unchanged: 3 });
+    expect(listObservations('tenant-a', { now: NOW })).toEqual(first);
+    expect(stored()).toBe(3);
+    expect(first.map((o) => [o.from, o.to, o.relation, o.source, o.validity, o.confidence])).toEqual([
+      ['checkout', 'billing-api', 'calls', 'synthetic-catalogue', 'in_window', 'observed in traces'],
+      ['legacy-batch', 'billing-api', 'calls', 'synthetic-catalogue', 'ended', 'declared'],
+      ['reports', 'billing-api', 'reads from', 'synthetic-catalogue', 'no_window', undefined],
+    ]);
+    // A time written with an offset is kept in UTC.
+    expect(first.find((o) => o.from === 'reports')!.observedAt).toBe('2026-12-20T08:00:00.000Z');
+  });
+
+  it('a changed observation replaces its row; one a source stops sending stays; another source keeps its own', async () => {
+    await run('tenant-a');
+    const changed = [{ ...fixture.observations[0], observedAt: '2026-12-22T09:30:00.000Z' }];
+    expect(await run('tenant-a', changed)).toEqual({ source: 'synthetic-catalogue', created: 0, updated: 1, unchanged: 0 });
+    expect(stored()).toBe(3);
+    expect(listObservations('tenant-a').find((o) => o.from === 'checkout')!.observedAt).toBe('2026-12-22T09:30:00.000Z');
+    expect(await run('tenant-a', changed, 'synthetic-tracing')).toMatchObject({ source: 'synthetic-tracing', created: 1 });
+    expect(listObservations('tenant-a').filter((o) => o.from === 'checkout').map((o) => o.source)).toEqual(['synthetic-catalogue', 'synthetic-tracing']);
+  });
+
+  it('belongs to the tenant of the caller: the other tenant sees none, and an observation cannot name a tenant', async () => {
+    await run('tenant-a');
+    expect(listObservations('tenant-b')).toEqual([]);
+    expect(await code(run('tenant-b', [{ ...fixture.observations[0], tenantId: 'tenant-a' }]))).toBe('invalid');
+    expect(listObservations('tenant-b')).toEqual([]);
+    await run('tenant-b', [fixture.observations[1]]);
+    expect(listObservations('tenant-a')).toHaveLength(3);
+    expect(listObservations('tenant-b').map((o) => o.tenantId)).toEqual(['tenant-b']);
+    expect(listObservations('tenant-a', { environment: 'production' })).toEqual([]);
+  });
+
+  it('stores nothing from an import with one bad observation, and does not echo it', async () => {
+    const bad = [fixture.observations[0], { ...fixture.observations[1], relation: '<script>alert(1)</script>' }];
+    const error = await run('tenant-a', bad).then(() => null, (e: Error & { code?: string }) => e);
+    expect(error?.code).toBe('invalid');
+    expect(error?.message).toMatch(/^Observation 2 is not valid: relation/);
+    expect(error?.message).not.toContain('script');
+    expect(stored()).toBe(0);
+    expect(await code(run('tenant-a', [fixture.observations[0], fixture.observations[0]]))).toBe('duplicate_in_import');
+    expect(await code(run('tenant-a', [{ ...fixture.observations[0], validFrom: '2027-02-01T00:00:00.000Z' }]))).toBe('invalid');
+    expect(await code(run('tenant-a', [{ ...fixture.observations[0], confidence: 0.9 }]))).toBe('invalid'); // a statement, not a number worked out
+    expect(await code(run('tenant-a', fixture.observations, 'Not A Source'))).toBe('invalid');
+    expect(await code(run('tenant-a', new Array(MAX_OBSERVATIONS_PER_IMPORT + 1).fill(fixture.observations[0])))).toBe('too_many');
+    expect(stored()).toBe(0);
+  });
+
+  it('writes an audit event for the tenant with the source and the counts, and none of the observations', async () => {
+    await run('tenant-a');
+    const events = (await getAuditLedger().query({ eventTypes: ['graph_observations_imported'] as never })).filter((e) => e.eventType === 'graph_observations_imported');
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ tenantId: 'tenant-a', actorId: 'host:test', action: 'import_graph_observations' });
+    expect(JSON.stringify(events[0])).not.toMatch(/checkout|legacy-batch|observed in traces/);
+    expect((await getAuditLedger().verifyChain()).valid).toBe(true);
+  });
+
+  it('is not yet part of the service graph: the reading recorded with a release does not move', async () => {
+    const before = graphDigest(readTenantGraph('tenant-a', 'staging'));
+    await run('tenant-a');
+    expect(graphDigest(readTenantGraph('tenant-a', 'staging'))).toBe(before);
+  });
+});

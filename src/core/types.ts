@@ -142,6 +142,8 @@ export const EventType = {
   LEGAL_HOLD_PLACED: 'legal_hold_placed',
   LEGAL_HOLD_RELEASED: 'legal_hold_released',
   STORED_TEXT_REDACTED: 'stored_text_redacted',
+  /** Dependency observations from an outside source were imported into a tenant's graph (Enterprise M6). */
+  GRAPH_OBSERVATIONS_IMPORTED: 'graph_observations_imported',
 } as const;
 
 export type EventType = typeof EventType[keyof typeof EventType];
