@@ -302,9 +302,12 @@ executor from `getExecutor()`; read whether the executor module
 already lets a test replace it (as `setActiveProvider` does for the
 model) and, if it does, approve the waiting workflow the answer test
 already makes, with a stand-in that sends nothing and counts its
-calls, checked to be in place before the call. If the module has no
-such seam, write down the smallest additive one and ask before adding
-it. Open question 19 (a waiting workflow reads back
+calls, checked to be in place before the call. Read on 2026-12-30:
+the module has no setter, only `getExecutor()`, which returns one
+object for the process, so a test can replace that object's
+`executeStep` (a spy) without any change to the application. The
+approval also needs a second synthetic person in the workflow's
+tenant, because the approver must not be the requester. Open question 19 (a waiting workflow reads back
 `approvalRequired: false`) is for the owner and does not block this.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
