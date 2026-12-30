@@ -41,6 +41,9 @@ describe('a secret in an error\'s text does not reach the HTTP answer', () => {
   it('an unexpected error\'s text is not in the answer at all, and a deliberate one keeps the words around the secret', () => {
     expect(answer(new Error('anything at all')).body).toEqual({ error: 'Internal server error', requestId: 'req-1' });
     expect(answer(new ApiError(404, 'Plan not found', 'not_found')).body).toEqual({ error: 'Plan not found', code: 'not_found', requestId: 'req-1' });
+    // A validation error says so in a code a program can read, beside the words it always had.
+    expect(answer(zodError()).body).toMatchObject({ error: 'Validation error', code: 'validation_error', requestId: 'req-1' });
+    expect(Object.keys(answer(zodError()).body).sort()).toEqual(['code', 'details', 'error', 'requestId']);
     expect(answer(new ApiError(502, `The upstream service answered: ${SECRETS[0]} and closed`, 'upstream_failed')).body['error']).toBe('The upstream service answered: [REDACTED] and closed');
   });
 });

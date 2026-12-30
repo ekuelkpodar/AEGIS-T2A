@@ -581,13 +581,13 @@ describe('tenant registry API (Enterprise M2)', () => {
       const r = await call('ada.admin', everyRole, f.method, f.path.replace(/:[A-Za-z0-9_]+/g, 'no-such-id'), { notInTheSchema: true });
       if (r.status !== 400 || r.json.code !== 'invalid_request') answers[`${f.method} ${f.path}`] = [r.status, r.json.code, r.json.error];
     }
-    // The older routes refuse it too, with their older answers, which have no code. Three of them are for the
+    // The older routes refuse it too, with their older answers: another code, or for one route none. Some are for the
     // installation's operators, and refuse a tenant's administrator before they read the body.
     const installationOnly = [403, 'installation_operator_required', "This is an installation setting; only the installation's operators may use it"];
     expect(answers).toEqual({
-      'POST /intents': [400, undefined, 'Validation error'],
-      'POST /workflows/:workflowId/approve': [400, undefined, 'Validation error'],
-      'POST /workflows/:workflowId/resolve-step': [400, undefined, 'Validation error'],
+      'POST /intents': [400, 'validation_error', 'Validation error'],
+      'POST /workflows/:workflowId/approve': [400, 'validation_error', 'Validation error'],
+      'POST /workflows/:workflowId/resolve-step': [400, 'validation_error', 'Validation error'],
       'POST /compliance/ropa': [400, undefined, 'Invalid payload'],
       'POST /audit/holds': installationOnly,
       'POST /feature-flags': installationOnly,

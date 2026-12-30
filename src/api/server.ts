@@ -118,6 +118,7 @@ export function errorHandler(err: Error, req: Request, res: Response, _next: Nex
     logger.warn({ requestId, error: err.message }, 'Validation error');
     res.status(400).json({
       error: 'Validation error',
+      code: 'validation_error',
       details: redactText(err.message),
       requestId,
     });
