@@ -17,11 +17,11 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Fifty-one answers are described, each parsed from
+(open question 8). Fifty-two answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Twenty-nine are reads: `GET /health`, the four graph reads under `/tenant/graph`,
+Thirty are reads: `GET /health`, the four graph reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
-/compliance/gaps`, `GET /delegations`, the six release reads (`GET /operations`,
+/compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the six release reads (`GET /operations`,
 `/operations/outcomes`, `/operations/outcomes/cost`, `/operations/:operationId`, and its `/options`
 and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/agents/:agentId` and its `/credentials`,
@@ -79,7 +79,7 @@ tenant holds audit records but no workflow, so first record one
 synthetic workflow for it in that test (read how
 `tests/api/release-routes.test.ts` or the graph tests seed one), then
 write each answer as a schema from what the handler sends today and
-let the test show whether it fits before it is committed. Sixty-one
+let the test show whether it fits before it is committed. Sixty
 operations still say "Not described" for their answer; the rest are
 the audit, workflow, intent, plan, settings, integration, build,
 channel and cloud routes.
@@ -490,6 +490,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the delegation answers were described (M8) | 153 | 1633 | 0 | 2 |
 | After the cost per verified outcome answer was described (M8) | 153 | 1633 | 0 | 2 |
 | After the tenant checkpoint answer was described (M8) | 153 | 1633 | 0 | 2 |
+| After the approvals inbox answer was described (M8) | 153 | 1634 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -548,6 +549,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- The reference shows a 200 response for `GET /approvals/inbox`.
 - Exported `TenantCheckpointAnswerSchema`; the reference shows a 200 response for `GET /tenant/audit/checkpoint`.
 - Exported `OutcomeCostAnswerSchema`; the reference shows a 200 response for `GET /operations/outcomes/cost`.
 - Exported `OneGrantAnswerSchema` and `GrantsAnswerSchema`; the reference shows a 200 response for `GET /delegations` and `POST /delegations/:grantId/revoke`, and a 201 for `POST /delegations`.
