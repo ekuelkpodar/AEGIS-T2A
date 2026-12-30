@@ -7,76 +7,25 @@ see `git log` for the hash.
 **Milestone:** M0 complete. M1 complete at *local integration tested*
 maturity (merged as PR #23). M2 in progress: the managed tenant registry
 (PR #24), registry facts as policy data, roles held in the registry, retirement, the two-administrator rule, agent credentials, registry records in evidence, the agent record and lifecycle and delegation grants are done; the rest of M2 and
-M3 in progress (see the table below). M7 has a first part: approved models and a daily token limit per tenant, measured usage, and its cost under recorded rate cards where a missing price is unknown ([model-governance.md](./model-governance.md)). M4 has a first part: step attempts are recorded, a write is not blindly sent again, and a workflow whose write has an unknown outcome is held for a person's recorded resolution, or goes on when the write's declared read confirms it (native engine). M5 has one slice. M6 and M8–M10 not started.
+M3 in progress (see the table below). M7 has a first part: approved models and a daily token limit per tenant, measured usage, its cost under recorded rate cards where a missing price is unknown, and cost per verified outcome for a period or the reason none can be given ([model-governance.md](./model-governance.md)). M4 has a first part: step attempts are recorded, a write is not blindly sent again, and a workflow whose write has an unknown outcome is held for a person's recorded resolution, or goes on when the write's declared read confirms it (native engine). M5 has one slice. M6 and M8–M10 not started.
 
 No statement here is a claim of certification or of legal or framework
 compliance.
 
 ## Exactly one next action
 
-**M7, cost per verified outcome for a tenant's releases.** The brief:
-"Show cost per verified outcome = all attributable workflow costs /
-verified outcomes. Show unavailable when denominator is zero. Separate
-simulated, recovered and failed cases." Model usage can now be priced
-([model-governance.md](./model-governance.md)), but it is kept per
-tenant and day, not per workflow or release, so no cost can be
-attributed to one outcome yet. Next: first a test that pins what ties a
-model call to a release or workflow today (the `model_called` event
-carries an intent id; `model_usage` carries none); then the smallest
-honest report: for a period, the tenant's priced model cost, the count
-of its releases by how they ended (verified live, simulated, recovered,
-failed), and cost per verified live release only where every cost in
-the period is known, otherwise "unavailable" with the reason. Simulated
-releases never count as verified.
-
-Needs the owner's decision: what of a step's output may be kept in a workflow's stored state. A later step may need an output, so it cannot simply be redacted; today outputs are stored as the tool returned them.
-
-Needs the owner's decision: how long each kind of record is kept (ADR 0005 lists what is removed today: only delivered outbox rows after 7 days and expired plan payloads; legal holds stop both), and whether a tenant's administrator is shown holds on their tenant.
-
-Needs the owner's decision: whether a tenant's daily token limit should
-be an exact cap. Today it is checked before a call on what has been
-measured, so the call that crosses the limit and calls in flight at the
-same moment go through (documented in `execution-paths.md` as "a brake
-and not an exact cap"). An exact cap needs an amount held back per call
-before the provider reports any: the call's maximum output plus a count
-of its input made here, which is an estimate where the record today
-holds only measured counts. Left as it is.
-
-Done since the last entry here (the owner chose a field on the release
-request): a release request may name a `deploymentId`; after
-verification the named deployment is read through the two declared GitHub
-reads and the step policy, compared with the registry's commit, recorded
-as a signed event, shown on the operation and in the evidence package,
-and checked by the offline verifier. See
-[governed-release.md](./governed-release.md), "A deployment named in the
-release request".
-
-Needs the owner's decision, and blocks sending an idempotency key with a
-declared write: the operation id the engine stores per step
-(`step_attempts.operation_id`) is made from the plan, the step and the
-plan's own key, not from the workflow, so two runs of one plan share it.
-Sent to a provider as an idempotency key it would make a second run of
-the plan a no-op there. Whether that is wanted depends on the decision
-below about running a plan again; until then no key is sent, and the
-`verify` read still takes its parameters from the write's own.
-
-Needs the owner's decision: whether a completed write that has no undo
-should hold back the undo of the steps it depends on (as a write whose
-undo failed now does). Today it does not: with order <- notify (no undo)
-and a later failure, the order is undone although the notification went
-out. Holding it back would leave more in place after a failure; both are
-defensible. Pinned as it is in `tests/workflow/undo-order.test.ts`.
-
-Needs the owner's decision: whether a plan whose workflow has completed or
-failed may be run again through `POST /plans/:planId/execute`. Today it
-may, and its writes are sent again; refusing it would change that route's
-behaviour for existing callers, so it was left as it is.
-
-Needs the owner's decision: whether a release target may record stages
-(what a first stage covers), and who sets them. Today the registry holds
-none and the adapter changes a target in one step, so the comparison of
-options marks a staged rollout as not describable
-([operational-graph.md](./operational-graph.md)) and nothing is invented.
+**M7/M8, a usage and cost page in the console.** The brief (M8): "Build
+the UI alongside each milestone", with "cost reporting" among the
+screens, "Never populate live dashboards with hardcoded successes", and
+"loading, empty, stale, denied and unavailable states". The routes
+exist (`GET /tenant/model-usage/cost`,
+`GET /operations/outcomes/cost`, [model-governance.md](./model-governance.md)).
+Next: one static page in the existing console showing, for the caller's
+own tenant and a chosen period, the outcomes kept apart, the priced
+cost per currency, what is unknown and why, the usage rows as an
+accessible table, and cost per verified outcome or the words for why it
+is unavailable; text set with `textContent` only; an entry in the asset
+test; a browser check on two synthetic tenants.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
 prices), and whether a tenant may have prices of its own.
@@ -331,6 +280,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After workflow and tool nodes (M6) | 144 | 1540 | 0 | 2 |
 | After contracts for three optional outside sources (M6) | 145 | 1549 | 0 | 2 |
 | After rate cards and the cost of measured usage (M7) | 146 | 1559 | 0 | 2 |
+| After cost per verified outcome (M7) | 147 | 1565 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

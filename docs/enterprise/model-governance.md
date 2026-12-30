@@ -65,6 +65,41 @@ A card:
 Tests: `tests/providers/rate-card.test.ts`,
 `tests/api/release-routes.test.ts`.
 
+## Cost per verified outcome
+
+`GET /api/v1/operations/outcomes/cost?from=YYYY-MM-DD&to=YYYY-MM-DD`
+(any member of a tenant; the caller's own tenant; the thirty UTC days
+ending today when no period is given, at most 366 days) returns
+(`src/release/outcome-cost.ts`):
+
+- **Outcomes in the period**, kept apart: live releases that ended
+  verified, recovered, failed, ended some other way (denied, canceled,
+  left for a person), or have not ended; and simulation-only runs. A
+  simulated run is never a verified outcome, whatever its state.
+- **The tenant's priced model cost in the period**, with what is
+  unknown and the card versions used.
+- **Cost per verified outcome**, only when all of this holds: at least
+  one live release ended verified, every usage row in the period is
+  priced, every call reported its tokens, there is some cost, and it is
+  in one currency. Otherwise `available: false` with the reasons
+  (`no_verified_outcomes`, `cost_unknown_for_some_usage`,
+  `no_cost_recorded_in_period`, `several_currencies`).
+- **What is and is not in it.** Only model tokens at the recorded card.
+  Connector charges, infrastructure and people's review time are not.
+  No baseline or saving is recorded, so none is shown.
+
+What it is not: the cost of any one release. Model usage is kept per
+tenant and day and nothing ties a model call's tokens to a release
+(a test pins the usage table's columns so this cannot change
+unnoticed). The figure is the tenant's whole priced model cost in the
+period over its verified live releases in the period. A release is
+placed in the period by when its record last changed. When the division
+does not come out even the amount is cut to twelve decimals and
+`exact` is false.
+
+Tests: `tests/release/outcome-cost.test.ts`,
+`tests/api/release-routes.test.ts`.
+
 ## Not done
 
 From the brief's M7, with nothing built yet: recording region, prompt
@@ -72,8 +107,9 @@ template digest, tool schema versions, provenance, classification and
 owner per call; offline evaluation, shadow mode, limited rollout,
 suspension and rollback of a model configuration; reserving budget
 before paid work and reconciling it; deduplicated billing events;
-connector and infrastructure charges, retries and review time; cost per
-verified outcome; a baseline for cycle time and labor.
+connector and infrastructure charges, retries and review time; cost
+tied to one workflow or release; a baseline for cycle time and labor.
+The console does not show usage or cost yet.
 
 Known and left alone: the older in-memory tracker
 (`src/governance/budget/token-usage.ts`) prices an unknown model at a
