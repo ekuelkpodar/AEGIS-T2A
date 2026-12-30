@@ -163,6 +163,34 @@ const PolicyRulesAnswerSchema = z.object({
   policies: z.array(z.object({ policyId: z.enum(['aegis.gateway', 'aegis.step']), decides: z.string(), rules: z.array(policyRuleAnswer), count: z.number() }).strict()),
 }).strict();
 
+const dpiaTemplateAnswer = z.object({
+  templateId: z.string(), name: z.string(), description: z.string().optional(),
+  sections: z.array(z.object({ title: z.string(), description: z.string(), questions: z.array(z.string()) }).strict()),
+  createdAt: z.string(), updatedAt: z.string(),
+}).strict();
+/** What `GET /compliance/dpia/templates` answers: the assessment templates, the built-in one included. */
+const DpiaTemplatesAnswerSchema = z.object({ templates: z.array(dpiaTemplateAnswer), count: z.number() }).strict();
+/** What `GET /compliance/dpia/templates/:templateId` answers: one template. */
+const DpiaTemplateAnswerSchema = z.object({ template: dpiaTemplateAnswer }).strict();
+
+/**
+ * What `GET /health/identity` answers with 200: the state of each part of the identity system and the worst of
+ * them. Which parts are named is the identity system's to say, so they are described as a map.
+ */
+const IdentityHealthAnswerSchema = z.object({
+  status: z.enum(['healthy', 'degraded', 'unhealthy']),
+  components: z.record(z.string(), z.object({ status: z.string(), message: z.string().optional() }).strict()),
+}).strict();
+
+/**
+ * What `GET /channels/status` answers. It is the same text whatever is configured: the handler sends these four
+ * entries as written, and reads no flag and asks no channel. It says nothing about whether a channel works.
+ */
+const channelAnswer = z.object({ enabled: z.boolean(), status: z.string() }).strict();
+const ChannelsStatusAnswerSchema = z.object({
+  channels: z.object({ web: channelAnswer, telegram: channelAnswer, slack: channelAnswer, whatsapp: channelAnswer }).strict(),
+}).strict();
+
 /**
  * What `GET /audit/verify` answers. A member of a tenant is told how many of that tenant's events were checked
  * and never how many others exist; a test parses that answer from the running server. Only an installation
@@ -329,7 +357,7 @@ export function createRouter(auth: AuthSettings): Router {
     res.send(metrics.renderPrometheus());
   });
 
-  router.get('/health/identity', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response) => {
+  router.get('/health/identity', requireRole('admin'), installationOnly, readsNothing(), answers(IdentityHealthAnswerSchema), async (_req: Request, res: Response) => {
     try {
       const health = await getIdentitySystemHealth();
       res.json(health);
@@ -1451,7 +1479,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/compliance/dpia/templates', requireRole('assessor'), readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/compliance/dpia/templates', requireRole('assessor'), readsNothing(), answers(DpiaTemplatesAnswerSchema), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       ensureDefaultTemplate();
       const templates = listDpiaTemplates();
@@ -1461,7 +1489,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/compliance/dpia/templates/:templateId', requireRole('assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/compliance/dpia/templates/:templateId', requireRole('assessor'), readsNothing(), answers(DpiaTemplateAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const template = getDpiaTemplate(req.params['templateId']!);
       if (!template) {
@@ -2289,7 +2317,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/channels/status', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/channels/status', requireRole('admin'), installationOnly, readsNothing(), answers(ChannelsStatusAnswerSchema), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({
         channels: {

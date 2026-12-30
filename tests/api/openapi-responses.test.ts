@@ -72,12 +72,17 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   // The installation's own audit reads, as one of its administrators, who belongs to no tenant.
   'GET /feature-flags': { sub: 'root.operator', roles: ['admin'], path: '/feature-flags' },
   'GET /settings': { sub: 'root.operator', roles: ['admin'], path: '/settings' },
+  'GET /health/identity': { sub: 'root.operator', roles: ['admin'], path: '/health/identity' },
+  'GET /channels/status': { sub: 'root.operator', roles: ['admin'], path: '/channels/status' },
   'GET /audit/checkpoint': { sub: 'root.operator', roles: ['admin'], path: '/audit/checkpoint' },
   'GET /audit/export': { sub: 'root.operator', roles: ['admin'], path: '/audit/export' },
   'GET /audit/holds': { sub: 'root.operator', roles: ['admin'], path: '/audit/holds' },
   // Verifying is answered for the caller's own tenant. Where tenants exist, nobody is answered for the whole installation.
   'GET /audit/verify': { sub: 'bob', roles: ['assessor'], path: '/audit/verify' },
   'GET /integrations/fallbacks': { sub: 'alice', roles: ['operator'], path: '/integrations/fallbacks' },
+  'GET /compliance/dpia/templates': { sub: 'bob', roles: ['assessor'], path: '/compliance/dpia/templates' },
+  // The id is filled in from the list once it has been answered.
+  'GET /compliance/dpia/templates/:templateId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /tenant/model-usage/cost': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage/cost' },
   'GET /tenant/model-usage': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage' },
   'GET /tenant/operations': { sub: 'bob', roles: ['assessor'], path: '/tenant/operations' },
@@ -358,6 +363,9 @@ beforeAll(async () => {
   // Two feature flags that nothing reads, one with a description and one without.
   await host('POST /feature-flags', '/feature-flags', { name: 'synthetic.answer-test.described', enabled: true, description: 'Synthetic flag, read by nothing' });
   await host('POST /feature-flags', '/feature-flags', { name: 'synthetic.answer-test.plain', enabled: false });
+  // The one template's id, read from the list as a caller would find it.
+  const listed = (await (await fetch(`${base}/api/v1/compliance/dpia/templates`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['assessor'] })}` } })).json()) as { templates: { templateId: string }[] };
+  CALLS['GET /compliance/dpia/templates/:templateId']!.path = `/compliance/dpia/templates/${listed.templates[0]!.templateId}`;
   // A target recorded with everything a tenant may say about one.
   await admin('PUT /tenant/targets', 'PUT', '/tenant/targets', {
     project: 'payments', service: 'ledger', environment: 'development', owner: 'Ledger team (synthetic)', accountableTeam: 'Platform',
@@ -495,6 +503,15 @@ describe('a described response is the response the server gives', () => {
     // The settings answered said whether each key is set and held no field for a key itself.
     const settings = answered['GET /settings'] as { llm: Record<string, unknown> };
     expect(Object.keys(settings.llm).filter((k) => /key/i.test(k)).map((k) => typeof settings.llm[k])).toEqual(['boolean', 'boolean', 'boolean', 'boolean']);
+    // The templates answered held the built-in one, with sections and questions, and the single read answered the same one.
+    const templates = (answered['GET /compliance/dpia/templates'] as { templates: { templateId: string; sections: { questions: string[] }[] }[]; count: number });
+    expect([templates.count, templates.templates[0]!.sections.length > 0, templates.templates[0]!.sections.every((sec) => sec.questions.length > 0)]).toEqual([1, true, true]);
+    expect((answered['GET /compliance/dpia/templates/:templateId'] as { template: unknown }).template).toEqual(templates.templates[0]);
+    // The identity answer named its parts and gave the worst of their states as its own.
+    const identity = answered['GET /health/identity'] as { status: string; components: Record<string, { status: string }> };
+    expect([Object.keys(identity.components).sort(), Object.values(identity.components).map((c) => c.status).includes(identity.status)]).toEqual([['scopeManager', 'spire', 'workloadIAM'], true]);
+    // The channels answer is the handler's fixed text.
+    expect(answered['GET /channels/status']).toEqual({ channels: { web: { enabled: true, status: 'active' }, telegram: { enabled: false, status: 'inactive' }, slack: { enabled: false, status: 'inactive' }, whatsapp: { enabled: false, status: 'inactive' } } });
     // The checkpoint held as taken, and not once changed or when nothing was sent.
     expect(WRITTEN['POST /audit/checkpoint/check']!.map((a) => { const c = a.json as { holds: boolean; problems: string[] }; return [c.holds, c.problems.length > 0]; })).toEqual([[true, false], [false, true], [false, true]]);
     // The holds answered were one on a tenant, released, and one on the whole installation, in force.
