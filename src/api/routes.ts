@@ -25,7 +25,7 @@ import { getIntegrationCatalog } from '../integrations/index.js';
 import { getCatalog } from '../compliance/catalog.js';
 import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/catalog-api.js';
 import { tenantEvidenceView } from '../compliance/tenant-evidence.js';
-import { DEFAULT_FRESH_HOURS, GraphError, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
+import { DEFAULT_FRESH_HOURS, GraphError, MAX_DEPTH, MAX_NODES, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
 import { readTenantOwnership } from '../graph/ownership.js';
 import { GovernanceLimitError, readTenantGovernance } from '../graph/governance.js';
 import { listObservations } from '../graph/observations.js';
@@ -139,6 +139,34 @@ const WorkflowsQuerySchema = z.object({
     z.number({ error: MAX_WORKFLOWS_MESSAGE }).int(MAX_WORKFLOWS_MESSAGE).min(1, MAX_WORKFLOWS_MESSAGE).max(MAX_WORKFLOWS, MAX_WORKFLOWS_MESSAGE),
   ).optional(),
 });
+
+const REACH_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const REACH_ENVIRONMENT_MESSAGE = 'environment is required: one environment name, such as staging';
+const REACH_DIRECTION_MESSAGE = 'direction must be dependents or dependencies';
+const REACH_NUMBERS_MESSAGE = 'maxDepth and maxNodes must each be one whole number';
+const reachLimit = (name: string, max: number) => {
+  const range = `${name} must be a whole number from 1 to ${max}`;
+  return z.preprocess(
+    (raw) => (typeof raw === 'string' && /^[0-9]{1,6}$/.test(raw) ? Number(raw) : Number.NaN),
+    z.number({ error: REACH_NUMBERS_MESSAGE }).int(REACH_NUMBERS_MESSAGE).min(1, range).max(max, range),
+  ).optional();
+};
+/**
+ * The query of the reach route, as it was read by hand before it was a schema. A parameter it does not name is
+ * ignored and decides nothing. A direction given more than once is read as the default, as before.
+ */
+const ReachQuerySchema = z.object({
+  environment: z.preprocess((raw) => (typeof raw === 'string' ? raw : ''), z.string().regex(REACH_NAME, REACH_ENVIRONMENT_MESSAGE)),
+  direction: z.preprocess((raw) => (typeof raw === 'string' ? raw : 'dependents'), z.enum(['dependents', 'dependencies'], { error: REACH_DIRECTION_MESSAGE })).optional(),
+  maxDepth: reachLimit('maxDepth', MAX_DEPTH),
+  maxNodes: reachLimit('maxNodes', MAX_NODES),
+});
+/** Which refusal is said when several apply: environment, direction, a limit that is not a number, a limit out of range. */
+const REACH_REFUSAL_ORDER = [REACH_ENVIRONMENT_MESSAGE, REACH_DIRECTION_MESSAGE, REACH_NUMBERS_MESSAGE];
+function reachRefusal(messages: string[]): string {
+  const rank = (m: string): number => { const i = REACH_REFUSAL_ORDER.indexOf(m); return i === -1 ? REACH_REFUSAL_ORDER.length : i; };
+  return [...messages].sort((x, y) => rank(x) - rank(y))[0]!;
+}
 
 // =============================================================================
 // Router Setup
@@ -1177,43 +1205,24 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/tenant/graph/services/:service/reach', requireRole('operator', 'approver', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/graph/services/:service/reach', requireRole('operator', 'approver', 'assessor'), accepts({ query: ReachQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {
         res.status(403).json({ error: 'This view is of one tenant\'s services, for a member of that tenant', code: 'no_tenant' });
         return;
       }
-      const one = (name: string): string | undefined | null => {
-        const raw = req.query[name];
-        return raw === undefined ? undefined : typeof raw === 'string' ? raw : null;
-      };
-      const environment = one('environment');
-      const direction = one('direction') ?? 'dependents';
-      const name = /^[a-z0-9][a-z0-9-]{0,62}$/;
-      if (typeof environment !== 'string' || !name.test(environment)) {
-        res.status(400).json({ error: 'environment is required: one environment name, such as staging', code: 'validation_error' });
+      const query = ReachQuerySchema.safeParse(req.query);
+      if (!query.success) {
+        res.status(400).json({ error: reachRefusal(query.error.issues.map((issue) => issue.message)), code: 'validation_error' });
         return;
       }
-      if (direction !== 'dependents' && direction !== 'dependencies') {
-        res.status(400).json({ error: 'direction must be dependents or dependencies', code: 'validation_error' });
-        return;
-      }
-      const whole = (param: string): number | undefined | null => {
-        const raw = one(param);
-        if (raw === undefined) return undefined;
-        return raw !== null && /^[0-9]{1,6}$/.test(raw) ? Number(raw) : null;
-      };
-      const maxDepth = whole('maxDepth');
-      const maxNodes = whole('maxNodes');
-      if (maxDepth === null || maxNodes === null) {
-        res.status(400).json({ error: 'maxDepth and maxNodes must each be one whole number', code: 'validation_error' });
-        return;
-      }
+      const { environment, maxDepth, maxNodes } = query.data;
+      const direction = query.data.direction ?? 'dependents';
       const service = req.params['service'] ?? '';
       const now = new Date();
       const graph = readTenantGraph(tenantId, environment, now);
-      const result = traverse(graph, serviceNodeId(environment, name.test(service) ? service : ''), {
+      const result = traverse(graph, serviceNodeId(environment, REACH_NAME.test(service) ? service : ''), {
         direction, freshHours: DEFAULT_FRESH_HOURS, now, ...(maxDepth !== undefined ? { maxDepth } : {}), ...(maxNodes !== undefined ? { maxNodes } : {}),
       });
       res.json({ tenantId, environment, service, freshHours: DEFAULT_FRESH_HOURS, readAt: now.toISOString(), ...result });

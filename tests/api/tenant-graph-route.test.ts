@@ -118,6 +118,36 @@ describe('GET /tenant/graph/services/:service/reach', () => {
     expect((await reach('alice', 'Bad%20Name')).status).toBe(404);
   });
 
+  it('says why, word for word and in a fixed order: environment, then direction, then limits that are not numbers, then limits out of range', async () => {
+    const ENV = 'environment is required: one environment name, such as staging';
+    const DIRECTION = 'direction must be dependents or dependencies';
+    const NUMBERS = 'maxDepth and maxNodes must each be one whole number';
+    const DEPTH = 'maxDepth must be a whole number from 1 to 20';
+    const NODES = 'maxNodes must be a whole number from 1 to 1000';
+    const refused: Array<[string, string]> = [
+      ['', ENV], ['environment=staging&environment=production', ENV], ['environment=Not%20A%20Name', ENV], ['direction=sideways', ENV], ['maxDepth=two', ENV],
+      ['environment=staging&direction=sideways', DIRECTION], ['environment=staging&direction=', DIRECTION], ['environment=staging&direction=sideways&maxDepth=two', DIRECTION],
+      ['environment=staging&maxDepth=two', NUMBERS], ['environment=staging&maxNodes=-1', NUMBERS], ['environment=staging&maxDepth=1&maxDepth=2', NUMBERS],
+      ['environment=staging&maxDepth=1234567', NUMBERS], ['environment=staging&maxDepth=%201', NUMBERS], ['environment=staging&maxDepth=', NUMBERS],
+      ['environment=staging&maxDepth=0&maxNodes=two', NUMBERS], // not a number is said before out of range, whichever limit it is
+      ['environment=staging&maxDepth=0', DEPTH], ['environment=staging&maxDepth=21', DEPTH], ['environment=staging&maxDepth=0&maxNodes=0', DEPTH],
+      ['environment=staging&maxNodes=0', NODES], ['environment=staging&maxNodes=1001', NODES],
+    ];
+    for (const [query, error] of refused) {
+      const res = await reach('alice', 'billing-api', query);
+      expect([query, res.status, res.json.code, res.json.error]).toEqual([query, 400, 'validation_error', error]);
+    }
+    // Accepted as before: the limits at their most, a leading zero, parameters the route does not name (a tenant
+    // among them, which decides nothing), and a doubled direction, which is read as the default.
+    for (const query of ['environment=staging&maxDepth=20&maxNodes=1000', 'environment=staging&maxDepth=01', 'environment=staging&unknown=1&tenantId=tenant-b']) {
+      const res = await reach('alice', 'billing-api', query);
+      expect([query, res.status, res.json.tenantId]).toEqual([query, 200, 'tenant-a']);
+    }
+    const doubled = await reach('alice', 'billing-api', 'environment=staging&direction=dependencies&direction=dependencies');
+    expect(doubled.status).toBe(200);
+    expect(doubled.json.visited.map((v: { service: string }) => v.service)).toEqual((await reach('alice', 'billing-api', 'environment=staging')).json.visited.map((v: { service: string }) => v.service));
+  });
+
   it('is for a member of a tenant', async () => {
     expect((await reach('carol-not-registered', 'billing-api')).status).toBe(403);
     for (const role of ['operator', 'approver', 'assessor', 'admin'] as Role[]) expect((await reach('alice', 'billing-api', 'environment=staging', [role])).status).toBe(200);
