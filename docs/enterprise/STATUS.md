@@ -14,14 +14,12 @@ compliance.
 
 ## Exactly one next action
 
-**M8, a request schema for `POST /channels/test`.** The generated
-reference describes 37 routes' requests; 14 writes are still
-undescribed, and each reads its body by hand. Next: `POST
-/channels/test`, which destructures `channel` and `config`. Pin what
-it accepts and refuses today, word for word (its tests are in
-`tests/api/cloud-routes.test.ts`), then read the body with one schema
-named with `accepts`, changing nothing it accepts or refuses. Never
-record a credential a test sends.
+**M8, a request schema for `POST /audit/checkpoint/check`.** The
+generated reference describes 38 routes' requests; 13 writes are
+still undescribed. Next: `POST /audit/checkpoint/check`, which reads
+`checkpoint` from the body by hand. Pin what it accepts and refuses
+today, word for word, then read the body with one schema named with
+`accepts`, changing nothing it accepts or refuses.
 
 Fixed on 2026-12-30, found while measuring: a request body the server
 could not read (JSON that stops early, a bare string, number or null,
@@ -66,7 +64,7 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: 14 writes, every response body, and the older routes
+Still undescribed and listed for later: 13 writes, every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -355,6 +353,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After an unreadable request body is refused and kept out of the log | 152 | 1618 | 0 | 2 |
 | After five more bodies were named on their routes (M8) | 152 | 1618 | 0 | 2 |
 | After the cloud test body became a schema (M8) | 152 | 1619 | 0 | 2 |
+| After the channels test body became a schema (M8) | 152 | 1620 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
