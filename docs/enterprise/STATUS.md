@@ -14,19 +14,15 @@ compliance.
 
 ## Exactly one next action
 
-**M8, the API reference in the console.** The reference
-([docs/api](../api/README.md)) now has paths, roles, twenty-four
-request schemas and eight examples, and is checked against the router.
-It is a JSON file nobody can read in the product. Next: serve the
-generated document from the running server at `GET /api/v1/openapi.json`
-(built from the same router, so it is the running version's own), and a
-static console page that lists its routes by area with method, roles,
-whether a body or query is described and the example, with a filter by
-role. Plain JS and `textContent` only, as the other pages; states for
-loading, unavailable and denied; no outside requests. Whether the
-document needs a token is the one thing to settle in the slice: it
-holds no data and no secrets, but it stays behind the token as every
-other route does unless the owner says otherwise.
+**M8, the model call ledger in the console.** The usage and cost page
+shows a tenant's usage by day and its cost; the ledger of single calls
+(`GET /tenant/model-calls`, M7) and the model cost of one workflow
+(`GET /workflows/:id/model-cost`) have no page. Next: a section on the
+usage and cost page that lists the period's calls from the ledger
+(when, model, purpose, how it ended, tokens, cost or why unknown, the
+intent it was for), says when the list stopped at its limit, and has
+its own empty, denied and unavailable states. Read-only, the amounts
+shown as the server gave them, and no figure worked out in the page.
 
 Still undescribed and listed for later: the query of `/tenant/graph`
 and of the evidence routes, every response body, and the older routes
@@ -299,6 +295,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After query schemas on two period reads (M8) | 150 | 1590 | 0 | 2 |
 | After the workflow limit as a schema (M8) | 150 | 1590 | 0 | 2 |
 | After examples in the API reference (M8) | 150 | 1591 | 0 | 2 |
+| After the API reference in the console (M8) | 150 | 1593 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

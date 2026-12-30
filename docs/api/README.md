@@ -45,6 +45,24 @@ shows no request body may still take one. The document's own
 description says so. For those, the route's behaviour is in the
 documents under [../enterprise](../enterprise/) and in its tests.
 
+## In the running server
+
+`GET /api/v1/openapi.json` (any role; a token is needed, as for every
+route but the health check) answers the same document, built from the
+router of the server that is running, so it is that version's own. It
+describes the server and holds nothing of any tenant; every caller gets
+the same answer (`tests/api/tenant-graph-route.test.ts`).
+
+The console page `/reference.html` reads that one route and writes no
+route, role or schema of its own. It lists the routes by area, says who
+may call each, shows the fields and the example where the route states
+them and "Not described" where it does not, and can be narrowed by
+role, by path or to the described routes. It says so when the server
+cannot be reached or the caller has no role, and then shows nothing
+from before. Checked by hand in a browser at 1280 and 390 pixels wide
+with synthetic callers; the page's files are checked by
+`tests/api/ui-assets.test.ts`.
+
 Regenerate after adding or changing a route:
 
 ```bash

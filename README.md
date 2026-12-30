@@ -91,6 +91,10 @@ The page at `/cost.html` (linked as *Usage and cost* in the sidebar) shows a ten
 
 [docs/api/openapi.json](./docs/api/openapi.json) is generated from the routes themselves and a test fails when the two differ. It lists every path and method under `/api/v1`, whether a bearer token is needed and which roles may call. Request bodies and query parameters are shown for the routes that name the schema they validate with (twenty-four so far), eight with an example that a test checks against the schema; response bodies are not described yet. See [docs/api](./docs/api/README.md). Regenerate with `npm run api:reference`.
 
+The console has the same reference as a page, `/reference.html`, read from the running server at `GET /api/v1/openapi.json` (any role). It lists every route by area with who may call it, and for the routes that state their request, the fields and an example. It can be narrowed by role, by path, or to the routes with a described request.
+
+![API reference page](./docs/images/console-reference.png)
+
 ### Tenant registry
 
 Users, agents and release targets are managed per tenant. A host operator creates the tenant and its first administrator; after that, administrators work through the API inside their own tenant, and every change is recorded as a signed, hash-linked event. Suspending an agent or a tenant stops a release that was already approved. Roles are held in the registry too: a role in a token counts only if the tenant also grants it, so removing it takes effect at once. A new agent cannot act until an administrator other than its owner approves its record and it is activated, and it stops again when its review date passes. Retiring a principal is final, and taking the admin role away or retiring a user needs a second administrator to confirm.
@@ -1202,7 +1206,7 @@ npm test -- tests/security/enterprise-security.test.ts
 npm test -- tests/security/phase2-components.test.ts
 ```
 
-> **Test status (measured 2026-12-28):** TypeScript 1591 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
+> **Test status (measured 2026-12-28):** TypeScript 1593 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
 
 ---
 
