@@ -57,6 +57,7 @@ import { isIP } from 'net';
 import { EgressBlockedError, blockedAddressReason, egressFetch, egressPolicyFromConfig, guardedLookup } from '../executor/egress.js';
 import { governedComplete } from '../providers/llm/governed.js';
 import { readModelUsage } from '../providers/llm/usage.js';
+import { modelCostOfIntent } from '../providers/llm/calls.js';
 import { DOCKER_LOCAL_TEST, describeCloudTest, governedConnectionTest } from './connection-tests.js';
 import { callerTenant, installationOnly, requireRole, scopedTenant, visibleTo } from './tenancy.js';
 import { createReleaseRouter } from './release-routes.js';
@@ -246,6 +247,22 @@ export function createRouter(auth: AuthSettings): Router {
       }
 
       res.json({ intent });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // What the model calls made for this intent add up to. Seen by whoever may see the intent.
+  router.get('/intents/:intentId/model-cost', requireRole('operator', 'approver', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+    try {
+      // Only the stored row's tenant is needed, so the intent itself is not loaded.
+      const intentId = req.params['intentId']!;
+      const cost = visibleTo(principalOf(res), { intentId }) ? modelCostOfIntent(intentId) : null;
+      if (!cost) {
+        res.status(404).json({ error: 'Intent not found' });
+        return;
+      }
+      res.json(cost);
     } catch (error) {
       next(error);
     }
@@ -478,6 +495,21 @@ export function createRouter(auth: AuthSettings): Router {
       // With each send of each step: how it ended, what a person found about it, and a declared write's receipt.
       const attempts = attemptsOfWorkflow(workflow.workflowId);
       res.json({ workflow, attempts, explicitState: explicitStateOf(workflow, attempts) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // What the model calls made for this workflow's intent add up to. Seen by whoever may see the workflow.
+  router.get('/workflows/:workflowId/model-cost', requireRole('operator', 'approver', 'assessor'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const workflow = await getWorkflowEngine().getWorkflow(req.params['workflowId']!);
+      const cost = workflow && visibleTo(principalOf(res), { intentId: workflow.intentId, planId: workflow.planId }) ? modelCostOfIntent(workflow.intentId) : null;
+      if (!workflow || !cost) {
+        res.status(404).json({ error: 'Workflow not found' });
+        return;
+      }
+      res.json({ workflowId: workflow.workflowId, ...cost });
     } catch (error) {
       next(error);
     }

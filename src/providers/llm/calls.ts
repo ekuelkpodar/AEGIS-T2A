@@ -121,3 +121,48 @@ export function readModelCalls(tenantId: string | null, period: { from: string; 
     ],
   };
 }
+
+export interface IntentModelCost {
+  schema: 'aegis.intent-model-cost/v1';
+  intentId: string;
+  /** False: no row of the ledger names this intent. That is not a cost of zero. */
+  tied: boolean;
+  calls: { sent: number; answered: number; blocked: number; noAnswer: number; tokensNotReported: number };
+  /** Of the calls that reported counts. */
+  tokens: { input: number; output: number };
+  cost: { totals: { currency: string; amount: string; rows: number }[]; unknownCalls: number; complete: boolean; cards: { cardId: string; version: string; currency: string; effectiveFrom: string; digest: string }[] };
+  note: string;
+}
+export const INTENT_COST_NOTE =
+  'Added up from the ledger rows that name this intent: requests sent to a model provider for it, at the rate card recorded for each day. '
+  + 'Calls from before the ledger was added, calls made for no stored intent, and anything that is not a model token charge are not in it. '
+  + 'A computed charge, not an invoice.';
+
+/**
+ * The model calls tied to one stored intent, added up. The rows read are those of the intent's own tenant as
+ * the intent's stored row gives it; the caller must already have been found allowed to see the intent.
+ * Null when there is no such intent.
+ */
+export function modelCostOfIntent(intentId: string): IntentModelCost | null {
+  const intent = queryOne<{ tenant_id: string | null }>('SELECT tenant_id FROM intents WHERE intent_id = ?', [intentId]);
+  if (!intent) return null;
+  const tenant = key(intent.tenant_id);
+  const outcomes = queryAll<{ outcome: ModelCallOutcome; n: number; unreported: number }>(
+    `SELECT outcome, COUNT(*) AS n, SUM(CASE WHEN input_tokens IS NULL OR output_tokens IS NULL THEN 1 ELSE 0 END) AS unreported
+       FROM model_calls WHERE tenant_id = ? AND intent_id = ? GROUP BY outcome`, [tenant, intentId]);
+  const count = (o: ModelCallOutcome): number => outcomes.find((r) => r.outcome === o)?.n ?? 0;
+  const sent = outcomes.reduce((n, r) => n + r.n, 0);
+  const tokensNotReported = outcomes.reduce((n, r) => n + r.unreported, 0);
+  const rows = queryAll<{ day: string; provider: string; model: string; purpose: string; calls: number; input: number; output: number }>(
+    `SELECT day, provider, model, purpose, COUNT(*) AS calls, SUM(input_tokens) AS input, SUM(output_tokens) AS output
+       FROM model_calls WHERE tenant_id = ? AND intent_id = ? AND input_tokens IS NOT NULL AND output_tokens IS NOT NULL
+      GROUP BY day, provider, model, purpose ORDER BY day, provider, model, purpose`, [tenant, intentId]);
+  const priced = priceUsage(rows.map((r): ModelUsageRow => ({ day: r.day, provider: r.provider, model: r.model, purpose: r.purpose, calls: r.calls, unreportedCalls: 0, inputTokens: r.input, outputTokens: r.output })));
+  return {
+    schema: 'aegis.intent-model-cost/v1', intentId, tied: sent > 0,
+    calls: { sent, answered: count('answered'), blocked: count('blocked'), noAnswer: count('no_answer'), tokensNotReported },
+    tokens: { input: rows.reduce((n, r) => n + r.input, 0), output: rows.reduce((n, r) => n + r.output, 0) },
+    cost: { totals: priced.totals, unknownCalls: priced.unknown.calls + tokensNotReported, complete: sent > 0 && priced.complete && tokensNotReported === 0, cards: priced.cards },
+    note: sent > 0 ? INTENT_COST_NOTE : `No model call in the ledger is tied to this intent. That is not a cost of zero. ${INTENT_COST_NOTE}`,
+  };
+}

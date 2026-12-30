@@ -3,6 +3,7 @@
  * real router. The tenant comes from the token; another tenant's service is
  * not found; a short answer says what it could not see.
  */
+import { recordModelCall } from '../../src/providers/llm/calls.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { existsSync, unlinkSync } from 'node:fs';
@@ -207,5 +208,20 @@ describe('GET /tenant/graph/workflows', () => {
     }
     expect((await get('alice', ['viewer' as Role], '/tenant/graph/workflows')).status).toBe(403);
     expect((await fetch(`${base}/api/v1/tenant/graph/workflows`)).status).toBe(401);
+  });
+
+  it('the model cost of a workflow or an intent is read by its own tenant only; another tenant gets what a missing one gets', async () => {
+    recordModelCall({ tenantId: 'tenant-a', provider: 'synthetic', model: 'synthetic-small', purpose: 'plan', actorId: 'alice', intentId: 'int_route_graph', outcome: 'answered',
+      usage: { inputTokens: 12, outputTokens: 3 }, messages: [], policyDecision: 'aegis.model/x/ALLOW' });
+    const mine = await get('alice', ['assessor'], '/workflows/wf_route_graph/model-cost');
+    expect(mine.status).toBe(200);
+    // No rate card is recorded here: the calls are counted and their cost is unknown, not zero.
+    expect(mine.json).toMatchObject({ workflowId: 'wf_route_graph', intentId: 'int_route_graph', tied: true, calls: { sent: 1, answered: 1 }, tokens: { input: 12, output: 3 }, cost: { totals: [], unknownCalls: 1, complete: false } });
+    expect((await get('alice', ['operator'], '/intents/int_route_graph/model-cost')).json).toMatchObject({ intentId: 'int_route_graph', tied: true, calls: { sent: 1 } });
+    for (const path of ['/workflows/wf_route_graph/model-cost', '/intents/int_route_graph/model-cost', '/workflows/wf_no_such/model-cost', '/intents/int_no_such/model-cost']) {
+      expect((await get('mallory', ['assessor'], path)).status, path).toBe(404);
+    }
+    expect((await get('alice', ['viewer' as Role], '/workflows/wf_route_graph/model-cost')).status).toBe(403);
+    expect((await fetch(`${base}/api/v1/intents/int_route_graph/model-cost`)).status).toBe(401);
   });
 });

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, execute, queryAll, runMigrations } from '../../src/core/database.js';
-import { ModelCallQueryError, promptTemplateDigest, readModelCalls, recordModelCall } from '../../src/providers/llm/calls.js';
+import { ModelCallQueryError, modelCostOfIntent, promptTemplateDigest, readModelCalls, recordModelCall } from '../../src/providers/llm/calls.js';
 import { governedComplete } from '../../src/providers/llm/governed.js';
 import { type LLMCompletionOptions, type LLMProvider } from '../../src/providers/llm/index.js';
 import { setCachedCompletion } from '../../src/providers/llm/prompt-cache.js';
@@ -160,3 +160,53 @@ describe('reading the ledger', () => {
     expect(all.notHere).toContain('The prompt and the reply: neither is kept');
   });
 });
+
+describe('the model cost of one intent', () => {
+  const add = (tenantId: string | null, intentId: string | undefined, over: Partial<Parameters<typeof recordModelCall>[0]> = {}) => recordModelCall({
+    tenantId, provider: 'synthetic', model: 'synthetic-large', purpose: 'plan', actorId: 'olivia', outcome: 'answered', intentId,
+    usage: { inputTokens: 1_000_000, outputTokens: 0 }, messages: [], policyDecision: 'aegis.model/x/ALLOW', at: new Date('2026-12-10T10:00:00.000Z'), ...over,
+  });
+  const card = () => JSON.parse(readFileSync('tests/fixtures/rates/rate-card-synthetic.json', 'utf8')) as Record<string, unknown>;
+
+  it('how a workflow leads to its intent: the workflow\'s own stored row names it', () => {
+    expect(queryAll<{ name: string }>("SELECT name FROM pragma_table_info('workflows')").map((c) => c.name)).toContain('intent_id');
+    expect(queryAll<{ name: string }>("SELECT name FROM pragma_table_info('model_calls')").map((c) => c.name)).toContain('intent_id');
+  });
+
+  it('there is none for an intent that does not exist, and an intent with no call says so without reading as zero', () => {
+    expect(modelCostOfIntent('int_no_such')).toBeNull();
+    const none = modelCostOfIntent('int_ledger_a')!;
+    expect(none).toMatchObject({ intentId: 'int_ledger_a', tied: false, calls: { sent: 0 }, tokens: { input: 0, output: 0 }, cost: { totals: [], unknownCalls: 0, complete: false } });
+    expect(none.note).toMatch(/^No model call in the ledger is tied to this intent\. That is not a cost of zero\./);
+  });
+
+  it('adds up the calls that name the intent in the intent\'s own tenant, and nothing else', async () => {
+    await recordRateCard({ ...card(), effectiveFrom: '2026-12-01' }, 'local:test');
+    add('tenant-a', 'int_ledger_a');
+    add('tenant-a', 'int_ledger_a', { model: 'synthetic-small', usage: { inputTokens: 2_000_000, outputTokens: 1_000_000 }, at: new Date('2026-12-11T10:00:00.000Z') });
+    add('tenant-a', 'int_ledger_a', { outcome: 'blocked', usage: { inputTokens: 1_000_000, outputTokens: 0 } });
+    add('tenant-a', undefined); // for no intent
+    add('tenant-a', 'int_other'); // another intent
+    add('tenant-b', 'int_ledger_a'); // a row of another tenant that names this intent is not this intent's
+    add('tenant-b', 'int_ledger_b', { model: 'synthetic-small', usage: { inputTokens: 4_000_000, outputTokens: 0 } });
+    const a = modelCostOfIntent('int_ledger_a')!;
+    expect(a).toMatchObject({
+      tied: true, calls: { sent: 3, answered: 2, blocked: 1, noAnswer: 0, tokensNotReported: 0 }, tokens: { input: 4_000_000, output: 1_000_000 },
+      cost: { totals: [{ currency: 'XTS', amount: '6.45', rows: 2 }], unknownCalls: 0, complete: true },
+    });
+    expect(a.note).toMatch(/^Added up from the ledger rows that name this intent/);
+    expect(modelCostOfIntent('int_ledger_b')!.cost.totals).toEqual([{ currency: 'XTS', amount: '0.30', rows: 1 }]);
+  });
+
+  it('is not complete when a call reported no tokens, a model has no price, or a day has no card', async () => {
+    await recordRateCard({ ...card(), effectiveFrom: '2026-12-01' }, 'local:test');
+    add('tenant-a', 'int_ledger_a');
+    add('tenant-a', 'int_ledger_a', { usage: null, outcome: 'no_answer' });
+    expect(modelCostOfIntent('int_ledger_a')).toMatchObject({ calls: { sent: 2, noAnswer: 1, tokensNotReported: 1 }, cost: { totals: [{ amount: '3.00' }], unknownCalls: 1, complete: false } });
+    execute('DELETE FROM model_calls');
+    add('tenant-a', 'int_ledger_a', { model: 'not-on-the-card' });
+    add('tenant-a', 'int_ledger_a', { at: new Date('2026-11-30T10:00:00.000Z') });
+    expect(modelCostOfIntent('int_ledger_a')).toMatchObject({ tokens: { input: 2_000_000 }, cost: { totals: [], unknownCalls: 2, complete: false } });
+  });
+});
+
