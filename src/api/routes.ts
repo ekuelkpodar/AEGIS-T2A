@@ -36,7 +36,7 @@ import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../co
 import { getFeatureFlags } from '../deployment/feature-flags.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
 import { getIntegrationHealth } from '../integrations/health.js';
-import { EventType, ActorType, PlanManifestSchema, PlanStepSchema, TypedIntentSchema, WorkflowStateSchema } from '../core/types.js';
+import { EventType, ActorType, PlanManifestSchema, PlanStepSchema, SimulationResultSchema, TypedIntentSchema, WorkflowStateSchema } from '../core/types.js';
 import {
   testProviderConnection,
   getLLMProvider,
@@ -235,6 +235,12 @@ const StepResolvedAnswerSchema = z.object({ workflow: WorkflowStateSchema.strict
  * that is pending, running or waiting for approval is cancelled; a held or ended one is refused with 409.
  */
 const WorkflowCancelledAnswerSchema = z.object({ workflow: WorkflowStateSchema.strict() }).strict();
+
+/**
+ * What `POST /plans/:planId/simulate` and `GET /simulations/:simulationId` answer: one simulation of a plan.
+ * Every step is answered from a canned response for its tool; nothing is sent to the tool itself.
+ */
+const SimulationAnswerSchema = z.object({ simulation: SimulationResultSchema.strict() }).strict();
 
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
@@ -571,7 +577,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Simulations
   // ==========================================================================
 
-  router.post('/plans/:planId/simulate', requireRole('operator'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/plans/:planId/simulate', requireRole('operator'), readsNothing(), answers(SimulationAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const planner = getPlanner();
       const plan = await planner.getPlan(req.params['planId']!);
@@ -603,7 +609,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/simulations/:simulationId', requireRole('operator', 'approver', 'assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/simulations/:simulationId', requireRole('operator', 'approver', 'assessor'), readsNothing(), answers(SimulationAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const simulator = getSimulator();
       const simulation = await simulator.getSimulation(req.params['simulationId']!);

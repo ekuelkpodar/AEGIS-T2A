@@ -104,6 +104,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /workflows/:workflowId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /workflows/:workflowId/model-cost': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /plans/:planId': { sub: 'bob', roles: ['assessor'], path: '' },
+  'GET /simulations/:simulationId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /intents/:intentId': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}` },
   'GET /intents/:intentId/model-cost': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}/model-cost`, also: ['/intents/int_answers/model-cost'] },
   'GET /tenant/model-usage/cost': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage/cost' },
@@ -136,6 +137,7 @@ const readCatalog = (path: string): unknown => {
 const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /workflows/:workflowId/resolve-step': [],
   'POST /workflows/:workflowId/cancel': [],
+  'POST /plans/:planId/simulate': [],
   'POST /operations/releases': [],
   'POST /operations/:operationId/decision': [],
   'POST /operations/:operationId/execute': [],
@@ -342,6 +344,14 @@ beforeAll(async () => {
     const res = await fetch(`${base}/api/v1/workflows/${one.workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['approver'] })}` }, body: JSON.stringify({ happened, note: 'Synthetic finding' }) });
     WRITTEN['POST /workflows/:workflowId/resolve-step']!.push({ status: res.status, json: await res.json() });
     resolved.push(one.workflowId);
+  }
+  // A simulation of the completed workflow's plan, and of the plan with one write. The simulator answers each step
+  // from a canned response and sends nothing.
+  for (const planId of [completed.planId, heldOne.planId]) {
+    const res = await fetch(`${base}/api/v1/plans/${planId}/simulate`, { method: 'POST', headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'alice', roles: ['operator'] })}` } });
+    const json = (await res.json()) as { simulation?: { simulationId: string } };
+    WRITTEN['POST /plans/:planId/simulate']!.push({ status: res.status, json });
+    if (planId === completed.planId) CALLS['GET /simulations/:simulationId']!.path = `/simulations/${json.simulation?.simulationId}`;
   }
   // A workflow that was stored and never started, cancelled through the API. Nothing of it was ever sent.
   {
@@ -597,6 +607,15 @@ describe('a described response is the response the server gives', () => {
       return [res.status, ((await res.json()) as { code?: string }).code ?? null];
     };
     expect([await cancel(heldWorkflow[0]), await cancel(ran[0]), await cancel(cancelled[0])]).toEqual([[409, 'held'], [409, 'not_cancellable'], [409, 'not_cancellable']]);
+    // Both simulations answered every step from a canned response and said so. The plan with a write scored a risk
+    // and a recommendation; the read-only one scored none. The stored simulation reads back as it was answered.
+    const sims = (WRITTEN['POST /plans/:planId/simulate']! as { status: number; json: { simulation: { status: string; riskScore: number; anomalies: string[]; stepResults: { status: string; outputs: unknown }[]; humanReviewRequired: boolean; recommendations: string[] } } }[]);
+    expect(sims.map((sim) => [sim.status, sim.json.simulation.status, sim.json.simulation.riskScore, sim.json.simulation.stepResults.map((step) => [step.status, step.outputs]), sim.json.simulation.humanReviewRequired, sim.json.simulation.recommendations])).toEqual([
+      [200, 'success', 0, [['success', { simulated: true, adapter: 'http' }], ['success', { simulated: true, adapter: 'http' }]], true, []],
+      [200, 'success', 25, [['success', { simulated: true, adapter: 'http' }]], true, ['Add compensation actions for all steps with side effects']],
+    ]);
+    expect(sims[0]!.json.simulation.anomalies).toEqual(['No specific mock for adapter: http', 'No specific mock for adapter: http']);
+    expect(answered['GET /simulations/:simulationId']).toEqual(sims[0]!.json);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });
