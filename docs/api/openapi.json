@@ -3535,6 +3535,52 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "flags": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "enabled",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "count": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "flags",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -3542,7 +3588,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       },
@@ -3586,6 +3632,45 @@
           "admin"
         ],
         "responses": {
+          "201": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "flag": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "enabled",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "flag"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -3596,7 +3681,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -3691,6 +3776,57 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "fallbacks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "primaryAdapter": {
+                            "type": "string"
+                          },
+                          "fallbackAdapter": {
+                            "type": "string"
+                          },
+                          "matchType": {
+                            "type": "string",
+                            "enum": [
+                              "exact",
+                              "prefix"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "primaryAdapter",
+                          "fallbackAdapter",
+                          "matchType",
+                          "createdAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "count": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "fallbacks",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -3698,7 +3834,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -15914,6 +16050,91 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "llm": {
+                      "type": "object",
+                      "properties": {
+                        "provider": {
+                          "type": "string"
+                        },
+                        "model": {
+                          "type": "string"
+                        },
+                        "temperature": {
+                          "nullable": true,
+                          "type": "number"
+                        },
+                        "ollamaUrl": {
+                          "type": "string"
+                        },
+                        "hasAnthropicKey": {
+                          "type": "boolean"
+                        },
+                        "hasOpenaiKey": {
+                          "type": "boolean"
+                        },
+                        "hasOpenrouterKey": {
+                          "type": "boolean"
+                        },
+                        "hasGeminiKey": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "provider",
+                        "model",
+                        "temperature",
+                        "ollamaUrl",
+                        "hasAnthropicKey",
+                        "hasOpenaiKey",
+                        "hasOpenrouterKey",
+                        "hasGeminiKey"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "server": {
+                      "type": "object",
+                      "properties": {
+                        "port": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ]
+                        },
+                        "environment": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "port",
+                        "environment"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "currentProvider": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "llm",
+                    "server",
+                    "currentProvider"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -15921,7 +16142,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

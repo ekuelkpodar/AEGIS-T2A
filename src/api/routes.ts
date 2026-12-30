@@ -123,6 +123,32 @@ const OllamaPullSchema = z.object({ model: z.unknown() });
 
 const auditEventId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 /** A part of the audit chain to verify: from one event id to another, both included; either may be left out. */
+const featureFlagAnswer = z.object({ name: z.string(), enabled: z.boolean(), description: z.string().optional(), updatedAt: z.string() }).strict();
+/** What `GET /feature-flags` answers: the flags set since this process started, by name. */
+const FeatureFlagsAnswerSchema = z.object({ flags: z.array(featureFlagAnswer), count: z.number() }).strict();
+/** What setting a feature flag answers (201): the flag as it now stands. */
+const FeatureFlagSetAnswerSchema = z.object({ flag: featureFlagAnswer }).strict();
+
+/**
+ * What `GET /settings` answers: the model settings in force and whether each provider's key is set, never a
+ * key. Two fields are as the handler sends them today and not tidied here: `temperature` is null when
+ * LLM_TEMPERATURE is not a number, and `port` is text when PORT is set and the number 3000 when it is not.
+ */
+const SettingsAnswerSchema = z.object({
+  llm: z.object({
+    provider: z.string(), model: z.string(), temperature: z.number().nullable(), ollamaUrl: z.string(),
+    hasAnthropicKey: z.boolean(), hasOpenaiKey: z.boolean(), hasOpenrouterKey: z.boolean(), hasGeminiKey: z.boolean(),
+  }).strict(),
+  server: z.object({ port: z.union([z.string(), z.number()]), environment: z.string() }).strict(),
+  currentProvider: z.string(),
+}).strict();
+
+/** What `GET /integrations/fallbacks` answers: which adapter stands in for which, and how the first is matched. */
+const FallbacksAnswerSchema = z.object({
+  fallbacks: z.array(z.object({ primaryAdapter: z.string(), fallbackAdapter: z.string(), matchType: z.enum(['exact', 'prefix']), createdAt: z.string() }).strict()),
+  count: z.number(),
+}).strict();
+
 /**
  * What `GET /audit/verify` answers. A member of a tenant is told how many of that tenant's events were checked
  * and never how many others exist; a test parses that answer from the running server. Only an installation
@@ -1142,7 +1168,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/integrations/fallbacks', requireRole('operator', 'approver'), readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/fallbacks', requireRole('operator', 'approver'), readsNothing(), answers(FallbacksAnswerSchema), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const catalog = getIntegrationCatalog();
       const fallbacks = catalog.listFallbacks();
@@ -1165,7 +1191,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Feature Flags
   // ==========================================================================
 
-  router.get('/feature-flags', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/feature-flags', requireRole('admin'), installationOnly, readsNothing(), answers(FeatureFlagsAnswerSchema), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const flags = getFeatureFlags();
       const entries = flags.listFlags();
@@ -1175,7 +1201,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/feature-flags', requireRole('admin'), installationOnly, accepts({ body: FeatureFlagSchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/feature-flags', requireRole('admin'), installationOnly, accepts({ body: FeatureFlagSchema }), answers(FeatureFlagSetAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = FeatureFlagSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -1465,7 +1491,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Settings & Configuration
   // ==========================================================================
 
-  router.get('/settings', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings', requireRole('admin'), installationOnly, readsNothing(), answers(SettingsAnswerSchema), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       // Return current settings (from environment, safe to expose)
       const provider = getLLMProvider();

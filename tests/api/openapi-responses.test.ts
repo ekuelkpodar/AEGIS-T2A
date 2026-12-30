@@ -68,11 +68,14 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /tenant/graph/workflows': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/workflows', also: ['/tenant/graph/workflows?maxWorkflows=1'] },
   'GET /tenant/audit/export': { sub: 'bob', roles: ['assessor'], path: '/tenant/audit/export' },
   // The installation's own audit reads, as one of its administrators, who belongs to no tenant.
+  'GET /feature-flags': { sub: 'root.operator', roles: ['admin'], path: '/feature-flags' },
+  'GET /settings': { sub: 'root.operator', roles: ['admin'], path: '/settings' },
   'GET /audit/checkpoint': { sub: 'root.operator', roles: ['admin'], path: '/audit/checkpoint' },
   'GET /audit/export': { sub: 'root.operator', roles: ['admin'], path: '/audit/export' },
   'GET /audit/holds': { sub: 'root.operator', roles: ['admin'], path: '/audit/holds' },
   // Verifying is answered for the caller's own tenant. Where tenants exist, nobody is answered for the whole installation.
   'GET /audit/verify': { sub: 'bob', roles: ['assessor'], path: '/audit/verify' },
+  'GET /integrations/fallbacks': { sub: 'alice', roles: ['operator'], path: '/integrations/fallbacks' },
   'GET /tenant/model-usage/cost': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage/cost' },
   'GET /tenant/model-usage': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage' },
   'GET /tenant/operations': { sub: 'bob', roles: ['assessor'], path: '/tenant/operations' },
@@ -99,6 +102,7 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /tenant/proposals/:proposalId/confirm': [],
   'POST /tenant/proposals/:proposalId/reject': [],
   'POST /tenant/users': [],
+  'POST /feature-flags': [],
   'POST /audit/checkpoint/check': [],
   'POST /audit/holds': [],
   'POST /audit/holds/:holdId/release': [],
@@ -329,6 +333,9 @@ beforeAll(async () => {
   // The second hold stays in force: the database is this test's own and is thrown away with it.
   await host('POST /audit/holds', '/audit/holds', { reason: 'Synthetic hold on the installation' });
   await host('POST /audit/holds/:holdId/release', `/audit/holds/${held.hold.holdId}/release`, {});
+  // Two feature flags that nothing reads, one with a description and one without.
+  await host('POST /feature-flags', '/feature-flags', { name: 'synthetic.answer-test.described', enabled: true, description: 'Synthetic flag, read by nothing' });
+  await host('POST /feature-flags', '/feature-flags', { name: 'synthetic.answer-test.plain', enabled: false });
   // A target recorded with everything a tenant may say about one.
   await admin('PUT /tenant/targets', 'PUT', '/tenant/targets', {
     project: 'payments', service: 'ledger', environment: 'development', owner: 'Ledger team (synthetic)', accountableTeam: 'Platform',
@@ -447,6 +454,14 @@ describe('a described response is the response the server gives', () => {
     const copy = answered['GET /tenant/audit/export'] as { tenantId: string; eventCount: number; events: { tenantId: string }[]; publicKeys: { public_key_pem: string }[] };
     expect([copy.tenantId, copy.eventCount > 0, copy.events.length === copy.eventCount, [...new Set(copy.events.map((e) => e.tenantId))]]).toEqual(['tenant-a', true, true, ['tenant-a']]);
     expect([copy.publicKeys.length > 0, copy.publicKeys.every((k) => k.public_key_pem.startsWith('-----BEGIN PUBLIC KEY-----')), JSON.stringify(copy).includes('PRIVATE')]).toEqual([true, true, false]);
+    // The flags answered were the two set, one with a description and one without; the fallbacks were the catalog's own.
+    const flags = answered['GET /feature-flags'] as { flags: { name: string; enabled: boolean; description?: string }[]; count: number };
+    expect([flags.flags.map((f) => [f.name, f.enabled, f.description !== undefined]), flags.count]).toEqual([[['synthetic.answer-test.described', true, true], ['synthetic.answer-test.plain', false, false]], 2]);
+    const fallbacks = answered['GET /integrations/fallbacks'] as { fallbacks: { matchType: string }[]; count: number };
+    expect([fallbacks.fallbacks.length > 0, fallbacks.count === fallbacks.fallbacks.length]).toEqual([true, true]);
+    // The settings answered said whether each key is set and held no field for a key itself.
+    const settings = answered['GET /settings'] as { llm: Record<string, unknown> };
+    expect(Object.keys(settings.llm).filter((k) => /key/i.test(k)).map((k) => typeof settings.llm[k])).toEqual(['boolean', 'boolean', 'boolean', 'boolean']);
     // The checkpoint held as taken, and not once changed or when nothing was sent.
     expect(WRITTEN['POST /audit/checkpoint/check']!.map((a) => { const c = a.json as { holds: boolean; problems: string[] }; return [c.holds, c.problems.length > 0]; })).toEqual([[true, false], [false, true], [false, true]]);
     // The holds answered were one on a tenant, released, and one on the whole installation, in force.
