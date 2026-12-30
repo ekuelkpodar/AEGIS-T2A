@@ -17192,6 +17192,121 @@
           "policy_author"
         ],
         "responses": {
+          "201": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "change": {
+                      "type": "object",
+                      "properties": {
+                        "changeId": {
+                          "type": "string"
+                        },
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "baseVersion": {
+                          "type": "number"
+                        },
+                        "changes": {
+                          "type": "object",
+                          "properties": {
+                            "releaseFreeze": {
+                              "type": "boolean"
+                            },
+                            "maxCostCeilingMinor": {
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "dailyTokenLimit": {
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "trustedOperations": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "enabledOperations": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "approvedModels": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "enabledOperationDigests": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "proposedBy": {
+                          "type": "string"
+                        },
+                        "proposedAt": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "approved",
+                            "rejected",
+                            "expired",
+                            "superseded"
+                          ]
+                        },
+                        "decidedBy": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "decidedAt": {
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "changeId",
+                        "tenantId",
+                        "baseVersion",
+                        "changes",
+                        "reason",
+                        "proposedBy",
+                        "proposedAt",
+                        "expiresAt",
+                        "status",
+                        "decidedBy",
+                        "decidedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "change"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -17202,7 +17317,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -17233,6 +17348,190 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "policy": {
+                      "type": "object",
+                      "properties": {
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "number"
+                        },
+                        "releaseFreeze": {
+                          "type": "boolean"
+                        },
+                        "maxCostCeilingMinor": {
+                          "nullable": true,
+                          "type": "number"
+                        },
+                        "dailyTokenLimit": {
+                          "nullable": true,
+                          "type": "number"
+                        },
+                        "trustedOperations": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "enabledOperations": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "enabledOperationDigests": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "approvedModels": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "updatedAt": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "updatedBy": {
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "tenantId",
+                        "version",
+                        "releaseFreeze",
+                        "maxCostCeilingMinor",
+                        "dailyTokenLimit",
+                        "trustedOperations",
+                        "enabledOperations",
+                        "enabledOperationDigests",
+                        "approvedModels",
+                        "updatedAt",
+                        "updatedBy"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "change": {
+                      "type": "object",
+                      "properties": {
+                        "changeId": {
+                          "type": "string"
+                        },
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "baseVersion": {
+                          "type": "number"
+                        },
+                        "changes": {
+                          "type": "object",
+                          "properties": {
+                            "releaseFreeze": {
+                              "type": "boolean"
+                            },
+                            "maxCostCeilingMinor": {
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "dailyTokenLimit": {
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "trustedOperations": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "enabledOperations": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "approvedModels": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "enabledOperationDigests": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "proposedBy": {
+                          "type": "string"
+                        },
+                        "proposedAt": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "approved",
+                            "rejected",
+                            "expired",
+                            "superseded"
+                          ]
+                        },
+                        "decidedBy": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "decidedAt": {
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "changeId",
+                        "tenantId",
+                        "baseVersion",
+                        "changes",
+                        "reason",
+                        "proposedBy",
+                        "proposedAt",
+                        "expiresAt",
+                        "status",
+                        "decidedBy",
+                        "decidedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "policy",
+                    "change"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -17240,7 +17539,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -17294,6 +17593,121 @@
           "policy_author"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "change": {
+                      "type": "object",
+                      "properties": {
+                        "changeId": {
+                          "type": "string"
+                        },
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "baseVersion": {
+                          "type": "number"
+                        },
+                        "changes": {
+                          "type": "object",
+                          "properties": {
+                            "releaseFreeze": {
+                              "type": "boolean"
+                            },
+                            "maxCostCeilingMinor": {
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "dailyTokenLimit": {
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "trustedOperations": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "enabledOperations": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "approvedModels": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "enabledOperationDigests": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "proposedBy": {
+                          "type": "string"
+                        },
+                        "proposedAt": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "approved",
+                            "rejected",
+                            "expired",
+                            "superseded"
+                          ]
+                        },
+                        "decidedBy": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "decidedAt": {
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "changeId",
+                        "tenantId",
+                        "baseVersion",
+                        "changes",
+                        "reason",
+                        "proposedBy",
+                        "proposedAt",
+                        "expiresAt",
+                        "status",
+                        "decidedBy",
+                        "decidedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "change"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -17304,7 +17718,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

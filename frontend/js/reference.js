@@ -95,7 +95,9 @@
       Object.keys(doc.paths[path]).forEach(function (method) {
         var op = doc.paths[path][method] || {};
         var media = op.requestBody && op.requestBody.content && op.requestBody.content['application/json'];
-        var ok = op.responses && op.responses['200'] && op.responses['200'].content && op.responses['200'].content['application/json'];
+        // The answer when it succeeds: the first 2xx response the document describes with a schema.
+        var okStatus = Object.keys(op.responses || {}).filter(function (status) { return status.charAt(0) === '2' && op.responses[status].content; }).sort()[0];
+        var ok = okStatus && op.responses[okStatus].content['application/json'];
         list.push({
           verb: method.toUpperCase(), path: path, area: (op.tags && op.tags[0]) || 'other',
           needsToken: Array.isArray(op.security) && op.security.length > 0,

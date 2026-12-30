@@ -221,6 +221,8 @@ describe('UI assets', () => {
     expect(js).toContain("'. Refused if sent: '");
     // An answer is shown only where the document describes one; everywhere else the page says so in words.
     expect(js).toContain("if (!op.answer) ans.appendChild(el('span', 'Not described', 'none'));");
+    // An answer that comes with 201 and no 200 is still shown.
+    expect(js).toContain("status.charAt(0) === '2' && op.responses[status].content");
     expect(js).toContain('The server could not be reached');
     expect(html).toContain('Generated, and incomplete on purpose.');
     expect(html).toContain('No route matches these filters.');

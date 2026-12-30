@@ -72,6 +72,9 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /operations/:operationId/decision': [],
   'POST /operations/:operationId/execute': [],
   'POST /operations/:operationId/reconcile': [],
+  'POST /tenant/policy/changes': [],
+  'POST /tenant/policy/changes/:changeId/approve': [],
+  'POST /tenant/policy/changes/:changeId/reject': [],
 };
 
 beforeAll(async () => {
@@ -181,11 +184,16 @@ beforeAll(async () => {
 
   const propose = async (changes: Record<string, unknown>) => {
     const proposed = await post('pat.policy', ['policy_author'], '/tenant/policy/changes', changes);
+    WRITTEN['POST /tenant/policy/changes']!.push(proposed);
     if (!proposed.json.change) throw new Error(`A policy change was not accepted: ${proposed.status} ${JSON.stringify(proposed.json)}`);
     return proposed.json.change.changeId;
   };
-  policyWrites.push((await post('bob', ['admin'], `/tenant/policy/changes/${await propose({ dailyTokenLimit: 1_000_000, approvedModels: ['ollama:synthetic-model'], enabledOperations: ['orders.add_note'], reason: 'A daily limit' })}/approve`, {})).status);
-  policyWrites.push((await post('bob', ['admin'], `/tenant/policy/changes/${await propose({ maxCostCeilingMinor: 500, reason: 'A ceiling' })}/reject`, { reason: 'Not now' })).status);
+  const approved = await post('bob', ['admin'], `/tenant/policy/changes/${await propose({ dailyTokenLimit: 1_000_000, approvedModels: ['ollama:synthetic-model'], enabledOperations: ['orders.add_note'], reason: 'A daily limit' })}/approve`, {});
+  WRITTEN['POST /tenant/policy/changes/:changeId/approve']!.push(approved);
+  policyWrites.push(approved.status);
+  const rejected = await post('bob', ['admin'], `/tenant/policy/changes/${await propose({ maxCostCeilingMinor: 500, reason: 'A ceiling' })}/reject`, { reason: 'Not now' });
+  WRITTEN['POST /tenant/policy/changes/:changeId/reject']!.push(rejected);
+  policyWrites.push(rejected.status);
   await propose({ releaseFreeze: true, reason: 'Year-end freeze' });
 });
 
@@ -312,8 +320,10 @@ describe('a described response is the response the server gives', () => {
     });
     expect(doc.paths['/health']!['get']!.responses['default']!.description).toBe('Any other answer: not described yet.');
     let shown = 0;
-    for (const ops of Object.values(doc.paths)) for (const op of Object.values(ops)) if (op.responses['200']) shown += 1;
+    for (const ops of Object.values(doc.paths)) for (const op of Object.values(ops)) if (op.responses['200'] ?? op.responses['201']) shown += 1;
     expect(shown).toBe(Object.keys(CALLS).length + Object.keys(WRITTEN).length);
+    // A proposed change is answered 201 and nothing else that succeeds.
+    expect(Object.keys(doc.paths['/tenant/policy/changes']!['post']!.responses).filter((status) => status.startsWith('2'))).toEqual(['201']);
     // A release request says it answers 201 when it made a release and 200 when the same request was made before.
     expect(Object.keys(doc.paths['/operations/releases']!['post']!.responses).sort()).toEqual(['200', '201', '400', '401', '403', 'default']);
     // A list of several shapes is shown as one of them, each with its own fields.

@@ -124,6 +124,10 @@ const changeSchema = z.object({
 
 /** What `GET /tenant/policy` answers, for the API reference. A test parses the server's real answer with it. */
 export const TenantPolicyAnswerSchema = z.object({ policy: policySchema }).strict();
+/** What proposing a change (201) and turning one down answer: the change as it now stands. */
+export const OneChangeAnswerSchema = z.object({ change: changeSchema }).strict();
+/** What approving a change answers: the policy now in force and the change that made it so. */
+export const ChangeApprovedAnswerSchema = z.object({ policy: policySchema, change: changeSchema }).strict();
 /** What `GET /tenant/policy/changes` answers, for the API reference. A test parses the server's real answer with it. */
 export const PolicyChangesAnswerSchema = z.object({ changes: z.array(changeSchema) }).strict();
 

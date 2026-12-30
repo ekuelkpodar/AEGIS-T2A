@@ -13,7 +13,7 @@ import { getReleaseService } from '../release/runtime.js';
 import { AgentSchema, ApproveAgentSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
 import { DelegationService, GrantSchema, ReasonSchema as DelegationReasonSchema } from '../release/delegation.js';
 import { AgentInventorySchema } from '../release/agent-inventory.js';
-import { ChangeSchema, PolicyChangesAnswerSchema, ReasonSchema as PolicyReasonSchema, TenantPolicyAnswerSchema, TenantPolicyService } from '../release/tenant-policy.js';
+import { ChangeApprovedAnswerSchema, ChangeSchema, OneChangeAnswerSchema, PolicyChangesAnswerSchema, ReasonSchema as PolicyReasonSchema, TenantPolicyAnswerSchema, TenantPolicyService } from '../release/tenant-policy.js';
 import { getPrincipal } from '../release/store.js';
 import { DeclaredOperationsAnswerSchema, describeDeclaredOperations } from '../executor/named-operations.js';
 import { ModelUsageAnswerSchema, readModelUsage } from '../providers/llm/usage.js';
@@ -257,15 +257,15 @@ export function createReleaseRouter(): Router {
     getReleaseService();
     res.json({ changes: tenantPolicy.list(principalOf(res)) });
   }));
-  router.post('/tenant/policy/changes', requireRole('policy_author'), accepts({ body: ChangeSchema, example: EXAMPLES.policyChange }), handle((req, res) => {
+  router.post('/tenant/policy/changes', requireRole('policy_author'), accepts({ body: ChangeSchema, example: EXAMPLES.policyChange }), answers(OneChangeAnswerSchema, [201]), handle((req, res) => {
     getReleaseService();
     res.status(201).json({ change: tenantPolicy.propose(principalOf(res), req.body) });
   }));
-  router.post('/tenant/policy/changes/:changeId/approve', requireRole('admin'), readsNothing(), handle((req, res) => {
+  router.post('/tenant/policy/changes/:changeId/approve', requireRole('admin'), readsNothing(), answers(ChangeApprovedAnswerSchema), handle((req, res) => {
     getReleaseService();
     res.json(tenantPolicy.approve(principalOf(res), req.params['changeId']!));
   }));
-  router.post('/tenant/policy/changes/:changeId/reject', member, accepts({ body: PolicyReasonSchema }), handle((req, res) => {
+  router.post('/tenant/policy/changes/:changeId/reject', member, accepts({ body: PolicyReasonSchema }), answers(OneChangeAnswerSchema), handle((req, res) => {
     getReleaseService();
     res.json({ change: tenantPolicy.reject(principalOf(res), req.params['changeId']!, req.body) });
   }));
