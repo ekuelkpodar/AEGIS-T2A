@@ -16,16 +16,15 @@ compliance.
 
 **M8, describe more answers, one route at a time.** Of 112
 operations, 110 say what they take; `GET /audit/events` and `GET
-/integrations/tools` say nothing on purpose (open question 8). Five
+/integrations/tools` say nothing on purpose (open question 8). Six
 answers are described, each parsed from the running server by
 `tests/api/openapi-responses.test.ts`: `GET /health`, `GET
-/tenant/agents`, and the three graph reads `GET
-/tenant/graph/ownership`, `/governance` and `/observations`. Next:
-`GET /tenant/graph/services/:service/reach`, the last graph read.
+/tenant/agents`, and the four graph reads (`/tenant/graph/ownership`,
+`/governance`, `/observations` and `/services/:service/reach`). Next:
+`GET /tenant/compliance/evidence`, the answer the gaps page reads.
 Write its answer as a schema from what the handler sends today, add
-calls to that test for both directions and for a service whose reach
-is cut short, and let the test show whether the schema fits before it
-is committed.
+calls to that test with and without a `framework`, and let the test
+show whether the schema fits before it is committed.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -412,6 +411,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the ownership answer was described (M8) | 153 | 1633 | 0 | 2 |
 | After the governance answer was described (M8) | 153 | 1633 | 0 | 2 |
 | After the observations answer was described (M8) | 153 | 1633 | 0 | 2 |
+| After the reach answer was described (M8) | 153 | 1633 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -470,6 +470,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- Exported `ReachAnswerSchema`; the reference shows a 200 response for `GET /tenant/graph/services/:service/reach`.
 - Exported `ObservationsAnswerSchema`; the reference shows a 200 response for `GET /tenant/graph/observations`.
 - Exported `GovernanceAnswerSchema`; the reference shows a 200 response for `GET /tenant/graph/governance`.
 - Exported `OwnershipAnswerSchema`; the reference shows a 200 response for `GET /tenant/graph/ownership`.
