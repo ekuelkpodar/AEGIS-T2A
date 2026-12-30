@@ -1,0 +1,42 @@
+# Compliance claims: what each dimension is, and what carries it today
+
+The brief asks that these be shown as distinct dimensions and never
+folded into one "compliant" mark: applicable, mapped, partially
+supported, tested, evidence current, expired, independently assessed.
+This table says where each one stands. Nothing in AEGIS says a control
+is met, certified or legally satisfied; that is the assessor's
+judgement.
+
+## Dimensions
+
+| Dimension | What it would mean | Carried today | By what |
+|---|---|---|---|
+| Applicable | The assessed organisation has said this control is in scope for it | No | Nothing. It is the organisation's statement, per tenant; the program cannot derive it. Needs the owner's decision on who may record it |
+| Mapped | A policy rule is mapped to the control | Yes | `compliance/catalog/mappings/aegis-policies.json`; `GET /compliance/controls` (`mappings`), `GET /compliance/gaps` (controls with none) |
+| Partially supported | How far the rule goes toward the control | Yes | `coverage` on each mapping: `implements`, `partial` or `supports`, with a written `rationale`. No entry is `implements`, because a rule covers only actions that pass through AEGIS |
+| Tested | A test exercises the rule | Narrowly | `tested` and `test_file` on each mapping, from `compliance/catalog/tested-rules.json`. It records that a test of the rule's own policy names the rule id (a comment, or another policy's test, does not count). `aegis catalog rules`, run in CI, fails if the record and the Rego disagree. It does not show the rule is right, and says nothing about the control |
+| Evidence current | A tenant's ledger holds a recent decision made under the rule | No | The ledger records `policy/rule/outcome` on decisions (`policy_decision`), per tenant and signed, but nothing reads it per control |
+| Expired | The evidence is older than the period it is good for | No | Needs that period, which is the owner's decision (see retention in `STATUS.md`) |
+| Independently assessed | An assessor outside the installation has recorded a finding | No | Nothing, and nothing in the program may set it on its own. It needs a record that names the assessor and the artifact they signed |
+
+Measured on this tree: 102 rules across 10 policies, each mapped exactly
+once, each named in a test of its own policy.
+
+## Fields each claim needs
+
+| Field | Carried today | Where |
+|---|---|---|
+| Framework version | Yes | `version` on each framework file and in both views |
+| Source | Yes | `source` on each framework: title, URL, published, retrieved, notes. A source that could not be checked says so in `notes` (the OWASP agentic list is marked PENDING VERIFICATION) |
+| Owner | No | No field names who answers for a mapping |
+| Scope | In prose only | The mapping file's description and each rationale say "actions that pass through AEGIS"; there is no field |
+| Review date | No | `source.retrieved` is when the framework text was fetched, not when a mapping was last reviewed |
+| Artifact reference | Partly | The rule (`policy_id`, `rule_id`), its rationale, and now the test file that names it. No reference to evidence in the ledger |
+
+## What this does not let anyone say
+
+- "Tested" on a mapping is about the rule, not the control.
+- A mapping with coverage `partial` or `supports` and a passing test is
+  still not a met control.
+- The views are the same for every tenant: they describe the policies
+  shipped with the installation, not what a tenant did.
