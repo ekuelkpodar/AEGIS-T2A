@@ -17,12 +17,12 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Forty-nine answers are described, each parsed from
+(open question 8). Fifty answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Twenty-seven are reads: `GET /health`, the four graph reads under `/tenant/graph`,
+Twenty-eight are reads: `GET /health`, the four graph reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
-/compliance/gaps`, `GET /delegations`, the five release reads (`GET /operations`,
-`/operations/outcomes`, `/operations/:operationId`, and its `/options`
+/compliance/gaps`, `GET /delegations`, the six release reads (`GET /operations`,
+`/operations/outcomes`, `/operations/outcomes/cost`, `/operations/:operationId`, and its `/options`
 and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/agents/:agentId` and its `/credentials`,
 `/tenant/principals`, `/tenant/targets`, `/tenant/registry-events`,
@@ -65,15 +65,19 @@ test refused it against the server's real answer, and the schema was
 corrected before it was committed. A grant that expired is not
 answered in that test.
 
+`GET /operations/outcomes/cost` was answered there only as "not
+available" (for unpriced usage, and for a period with no verified
+outcome). An answer with a cost per verified outcome in it is
+described from the type alone.
+
 Next: the tenant-scoped reads still undescribed, `GET
-/operations/outcomes/cost`, `GET /tenant/graph/workflows`, `GET
-/tenant/audit/checkpoint` and `GET /tenant/audit/export`. The test's
-synthetic tenant already holds releases, usage and audit records for
-them. Write each answer as a schema from what the handler sends today
-and let the test show whether it fits before it is committed.
-Sixty-three operations still say "Not described" for their answer;
-the rest are the audit, workflow, intent, plan, settings, integration,
-build, channel and cloud routes.
+/tenant/graph/workflows`, `GET /tenant/audit/checkpoint` and `GET
+/tenant/audit/export`. The test's synthetic tenant already holds audit
+records for them. Write each answer as a schema from what the handler
+sends today and let the test show whether it fits before it is
+committed. Sixty-two operations still say "Not described" for their
+answer; the rest are the audit, workflow, intent, plan, settings,
+integration, build, channel and cloud routes.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -479,6 +483,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the user and agent write answers were described (M8) | 153 | 1633 | 0 | 2 |
 | After the target, agent record and credential write answers were described (M8) | 153 | 1633 | 0 | 2 |
 | After the delegation answers were described (M8) | 153 | 1633 | 0 | 2 |
+| After the cost per verified outcome answer was described (M8) | 153 | 1633 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -537,6 +542,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- Exported `OutcomeCostAnswerSchema`; the reference shows a 200 response for `GET /operations/outcomes/cost`.
 - Exported `OneGrantAnswerSchema` and `GrantsAnswerSchema`; the reference shows a 200 response for `GET /delegations` and `POST /delegations/:grantId/revoke`, and a 201 for `POST /delegations`.
 - Exported `TargetPutAnswerSchema`, `AgentRecordAnswerSchema`, `CredentialIssuedAnswerSchema` and `CredentialRevokedAnswerSchema`; the reference shows a 200 response for `PUT /tenant/targets`, `POST /tenant/agents/:agentId/approve`, `/activate` and `/credentials/:credentialId/revoke`, and a 201 for `POST /tenant/agents/:agentId/credentials`.
 - Exported `OnePrincipalAnswerSchema`, `AgentPutAnswerSchema` and `RetiredAnswerSchema`; the reference shows a 201 response for `POST /tenant/users`, a 201 and a 200 for `PUT /tenant/agents`, a 200 for `POST /tenant/principals/:principalId/suspend` and `/reactivate`, and a 200 and a 202 for `/retire`.
