@@ -17,9 +17,9 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Eighty-four answers are described, each parsed from
+(open question 8). Eighty-five answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Fifty-four are reads: `GET /health`, the five graph
+Fifty-five are reads: `GET /health`, the five graph
 reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
 /compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the
@@ -31,7 +31,7 @@ four audit reads `GET /audit/checkpoint`, `/audit/export`,
 /workflows/:workflowId` and its `/model-cost`, `GET /plans/:planId`,
 `GET /intents/:intentId`, `GET /intents/:intentId/model-cost`,
 `GET /simulations/:simulationId`, `GET /compliance/ropa` and its
-`/:ropaId`, `GET /audit/events`, the six release reads (`GET /operations`,
+`/:ropaId`, `GET /audit/events`, `GET /metrics` (text, not JSON), the six release reads (`GET /operations`,
 `/operations/outcomes`, `/operations/outcomes/cost`, `/operations/:operationId`, and its `/options`
 and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/agents/:agentId` and its `/credentials`,
@@ -198,12 +198,24 @@ the two simulations is among them (open question 15), and the
 release, policy and registry writes of that test are not audit-ledger
 events: they are in their own records, read through their own routes.
 
-Next: `GET /metrics`. Read what the handler sends and whether any of
-it depends on the machine or the clock; if it is text in the
-Prometheus format and not JSON, say so in the reference instead of
-naming a JSON schema, which needs `answers()` to carry a content
-type first: write that as the task. Twenty-eight operations still
-say "Not described" for their answer.
+`GET /metrics` answers text in the Prometheus format, so `answers()`
+now takes a media type as an optional third argument (JSON when left
+out) and the reference shows that answer under `text/plain`, as a
+string with the pattern each line fits. The test reads such an
+answer as text and checks that the server names the same media type.
+The console's reference page says "Described: text (text/plain), not
+JSON" for it and makes up no field list. Measured there: six release
+requests, two verified, two recovered, one unknown outcome, one
+workflow held.
+
+Next: `GET /registry/adapters` and `GET /registry/adapters/:adapterId`.
+They answered an empty list in that test's harness. Read how the
+application registers its tool adapters at startup and whether doing
+the same in the test can reach anything outside the process; if it
+cannot, register them, describe both answers (the code has
+`ToolAdapterSchema`) and let the test show whether they fit;
+otherwise leave them undescribed and say why. Twenty-seven
+operations still say "Not described" for their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -624,6 +636,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the simulation answers were described (M8) | 153 | 1635 | 0 | 2 |
 | After the records of processing answers were described (M8) | 153 | 1635 | 0 | 2 |
 | After the audit events answer was described (M8) | 153 | 1635 | 0 | 2 |
+| After the metrics answer was described as text (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -682,6 +695,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- `answers(schema, statuses, mediaType)` takes an optional third argument, the media type of an answer that is not JSON; a route fact carries `responseMediaType`. The reference shows a 200 `text/plain` response for `GET /metrics`.
 - The reference shows a 200 response for `GET /audit/events`.
 - Exported `RopaRecordAnswerSchema` and `RopaRecordsAnswerSchema`; the reference shows a 201 response for `POST /compliance/ropa` and a 200 response for `GET /compliance/ropa` and `GET /compliance/ropa/:ropaId`.
 - The reference shows a 200 response for `POST /plans/:planId/simulate` and `GET /simulations/:simulationId`.
