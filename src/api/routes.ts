@@ -26,7 +26,7 @@ import { getCatalog } from '../compliance/catalog.js';
 import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/catalog-api.js';
 import { tenantEvidenceView } from '../compliance/tenant-evidence.js';
 import { DEFAULT_FRESH_HOURS, GraphError, MAX_DEPTH, MAX_NODES, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
-import { readTenantOwnership } from '../graph/ownership.js';
+import { OwnershipAnswerSchema, readTenantOwnership } from '../graph/ownership.js';
 import { GovernanceLimitError, MAX_RELEASES, readTenantGovernance } from '../graph/governance.js';
 import { listObservations } from '../graph/observations.js';
 import { MAX_WORKFLOWS, readTenantWorkflows, WorkflowGraphLimitError } from '../graph/workflows.js';
@@ -1207,7 +1207,7 @@ export function createRouter(auth: AuthSettings): Router {
   // (docs/enterprise/operational-graph.md). The tenant is taken from the token; a service of another tenant is
   // simply not found. The answer lists what it could not see, and is not "nothing is affected" when it is short.
   // Who owns what and who may act through which agent, in the caller's own tenant. Reads only.
-  router.get('/tenant/graph/ownership', requireRole('operator', 'approver', 'assessor'), accepts({ query: GraphEnvironmentQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/graph/ownership', requireRole('operator', 'approver', 'assessor'), accepts({ query: GraphEnvironmentQuerySchema }), answers(OwnershipAnswerSchema), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {

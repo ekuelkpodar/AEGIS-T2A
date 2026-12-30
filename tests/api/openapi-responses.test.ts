@@ -29,9 +29,10 @@ let base: string;
 let auth: AuthSettings;
 
 /** How each described route is called so that it succeeds: who calls it, and the path with real ids in it. */
-const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string }> = {
+const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?: string[] }> = {
   'GET /health': { path: '/health' },
   'GET /tenant/agents': { sub: 'bob', roles: ['admin'], path: '/tenant/agents' },
+  'GET /tenant/graph/ownership': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/ownership', also: ['/tenant/graph/ownership?environment=staging', '/tenant/graph/ownership?environment=production'] },
 };
 
 beforeAll(async () => {
@@ -77,10 +78,21 @@ describe('a described response is the response the server gives', () => {
       const parsed = fact.response!.safeParse(json);
       expect([fact.path, res.status, parsed.success ? [] : parsed.error.issues], JSON.stringify(json).slice(0, 300)).toEqual([fact.path, 200, []]);
       answered[`${fact.method} ${fact.path}`] = json;
+      // The same route asked in its other ways answers in the same shape.
+      for (const other of how.also ?? []) {
+        const again = await fetch(`${base}/api/v1${other}`, { method: fact.method, headers });
+        const fits = fact.response!.safeParse(await again.json());
+        expect([other, again.status, fits.success ? [] : fits.error.issues]).toEqual([other, 200, []]);
+      }
     }
     // The inventory answered both shapes of an entry: an agent with a record and one without.
     const agents = (answered['GET /tenant/agents'] as { agents: { agentId: string; record: unknown }[] }).agents;
     expect(agents.map((a) => [a.agentId, a.record === null])).toEqual([['recorded-agent', false], ['release-agent', true]]);
+    // The ownership answer held every kind of node and both kinds of edge.
+    const graph = answered['GET /tenant/graph/ownership'] as { nodes: { kind: string }[]; edges: { kind: string }[]; unknowns: string[] };
+    expect([...new Set(graph.nodes.map((n) => n.kind))].sort()).toEqual(['agent', 'service', 'team', 'user']);
+    expect([...new Set(graph.edges.map((e) => e.kind))].sort()).toEqual(['DELEGATES_TO', 'OWNS']);
+    expect(graph.unknowns.length).toBeGreaterThan(0);
   });
 
   it('the reference shows that schema as the 200 answer, and shows no 200 for a route that says nothing', () => {
@@ -93,6 +105,9 @@ describe('a described response is the response the server gives', () => {
     let shown = 0;
     for (const ops of Object.values(doc.paths)) for (const op of Object.values(ops)) if (op.responses['200']) shown += 1;
     expect(shown).toBe(Object.keys(CALLS).length);
+    // A list of several shapes is shown as one of them, each with its own fields.
+    const nodes = (doc.paths['/tenant/graph/ownership']!['get']!.responses['200']!.content!['application/json'].schema as { properties: { nodes: { items: { oneOf?: unknown[]; anyOf?: unknown[] } } } }).properties.nodes.items;
+    expect((nodes.oneOf ?? nodes.anyOf ?? []).length).toBe(4);
     expect(doc.paths['/workflows/held']!['get']!.responses['default']!.description).toBe('Not described yet.');
   });
 });

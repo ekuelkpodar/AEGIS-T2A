@@ -8,6 +8,7 @@
  * authenticated identity. Every edge names its source and when that record
  * last changed. A missing owner is an unknown, never "nobody".
  */
+import { z } from 'zod';
 import { listPrincipalLinksOfTenant, listTargetOwnersOfTenant } from '../release/store.js';
 import { serviceNodeId } from './index.js';
 
@@ -34,6 +35,32 @@ export interface TenantOwnership {
   readonly edges: readonly OwnershipEdge[];
   readonly unknowns: readonly string[];
 }
+
+/**
+ * What `GET /tenant/graph/ownership` answers, for the API reference: the ownership read and when it was read.
+ * A test parses the server's real answer with it. No field is taken that is not named here.
+ */
+export const OwnershipAnswerSchema = z.object({
+  tenantId: z.string(),
+  nodes: z.array(z.discriminatedUnion('kind', [
+    z.object({ id: z.string(), kind: z.literal('team'), name: z.string() }).strict(),
+    z.object({ id: z.string(), kind: z.literal('user'), principalId: z.string(), registered: z.boolean(), status: z.enum(['active', 'suspended', 'retired', 'not_registered']) }).strict(),
+    z.object({ id: z.string(), kind: z.literal('agent'), principalId: z.string(), status: z.enum(['active', 'suspended', 'retired']) }).strict(),
+    z.object({ id: z.string(), kind: z.literal('service'), service: z.string(), environment: z.string() }).strict(),
+  ])),
+  edges: z.array(z.object({
+    kind: z.enum(['OWNS', 'DELEGATES_TO']),
+    from: z.string(),
+    to: z.string(),
+    role: z.enum(['owner', 'accountable', 'standing']),
+    source: z.enum(['registry:release_target', 'registry:principal']),
+    recordedAt: z.string(),
+  }).strict()),
+  unknowns: z.array(z.string()),
+  /** The environment asked for, when one was. */
+  environment: z.string().optional(),
+  readAt: z.string(),
+}).strict();
 
 export const teamNodeId = (name: string): string => `team:${name}`;
 export const userNodeId = (principalId: string): string => `user:${principalId}`;
