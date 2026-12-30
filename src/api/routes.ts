@@ -149,6 +149,20 @@ const FallbacksAnswerSchema = z.object({
   count: z.number(),
 }).strict();
 
+const policyRuleAnswer = z.object({ id: z.string(), tier: z.enum(['deny', 'approval', 'allow']), priority: z.number() }).strict();
+/**
+ * What `GET /policy/rules` answers: the rules of the policy that decides each intent, and beside them the
+ * rules of the policy that decides each workflow step. The first three fields repeat the first policy, as
+ * they did before the second was listed. A test parses the answer made from the real rule catalogs when an
+ * `opa` binary is there to read them.
+ */
+const PolicyRulesAnswerSchema = z.object({
+  policyId: z.literal('aegis.gateway'),
+  rules: z.array(policyRuleAnswer),
+  count: z.number(),
+  policies: z.array(z.object({ policyId: z.enum(['aegis.gateway', 'aegis.step']), decides: z.string(), rules: z.array(policyRuleAnswer), count: z.number() }).strict()),
+}).strict();
+
 /**
  * What `GET /audit/verify` answers. A member of a tenant is told how many of that tenant's events were checked
  * and never how many others exist; a test parses that answer from the running server. Only an installation
@@ -1464,7 +1478,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Policy
   // ==========================================================================
 
-  router.get('/policy/rules', requireRole('operator', 'approver', 'assessor'), readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/policy/rules', requireRole('operator', 'approver', 'assessor'), readsNothing(), answers(PolicyRulesAnswerSchema), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const gateway = getGateway();
       const rules = await gateway.getPolicyEngine().getRules();

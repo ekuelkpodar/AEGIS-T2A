@@ -15954,6 +15954,118 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "policyId": {
+                      "type": "string",
+                      "enum": [
+                        "aegis.gateway"
+                      ]
+                    },
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "tier": {
+                            "type": "string",
+                            "enum": [
+                              "deny",
+                              "approval",
+                              "allow"
+                            ]
+                          },
+                          "priority": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "tier",
+                          "priority"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "count": {
+                      "type": "number"
+                    },
+                    "policies": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "policyId": {
+                            "type": "string",
+                            "enum": [
+                              "aegis.gateway",
+                              "aegis.step"
+                            ]
+                          },
+                          "decides": {
+                            "type": "string"
+                          },
+                          "rules": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "tier": {
+                                  "type": "string",
+                                  "enum": [
+                                    "deny",
+                                    "approval",
+                                    "allow"
+                                  ]
+                                },
+                                "priority": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "tier",
+                                "priority"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "count": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "policyId",
+                          "decides",
+                          "rules",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "policyId",
+                    "rules",
+                    "count",
+                    "policies"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -15961,7 +16073,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

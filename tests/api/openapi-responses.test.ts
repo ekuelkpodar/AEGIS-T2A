@@ -6,6 +6,7 @@
  * this test, so a description cannot be added without being checked.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createServer } from '../../src/api/server.js';
@@ -16,6 +17,7 @@ import { resetConfig } from '../../src/core/config.js';
 import { execute } from '../../src/core/database.js';
 import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
 import { resetReleaseService } from '../../src/release/runtime.js';
+import { initializeGateway } from '../../src/gateway/index.js';
 import { getAuditLedger } from '../../src/audit/index.js';
 import { ActorType, EventType } from '../../src/core/types.js';
 import { parseNamedOperations, setNamedOperations } from '../../src/executor/named-operations.js';
@@ -89,6 +91,19 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /tenant/graph/ownership': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/ownership', also: ['/tenant/graph/ownership?environment=staging', '/tenant/graph/ownership?environment=production'] },
 };
 
+/**
+ * A route whose answer comes from the policy rules themselves. The stand-in that decides policy in this test
+ * holds no rules, so the real catalogs are read once with an `opa` binary (AEGIS_OPA_BIN or PATH), as the
+ * offline flow test needs one. Without it the call below is reported as skipped, not passed.
+ */
+const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
+const haveOpa = spawnSync(opaBin, ['version'], { encoding: 'utf8' }).status === 0;
+const NEEDS_OPA = ['GET /policy/rules'];
+const readCatalog = (path: string): unknown => {
+  const out = spawnSync(opaBin, ['eval', '--format=json', '-d', 'src/governance/policy/opa', `data.${path}`], { encoding: 'utf8' });
+  return (JSON.parse(out.stdout) as { result: { expressions: { value: unknown }[] }[] }).result[0]!.expressions[0]!.value;
+};
+
 /** The answers to the writes that say what they answer, made in order in the setup below, by route. */
 const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /operations/releases': [],
@@ -131,7 +146,14 @@ beforeAll(async () => {
   process.env['RELEASE_SERVICE_TOKEN'] = harness.running.token;
   resetConfig();
   resetReleaseService();
+  // The stand-in keeps deciding; only its rule catalogs are the real ones, read from the policy files.
+  if (haveOpa) {
+    const catalogs: Record<string, unknown> = { 'aegis.gateway.catalog': readCatalog('aegis.gateway.catalog'), 'aegis.step.catalog': readCatalog('aegis.step.catalog') };
+    harness.pdp.readData = async (path: string) => catalogs[path];
+  }
   setPolicyDecisionPoint(harness.pdp);
+  // The application starts the intent gateway when it starts; this harness is not the application, so it does so here.
+  await initializeGateway();
   // One agent with a record beside the seeded one that has none, so both shapes of an entry are answered.
   const registry = new TenantRegistry(() => new Date());
   registry.putAgent({ sub: 'bob', roles: ['admin'] }, {
@@ -358,6 +380,17 @@ afterAll(async () => {
 });
 
 describe('a described response is the response the server gives', () => {
+  it.skipIf(!haveOpa)('the policy rules answered are the real catalogs of both policies, and fit the schema the route names', async () => {
+    const fact = routeFacts(createRouter(auth)).find((f) => f.method === 'GET' && f.path === '/policy/rules')!;
+    const res = await fetch(`${base}/api/v1/policy/rules`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['assessor'] })}` } });
+    const json = (await res.json()) as { policyId: string; count: number; rules: unknown[]; policies: { policyId: string; count: number; rules: { tier: string }[] }[] };
+    const fits = fact.response!.safeParse(json);
+    expect([res.status, fits.success ? [] : fits.error.issues]).toEqual([200, []]);
+    expect(json.policies.map((p) => [p.policyId, p.count, p.rules.length, [...new Set(p.rules.map((r) => r.tier))].sort()]))
+      .toEqual([['aegis.gateway', 11, 11, ['allow', 'approval', 'deny']], ['aegis.step', 12, 12, ['allow', 'approval', 'deny']]]);
+    expect([json.policyId, json.count, json.rules]).toEqual(['aegis.gateway', 11, json.policies[0]!.rules]);
+  });
+
   it('the requester sees their own waiting release in the inbox as one someone else must review', async () => {
     const fact = routeFacts(createRouter(auth)).find((f) => f.method === 'GET' && f.path === '/approvals/inbox')!;
     const res = await fetch(`${base}/api/v1/approvals/inbox`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'alice', roles: ['approver'] })}` } });
@@ -368,7 +401,7 @@ describe('a described response is the response the server gives', () => {
   it('every route that says what it answers is called, and its real answer fits the schema it names', async () => {
     const described = routeFacts(createRouter(auth)).filter((f) => f.response);
     const answered: Record<string, unknown> = {};
-    expect(described.map((f) => `${f.method} ${f.path}`).sort()).toEqual([...Object.keys(CALLS), ...Object.keys(WRITTEN)].sort());
+    expect(described.map((f) => `${f.method} ${f.path}`).sort()).toEqual([...Object.keys(CALLS), ...Object.keys(WRITTEN), ...NEEDS_OPA].sort());
     // A write was made in the setup: each answer it got fits the schema, and each status the route names was seen.
     for (const fact of described.filter((f) => f.method !== 'GET')) {
       const got = WRITTEN[`${fact.method} ${fact.path}`]!;
@@ -383,7 +416,7 @@ describe('a described response is the response the server gives', () => {
     // As measured here: the first release, of a version the fixture had already seen unhealthy, was restored; the
     // second was verified although its write got no reply in time; reconciling it then answered with it as it stood.
     expect(writeStates).toEqual(['recovered', 'verified', 'verified']);
-    for (const fact of described.filter((f) => f.method === 'GET')) {
+    for (const fact of described.filter((f) => f.method === 'GET' && !NEEDS_OPA.includes(`${f.method} ${f.path}`))) {
       const how = CALLS[`${fact.method} ${fact.path}`]!;
       const headers: Record<string, string> = how.sub ? { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: how.sub, roles: how.roles ?? [] })}` } : {};
       const res = await fetch(`${base}/api/v1${how.path}`, { method: fact.method, headers });
@@ -565,7 +598,7 @@ describe('a described response is the response the server gives', () => {
     expect(doc.paths['/health']!['get']!.responses['default']!.description).toBe('Any other answer: not described yet.');
     let shown = 0;
     for (const ops of Object.values(doc.paths)) for (const op of Object.values(ops)) if (op.responses['200'] ?? op.responses['201']) shown += 1;
-    expect(shown).toBe(Object.keys(CALLS).length + Object.keys(WRITTEN).length);
+    expect(shown).toBe(Object.keys(CALLS).length + Object.keys(WRITTEN).length + NEEDS_OPA.length);
     // A proposed change is answered 201 and nothing else that succeeds.
     expect(Object.keys(doc.paths['/tenant/policy/changes']!['post']!.responses).filter((status) => status.startsWith('2'))).toEqual(['201']);
     // A release request says it answers 201 when it made a release and 200 when the same request was made before.
