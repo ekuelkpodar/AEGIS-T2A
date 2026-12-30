@@ -139,4 +139,19 @@ describe('GET /compliance/gaps (catalog-backed)', () => {
     expect((await get('/compliance/gaps?framework=fedramp')).status).toBe(404);
     expect((await get('/compliance/gaps', ['operator'])).status).toBe(403);
   });
+
+  it('both reads say the same words as before for a framework they cannot read or do not know', async () => {
+    for (const path of ['/compliance/controls', '/compliance/gaps']) {
+      for (const query of ['framework=a&framework=b', 'framework[x]=nist-800-171-r2', 'framework=nist-800-171-r2&framework=nist-800-171-r2']) {
+        const res = await get(`${path}?${query}`);
+        expect([path, query, res.status, res.json]).toEqual([path, query, 400, { error: 'framework must be a single catalog id' }]);
+      }
+      for (const framework of ['nope', 'NIST-800-171-R2', '%20', '']) { // an empty one is not known either
+        const res = await get(`${path}?framework=${framework}`);
+        expect([path, framework, res.status, Object.keys(res.json).sort(), res.json.frameworks.length > 1]).toEqual([path, framework, 404, ['error', 'frameworks'], true]);
+      }
+      // A parameter the route does not name decides nothing.
+      expect((await get(`${path}?tenantId=other&unknown=1`)).status).toBe(200);
+    }
+  });
 });

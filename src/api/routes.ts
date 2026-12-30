@@ -161,8 +161,8 @@ const WorkflowsQuerySchema = z.object({
   ).optional(),
 });
 
-/** The framework of the tenant evidence read: one catalog id. Which ids exist is the catalog's to say, with a 404. */
-const TenantEvidenceQuerySchema = z.object({
+/** The framework of the three catalog reads: one catalog id. Which ids exist is the catalog's to say, with a 404. */
+const FrameworkQuerySchema = z.object({
   framework: z.string({ error: 'framework must be a single catalog id' }).optional(),
 });
 
@@ -1154,13 +1154,12 @@ export function createRouter(auth: AuthSettings): Router {
   const catalogRoute = (view: typeof controlsView | typeof gapsView) =>
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const raw = req.query['framework'];
-        if (raw !== undefined && typeof raw !== 'string') {
-          res.status(400).json({ error: 'framework must be a single catalog id' });
+        const query = FrameworkQuerySchema.safeParse(req.query);
+        if (!query.success) {
+          res.status(400).json({ error: query.error.issues[0]!.message });
           return;
         }
-        const framework = typeof raw === 'string' ? raw : undefined;
-        res.json(view(getCatalog(), framework));
+        res.json(view(getCatalog(), query.data.framework));
       } catch (error) {
         if (error instanceof UnknownFrameworkError) {
           res.status(404).json({ error: error.message, frameworks: error.known });
@@ -1170,8 +1169,8 @@ export function createRouter(auth: AuthSettings): Router {
       }
     };
 
-  router.get('/compliance/controls', requireRole('assessor'), catalogRoute(controlsView));
-  router.get('/compliance/gaps', requireRole('assessor'), catalogRoute(gapsView));
+  router.get('/compliance/controls', requireRole('assessor'), accepts({ query: FrameworkQuerySchema }), catalogRoute(controlsView));
+  router.get('/compliance/gaps', requireRole('assessor'), accepts({ query: FrameworkQuerySchema }), catalogRoute(gapsView));
 
   // What one of the caller's tenant's services relies on, or what relies on it, as far as the registry records
   // (docs/enterprise/operational-graph.md). The tenant is taken from the token; a service of another tenant is
@@ -1299,14 +1298,14 @@ export function createRouter(auth: AuthSettings): Router {
 
   // What the caller's own tenant's ledger holds for each mapped rule: counts and dates, nothing called current or
   // met. The tenant is taken from the token and never from the request.
-  router.get('/tenant/compliance/evidence', requireRole('admin', 'assessor'), accepts({ query: TenantEvidenceQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/compliance/evidence', requireRole('admin', 'assessor'), accepts({ query: FrameworkQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {
         res.status(403).json({ error: 'This view is of one tenant\'s ledger, for a member of that tenant', code: 'no_tenant' });
         return;
       }
-      const query = TenantEvidenceQuerySchema.safeParse(req.query);
+      const query = FrameworkQuerySchema.safeParse(req.query);
       if (!query.success) {
         res.status(400).json({ error: query.error.issues[0]!.message });
         return;
