@@ -185,6 +185,32 @@ import is tested through the function the command calls. No route
 imports (the route above only reads), and no outside source is
 connected.
 
+## Node kinds: what is there and what could back the rest
+
+The brief names eleven kinds of node. Read from the schema
+(`src/core/database.ts`) on 2026-12-29:
+
+| Kind | In the graph | What the installation records for a tenant |
+|---|---|---|
+| service | yes | `release_targets`, and imported observations |
+| team | yes | the owner and accountable team named on a target (a name only) |
+| agent | yes | `governed_principals`, kind agent |
+| policy | yes | the policy revision on each release |
+| evidence | yes | each release (`governed_operations`) |
+| workflow | no | `workflows` carries a tenant (since migration 16; older rows carry none). Not tied to a service: a workflow's plan names tools, not release targets |
+| model | no | `model_usage` is per tenant, day, provider, model and purpose. It is not attributed to an agent or a service, so a USES edge could only start from the tenant as a whole |
+| tool | no | `tool_adapters` is one list for the installation and carries no tenant. Which tenant's workflows used a tool could be read from its plans |
+| dataset | no | no table of datasets. `ropa_records` (records of processing) is per tenant and names a system, a purpose and data categories as free text |
+| deployment | no | not stored. A deployment is read from the provider when a release is checked, and kept only inside that release's records |
+| control | no | the catalog maps policy rules to controls for the whole installation (implements, supports or partial, never "met"). The brief's list of edges has none between a control and a policy |
+
+So three kinds could be added from tenant-scoped records without
+inventing anything (workflow, model as used by the tenant, tool as used
+by the tenant's plans), two have no record to stand on (dataset,
+deployment), and one needs a decision about its edge (control). The
+team node is in the list although a team is only a name; a user node is
+not in the list and is there because a delegation starts from a person.
+
 ## Business service and sensitivity
 
 A release target may carry two optional labels, set by the tenant's

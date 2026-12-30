@@ -14,21 +14,19 @@ compliance.
 
 ## Exactly one next action
 
-**M6, model, tool and dataset nodes from what the installation already
-records.** The graph now has service, team, user, agent, policy and
-evidence nodes with DEPENDS_ON, OWNS, DELEGATES_TO, GOVERNED_BY and
-EVIDENCES, and observations from an outside source
-([operational-graph.md](./operational-graph.md)). The brief also names
-model, tool, deployment, dataset, control and workflow nodes with USES
-and PROCESSES. Next: read first what the installation already records
-for a tenant that could back them (the tool registry, `model_usage`,
-the catalog's controls mapped to policy rules, workflows) and write
-down, per node kind, whether a tenant-scoped record exists; then add
-only those that do, starting with control nodes tied to the policy
-revision through the catalog's mappings (which carry the
-implements/supports/partial wording and the pending-source labels, and
-never "met"). A kind with no tenant-scoped record is listed as not
-available, not invented. Needs no decision from the owner.
+**M6, workflow and tool nodes from a tenant's own plans.** The survey
+of what could back the remaining node kinds is written down
+([operational-graph.md](./operational-graph.md), "Node kinds"). Next:
+a tenant-scoped read of the tenant's workflows (those that carry its
+tenant) with a workflow node each and a USES edge to each tool its plan
+names, the tool node taken from the installation's tool list with its
+risk level and whether it has side effects; a workflow from before
+tenants were recorded is counted among the unknowns, not shown; bounded
+by a reported limit like the governance view; through one read-only
+route and a section of the ownership page. First a characterization
+test of how a plan's steps name their tools. Model nodes wait for the
+decision below. Needs no decision from the owner for workflows and
+tools.
 
 Needs the owner's decision: what of a step's output may be kept in a workflow's stored state. A later step may need an output, so it cannot simply be redacted; today outputs are stored as the tool returned them.
 
@@ -84,6 +82,14 @@ from an outside source, and which sources are connected. Today only the
 host's operator imports (`aegis graph import`), and only a synthetic
 fixture has been imported, in tests
 ([ADR 0006](./adr/0006-imported-graph-observations.md)).
+
+Needs the owner's decision, for the graph's remaining node kinds
+([operational-graph.md](./operational-graph.md), "Node kinds"): whether a
+model may be shown as used by the tenant as a whole (usage is not
+attributed to an agent or service); what ties a control to the graph
+(the brief's edges name none between a control and a policy); and
+whether datasets and deployments should get records of their own (none
+exists today).
 
 Blocked, needs the owner: the Temporal row in `tenant-isolation.md`. No
 Temporal server can be started in this environment (`which temporal` finds
