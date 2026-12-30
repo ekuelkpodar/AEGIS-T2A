@@ -360,6 +360,37 @@ describe('UI assets', () => {
     for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html', 'cost.html', 'reference.html', 'recovery.html', 'agents.html', 'policy.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="gaps.html"');
   });
 
+  it('the service impact page is served, loads nothing from another origin, never builds HTML from data, and never reads a short answer as no impact', async () => {
+    const res = await fetch(`${base}/impact.html`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const refs = [...html.matchAll(/<(?:link|script)[^>]+(?:href|src)="([^"]+)"/g)].map((m) => m[1]!);
+    expect(refs).toEqual(['css/fonts.css', 'vendor/fontawesome/css/all.min.css', 'css/releases.css', 'css/evidence.css', 'css/ownership.css', 'css/impact.css', 'js/impact.js']);
+    for (const ref of refs) expect((await fetch(`${base}/${ref}`)).status, ref).toBe(200);
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/); // no inline script
+    const js = readFileSync('frontend/js/impact.js', 'utf8');
+    expect(js).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/);
+    expect(js).not.toMatch(/localStorage/);
+    expect(js).not.toMatch(/https?:\/\//);
+    const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]!));
+    for (const m of js.matchAll(/\$\('([a-z-]+)'\)/g)) expect(ids.has(m[1]!), m[1]).toBe(true);
+    // One read per question, of the caller's own tenant's graph, and no write. No tenant is ever sent.
+    expect([...js.matchAll(/api\('([^']+)'/g)].map((m) => m[1])).toEqual(['/tenant/graph/services/']);
+    expect(js).not.toMatch(/method:|POST|PUT|DELETE|PATCH|tenantId=/);
+    // The earlier answer is hidden before a new question is sent, and a late answer to an old question is dropped.
+    expect(js.indexOf("$('impact-body').hidden = true;")).toBeLessThan(js.indexOf("api('/tenant/graph/services/'"));
+    expect(js.match(/if \(mine !== asked\) return;/g)).toHaveLength(2);
+    // An empty answer, a missing service and an unreachable server are each said to be unknown, never "nothing".
+    expect(js).toContain("'. That is what the registry holds, not proof that none does.'");
+    expect(js).toContain('Nothing can be said about what it touches.');
+    expect(js).toContain('Treat what the service touches as unknown.');
+    expect(html).toContain('not proof that nothing else is affected');
+    expect(html).toContain('<h3>What could not be seen</h3>');
+    expect(js).toContain("(reach.unknowns || []).forEach(");
+    expect(`${html}${js}`).not.toMatch(/no impact|nothing is affected|safe to/i);
+    for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html', 'cost.html', 'reference.html', 'recovery.html', 'agents.html', 'policy.html', 'gaps.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="impact.html"');
+  });
+
   it('the usage and cost page is served, loads nothing from another origin, never builds HTML from data, and works nothing out itself', async () => {
     const res = await fetch(`${base}/cost.html`);
     expect(res.status).toBe(200);
