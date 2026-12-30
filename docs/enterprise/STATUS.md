@@ -14,13 +14,25 @@ compliance.
 
 ## Exactly one next action
 
-**M8, a request schema for `POST /workflows/:id/resolve-step`.** The
-generated reference describes 29 routes' requests; 22 writes are
-still undescribed. Next: the recovery page's one write. Pin what
-`POST /workflows/:id/resolve-step` accepts and refuses today
-(`happened`, `note`), word for word, then give it a schema named with
-`accepts`, changing nothing it accepts or refuses. After it, in the
-same way: `/workflows/:id/approve`, `/cancel` and `/resume`.
+**A body the server cannot parse is answered 500.** Measured on
+2026-12-30: a request whose JSON body is a bare string (and, to be
+confirmed, one that is not JSON at all or is too large) gets 500
+`Internal server error` from every route, because the central error
+handler does not know the body parser's errors. Next: pin what each
+of those gets today on two routes, then answer 400 (and 413 for too
+large) with a `validation_error` code, the request id, and no part of
+the body echoed. Nothing a route accepts changes.
+
+The generated reference describes 31 routes' requests; 20 writes are
+still undescribed (`/workflows/:id/cancel` and `/resume` take no
+body).
+
+Recorded limit: refusals of a body come in two shapes. The governed
+release routes answer 400 with `code: invalid_request`; the older
+routes in `src/api/routes.ts`, `/workflows/:id/approve` and
+`/resolve-step` among them, answer 400 `Validation error` with
+`details` and no code. A test pins which is which. Giving the older
+answer a code would be additive.
 
 `GET /audit/events` was measured on 2026-12-30 and is deliberately
 not described yet. It answered 500 to a `limit` or `offset` that is
@@ -44,7 +56,7 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: 22 writes, every response body, and the older routes
+Still undescribed and listed for later: 20 writes, every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -329,6 +341,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After one query schema for three graph reads (M8) | 151 | 1607 | 0 | 2 |
 | After `GET /audit/events` refuses what it cannot read (M8) | 151 | 1608 | 0 | 2 |
 | After the tenant evidence read's query became a schema (M8) | 151 | 1609 | 0 | 2 |
+| After the resolve-step and approve bodies were named on their routes (M8) | 151 | 1609 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
