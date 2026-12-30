@@ -68,8 +68,16 @@ before carry the same text. The scan finds what the patterns find and
 no more.
 
 The same command lists the workflows and step executions whose stored
-error text matches, by table and id. Those rows can be corrected, but
-nothing here rewrites them yet (`STATUS.md`).
+error text matches, by table and id. Those rows can be corrected:
+`aegis audit --redact-stored` rewrites that text through the same
+patterns and never touches the ledger. It writes one audit event first
+(`stored_text_redacted`: who ran it, taken from the machine's user name,
+and how many rows of each table), and rewrites nothing if the event
+cannot be written. Rows of a workflow that is still running are left,
+since the engine holding it would write its own copy back; run the
+command again once it has ended. A row whose text changed between the
+reading and the writing is left alone. Run with the server stopped or
+running; it takes the same write lock everything else does.
 
 ## What this does not cover
 
