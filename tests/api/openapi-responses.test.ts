@@ -107,6 +107,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /compliance/ropa': { sub: 'bob', roles: ['assessor'], path: '/compliance/ropa', also: ['/compliance/ropa?tenantId=tenant-a'] },
   // The id is the second record's, the one with only what is required.
   'GET /compliance/ropa/:ropaId': { sub: 'bob', roles: ['assessor'], path: '' },
+  'GET /audit/events': { sub: 'bob', roles: ['assessor'], path: '/audit/events?limit=1000', also: ['/audit/events', '/audit/events?limit=2&offset=1', '/audit/events?startTime=2020-01-01T00:00:00.000Z&endTime=2020-01-02T00:00:00.000Z'] },
   'GET /simulations/:simulationId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /intents/:intentId': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}` },
   'GET /intents/:intentId/model-cost': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}/model-cost`, also: ['/intents/int_answers/model-cost'] },
@@ -642,6 +643,28 @@ describe('a described response is the response the server gives', () => {
       return [res.status, ((await res.json()) as { count?: number }).count ?? null];
     };
     expect([await other('/compliance/ropa'), await other(`/compliance/ropa/${ropa[1]!.json.record['ropaId']}`), await other('/compliance/ropa?tenantId=tenant-a')]).toEqual([[200, 0], [404, null], [403, null]]);
+    // The tenant's audit events, newest first, each of this tenant and numbered without a gap. From the fifth on they
+    // are what this test's own workflows left: a read is on record once it completed; a write before it was sent and
+    // again when its answer was lost; each finding and the cancellation under the name of the person who made it.
+    const audit = answered['GET /audit/events'] as { events: { tenantId: string; tenantSeq: number; eventType: string; actorId: string; action: string; success: boolean; errorCode?: string }[]; count: number };
+    expect([audit.count, audit.events.every((e) => e.tenantId === 'tenant-a'), audit.events.map((e) => e.tenantSeq)]).toEqual([audit.events.length, true, audit.events.map((_, i) => audit.events.length - i)]);
+    expect([...audit.events].reverse().slice(4).map((e) => [e.eventType, e.actorId, e.action, e.success, e.errorCode ?? null])).toEqual([
+      ['step_completed', 'aegis-executor', 'read', true, null],
+      ['step_completed', 'aegis-executor', 'read', true, null],
+      ['step_started', 'aegis-executor', 'write', true, null],
+      ['step_failed', 'aegis-executor', 'write', false, 'outcome_uncertain'],
+      ['step_started', 'aegis-executor', 'write', true, null],
+      ['step_failed', 'aegis-executor', 'write', false, 'outcome_uncertain'],
+      ['step_completed', 'bob', 'resolve_uncertain_step', true, null],
+      ['step_started', 'aegis-executor', 'write', true, null],
+      ['step_failed', 'aegis-executor', 'write', false, 'outcome_uncertain'],
+      ['step_failed', 'bob', 'resolve_uncertain_step', false, 'did_not_happen'],
+      ['workflow_cancelled', 'alice', 'cancel_workflow', true, null],
+      ['legal_hold_placed', 'root.operator', 'place_legal_hold', true, null],
+      ['legal_hold_released', 'root.operator', 'release_legal_hold', true, null],
+    ]);
+    // No event of a simulation is among them: that event carries no tenant.
+    expect(audit.events.some((e) => e.action === 'simulate_plan')).toBe(false);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });

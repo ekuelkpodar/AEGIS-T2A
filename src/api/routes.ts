@@ -36,7 +36,7 @@ import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../co
 import { getFeatureFlags } from '../deployment/feature-flags.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
 import { getIntegrationHealth } from '../integrations/health.js';
-import { EventType, ActorType, PlanManifestSchema, PlanStepSchema, SimulationResultSchema, TypedIntentSchema, WorkflowStateSchema } from '../core/types.js';
+import { AuditEventSchema, EventType, ActorType, PlanManifestSchema, PlanStepSchema, SimulationResultSchema, TypedIntentSchema, WorkflowStateSchema } from '../core/types.js';
 import {
   testProviderConnection,
   getLLMProvider,
@@ -241,6 +241,12 @@ const WorkflowCancelledAnswerSchema = z.object({ workflow: WorkflowStateSchema.s
  * Every step is answered from a canned response for its tool; nothing is sent to the tool itself.
  */
 const SimulationAnswerSchema = z.object({ simulation: SimulationResultSchema.strict() }).strict();
+
+/**
+ * What `GET /audit/events` answers: signed audit events, newest first, up to `limit`. A tenant member gets
+ * their own tenant's events only. `count` is the number in this answer, not the number that exist.
+ */
+const AuditEventsAnswerSchema = z.object({ events: z.array(AuditEventSchema.strict()), count: z.number() }).strict();
 
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
@@ -1004,7 +1010,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Audit
   // ==========================================================================
 
-  router.get('/audit/events', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/audit/events', requireRole('assessor'), answers(AuditEventsAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const auditLedger = getAuditLedger();
       // A query this cannot read is refused. What it could read before, it reads the same way: a number as parseInt
