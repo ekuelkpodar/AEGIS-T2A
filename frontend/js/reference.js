@@ -95,6 +95,7 @@
       Object.keys(doc.paths[path]).forEach(function (method) {
         var op = doc.paths[path][method] || {};
         var media = op.requestBody && op.requestBody.content && op.requestBody.content['application/json'];
+        var ok = op.responses && op.responses['200'] && op.responses['200'].content && op.responses['200'].content['application/json'];
         list.push({
           verb: method.toUpperCase(), path: path, area: (op.tags && op.tags[0]) || 'other',
           needsToken: Array.isArray(op.security) && op.security.length > 0,
@@ -103,7 +104,8 @@
           example: media && media.example !== undefined ? media.example : undefined,
           query: (op.parameters || []).filter(function (p) { return p['in'] === 'query'; }),
           nothing: op['x-request'] === 'none',
-          refuses: Array.isArray(op['x-refuses']) ? op['x-refuses'] : []
+          refuses: Array.isArray(op['x-refuses']) ? op['x-refuses'] : [],
+          answer: ok && ok.schema ? ok.schema : null
         });
       });
     });
@@ -182,7 +184,7 @@
       section.appendChild(h);
       var wrap = el('div', null, 'table-wrap'), table = el('table'), head = el('tr'), tbody = el('tbody');
       table.appendChild(el('caption', 'Routes under /' + area, 'sr-only'));
-      ['Method', 'Path', 'May be called by', 'Request'].forEach(function (t) { var th = el('th', t); th.scope = 'col'; head.appendChild(th); });
+      ['Method', 'Path', 'May be called by', 'Request', 'Answer'].forEach(function (t) { var th = el('th', t); th.scope = 'col'; head.appendChild(th); });
       var thead = el('thead'); thead.appendChild(head); table.appendChild(thead);
       byArea[area].forEach(function (op) {
         var row = el('tr');
@@ -194,6 +196,16 @@
         else if (op.nothing) req.appendChild(el('span', 'Nothing to send: no body and no query' + (op.refuses.length ? '. Refused if sent: ' + op.refuses.join(', ') : ''), 'muted'));
         else req.appendChild(detail(op));
         row.appendChild(req);
+        var ans = el('td');
+        if (!op.answer) ans.appendChild(el('span', 'Not described', 'none'));
+        else {
+          var shown = el('details'), aProps = op.answer.properties || {}, aRequired = op.answer.required || [];
+          shown.appendChild(el('summary', 'Described: ' + Object.keys(aProps).length + ' fields'));
+          shown.appendChild(fields('Answer when it succeeds' + (op.answer.additionalProperties === false ? ' (no other field is sent)' : ''), Object.keys(aProps),
+            function (n) { return aProps[n]; }, function (n) { return aRequired.indexOf(n) !== -1; }));
+          ans.appendChild(shown);
+        }
+        row.appendChild(ans);
         tbody.appendChild(row);
       });
       table.appendChild(tbody); wrap.appendChild(table); section.appendChild(wrap);

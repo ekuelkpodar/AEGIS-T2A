@@ -23,6 +23,15 @@ export interface RequestSchemas {
 }
 
 /**
+ * Put on a route to say what its answer looks like when it succeeds. It checks nothing itself: a test calls every
+ * route that carries one and parses the real answer with this same schema (`tests/api/openapi-responses.test.ts`).
+ */
+export function answers(schema: z.ZodType): RequestHandler & { responseSchema: z.ZodType } {
+  const pass: RequestHandler = (_req, _res, next) => next();
+  return Object.assign(pass, { responseSchema: schema });
+}
+
+/**
  * Put on a route to say which schema its handler validates the body or query with. It checks nothing itself:
  * the handler still parses, with this same schema object, and answers as before. It only lets the reference
  * be generated from the schema the code checks (`tests/api/release-routes.test.ts` holds the two together).
@@ -41,7 +50,7 @@ export function readsNothing(refuses?: readonly string[]): RequestHandler & { re
   return accepts({ nothing: true, ...(refuses ? { refuses } : {}) });
 }
 
-interface Handle { requiredRoles?: readonly string[]; requestSchemas?: RequestSchemas; stack?: Layer[] }
+interface Handle { requiredRoles?: readonly string[]; requestSchemas?: RequestSchemas; responseSchema?: z.ZodType; stack?: Layer[] }
 interface Layer {
   name?: string;
   handle: Handle;
@@ -57,6 +66,8 @@ export interface RouteFact {
   roles: readonly string[] | null;
   /** The schemas the route says it validates with, when it says so. */
   schemas?: RequestSchemas;
+  /** What the route says a successful answer looks like, when it says so. */
+  response?: z.ZodType;
 }
 
 /** Every route of the router, in the order registered, with routers mounted inside it. */
@@ -68,8 +79,9 @@ export function routeFacts(router: Router): RouteFact[] {
       if (layer.route) {
         const guard = layer.route.stack.find((s) => Array.isArray(s.handle.requiredRoles));
         const schemas = layer.route.stack.find((s) => s.handle.requestSchemas)?.handle.requestSchemas;
+        const response = layer.route.stack.find((s) => s.handle.responseSchema)?.handle.responseSchema;
         for (const method of Object.keys(layer.route.methods)) {
-          facts.push({ method: method.toUpperCase(), path: layer.route.path, needsToken, roles: guard ? [...guard.handle.requiredRoles!] : null, ...(schemas ? { schemas } : {}) });
+          facts.push({ method: method.toUpperCase(), path: layer.route.path, needsToken, roles: guard ? [...guard.handle.requiredRoles!] : null, ...(schemas ? { schemas } : {}), ...(response ? { response } : {}) });
         }
       } else if (Array.isArray(layer.handle.stack)) {
         walk(layer.handle.stack); // a router mounted with use()
@@ -82,7 +94,7 @@ export function routeFacts(router: Router): RouteFact[] {
   return facts;
 }
 
-export const NOT_DESCRIBED = 'This document is generated from the router and holds what the router states: the path, the method, whether a bearer token is needed, which roles may call and, for the routes that carry their own schema, the request body and query. Response bodies are not described yet, and a route with no request body or query shown may still take one.';
+export const NOT_DESCRIBED = 'This document is generated from the router and holds what the router states: the path, the method, whether a bearer token is needed, which roles may call and, for the routes that carry their own schema, the request body and query. An answer is described only for a route that shows a 200 response; every other answer is not described yet. A route with no request body or query shown, and no x-request, may still take one.';
 
 const jsonSchema = (schema: z.ZodType): Record<string, unknown> => z.toJSONSchema(schema, { target: 'openapi-3.0', io: 'input' }) as Record<string, unknown>;
 
@@ -91,14 +103,18 @@ export function buildOpenApi(router: Router, version: string): Record<string, un
   const facts = [...routeFacts(router)].sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
   for (const fact of facts) {
     const path = fact.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
-    const responses: Record<string, { description: string }> = { default: { description: 'Not described yet.' } };
+    const responses: Record<string, { description: string; content?: unknown }> = { default: { description: fact.response ? 'Any other answer: not described yet.' : 'Not described yet.' } };
+    if (fact.response) responses['200'] = { description: 'The answer when the request succeeds.', content: { 'application/json': { schema: jsonSchema(fact.response) } } };
     const parameters: Record<string, unknown>[] = [...fact.path.matchAll(/:([A-Za-z0-9_]+)/g)].map((m) => ({ name: m[1]!, in: 'path', required: true, schema: { type: 'string' } }));
     if (fact.schemas?.query) {
       const q = jsonSchema(fact.schemas.query) as { properties?: Record<string, unknown>; required?: string[] };
       for (const [name, schema] of Object.entries(q.properties ?? {})) parameters.push({ name, in: 'query', required: (q.required ?? []).includes(name), schema });
     }
     if (fact.schemas && !fact.schemas.nothing) responses['400'] = { description: 'The request does not fit the schema shown.' };
-    if (fact.schemas?.refuses) responses['400'] = { description: `Refused when the query or the body names: ${fact.schemas.refuses.join(', ')}.` };
+    if (fact.schemas?.refuses) {
+      const refused = `Refused when the query or the body names: ${fact.schemas.refuses.join(', ')}.`;
+      responses['400'] = { description: responses['400'] ? `${responses['400'].description} ${refused}` : refused };
+    }
     if (fact.needsToken) responses['401'] = { description: 'No bearer token, or one that was not accepted.' };
     if (fact.roles) responses['403'] = { description: 'The token carries none of the roles this route names, or the caller is registered in no tenant.' };
     (paths[path] ??= {})[fact.method.toLowerCase()] = {

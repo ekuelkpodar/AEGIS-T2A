@@ -1,0 +1,86 @@
+/**
+ * Enterprise M8: a response the reference describes is the response the
+ * server gives. Every route that says what it answers is called here on a
+ * running server, and the real answer is parsed with the schema the route
+ * names. A route that names a response schema and has no call here fails
+ * this test, so a description cannot be added without being checked.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { existsSync, unlinkSync } from 'node:fs';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from '../../src/api/server.js';
+import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from '../../src/api/auth.js';
+import { buildOpenApi, routeFacts } from '../../src/api/openapi.js';
+import { createRouter } from '../../src/api/routes.js';
+import { resetConfig } from '../../src/core/config.js';
+import { closeDatabase, runMigrations } from '../../src/core/database.js';
+import { seedRegistry } from '../helpers/release-harness.js';
+
+const SECRET = 'openapi-responses-test-secret-at-least-32-chars';
+const dbPath = join(tmpdir(), `aegis-openapi-responses-${randomUUID()}.db`);
+const saved: Record<string, string | undefined> = {};
+let server: Server;
+let base: string;
+let auth: AuthSettings;
+
+/** How each described route is called so that it succeeds: who calls it, and the path with real ids in it. */
+const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string }> = {
+  'GET /health': { path: '/health' },
+};
+
+beforeAll(async () => {
+  for (const [name, value] of Object.entries({ DATABASE_PATH: dbPath, JWT_SECRET: SECRET, RATE_LIMIT_MAX_REQUESTS: '100000', GOVERNED_RELEASE_ENABLED: 'true' })) {
+    saved[name] = process.env[name];
+    process.env[name] = value;
+  }
+  resetConfig();
+  runMigrations();
+  seedRegistry(new Date().toISOString());
+  auth = resolveAuthSettings({ nodeEnv: 'test', jwtSecret: SECRET, jwtAlgorithm: 'HS256', jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined });
+  server = createServer(auth).listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  closeDatabase();
+  for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) if (existsSync(file)) unlinkSync(file);
+  for (const [name, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+  resetConfig();
+});
+
+describe('a described response is the response the server gives', () => {
+  it('every route that says what it answers is called, and its real answer fits the schema it names', async () => {
+    const described = routeFacts(createRouter(auth)).filter((f) => f.response);
+    expect(described.map((f) => `${f.method} ${f.path}`).sort()).toEqual(Object.keys(CALLS).sort());
+    for (const fact of described) {
+      const how = CALLS[`${fact.method} ${fact.path}`]!;
+      const headers: Record<string, string> = how.sub ? { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: how.sub, roles: how.roles ?? [] })}` } : {};
+      const res = await fetch(`${base}/api/v1${how.path}`, { method: fact.method, headers });
+      const json: unknown = await res.json();
+      const parsed = fact.response!.safeParse(json);
+      expect([fact.path, res.status, parsed.success ? [] : parsed.error.issues], JSON.stringify(json).slice(0, 300)).toEqual([fact.path, 200, []]);
+    }
+  });
+
+  it('the reference shows that schema as the 200 answer, and shows no 200 for a route that says nothing', () => {
+    const doc = buildOpenApi(createRouter(auth), '0.0.0-test') as { paths: Record<string, Record<string, { responses: Record<string, { description: string; content?: { 'application/json': { schema: unknown } } }> }>> };
+    expect(doc.paths['/health']!['get']!.responses['200']).toEqual({
+      description: 'The answer when the request succeeds.',
+      content: { 'application/json': { schema: { type: 'object', properties: { status: { type: 'string', enum: ['healthy'] }, timestamp: { type: 'string' }, version: { type: 'string' } }, required: ['status', 'timestamp', 'version'], additionalProperties: false } } },
+    });
+    expect(doc.paths['/health']!['get']!.responses['default']!.description).toBe('Any other answer: not described yet.');
+    let shown = 0;
+    for (const ops of Object.values(doc.paths)) for (const op of Object.values(ops)) if (op.responses['200']) shown += 1;
+    expect(shown).toBe(Object.keys(CALLS).length);
+    expect(doc.paths['/workflows/held']!['get']!.responses['default']!.description).toBe('Not described yet.');
+  });
+});

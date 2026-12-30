@@ -219,6 +219,8 @@ describe('UI assets', () => {
     expect(js).toContain("op['x-request'] === 'none'");
     expect(js).toContain("'Nothing to send: no body and no query'");
     expect(js).toContain("'. Refused if sent: '");
+    // An answer is shown only where the document describes one; everywhere else the page says so in words.
+    expect(js).toContain("if (!op.answer) ans.appendChild(el('span', 'Not described', 'none'));");
     expect(js).toContain('The server could not be reached');
     expect(html).toContain('Generated, and incomplete on purpose.');
     expect(html).toContain('No route matches these filters.');

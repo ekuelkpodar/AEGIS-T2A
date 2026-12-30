@@ -30,7 +30,7 @@ import { readTenantOwnership } from '../graph/ownership.js';
 import { GovernanceLimitError, MAX_RELEASES, readTenantGovernance } from '../graph/governance.js';
 import { listObservations } from '../graph/observations.js';
 import { MAX_WORKFLOWS, readTenantWorkflows, WorkflowGraphLimitError } from '../graph/workflows.js';
-import { accepts, buildOpenApi, readsNothing } from './openapi.js';
+import { accepts, answers, buildOpenApi, readsNothing } from './openapi.js';
 import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
 import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../compliance/dpia.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -141,6 +141,9 @@ const LlmTestSchema = z.object({
   geminiUrl: z.unknown().optional(),
 });
 
+/** What `GET /health` answers. It says the process answers, and nothing about what it depends on. */
+export const HealthResponseSchema = z.object({ status: z.literal('healthy'), timestamp: z.string(), version: z.string() }).strict();
+
 /** A hold on the audit ledger's retention. An installation's administrator may name the tenant it is for. */
 const AuditHoldSchema = z.object({ tenantId: z.string().min(1).max(128).optional(), reason: z.string().min(1).max(500) }).strict();
 
@@ -241,7 +244,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Health & Status
   // ==========================================================================
 
-  router.get('/health', readsNothing(), async (_req: Request, res: Response) => {
+  router.get('/health', readsNothing(), answers(HealthResponseSchema), async (_req: Request, res: Response) => {
     res.json({
       status: 'healthy',
       timestamp: new Date().toISOString(),

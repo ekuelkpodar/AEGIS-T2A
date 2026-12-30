@@ -102,6 +102,8 @@ describe('the generated API reference', () => {
     expect(doc.paths['/audit/events']!['get']!['x-request']).toBeUndefined();
     const ollama = doc.paths['/settings/ollama/models']!['get']! as unknown as { 'x-request': string; 'x-refuses': string[]; responses: Record<string, { description: string }> };
     expect([ollama['x-request'], ollama['x-refuses'], ollama.responses['400']!.description]).toEqual(['none', ['url'], 'Refused when the query or the body names: url.']);
+    // A route that has a body and a refusing guard says both.
+    expect((doc.paths['/settings/ollama/pull']!['post']! as unknown as typeof ollama).responses['400']!.description).toBe('The request does not fit the schema shown. Refused when the query or the body names: url.');
     expect(doc.paths['/settings/models']!['get']!['x-request']).toBeUndefined();
   });
 
@@ -152,7 +154,7 @@ describe('the generated API reference', () => {
     expect(doc.paths['/operations/{operationId}/execute']!['post']!.requestBody!.content['application/json'].example).toBeUndefined();
   });
 
-  it('is a well-formed OpenAPI 3 document that does not claim to describe responses', () => {
+  it('is a well-formed OpenAPI 3 document that claims no answer it does not show', () => {
     const doc = buildOpenApi(router, version) as { openapi: string; info: { description: string; version: string }; servers: { url: string }[]; components: { securitySchemes: Record<string, unknown> } };
     expect(doc.openapi).toBe('3.0.3');
     expect(doc.info.version).toBe(version);
@@ -161,7 +163,7 @@ describe('the generated API reference', () => {
     expect(doc.components.securitySchemes).toEqual({ bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } });
     const text = JSON.stringify(doc);
     expect(text).not.toMatch(/"schema":\{"\$ref/);
-    expect(doc.info.description).toContain('Response bodies are not described yet');
+    expect(doc.info.description).toContain('An answer is described only for a route that shows a 200 response; every other answer is not described yet.');
     expect(text).not.toContain('openapi-test-secret');
   });
 });

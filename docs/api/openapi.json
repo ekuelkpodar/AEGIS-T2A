@@ -3,7 +3,7 @@
   "info": {
     "title": "AEGIS-T2A API",
     "version": "0.1.0",
-    "description": "This document is generated from the router and holds what the router states: the path, the method, whether a bearer token is needed, which roles may call and, for the routes that carry their own schema, the request body and query. Response bodies are not described yet, and a route with no request body or query shown may still take one. A route's roles are in x-required-roles; a token with the admin role passes every role guard. Tenant, identity and permissions are taken from the token and the server's registry, never from a request body or query."
+    "description": "This document is generated from the router and holds what the router states: the path, the method, whether a bearer token is needed, which roles may call and, for the routes that carry their own schema, the request body and query. An answer is described only for a route that shows a 200 response; every other answer is not described yet. A route with no request body or query shown, and no x-request, may still take one. A route's roles are in x-required-roles; a token with the admin role passes every role guard. Tenant, identity and permissions are taken from the token and the server's registry, never from a request body or query."
   },
   "servers": [
     {
@@ -1306,8 +1306,38 @@
         "security": [],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "healthy"
+                      ]
+                    },
+                    "timestamp": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "timestamp",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -2827,7 +2857,7 @@
         ],
         "responses": {
           "400": {
-            "description": "Refused when the query or the body names: url."
+            "description": "The request does not fit the schema shown. Refused when the query or the body names: url."
           },
           "401": {
             "description": "No bearer token, or one that was not accepted."
