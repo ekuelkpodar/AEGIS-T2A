@@ -220,7 +220,7 @@ describe('UI assets', () => {
     for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html', 'cost.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="reference.html"');
   });
 
-  it('the recovery queue page is served, loads nothing from another origin, never builds HTML from data, and changes nothing', async () => {
+  it('the recovery queue page is served, loads nothing from another origin, never builds HTML from data, and writes only a confirmed answer', async () => {
     const res = await fetch(`${base}/recovery.html`);
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -237,10 +237,23 @@ describe('UI assets', () => {
     expect(looked.length).toBeGreaterThan(15);
     expect(looked.filter((id) => !ids.has(id))).toEqual([]);
     for (const button of [...html.matchAll(/<button[^>]*class="[^"]*\bicon\b[^"]*"[^>]*>/g)].map((m) => m[0])) expect(button).toMatch(/aria-label="[^"]+"/);
-    // One read and no write: it cannot resolve or resume anything, and says so.
-    expect(js).not.toMatch(/method:|resolve-step|\/resume/);
-    expect([...js.matchAll(/api\('([^']+)'/g)].map((m) => m[1])).toEqual(['/workflows/held']);
-    expect(html).toContain('<strong>Read only.</strong>');
+    // One read, and one write: what happened to a step, to that workflow's own route, with the two fields the route takes.
+    expect([...js.matchAll(/api\('([^']+)'/g)].map((m) => m[1])).toEqual(['/workflows/', '/workflows/held']);
+    expect(js).toContain("api('/workflows/' + encodeURIComponent(w.workflowId) + '/resolve-step', { happened: happened, note: $('resolve-note').value.trim() })");
+    expect(js.match(/resolve-step/g)).toHaveLength(1);
+    expect(js).not.toMatch(/\/resume|DELETE|PUT|PATCH/);
+    // It is sent only from the confirmation, once, and only offered for an unknown outcome.
+    expect(js).toContain("if (!resolving || sending) return; // sent once");
+    expect(js).toContain("if (w.reason === 'unknown_outcome') {");
+    expect(js.indexOf("$('resolve-send').addEventListener('click'")).toBeLessThan(js.indexOf("'/resolve-step'"));
+    expect(js.slice(0, js.indexOf("$('resolve-send').addEventListener('click'"))).not.toContain("'/resolve-step'");
+    // Both answers say what follows, before anything is sent; a refusal says nothing was recorded; no answer says it is not known.
+    expect(html).toContain('the rest of the plan runs');
+    expect(html).toContain('the earlier steps are undone');
+    expect(html).toContain('Review before recording');
+    expect(js).toContain('so someone else must record what happened. Nothing was recorded.');
+    expect(js).toContain('so it is not known whether your answer was recorded');
+    expect(html).toContain('is not offered here.');
     // Both reasons a workflow is held have words, and one the page does not know is shown as such, not hidden.
     for (const reason of ['unknown_outcome:', 'audit_record_missing:']) expect(js, reason).toContain(reason);
     expect(js).toContain('Held for a reason this page has no words for');

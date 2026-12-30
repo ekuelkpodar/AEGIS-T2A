@@ -84,16 +84,41 @@
                     <p id="recovery-error" class="callout bad" hidden></p>
 
                     <div id="recovery-body" hidden>
-                        <p class="callout not-met"><i class="fas fa-circle-info" aria-hidden="true"></i><span><strong>Read only.</strong> This page lists what is held and why. Recording what happened to a held step, or resuming a workflow, is done through the API by an approver and is not offered here yet.</span></p>
+                        <p class="callout not-met"><i class="fas fa-circle-info" aria-hidden="true"></i><span><strong>One thing can be done here.</strong> An approver who did not request the workflow can record what happened to a step whose outcome is not known. Resuming a workflow held for a missing audit record is done through the API by an operator and is not offered here.</span></p>
+                        <p id="resolve-done" class="callout" role="status" hidden></p>
                         <p id="recovery-count" class="note" role="status" aria-live="polite"></p>
                         <p id="recovery-limit" class="callout not-met" hidden>Two hundred held workflows are listed, which is the most this list holds. There may be more that are not shown.</p>
                         <div class="table-wrap" id="recovery-table">
                             <table>
                                 <caption class="sr-only">Held workflows of your tenant, newest first, with why each is held</caption>
-                                <thead><tr><th scope="col">Workflow</th><th scope="col">Why it is held</th><th scope="col">Step</th><th scope="col">Attempt</th><th scope="col">Held since</th><th scope="col">What was recorded</th></tr></thead>
+                                <thead><tr><th scope="col">Workflow and step</th><th scope="col">Why it is held</th><th scope="col">Held since</th><th scope="col">What was recorded</th><th scope="col">What you can do</th></tr></thead>
                                 <tbody id="recovery-rows"></tbody>
                             </table>
                         </div>
+                        <section id="resolve" class="extra" hidden aria-labelledby="resolve-title" tabindex="-1">
+                            <h2 id="resolve-title">Record what happened to a step</h2>
+                            <p id="resolve-what"></p>
+                            <form id="resolve-form">
+                                <fieldset>
+                                    <legend>What did you find?</legend>
+                                    <label class="choice" for="resolve-yes"><input type="radio" name="happened" id="resolve-yes" value="yes" required><span><strong>It happened.</strong> The step counts as completed, with no outputs since none were seen, and the rest of the plan runs.</span></label>
+                                    <label class="choice" for="resolve-no"><input type="radio" name="happened" id="resolve-no" value="no"><span><strong>It did not happen.</strong> The step counts as failed and the earlier steps are undone, as after any failure.</span></label>
+                                </fieldset>
+                                <p class="note">Either way the step is not sent again. Your answer, your name and your note are kept with the attempt and in the audit ledger, and cannot be changed from here.</p>
+                                <div class="field">
+                                    <label for="resolve-note">How you found out (3 to 500 characters)</label>
+                                    <textarea id="resolve-note" rows="3" minlength="3" maxlength="500" required></textarea>
+                                </div>
+                                <button type="submit">Review before recording</button>
+                                <button type="button" id="resolve-cancel" class="quiet">Cancel</button>
+                            </form>
+                            <div id="resolve-confirm" hidden>
+                                <p class="callout not-met"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i><span id="resolve-summary"></span></p>
+                                <button type="button" id="resolve-send">Record this</button>
+                                <button type="button" id="resolve-back" class="quiet">Go back</button>
+                            </div>
+                            <p id="resolve-error" class="callout bad" hidden></p>
+                        </section>
                         <p id="recovery-empty" class="callout" hidden><i class="fas fa-circle-check" aria-hidden="true"></i><span>No workflow of your tenant is held. This list shows held workflows only; it says nothing about workflows that are running, finished or failed.</span></p>
                     </div>
                 </section>
