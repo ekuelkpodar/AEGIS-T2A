@@ -23,7 +23,7 @@ import { STEP_CATALOG_PATH, authorizedStepExecutor } from '../executor/authorize
 import { recordWorkflowApproval } from '../workflow/approval-records.js';
 import { getIntegrationCatalog } from '../integrations/index.js';
 import { getCatalog } from '../compliance/catalog.js';
-import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/catalog-api.js';
+import { ControlsAnswerSchema, GapsAnswerSchema, controlsView, gapsView, UnknownFrameworkError } from '../compliance/catalog-api.js';
 import { TenantEvidenceAnswerSchema, tenantEvidenceView } from '../compliance/tenant-evidence.js';
 import { ReachAnswerSchema, DEFAULT_FRESH_HOURS, GraphError, MAX_DEPTH, MAX_NODES, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
 import { OwnershipAnswerSchema, readTenantOwnership } from '../graph/ownership.js';
@@ -1200,8 +1200,8 @@ export function createRouter(auth: AuthSettings): Router {
       }
     };
 
-  router.get('/compliance/controls', requireRole('assessor'), accepts({ query: FrameworkQuerySchema }), catalogRoute(controlsView));
-  router.get('/compliance/gaps', requireRole('assessor'), accepts({ query: FrameworkQuerySchema }), catalogRoute(gapsView));
+  router.get('/compliance/controls', requireRole('assessor'), accepts({ query: FrameworkQuerySchema }), answers(ControlsAnswerSchema), catalogRoute(controlsView));
+  router.get('/compliance/gaps', requireRole('assessor'), accepts({ query: FrameworkQuerySchema }), answers(GapsAnswerSchema), catalogRoute(gapsView));
 
   // What one of the caller's tenant's services relies on, or what relies on it, as far as the registry records
   // (docs/enterprise/operational-graph.md). The tenant is taken from the token; a service of another tenant is

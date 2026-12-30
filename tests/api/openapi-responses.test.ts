@@ -32,6 +32,8 @@ let auth: AuthSettings;
 const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?: string[] }> = {
   'GET /health': { path: '/health' },
   'GET /tenant/agents': { sub: 'bob', roles: ['admin'], path: '/tenant/agents' },
+  'GET /compliance/controls': { sub: 'bob', roles: ['assessor'], path: '/compliance/controls', also: ['/compliance/controls?framework=owasp-llm-top10-2025'] },
+  'GET /compliance/gaps': { sub: 'bob', roles: ['assessor'], path: '/compliance/gaps', also: ['/compliance/gaps?framework=owasp-llm-top10-2025'] },
   'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
   'GET /tenant/graph/governance': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/governance', also: ['/tenant/graph/governance?environment=staging&maxReleases=1', '/tenant/graph/governance?environment=production'] },
   'GET /tenant/graph/observations': { sub: 'bob', roles: ['operator'], path: '/tenant/graph/observations', also: ['/tenant/graph/observations?environment=staging', '/tenant/graph/observations?environment=production'] },
@@ -118,6 +120,12 @@ describe('a described response is the response the server gives', () => {
     expect([...new Set(graph.nodes.map((n) => n.kind))].sort()).toEqual(['agent', 'service', 'team', 'user']);
     expect([...new Set(graph.edges.map((e) => e.kind))].sort()).toEqual(['DELEGATES_TO', 'OWNS']);
     expect(graph.unknowns.length).toBeGreaterThan(0);
+    // The catalog answers held controls with and without a mapped rule, and gaps as well as covered controls.
+    const controls = (answered['GET /compliance/controls'] as { frameworks: { controls: { mappings: { tested: boolean; test_file?: string }[] }[] }[] }).frameworks.flatMap((f) => f.controls);
+    expect([controls.some((c) => c.mappings.length > 0), controls.some((c) => c.mappings.length === 0)]).toEqual([true, true]);
+    expect(controls.flatMap((c) => c.mappings).every((m) => m.tested === (typeof m.test_file === 'string'))).toBe(true);
+    const gaps = (answered['GET /compliance/gaps'] as { frameworks: { covered: unknown[]; gaps: unknown[] }[] }).frameworks;
+    expect([gaps.some((f) => f.covered.length > 0), gaps.some((f) => f.gaps.length > 0)]).toEqual([true, true]);
     // The evidence answer counted this tenant's recorded decisions under at least one mapped rule.
     const evidence = answered['GET /tenant/compliance/evidence'] as { frameworks: { controls: { mappings: { evidence: { events: number; firstAt?: string } }[] }[] }[] };
     const mappings = evidence.frameworks.flatMap((f) => f.controls.flatMap((c) => c.mappings));

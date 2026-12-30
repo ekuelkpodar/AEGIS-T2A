@@ -7,6 +7,7 @@
  * coverage level. Nothing here says a control is met.
  */
 
+import { z } from 'zod';
 import type { Catalog, CatalogControl, CatalogSource, Coverage } from './catalog.js';
 import { computeGaps, type FrameworkGaps } from './catalog-gaps.js';
 import { recordedTestedRules } from './tested-rules.js';
@@ -66,6 +67,57 @@ export interface GapsView {
   readonly unmappedRules: readonly { rule: string; reason: string }[];
   readonly note: string;
 }
+
+const coverage = z.enum(['implements', 'supports', 'partial']);
+const controlFields = {
+  framework: z.string(),
+  id: z.string(),
+  title: z.string(),
+  kind: z.string().optional(),
+  family: z.string().optional(),
+  parent: z.string().optional(),
+  aliases: z.record(z.string(), z.string()).optional(),
+};
+const sourceSchema = z.object({ title: z.string(), url: z.string(), published: z.string(), retrieved: z.string().optional(), notes: z.string().optional() }).strict();
+
+/**
+ * What `GET /compliance/controls` answers, for the API reference. Coverage is one of implements, supports or
+ * partial: there is no value here that says a control is met. A test parses the server's real answer with it.
+ */
+export const ControlsAnswerSchema = z.object({
+  frameworks: z.array(z.object({
+    id: z.string(),
+    name: z.string(),
+    version: z.string(),
+    publisher: z.string(),
+    source: sourceSchema,
+    controls: z.array(z.object({
+      ...controlFields,
+      mappings: z.array(z.object({
+        policy_id: z.string(), rule_id: z.string(), coverage, rationale: z.string(), tested: z.boolean(),
+        /** Present exactly when `tested` is true. */
+        test_file: z.string().optional(),
+      }).strict()),
+    }).strict()),
+  }).strict()),
+  count: z.number(),
+  note: z.string(),
+}).strict();
+
+/** What `GET /compliance/gaps` answers, for the API reference. A test parses the server's real answer with it. */
+export const GapsAnswerSchema = z.object({
+  frameworks: z.array(z.object({
+    framework: z.string(),
+    name: z.string(),
+    version: z.string(),
+    leafControls: z.number(),
+    covered: z.array(z.object({ control: z.object(controlFields).strict(), coverage, rules: z.array(z.string()) }).strict()),
+    gaps: z.array(z.object(controlFields).strict()),
+    byCoverage: z.object({ implements: z.number(), supports: z.number(), partial: z.number() }).strict(),
+  }).strict()),
+  unmappedRules: z.array(z.object({ rule: z.string(), reason: z.string() }).strict()),
+  note: z.string(),
+}).strict();
 
 export function selectFrameworkIds(catalog: Catalog, framework: string | undefined): string[] {
   const known = catalog.frameworks.map((f) => f.id);

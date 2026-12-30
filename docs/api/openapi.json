@@ -741,6 +741,163 @@
           "assessor"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "frameworks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "publisher": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "object",
+                            "properties": {
+                              "title": {
+                                "type": "string"
+                              },
+                              "url": {
+                                "type": "string"
+                              },
+                              "published": {
+                                "type": "string"
+                              },
+                              "retrieved": {
+                                "type": "string"
+                              },
+                              "notes": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "title",
+                              "url",
+                              "published"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "controls": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "framework": {
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "type": "string"
+                                },
+                                "family": {
+                                  "type": "string"
+                                },
+                                "parent": {
+                                  "type": "string"
+                                },
+                                "aliases": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "mappings": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "policy_id": {
+                                        "type": "string"
+                                      },
+                                      "rule_id": {
+                                        "type": "string"
+                                      },
+                                      "coverage": {
+                                        "type": "string",
+                                        "enum": [
+                                          "implements",
+                                          "supports",
+                                          "partial"
+                                        ]
+                                      },
+                                      "rationale": {
+                                        "type": "string"
+                                      },
+                                      "tested": {
+                                        "type": "boolean"
+                                      },
+                                      "test_file": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "policy_id",
+                                      "rule_id",
+                                      "coverage",
+                                      "rationale",
+                                      "tested"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "framework",
+                                "id",
+                                "title",
+                                "mappings"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "version",
+                          "publisher",
+                          "source",
+                          "controls"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "count": {
+                      "type": "number"
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "frameworks",
+                    "count",
+                    "note"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -751,7 +908,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -847,6 +1004,197 @@
           "assessor"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "frameworks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "framework": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "leafControls": {
+                            "type": "number"
+                          },
+                          "covered": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "control": {
+                                  "type": "object",
+                                  "properties": {
+                                    "framework": {
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "title": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "type": "string"
+                                    },
+                                    "family": {
+                                      "type": "string"
+                                    },
+                                    "parent": {
+                                      "type": "string"
+                                    },
+                                    "aliases": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "framework",
+                                    "id",
+                                    "title"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "coverage": {
+                                  "type": "string",
+                                  "enum": [
+                                    "implements",
+                                    "supports",
+                                    "partial"
+                                  ]
+                                },
+                                "rules": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "control",
+                                "coverage",
+                                "rules"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "gaps": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "framework": {
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "type": "string"
+                                },
+                                "family": {
+                                  "type": "string"
+                                },
+                                "parent": {
+                                  "type": "string"
+                                },
+                                "aliases": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "framework",
+                                "id",
+                                "title"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "byCoverage": {
+                            "type": "object",
+                            "properties": {
+                              "implements": {
+                                "type": "number"
+                              },
+                              "supports": {
+                                "type": "number"
+                              },
+                              "partial": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "implements",
+                              "supports",
+                              "partial"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "framework",
+                          "name",
+                          "version",
+                          "leafControls",
+                          "covered",
+                          "gaps",
+                          "byCoverage"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "unmappedRules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "rule": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "rule",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "frameworks",
+                    "unmappedRules",
+                    "note"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -857,7 +1205,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
