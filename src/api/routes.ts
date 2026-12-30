@@ -31,7 +31,7 @@ import { GovernanceAnswerSchema, GovernanceLimitError, MAX_RELEASES, readTenantG
 import { ObservationsAnswerSchema, listObservations } from '../graph/observations.js';
 import { MAX_WORKFLOWS, readTenantWorkflows, WorkflowGraphLimitError, WorkflowsAnswerSchema } from '../graph/workflows.js';
 import { accepts, answers, buildOpenApi, readsNothing } from './openapi.js';
-import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
+import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput, RopaRecordAnswerSchema, RopaRecordsAnswerSchema } from '../compliance/ropa.js';
 import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../compliance/dpia.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
 import { getMetricsRegistry } from '../observability/metrics.js';
@@ -1487,7 +1487,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/compliance/ropa', requireRole('admin'), accepts({ body: RopaRequestSchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/compliance/ropa', requireRole('admin'), accepts({ body: RopaRequestSchema }), answers(RopaRecordAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = RopaRequestSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -1506,7 +1506,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/compliance/ropa', requireRole('assessor'), accepts({ query: RopaListQuerySchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/compliance/ropa', requireRole('assessor'), accepts({ query: RopaListQuerySchema }), answers(RopaRecordsAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       // The name gives no authority: `scopedTenant` refuses a member who names a tenant that is not their own.
       const named = RopaListQuerySchema.parse(req.query).tenantId;
@@ -1517,7 +1517,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/compliance/ropa/:ropaId', requireRole('assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/compliance/ropa/:ropaId', requireRole('assessor'), readsNothing(), answers(RopaRecordAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       const found = getRopaRecord(req.params['ropaId']!);

@@ -104,6 +104,9 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /workflows/:workflowId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /workflows/:workflowId/model-cost': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /plans/:planId': { sub: 'bob', roles: ['assessor'], path: '' },
+  'GET /compliance/ropa': { sub: 'bob', roles: ['assessor'], path: '/compliance/ropa', also: ['/compliance/ropa?tenantId=tenant-a'] },
+  // The id is the second record's, the one with only what is required.
+  'GET /compliance/ropa/:ropaId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /simulations/:simulationId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /intents/:intentId': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}` },
   'GET /intents/:intentId/model-cost': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}/model-cost`, also: ['/intents/int_answers/model-cost'] },
@@ -137,6 +140,7 @@ const readCatalog = (path: string): unknown => {
 const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /workflows/:workflowId/resolve-step': [],
   'POST /workflows/:workflowId/cancel': [],
+  'POST /compliance/ropa': [],
   'POST /plans/:planId/simulate': [],
   'POST /operations/releases': [],
   'POST /operations/:operationId/decision': [],
@@ -352,6 +356,14 @@ beforeAll(async () => {
     const json = (await res.json()) as { simulation?: { simulationId: string } };
     WRITTEN['POST /plans/:planId/simulate']!.push({ status: res.status, json });
     if (planId === completed.planId) CALLS['GET /simulations/:simulationId']!.path = `/simulations/${json.simulation?.simulationId}`;
+  }
+  // Two records of processing made through the API by a tenant admin: one with every detail and one with only what is required.
+  for (const more of [{ retentionPeriod: '30 days', processingBasis: 'contract', crossBorderTransfers: true, securityMeasures: 'Synthetic measures' }, {}]) {
+    const res = await fetch(`${base}/api/v1/compliance/ropa`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'dana.admin', roles: ['admin'] })}` },
+      body: JSON.stringify({ systemName: 'Synthetic system', purpose: 'Answer test', dataCategories: ['synthetic'], dataSubjects: ['nobody'], recipients: ['none'], ...more }) });
+    const json = (await res.json()) as { record?: { ropaId: string } };
+    WRITTEN['POST /compliance/ropa']!.push({ status: res.status, json });
+    CALLS['GET /compliance/ropa/:ropaId']!.path = `/compliance/ropa/${json.record?.ropaId}`;
   }
   // A workflow that was stored and never started, cancelled through the API. Nothing of it was ever sent.
   {
@@ -616,6 +628,20 @@ describe('a described response is the response the server gives', () => {
     ]);
     expect(sims[0]!.json.simulation.anomalies).toEqual(['No specific mock for adapter: http', 'No specific mock for adapter: http']);
     expect(answered['GET /simulations/:simulationId']).toEqual(sims[0]!.json);
+    // Both records of processing were answered 201 in the admin's own tenant. The one with only what is required
+    // leaves the details that were not given out, and reads back alone as it was answered.
+    const ropa = WRITTEN['POST /compliance/ropa']! as { status: number; json: { record: Record<string, unknown> } }[];
+    expect(ropa.map((r) => [r.status, r.json.record['tenantId'], r.json.record['crossBorderTransfers'], 'retentionPeriod' in r.json.record, 'securityMeasures' in r.json.record]))
+      .toEqual([[201, 'tenant-a', true, true, true], [201, 'tenant-a', false, false, false]]);
+    expect(answered['GET /compliance/ropa/:ropaId']).toEqual(ropa[1]!.json);
+    const ropaList = answered['GET /compliance/ropa'] as { records: Record<string, unknown>[]; count: number };
+    expect([ropaList.count, ropaList.records.map((r) => r['ropaId']).sort()]).toEqual([2, ropa.map((r) => r.json.record['ropaId'] as string).sort()]);
+    // A member of another tenant sees neither record, alone or in a list, and may not name this tenant.
+    const other = async (path: string) => {
+      const res = await fetch(`${base}/api/v1${path}`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'mallory', roles: ['assessor'] })}` } });
+      return [res.status, ((await res.json()) as { count?: number }).count ?? null];
+    };
+    expect([await other('/compliance/ropa'), await other(`/compliance/ropa/${ropa[1]!.json.record['ropaId']}`), await other('/compliance/ropa?tenantId=tenant-a')]).toEqual([[200, 0], [404, null], [403, null]]);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });

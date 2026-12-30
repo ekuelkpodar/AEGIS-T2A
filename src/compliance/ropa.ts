@@ -4,6 +4,19 @@
 
 import { execute, queryAll, queryOne } from '../core/database.js';
 import { generateId } from '../core/ids.js';
+import { z } from 'zod';
+
+/** One record of processing as the API answers it. A detail that was not given is left out, not sent empty. */
+const ropaRecordSchema = z.object({
+  ropaId: z.string(), tenantId: z.string(), systemName: z.string(), purpose: z.string(),
+  dataCategories: z.array(z.string()), dataSubjects: z.array(z.string()), recipients: z.array(z.string()),
+  retentionPeriod: z.string().optional(), processingBasis: z.string().optional(), crossBorderTransfers: z.boolean(), securityMeasures: z.string().optional(),
+  createdAt: z.string(), updatedAt: z.string(),
+}).strict();
+/** What `POST /compliance/ropa` (201) and `GET /compliance/ropa/:ropaId` answer: one record. A test parses the server's real answers with it. */
+export const RopaRecordAnswerSchema = z.object({ record: ropaRecordSchema }).strict();
+/** What `GET /compliance/ropa` answers: the caller's tenant's records. */
+export const RopaRecordsAnswerSchema = z.object({ records: z.array(ropaRecordSchema), count: z.number() }).strict();
 
 export interface RopaRecord {
   ropaId: string;
