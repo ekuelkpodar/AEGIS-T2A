@@ -135,6 +135,33 @@ export const AgentAnswerSchema = z.object({
   }).strict().nullable(),
 }).strict();
 
+const proposalSchema = z.object({
+  proposalId: z.string(),
+  tenantId: z.string(),
+  type: z.enum(['remove_admin_role', 'retire_user']),
+  subject: z.string(),
+  payload: z.record(z.string(), z.unknown()),
+  reason: z.string(),
+  proposedBy: z.string(),
+  proposedAt: z.string(),
+  expiresAt: z.string(),
+  status: z.enum(['pending', 'confirmed', 'rejected', 'expired']),
+  decidedBy: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+}).strict();
+
+/**
+ * What `GET /tenant/proposals` answers, for the API reference: changes that wait for a second administrator.
+ * A proposal's payload is described only as an object. A test parses the server's real answer with it.
+ */
+export const ProposalsAnswerSchema = z.object({ proposals: z.array(proposalSchema) }).strict();
+
+/**
+ * What setting a user's roles answers. 200: the roles were changed and `proposal` is null. 202: nothing has
+ * changed; the principal is as it was and `proposal` is the change that waits for a second administrator.
+ */
+export const RolesSetAnswerSchema = z.object({ principal: principalSchema, proposal: proposalSchema.nullable() }).strict();
+
 /**
  * What `GET /tenant/registry-events` answers, for the API reference: the tenant's registry records in order,
  * each linked to the one before and signed. A record's payload is described only as an object.

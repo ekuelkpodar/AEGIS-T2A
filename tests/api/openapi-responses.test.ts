@@ -55,6 +55,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /tenant/agents/:agentId': { sub: 'bob', roles: ['admin'], path: '/tenant/agents/recorded-agent', also: ['/tenant/agents/release-agent'] },
   'GET /tenant/agents/:agentId/credentials': { sub: 'bob', roles: ['admin'], path: '/tenant/agents/recorded-agent/credentials', also: ['/tenant/agents/release-agent/credentials'] },
   'GET /tenant/registry-events': { sub: 'bob', roles: ['admin'], path: '/tenant/registry-events' },
+  'GET /tenant/proposals': { sub: 'bob', roles: ['admin'], path: '/tenant/proposals' },
   'GET /tenant/principals': { sub: 'bob', roles: ['admin'], path: '/tenant/principals' },
   'GET /tenant/targets': { sub: 'bob', roles: ['admin'], path: '/tenant/targets' },
   'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
@@ -81,6 +82,7 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /tenant/policy/changes': [],
   'POST /tenant/policy/changes/:changeId/approve': [],
   'POST /tenant/policy/changes/:changeId/reject': [],
+  'PUT /tenant/principals/:principalId/roles': [],
 };
 
 beforeAll(async () => {
@@ -211,6 +213,16 @@ beforeAll(async () => {
   WRITTEN['POST /tenant/policy/changes/:changeId/reject']!.push(rejected);
   policyWrites.push(rejected.status);
   await propose({ releaseFreeze: true, reason: 'Year-end freeze' });
+
+  // Two role changes, last so that nothing above depends on them: one takes effect at once, and one (taking the
+  // administrator role from an administrator) only becomes a proposal that waits for a second administrator.
+  for (const [principalId, roles] of [['pat.policy', ['policy_author', 'assessor']], ['alice', ['operator', 'approver', 'assessor']]] as const) {
+    const res = await fetch(`${base}/api/v1/tenant/principals/${principalId}/roles`, {
+      method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['admin'] })}` },
+      body: JSON.stringify({ roles, reason: 'Synthetic role change' }),
+    });
+    WRITTEN['PUT /tenant/principals/:principalId/roles']!.push({ status: res.status, json: await res.json() });
+  }
 });
 
 afterAll(async () => {
@@ -284,6 +296,9 @@ describe('a described response is the response the server gives', () => {
     expect(declared.map((op) => [op.id, op.enabled, op.reviewed, op.usesCredential]).sort()).toEqual([['orders.add_note', true, true, true], ['orders.read_note', false, false, false]]);
     expect(JSON.stringify(declared)).not.toContain('orders_api_token');
     expect((answered['GET /tenant/model-usage'] as { usage: { unreportedCalls: number }[] }).usage.map((u) => u.unreportedCalls).sort()).toEqual([0, 1]);
+    // One role change took effect and one became a proposal, which the proposals answer then held, still waiting.
+    expect(WRITTEN['PUT /tenant/principals/:principalId/roles']!.map((a) => [a.status, (a.json as { proposal: unknown }).proposal === null])).toEqual([[200, true], [202, false]]);
+    expect((answered['GET /tenant/proposals'] as { proposals: Record<string, unknown>[] }).proposals).toEqual([expect.objectContaining({ type: 'remove_admin_role', subject: 'alice', status: 'pending', proposedBy: 'bob', decidedBy: null })]);
     // The credentials answered were one usable and one revoked, and neither credential is in any answer of this test.
     const credentials = (answered['GET /tenant/agents/:agentId/credentials'] as { credentials: { revokedAt: string | null }[] }).credentials;
     expect(credentials.map((c) => c.revokedAt !== null).sort()).toEqual([false, true]);

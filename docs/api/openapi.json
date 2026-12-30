@@ -18281,6 +18281,332 @@
           "admin"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "principal": {
+                      "type": "object",
+                      "properties": {
+                        "principalId": {
+                          "type": "string"
+                        },
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "agent"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "suspended"
+                          ]
+                        },
+                        "displayName": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "scopes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "delegators": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "ownerId": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "retiredAt": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "credentialRequired": {
+                          "type": "boolean"
+                        },
+                        "synthetic": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "principalId",
+                        "tenantId",
+                        "kind",
+                        "status",
+                        "displayName",
+                        "scopes",
+                        "delegators",
+                        "ownerId",
+                        "roles",
+                        "retiredAt",
+                        "credentialRequired",
+                        "synthetic"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "proposal": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "proposalId": {
+                          "type": "string"
+                        },
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "remove_admin_role",
+                            "retire_user"
+                          ]
+                        },
+                        "subject": {
+                          "type": "string"
+                        },
+                        "payload": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "proposedBy": {
+                          "type": "string"
+                        },
+                        "proposedAt": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "confirmed",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "decidedBy": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "decidedAt": {
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "proposalId",
+                        "tenantId",
+                        "type",
+                        "subject",
+                        "payload",
+                        "reason",
+                        "proposedBy",
+                        "proposedAt",
+                        "expiresAt",
+                        "status",
+                        "decidedBy",
+                        "decidedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "principal",
+                    "proposal"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "principal": {
+                      "type": "object",
+                      "properties": {
+                        "principalId": {
+                          "type": "string"
+                        },
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "agent"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "suspended"
+                          ]
+                        },
+                        "displayName": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "scopes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "delegators": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "ownerId": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "roles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "retiredAt": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "credentialRequired": {
+                          "type": "boolean"
+                        },
+                        "synthetic": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "principalId",
+                        "tenantId",
+                        "kind",
+                        "status",
+                        "displayName",
+                        "scopes",
+                        "delegators",
+                        "ownerId",
+                        "roles",
+                        "retiredAt",
+                        "credentialRequired",
+                        "synthetic"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "proposal": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "proposalId": {
+                          "type": "string"
+                        },
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "remove_admin_role",
+                            "retire_user"
+                          ]
+                        },
+                        "subject": {
+                          "type": "string"
+                        },
+                        "payload": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "proposedBy": {
+                          "type": "string"
+                        },
+                        "proposedAt": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "confirmed",
+                            "rejected",
+                            "expired"
+                          ]
+                        },
+                        "decidedBy": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "decidedAt": {
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "proposalId",
+                        "tenantId",
+                        "type",
+                        "subject",
+                        "payload",
+                        "reason",
+                        "proposedBy",
+                        "proposedAt",
+                        "expiresAt",
+                        "status",
+                        "decidedBy",
+                        "decidedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "principal",
+                    "proposal"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -18291,7 +18617,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -18373,6 +18699,94 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "proposals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "proposalId": {
+                            "type": "string"
+                          },
+                          "tenantId": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "remove_admin_role",
+                              "retire_user"
+                            ]
+                          },
+                          "subject": {
+                            "type": "string"
+                          },
+                          "payload": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "proposedBy": {
+                            "type": "string"
+                          },
+                          "proposedAt": {
+                            "type": "string"
+                          },
+                          "expiresAt": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "confirmed",
+                              "rejected",
+                              "expired"
+                            ]
+                          },
+                          "decidedBy": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "decidedAt": {
+                            "nullable": true,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "proposalId",
+                          "tenantId",
+                          "type",
+                          "subject",
+                          "payload",
+                          "reason",
+                          "proposedBy",
+                          "proposedAt",
+                          "expiresAt",
+                          "status",
+                          "decidedBy",
+                          "decidedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "proposals"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -18380,7 +18794,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

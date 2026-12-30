@@ -10,7 +10,7 @@ import { Router, type NextFunction, type Request, type RequestHandler, type Resp
 import { z } from 'zod';
 import { EvidenceAnswerSchema, exportReleaseEvidence } from '../release/evidence.js';
 import { getReleaseService } from '../release/runtime.js';
-import { AgentAnswerSchema, AgentCredentialsAnswerSchema, AgentSchema, RegistryEventsAnswerSchema, ApproveAgentSchema, PrincipalsAnswerSchema, TargetsAnswerSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
+import { AgentAnswerSchema, AgentCredentialsAnswerSchema, AgentSchema, ProposalsAnswerSchema, RolesSetAnswerSchema, RegistryEventsAnswerSchema, ApproveAgentSchema, PrincipalsAnswerSchema, TargetsAnswerSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
 import { DelegationService, GrantSchema, ReasonSchema as DelegationReasonSchema } from '../release/delegation.js';
 import { AgentInventorySchema } from '../release/agent-inventory.js';
 import { ChangeApprovedAnswerSchema, ChangeSchema, OneChangeAnswerSchema, PolicyChangesAnswerSchema, ReasonSchema as PolicyReasonSchema, TenantPolicyAnswerSchema, TenantPolicyService } from '../release/tenant-policy.js';
@@ -294,7 +294,7 @@ export function createReleaseRouter(): Router {
       res.json({ principal: registry.setStatus(principalOf(res), req.params['principalId']!, status, req.body) });
     }));
   }
-  router.put('/tenant/principals/:principalId/roles', admin, accepts({ body: RolesSchema }), handle((req, res) => {
+  router.put('/tenant/principals/:principalId/roles', admin, accepts({ body: RolesSchema }), answers(RolesSetAnswerSchema, [200, 202]), handle((req, res) => {
     enabled();
     const { principal, proposal } = registry.setRoles(principalOf(res), req.params['principalId']!, req.body);
     // 202: recorded, but nothing changes until a second administrator confirms.
@@ -305,7 +305,7 @@ export function createReleaseRouter(): Router {
     const { principal, proposal } = registry.retire(principalOf(res), req.params['principalId']!, req.body);
     res.status(proposal ? 202 : 200).json({ principal, proposal });
   }));
-  router.get('/tenant/proposals', admin, readsNothing(), handle((_req, res) => {
+  router.get('/tenant/proposals', admin, readsNothing(), answers(ProposalsAnswerSchema), handle((_req, res) => {
     enabled();
     res.json({ proposals: registry.listProposals(principalOf(res)) });
   }));
