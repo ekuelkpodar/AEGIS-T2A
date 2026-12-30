@@ -135,4 +135,17 @@ describe('GET /tenant/compliance/evidence', () => {
     expect((await get('carol-not-registered', ['assessor'], '/tenant/compliance/evidence')).status).toBe(403);
     expect((await get('bob', ['operator'], '/tenant/compliance/evidence')).status).toBe(403);
   });
+
+  it('says the same words as before for a framework it cannot read or does not know', async () => {
+    const all = (await get('bob', ['assessor'], '/tenant/compliance/evidence')).json.frameworks.map((f: any) => f.id);
+    expect(all.length).toBeGreaterThan(1);
+    for (const query of ['framework=a&framework=b', 'framework[x]=nist-800-171-r2', 'framework=nist-800-171-r2&framework=nist-800-171-r2']) {
+      const res = await get('bob', ['assessor'], `/tenant/compliance/evidence?${query}`);
+      expect([query, res.status, res.json]).toEqual([query, 400, { error: 'framework must be a single catalog id' }]);
+    }
+    for (const framework of ['nope', 'NIST-800-171-R2', '%20', '']) { // an empty one is not known either, as before
+      const res = await get('bob', ['assessor'], `/tenant/compliance/evidence?framework=${framework}`);
+      expect([framework, res.status, Object.keys(res.json).sort(), res.json.frameworks]).toEqual([framework, 404, ['error', 'frameworks'], all]);
+    }
+  });
 });

@@ -140,6 +140,11 @@ const WorkflowsQuerySchema = z.object({
   ).optional(),
 });
 
+/** The framework of the tenant evidence read: one catalog id. Which ids exist is the catalog's to say, with a 404. */
+const TenantEvidenceQuerySchema = z.object({
+  framework: z.string({ error: 'framework must be a single catalog id' }).optional(),
+});
+
 const GRAPH_ENVIRONMENT_MESSAGE = 'environment must be development, staging or production';
 /** The optional environment of the ownership, governance and observations reads, as each read it by hand before. */
 const GraphEnvironmentQuerySchema = z.object({
@@ -1271,19 +1276,19 @@ export function createRouter(auth: AuthSettings): Router {
 
   // What the caller's own tenant's ledger holds for each mapped rule: counts and dates, nothing called current or
   // met. The tenant is taken from the token and never from the request.
-  router.get('/tenant/compliance/evidence', requireRole('admin', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/compliance/evidence', requireRole('admin', 'assessor'), accepts({ query: TenantEvidenceQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {
         res.status(403).json({ error: 'This view is of one tenant\'s ledger, for a member of that tenant', code: 'no_tenant' });
         return;
       }
-      const raw = req.query['framework'];
-      if (raw !== undefined && typeof raw !== 'string') {
-        res.status(400).json({ error: 'framework must be a single catalog id' });
+      const query = TenantEvidenceQuerySchema.safeParse(req.query);
+      if (!query.success) {
+        res.status(400).json({ error: query.error.issues[0]!.message });
         return;
       }
-      res.json(tenantEvidenceView(getCatalog(), tenantId, typeof raw === 'string' ? raw : undefined));
+      res.json(tenantEvidenceView(getCatalog(), tenantId, query.data.framework));
     } catch (error) {
       if (error instanceof UnknownFrameworkError) {
         res.status(404).json({ error: error.message, frameworks: error.known });
