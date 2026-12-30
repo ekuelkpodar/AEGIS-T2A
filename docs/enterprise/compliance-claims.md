@@ -63,3 +63,24 @@ is not part of the test suite, which has no browser dependency;
 - Decisions made under a policy and rule the catalog does not map (a
   policy service that did not answer, for one) are listed apart, and
   decision text that cannot be read is counted and not guessed at.
+
+## The compliance gaps page
+
+`/gaps.html` shows the catalog's gap report to an assessor and makes
+no claim of its own. It reads `GET /api/v1/compliance/gaps` for the
+report and `GET /api/v1/compliance/controls` for each framework's
+publisher and source, and writes nothing. Per framework it shows the
+server's counts (controls counted, with no rule mapped, and one count
+per coverage word), the controls with no rule mapped, and the controls
+with a rule mapped together with the coverage word and the rule ids.
+It adds up nothing and shows no share or score. The server's note is
+shown first, beside "A mapped control is not a met control", and the
+page says it is a reading of the catalog shipped with the server, the
+same for every tenant, and not a certification or a legal finding. A
+framework whose source notes begin with the catalog's PENDING
+VERIFICATION label carries the text label "Source pending
+verification", and every framework's source notes can be read in full
+on the page. A source's address is shown as text and is not followed.
+Checked by `tests/api/ui-assets.test.ts`, which also refuses the words
+"compliant" and "certified" anywhere in the page, and by hand in a
+browser at 1280 and 390 wide.

@@ -14,14 +14,14 @@ compliance.
 
 ## Exactly one next action
 
-**M8, a compliance gaps page.** The remaining pages in the brief's
-list are evidence explorer (a page exists), graph impact, compliance
-gaps and evaluations (no evaluations exist yet). `GET
-/compliance/gaps` already returns the catalog's controls that no
-mapping covers. Next: read what that route returns and who may call
-it; then a read-only page that lists the gaps by catalog with each
-catalog's source and pending-verification label kept, and says that a
-mapped control is not a met control. No new claim is made by the page.
+**M8, a graph impact page.** Of the brief's list of pages, graph
+impact and evaluations remain (no evaluations exist yet, so no page
+can honestly show any). `GET /tenant/graph` already answers what one
+of the caller's tenant's services relies on, or what relies on it, and
+lists what it could not see. Next: read that route's query and answer;
+then a read-only page where a member of a tenant names a service and
+a direction and sees the answer, with what could not be seen shown
+beside it and never read as "nothing is affected".
 
 Still undescribed and listed for later: the query of `/tenant/graph`
 and of the evidence routes, every response body, and the older routes
@@ -302,6 +302,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the agent inventory read (M8) | 151 | 1600 | 0 | 2 |
 | After the agent inventory page (M8) | 151 | 1601 | 0 | 2 |
 | After the policy decisions page (M8) | 151 | 1602 | 0 | 2 |
+| After the compliance gaps page (M8) | 151 | 1603 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -357,6 +358,7 @@ change it; the governed release path does not use it.
 - Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
+- M8 compliance gaps page: `/gaps.html` and a link to it on every console page. No route was added.
 - M8 policy decisions page: `/policy.html` and a link to it on every console page. No route was added.
 - M8 agent inventory page: `/agents.html` and a link to it on every console page.
 - M8 agent inventory: route `GET /tenant/agents` (administrator); `TenantRegistry.listAgents`; exports `agentInventory` and its types.
