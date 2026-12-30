@@ -20,7 +20,7 @@ whether or not a request was sent.
 | Provenance | not recorded | |
 | Data classification | recorded where the call is for a stored intent: the intent's sensitivity | `model_calls.data_classification` |
 | Owner | not recorded per model | |
-| Which models may be called | recorded: an installation list and a tenant's own list, enforced by policy | `policies/model.rego`, `tenant_policy.approved_models` |
+| Which models may be called | recorded: an installation list and a tenant's own list, enforced by policy | `src/governance/policy/opa/model.rego`, `tenant_policy.approved_models` |
 | Tokens used | recorded as the provider reported them, per call and as totals per tenant and day; a call with no reported counts says so | `model_calls`, `model_usage` |
 | A limit on use | recorded: a tenant's daily token limit, enforced by policy | `tenant_policy.daily_token_limit` |
 
@@ -49,6 +49,25 @@ answer lists these under `notHere`.
 
 Tests: `tests/providers/model-call-ledger.test.ts`,
 `tests/api/release-routes.test.ts`.
+
+## The daily token limit when calls arrive together
+
+Measured by `tests/providers/token-limit-concurrency.test.ts`, with a
+limit of 15 tokens and calls that each report 10:
+
+| How the calls arrive | Sent | Refused | Day's total | Over the limit by |
+| --- | --- | --- | --- | --- |
+| Five, one after another | 2 | 3 | 20 | 5 (less than one call) |
+| Five at once | 5 | 0 | 50 | 35 |
+
+One after another, the limit holds to within one call: the call that
+crosses it is not stopped, the next is. At once, every call is judged
+against a total that none of them has added to yet, so all go through.
+The limit is seen again as soon as they have answered. Nothing is held
+back before a call is made; that is the brief's "reserve budget
+atomically before paid work", and it is not built. It needs a decision
+first: how many tokens to hold for a call whose size is not known until
+it answers.
 
 ## The model cost of one piece of work
 

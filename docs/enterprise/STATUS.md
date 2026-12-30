@@ -14,19 +14,17 @@ compliance.
 
 ## Exactly one next action
 
-**M7, a test that pins what happens to a tenant's daily token limit
-when calls arrive together near the cap.** The brief: "Reserve budget
-atomically before paid work, reconcile actual usage and expire unused
-reservations" and "Test simultaneous requests near the cap". Today the
-gate hands the policy the day's measured total and the limit, and adds
-to the total after the model answers
-(`src/providers/llm/governed.ts`), so two calls that start together
-are both judged against the same total. Next: a characterization test
-that starts several calls at once just under a limit and records how
-many go through and by how much the day ends over, so the size of the
-gap is measured, not assumed. Only then a reservation, which needs the
-owner's word on how much to hold for a call whose size is not known
-before it is made (see the decisions below).
+**M8, an API reference generated from the routes themselves.** The
+brief: "Document actual routes in OpenAPI, generate examples and verify
+contracts in CI." There is no reference for the TypeScript API today
+and it has over a hundred routes. Next: a generator that walks the
+registered router and writes an OpenAPI document holding what the code
+itself states (each path and method, the bearer-token requirement, and
+the roles its guard names), checked in under `docs/api/`, with a test
+that fails when the document and the router differ. Request and
+response schemas are not in the router and are left out, and the
+document says so; they are added route by route afterwards from the
+existing zod schemas.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
 prices), and whether a tenant may have prices of its own; where a
@@ -288,6 +286,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the usage and cost page (M7/M8) | 147 | 1566 | 0 | 2 |
 | After the model call ledger (M7) | 148 | 1574 | 0 | 2 |
 | After the model cost of one intent (M7) | 148 | 1579 | 0 | 2 |
+| After a measurement of the token limit under calls at once (M7) | 149 | 1582 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
