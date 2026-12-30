@@ -207,6 +207,29 @@ describe('POST /settings/test-llm and an address the request names', () => {
   });
 });
 
+describe('GET /settings/models', () => {
+  it('lists the models of the provider named, or of the configured one, and an unknown name has none', async () => {
+    const list = async (query: string) => {
+      const res = await call('GET', `/settings/models?${query}`);
+      expect([query, res.status, Array.isArray(res.json.models)]).toEqual([query, 200, true]);
+      return [res.json.provider, res.json.models.length];
+    };
+    expect(await list('')).toEqual(['anthropic', 5]);
+    expect(await list('provider=')).toEqual(['anthropic', 5]);
+    expect(await list('unknown=1')).toEqual(['anthropic', 5]);
+    expect(await list('provider=openai')).toEqual(['openai', 6]);
+    expect(await list('provider=ollama')).toEqual(['ollama', 0]);
+    // Names are matched exactly; one that is not a provider is echoed with no models, as before.
+    expect(await list('provider=OpenAI')).toEqual(['OpenAI', 0]);
+    expect(await list('provider=nope')).toEqual(['nope', 0]);
+    // Recorded, not endorsed: what is not one name is echoed as it was sent, with no models (open question 11).
+    expect(await list('provider=a&provider=b')).toEqual([['a', 'b'], 0]);
+    expect(await list('provider[x]=openai')).toEqual([{ x: 'openai' }, 0]);
+    // These three answered with no list at all, or an empty object, before: a name every object has is not a provider.
+    for (const name of ['toString', '__proto__', 'constructor']) expect(await list(`provider=${name}`)).toEqual([name, 0]);
+  });
+});
+
 describe('app builder', () => {
   afterEach(() => {
     getFeatureFlags().setFlag('builder', false);

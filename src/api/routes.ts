@@ -125,6 +125,9 @@ const auditEventId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 /** A part of the audit chain to verify: from one event id to another, both included; either may be left out. */
 const AuditRangeQuerySchema = z.object({ from: auditEventId.optional(), to: auditEventId.optional() });
 
+/** The provider whose models to list; without one, the configured provider. */
+const SettingsModelsQuerySchema = z.object({ provider: z.string().optional() });
+
 /** A hold on the audit ledger's retention. An installation's administrator may name the tenant it is for. */
 const AuditHoldSchema = z.object({ tenantId: z.string().min(1).max(128).optional(), reason: z.string().min(1).max(500) }).strict();
 
@@ -1594,9 +1597,11 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/settings/models', requireRole('admin'), installationOnly, async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/models', requireRole('admin'), installationOnly, accepts({ query: SettingsModelsQuerySchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const provider = (req.query['provider'] as string) || process.env['LLM_PROVIDER'] || 'anthropic';
+      // One provider's name. What is not one name is passed on as it was sent, as before, and has no models.
+      const named = SettingsModelsQuerySchema.safeParse(req.query);
+      const provider = ((named.success ? named.data.provider : req.query['provider']) as string) || process.env['LLM_PROVIDER'] || 'anthropic';
 
       // Return available models for each provider
       const modelsByProvider: Record<string, ModelInfo[]> = {
@@ -1637,7 +1642,8 @@ export function createRouter(auth: AuthSettings): Router {
 
       res.json({
         provider,
-        models: modelsByProvider[provider] || [],
+        // Only a provider listed above: a name every object has, such as toString, is not one.
+        models: (typeof provider === 'string' && Object.hasOwn(modelsByProvider, provider) ? modelsByProvider[provider] : undefined) || [],
       });
     } catch (error) {
       next(error);
