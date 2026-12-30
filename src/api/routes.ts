@@ -218,7 +218,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Health & Status
   // ==========================================================================
 
-  router.get('/health', async (_req: Request, res: Response) => {
+  router.get('/health', readsNothing(), async (_req: Request, res: Response) => {
     res.json({
       status: 'healthy',
       timestamp: new Date().toISOString(),
@@ -230,14 +230,14 @@ export function createRouter(auth: AuthSettings): Router {
   router.use(authenticate(auth));
 
   // The API reference of this running server, generated from this router (Enterprise M8). It holds no data.
-  router.get('/openapi.json', requireRole('operator', 'approver', 'assessor', 'policy_author'), (_req: Request, res: Response) => {
+  router.get('/openapi.json', requireRole('operator', 'approver', 'assessor', 'policy_author'), readsNothing(), (_req: Request, res: Response) => {
     res.json(buildOpenApi(router, process.env['npm_package_version'] ?? '0.1.0'));
   });
 
   // Governed release (Enterprise M1). Answers capability_unavailable unless enabled.
   router.use(createReleaseRouter());
 
-  router.get('/metrics', requireRole('admin'), installationOnly, async (_req: Request, res: Response) => {
+  router.get('/metrics', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response) => {
     const metrics = getMetricsRegistry();
     // Read when asked, so the numbers are the stored state and not a count kept in this process.
     const heldNow = heldWorkflowStats();
@@ -249,7 +249,7 @@ export function createRouter(auth: AuthSettings): Router {
     res.send(metrics.renderPrometheus());
   });
 
-  router.get('/health/identity', requireRole('admin'), installationOnly, async (_req: Request, res: Response) => {
+  router.get('/health/identity', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response) => {
     try {
       const health = await getIdentitySystemHealth();
       res.json(health);
@@ -318,7 +318,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/intents/:intentId', requireRole('operator', 'approver', 'assessor'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/intents/:intentId', requireRole('operator', 'approver', 'assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const gateway = getGateway();
       const intent = await gateway.getIntent(req.params['intentId']!);
@@ -335,7 +335,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // What the model calls made for this intent add up to. Seen by whoever may see the intent.
-  router.get('/intents/:intentId/model-cost', requireRole('operator', 'approver', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/intents/:intentId/model-cost', requireRole('operator', 'approver', 'assessor'), readsNothing(), (req: Request, res: Response, next: NextFunction) => {
     try {
       // Only the stored row's tenant is needed, so the intent itself is not loaded.
       const intentId = req.params['intentId']!;
@@ -395,7 +395,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/plans/:planId', requireRole('operator', 'approver', 'assessor'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/plans/:planId', requireRole('operator', 'approver', 'assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const planner = getPlanner();
       const plan = await planner.getPlan(req.params['planId']!);
@@ -447,7 +447,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/simulations/:simulationId', requireRole('operator', 'approver', 'assessor'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/simulations/:simulationId', requireRole('operator', 'approver', 'assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const simulator = getSimulator();
       const simulation = await simulator.getSimulation(req.params['simulationId']!);
@@ -550,7 +550,7 @@ export function createRouter(auth: AuthSettings): Router {
 
   // Workflows held because a write was sent and how it ended is not known, for the people who can resolve them.
   // Only the caller's tenant's; its newest 200 at most.
-  router.get('/workflows/held', requireRole('approver'), (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/workflows/held', requireRole('approver'), readsNothing(), (_req: Request, res: Response, next: NextFunction) => {
     try {
       const held = listHeldWorkflows((w) => visibleTo(principalOf(res), { intentId: w.intentId, planId: w.planId }))
         .map((w) => ({
@@ -564,7 +564,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/workflows/:workflowId', requireRole('operator', 'approver', 'assessor'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/workflows/:workflowId', requireRole('operator', 'approver', 'assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const workflowEngine = getWorkflowEngine();
       const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);
@@ -583,7 +583,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // What the model calls made for this workflow's intent add up to. Seen by whoever may see the workflow.
-  router.get('/workflows/:workflowId/model-cost', requireRole('operator', 'approver', 'assessor'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/workflows/:workflowId/model-cost', requireRole('operator', 'approver', 'assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const workflow = await getWorkflowEngine().getWorkflow(req.params['workflowId']!);
       const cost = workflow && visibleTo(principalOf(res), { intentId: workflow.intentId, planId: workflow.planId }) ? modelCostOfIntent(workflow.intentId) : null;
@@ -906,7 +906,7 @@ export function createRouter(auth: AuthSettings): Router {
   // A signed checkpoint of the whole ledger, to keep somewhere other than this database, and the check of the
   // ledger against one kept earlier. Both count every tenant's events, so they are for the installation's
   // own administrators and not for a tenant's.
-  router.get('/audit/checkpoint', requireRole('admin'), installationOnly, (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/audit/checkpoint', requireRole('admin'), installationOnly, readsNothing(), (_req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({ checkpoint: takeAuditCheckpoint() });
     } catch (error) {
@@ -927,7 +927,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Every event with the public keys that signed them, for checking somewhere else (aegis audit
   // --verify-export). Every tenant's events are in it, so it is for the installation's own administrators.
   // Who took the copy is written to the ledger first; if that cannot be written, no copy is handed out.
-  router.get('/audit/export', requireRole('admin'), installationOnly, async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/audit/export', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const file = buildAuditExport();
       try {
@@ -947,7 +947,7 @@ export function createRouter(auth: AuthSettings): Router {
 
   // Legal holds: placed and released by the installation's administrators, on one tenant or (no tenantId) on
   // the whole installation. The tenantId in the body says what is held; it gives the caller nothing.
-  router.get('/audit/holds', requireRole('admin'), installationOnly, (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/audit/holds', requireRole('admin'), installationOnly, readsNothing(), (_req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({ holds: listLegalHolds() });
     } catch (error) {
@@ -982,7 +982,7 @@ export function createRouter(auth: AuthSettings): Router {
   // A tenant's own events with the public keys that signed them: the caller's tenant only, taken from the
   // token and never from the request. It verifies elsewhere by each event's signature and the tenant's own
   // numbers. Who took the copy is written to the ledger first, as an event of that tenant.
-  router.get('/tenant/audit/export', requireRole('admin', 'assessor'), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/audit/export', requireRole('admin', 'assessor'), readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const principal = principalOf(res);
       const tenantId = callerTenant(principal);
@@ -1008,7 +1008,7 @@ export function createRouter(auth: AuthSettings): Router {
 
   // How far the caller's tenant's own numbers have gone, signed: for the tenant to keep, and to check a
   // later copy of its events against. It says nothing of any other tenant.
-  router.get('/tenant/audit/checkpoint', requireRole('admin', 'assessor'), (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/audit/checkpoint', requireRole('admin', 'assessor'), readsNothing(), (_req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {
@@ -1025,7 +1025,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Registry
   // ==========================================================================
 
-  router.get('/registry/adapters', requireRole('operator', 'approver'), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/registry/adapters', requireRole('operator', 'approver'), readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const registry = getRegistry();
       const adapters = registry.getAllAdapters();
@@ -1036,7 +1036,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/registry/adapters/:adapterId', requireRole('operator', 'approver'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/registry/adapters/:adapterId', requireRole('operator', 'approver'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const registry = getRegistry();
       const adapter = registry.getAdapter(req.params['adapterId']!);
@@ -1067,7 +1067,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/integrations/tools/:toolId', requireRole('operator', 'approver'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/tools/:toolId', requireRole('operator', 'approver'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const catalog = getIntegrationCatalog();
       const tool = catalog.getTool(req.params['toolId']!);
@@ -1097,7 +1097,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/integrations/fallbacks', requireRole('operator', 'approver'), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/fallbacks', requireRole('operator', 'approver'), readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const catalog = getIntegrationCatalog();
       const fallbacks = catalog.listFallbacks();
@@ -1107,7 +1107,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/integrations/health', requireRole('operator', 'approver'), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/health', requireRole('operator', 'approver'), readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const health = getIntegrationHealth().list();
       res.json({ health, count: health.length });
@@ -1120,7 +1120,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Feature Flags
   // ==========================================================================
 
-  router.get('/feature-flags', requireRole('admin'), installationOnly, async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/feature-flags', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const flags = getFeatureFlags();
       const entries = flags.listFlags();
@@ -1350,7 +1350,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/compliance/ropa/:ropaId', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/compliance/ropa/:ropaId', requireRole('assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       const found = getRopaRecord(req.params['ropaId']!);
@@ -1366,7 +1366,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/compliance/dpia/templates', requireRole('assessor'), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/compliance/dpia/templates', requireRole('assessor'), readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       ensureDefaultTemplate();
       const templates = listDpiaTemplates();
@@ -1376,7 +1376,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/compliance/dpia/templates/:templateId', requireRole('assessor'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/compliance/dpia/templates/:templateId', requireRole('assessor'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const template = getDpiaTemplate(req.params['templateId']!);
       if (!template) {
@@ -1393,7 +1393,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Policy
   // ==========================================================================
 
-  router.get('/policy/rules', requireRole('operator', 'approver', 'assessor'), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/policy/rules', requireRole('operator', 'approver', 'assessor'), readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const gateway = getGateway();
       const rules = await gateway.getPolicyEngine().getRules();
@@ -1420,7 +1420,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Settings & Configuration
   // ==========================================================================
 
-  router.get('/settings', requireRole('admin'), installationOnly, async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       // Return current settings (from environment, safe to expose)
       const provider = getLLMProvider();
@@ -1450,7 +1450,7 @@ export function createRouter(auth: AuthSettings): Router {
 
   // Measured model usage that belongs to no tenant: a single-tenant installation's, or the operators' own calls.
   // A tenant's usage is read by that tenant (GET /tenant/model-usage); operators do not see it here.
-  router.get('/settings/model-usage', requireRole('admin'), installationOnly, (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/model-usage', requireRole('admin'), installationOnly, readsNothing(), (_req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({ usage: readModelUsage(null) });
     } catch (error) {
@@ -1669,7 +1669,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Get cloud provider status - checks all configured providers
-  router.get('/cloud/status', requireRole('admin'), installationOnly, async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/cloud/status', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       // Each configured provider is tested through the same gate as POST /cloud/test, with the installation's own configuration.
       const check = async (provider: string, config: Record<string, unknown>): Promise<TestResult> => {
@@ -2195,7 +2195,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/channels/status', requireRole('admin'), installationOnly, async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/channels/status', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({
         channels: {
@@ -2369,7 +2369,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/build/:buildId', requireRole('admin'), installationOnly, requireBuilderEnabled, async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/build/:buildId', requireRole('admin'), installationOnly, requireBuilderEnabled, readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const build = activeBuilds.get(req.params['buildId']!);
 
@@ -2384,7 +2384,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/builds', requireRole('admin'), installationOnly, requireBuilderEnabled, async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/builds', requireRole('admin'), installationOnly, requireBuilderEnabled, readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const builds = Array.from(activeBuilds.values())
         .sort((a, b) => b.startTime.getTime() - a.startTime.getTime());

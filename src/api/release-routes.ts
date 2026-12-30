@@ -135,12 +135,12 @@ export function createReleaseRouter(): Router {
     // The tenant is the caller's own, resolved as for the plain counts.
     res.json(outcomeCost(getReleaseService().outcomes(principalOf(res)).tenantId, period));
   }));
-  router.get('/operations/outcomes', anyRole, handle((_req, res) => {
+  router.get('/operations/outcomes', anyRole, readsNothing(), handle((_req, res) => {
     res.json({ outcomes: getReleaseService().outcomes(principalOf(res)) });
   }));
 
   /** Plans waiting for a decision that the caller could give: pending, and not their own request. */
-  router.get('/approvals/inbox', requireRole('approver'), handle((_req, res) => {
+  router.get('/approvals/inbox', requireRole('approver'), readsNothing(), handle((_req, res) => {
     const caller = principalOf(res);
     const pending = getReleaseService().list(caller, { states: ['pending_review'] });
     res.json({
@@ -151,7 +151,7 @@ export function createReleaseRouter(): Router {
     });
   }));
 
-  router.get('/operations/:operationId', anyRole, handle((req, res) => {
+  router.get('/operations/:operationId', anyRole, readsNothing(), handle((req, res) => {
     res.json({ operation: getReleaseService().get(principalOf(res), req.params['operationId']!) });
   }));
 
@@ -171,12 +171,12 @@ export function createReleaseRouter(): Router {
   }));
 
   // Release, defer and staged rollout set out from the one reading recorded with the release. Reads only.
-  router.get('/operations/:operationId/options', anyRole, handle((req, res) => {
+  router.get('/operations/:operationId/options', anyRole, readsNothing(), handle((req, res) => {
     const op = getReleaseService().get(principalOf(res), req.params['operationId']!);
     res.json({ operationId: op.operationId, planDigest: op.planDigest, comparison: compareOptions(op.plan, op.simulation) });
   }));
 
-  router.get('/operations/:operationId/evidence', anyRole, handle((req, res) => {
+  router.get('/operations/:operationId/evidence', anyRole, readsNothing(), handle((req, res) => {
     const caller = principalOf(res);
     getReleaseService(); // capability check
     // Tenant from the registry; the same 404 for "no such operation" and "another tenant's".
@@ -192,7 +192,7 @@ export function createReleaseRouter(): Router {
     getReleaseService();
     res.status(201).json({ grant: delegation.grant(principalOf(res), req.body) });
   }));
-  router.get('/delegations', anyRole, handle((_req, res) => {
+  router.get('/delegations', anyRole, readsNothing(), handle((_req, res) => {
     getReleaseService();
     res.json({ grants: delegation.list(principalOf(res)) });
   }));
@@ -204,17 +204,17 @@ export function createReleaseRouter(): Router {
   // ---- The tenant's own release policy (Enterprise M2): proposed by a policy author, approved by someone else. ----
   const tenantPolicy = new TenantPolicyService();
   const member = requireRole('operator', 'approver', 'assessor', 'policy_author');
-  router.get('/tenant/policy', member, handle((_req, res) => {
+  router.get('/tenant/policy', member, readsNothing(), handle((_req, res) => {
     getReleaseService();
     res.json({ policy: tenantPolicy.current(principalOf(res)) });
   }));
   // Measured model usage for the caller's own tenant: calls a model answered and the token counts providers reported.
-  router.get('/tenant/model-usage', member, handle((_req, res) => {
+  router.get('/tenant/model-usage', member, readsNothing(), handle((_req, res) => {
     getReleaseService();
     res.json({ usage: readModelUsage(tenantPolicy.current(principalOf(res)).tenantId) });
   }));
   // The same measured usage with its cost under the installation's recorded rate cards. A missing price is unknown, not zero.
-  router.get('/tenant/model-usage/cost', member, handle((_req, res) => {
+  router.get('/tenant/model-usage/cost', member, readsNothing(), handle((_req, res) => {
     getReleaseService();
     res.json(priceUsage(readModelUsage(tenantPolicy.current(principalOf(res)).tenantId)));
   }));
@@ -235,7 +235,7 @@ export function createReleaseRouter(): Router {
     }
   }));
   // What the installation declares, for the people who decide what their tenant enables.
-  router.get('/tenant/operations', member, handle((_req, res) => {
+  router.get('/tenant/operations', member, readsNothing(), handle((_req, res) => {
     getReleaseService();
     const policy = tenantPolicy.current(principalOf(res));
     res.json({
@@ -247,7 +247,7 @@ export function createReleaseRouter(): Router {
       })),
     });
   }));
-  router.get('/tenant/policy/changes', member, handle((_req, res) => {
+  router.get('/tenant/policy/changes', member, readsNothing(), handle((_req, res) => {
     getReleaseService();
     res.json({ changes: tenantPolicy.list(principalOf(res)) });
   }));
@@ -269,7 +269,7 @@ export function createReleaseRouter(): Router {
   const admin = requireRole('admin');
   const enabled = (): void => { getReleaseService(); }; // same capability switch as the release routes
 
-  router.get('/tenant/principals', admin, handle((_req, res) => {
+  router.get('/tenant/principals', admin, readsNothing(), handle((_req, res) => {
     enabled();
     res.json({ principals: registry.listPrincipals(principalOf(res)) });
   }));
@@ -299,7 +299,7 @@ export function createReleaseRouter(): Router {
     const { principal, proposal } = registry.retire(principalOf(res), req.params['principalId']!, req.body);
     res.status(proposal ? 202 : 200).json({ principal, proposal });
   }));
-  router.get('/tenant/proposals', admin, handle((_req, res) => {
+  router.get('/tenant/proposals', admin, readsNothing(), handle((_req, res) => {
     enabled();
     res.json({ proposals: registry.listProposals(principalOf(res)) });
   }));
@@ -312,11 +312,11 @@ export function createReleaseRouter(): Router {
     res.json({ proposal: registry.rejectProposal(principalOf(res), req.params['proposalId']!, req.body) });
   }));
   // The tenant's agents with their records, and what is not recorded about each. Reads only.
-  router.get('/tenant/agents', admin, handle((_req, res) => {
+  router.get('/tenant/agents', admin, readsNothing(), handle((_req, res) => {
     enabled();
     res.json(registry.listAgents(principalOf(res)));
   }));
-  router.get('/tenant/agents/:agentId', admin, handle((req, res) => {
+  router.get('/tenant/agents/:agentId', admin, readsNothing(), handle((req, res) => {
     enabled();
     const { agent, record } = registry.getAgent(principalOf(res), req.params['agentId']!);
     res.json({ principal: agent, record });
@@ -335,7 +335,7 @@ export function createReleaseRouter(): Router {
     res.setHeader('Cache-Control', 'no-store');
     res.status(201).json(registry.issueAgentCredential(principalOf(res), req.params['agentId']!, req.body));
   }));
-  router.get('/tenant/agents/:agentId/credentials', admin, handle((req, res) => {
+  router.get('/tenant/agents/:agentId/credentials', admin, readsNothing(), handle((req, res) => {
     enabled();
     res.json({ credentials: registry.listAgentCredentials(principalOf(res), req.params['agentId']!) });
   }));
@@ -343,7 +343,7 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ credential: registry.revokeAgentCredential(principalOf(res), req.params['agentId']!, req.params['credentialId']!, req.body) });
   }));
-  router.get('/tenant/targets', admin, handle((_req, res) => {
+  router.get('/tenant/targets', admin, readsNothing(), handle((_req, res) => {
     enabled();
     res.json({ targets: registry.listTargets(principalOf(res)) });
   }));
@@ -351,7 +351,7 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ target: registry.putTarget(principalOf(res), req.body) });
   }));
-  router.get('/tenant/registry-events', admin, handle((_req, res) => {
+  router.get('/tenant/registry-events', admin, readsNothing(), handle((_req, res) => {
     enabled();
     res.json({ events: registry.events(principalOf(res)) });
   }));

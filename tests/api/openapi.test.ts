@@ -25,8 +25,8 @@ describe('the generated API reference', () => {
     expect(facts.length).toBeGreaterThan(100);
     expect(new Set(facts.map((f) => `${f.method} ${f.path}`)).size).toBe(facts.length);
     // One from the main router, one from the release router mounted inside it.
-    expect(facts).toContainEqual({ method: 'GET', path: '/workflows/:workflowId/model-cost', needsToken: true, roles: ['operator', 'approver', 'assessor'] });
-    expect(facts).toContainEqual({ method: 'GET', path: '/operations/:operationId/options', needsToken: true, roles: ['operator', 'approver', 'assessor'] });
+    expect(facts).toContainEqual({ method: 'GET', path: '/workflows/:workflowId/model-cost', needsToken: true, roles: ['operator', 'approver', 'assessor'], schemas: { nothing: true } });
+    expect(facts).toContainEqual({ method: 'GET', path: '/operations/:operationId/options', needsToken: true, roles: ['operator', 'approver', 'assessor'], schemas: { nothing: true } });
     const doc = buildOpenApi(router, version) as { paths: Record<string, Record<string, { operationId: string }>> };
     const documented = Object.entries(doc.paths).flatMap(([path, methods]) => Object.keys(methods).map((m) => `${m.toUpperCase()} ${path.replace(/\{([^}]+)\}/g, ':$1')}`));
     expect(documented.sort()).toEqual(facts.map((f) => `${f.method} ${f.path}`).sort());
@@ -52,36 +52,48 @@ describe('the generated API reference', () => {
   it('a route that says it reads nothing has no handler that reads a body or a query, and the reference says so', () => {
     const router = createRouter(auth);
     const nothing = routeFacts(router).filter((f) => f.schemas?.nothing).map((f) => `${f.method} ${f.path}`);
-    expect([...nothing].sort()).toEqual(['POST /intents/:intentId/plan', 'POST /plans/:planId/simulate', 'POST /plans/:planId/execute', 'POST /workflows/:workflowId/resume', 'POST /workflows/:workflowId/cancel',
-      'POST /audit/holds/:holdId/release', 'POST /build/:buildId/stop', 'POST /tenant/policy/changes/:changeId/approve', 'POST /tenant/proposals/:proposalId/confirm'].sort());
-    // Every function on the route, guards included, as it runs: none of them names the body or the query. A
-    // handler made by a wrapper keeps the function it wraps as `inner`, and that is read too.
-    type Fn = ((...args: unknown[]) => unknown) & { inner?: (...args: unknown[]) => unknown };
-    interface Layer { route?: { path: string; stack: { handle: Fn }[] }; handle?: { stack?: Layer[] } }
+    expect(nothing).toHaveLength(59);
+    expect(nothing.filter((r) => !r.startsWith('GET ')).sort()).toEqual(['POST /intents/:intentId/plan', 'POST /plans/:planId/simulate', 'POST /plans/:planId/execute', 'POST /workflows/:workflowId/resume',
+      'POST /workflows/:workflowId/cancel', 'POST /audit/holds/:holdId/release', 'POST /build/:buildId/stop', 'POST /tenant/policy/changes/:changeId/approve', 'POST /tenant/proposals/:proposalId/confirm'].sort());
+    // Every function on the route as it runs, but the role guard (which reads the token) and the marker itself.
+    // A handler made by a wrapper keeps the function it wraps as `inner`, and that is what is read. None of them
+    // names the body or the query, and none hands the whole request to something else: `req` appears once, as
+    // the parameter, and otherwise only as `req.params` or `req.headers`.
+    type Fn = ((...args: unknown[]) => unknown) & { inner?: (...args: unknown[]) => unknown; requiredRoles?: unknown; requestSchemas?: unknown };
+    interface Layer { route?: { path: string; methods: Record<string, boolean>; stack: { handle: Fn }[] }; handle?: { stack?: Layer[] } }
     // Routes of a router mounted inside this one are found too.
     const layers = (list: Layer[]): Layer[] => list.flatMap((layer) => (layer.route ? [layer] : layers(layer.handle?.stack ?? [])));
-    let read = 0;
+    const problems: string[] = [];
     let routes = 0;
+    let read = 0;
     for (const layer of layers((router as unknown as { stack: Layer[] }).stack)) {
-      if (!layer.route || !nothing.includes(`POST ${layer.route.path}`)) continue;
-      routes += 1;
-      const last = layer.route.stack[layer.route.stack.length - 1]!.handle;
-      // The route's own handler is in view, not only a wrapper around it: it uses the path's parameter.
-      expect((last.inner ?? last).toString(), layer.route.path).toContain('req.params');
-      for (const part of layer.route.stack) {
-        for (const source of [part.handle.toString(), ...(part.handle.inner ? [part.handle.inner.toString()] : [])]) {
+      for (const method of Object.keys(layer.route!.methods)) {
+        const name = `${method.toUpperCase()} ${layer.route!.path}`;
+        if (!nothing.includes(name)) continue;
+        routes += 1;
+        const own = layer.route!.stack.filter((part) => !part.handle.requiredRoles && !part.handle.requestSchemas);
+        expect(own.length, name).toBeGreaterThan(0);
+        for (const part of own) {
+          const source = (part.handle.inner ?? part.handle).toString();
           read += 1;
-          expect(/\.(body|query)\b/.test(source), `${layer.route.path}: ${source.slice(0, 80)}`).toBe(false);
+          if (source.includes('fn(req')) problems.push(`${name}: a wrapper that does not show what it wraps`);
+          if (/\.(body|query)\b/.test(source)) problems.push(`${name}: names the body or the query`);
+          if ([...source.matchAll(/\breq\b(?!\.(params|headers)\b)/g)].length > 1) problems.push(`${name}: hands the request to something else`);
         }
       }
     }
-    expect(routes).toBe(nothing.length);
-    expect(read).toBeGreaterThanOrEqual(nothing.length * 3);
-    const doc = buildOpenApi(router, '0.0.0-test') as { paths: Record<string, Record<string, { 'x-request'?: string; requestBody?: unknown; responses: Record<string, unknown> }>> };
+    expect(problems).toEqual([]);
+    expect([routes, read >= routes]).toEqual([nothing.length, true]);
+    const doc = buildOpenApi(router, '0.0.0-test') as { paths: Record<string, Record<string, { 'x-request'?: string; requestBody?: unknown; parameters?: { in: string }[]; responses: Record<string, unknown> }>> };
     const op = doc.paths['/workflows/{workflowId}/cancel']!['post']!;
     expect([op['x-request'], op.requestBody, '400' in op.responses]).toEqual(['none', undefined, false]);
+    // No operation is both: one that reads nothing shows no body and no query parameter.
+    for (const ops of Object.values(doc.paths)) {
+      for (const o of Object.values(ops)) if (o['x-request'] === 'none') expect([o.requestBody, (o.parameters ?? []).filter((p) => p.in === 'query')]).toEqual([undefined, []]);
+    }
     // A route that says nothing about its request still shows nothing, which proves nothing.
     expect(doc.paths['/settings/test-llm']!['post']!['x-request']).toBeUndefined();
+    expect(doc.paths['/settings/models']!['get']!['x-request']).toBeUndefined();
   });
 
   it('a route that names the schema it validates with has its body and query generated from that schema', () => {
