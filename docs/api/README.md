@@ -40,7 +40,7 @@ at most 366 days is checked by the route and not shown. A query
 parameter a route does not name is ignored and decides nothing.
 
 What it does not hold: the answer of any route that has not said what
-it answers (all but fifty-two so far, see "A described answer" below), and
+it answers (all but fifty-four so far, see "A described answer" below), and
 the request body or query of any route that has not named its schema. A route that
 shows no request body may still take one. The document's own
 description says so. For those, the route's behaviour is in the
@@ -105,7 +105,7 @@ response, and the page shows it in the Answer column. The marker
 checks nothing by itself: `tests/api/openapi-responses.test.ts` calls
 every route that carries one on a running server and parses the real
 answer with the same schema, and it fails when a route carries a
-schema and the test has no call for it. So far fifty-two routes are
+schema and the test has no call for it. So far fifty-four routes are
 described (`GET /health`, `GET /tenant/agents`, the four graph reads
 under `/tenant/graph`, `GET /tenant/compliance/evidence`, `GET
 /compliance/controls`, `GET /compliance/gaps`, the release reads `GET
@@ -117,8 +117,9 @@ its `/options` and `/evidence`, `GET /tenant/policy`,
 `/tenant/proposals` and `/tenant/agents/:agentId` with its
 `/credentials`), and `GET /delegations`; every other operation says
 "Not described". With `GET /operations/outcomes/cost`, `GET
-/tenant/audit/checkpoint` and `GET /approvals/inbox`, those are thirty
-reads. Twenty-two writes are
+/tenant/audit/checkpoint`, `GET /tenant/audit/export`, `GET
+/tenant/graph/workflows` and `GET /approvals/inbox`, those are
+thirty-two reads. Twenty-two writes are
 described too: `POST /delegations` (201) and `POST
 /delegations/:grantId/revoke`, `PUT
 /tenant/targets`, `POST /tenant/agents/:agentId/approve` and

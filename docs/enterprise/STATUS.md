@@ -17,16 +17,18 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Fifty-two answers are described, each parsed from
+(open question 8). Fifty-four answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Thirty are reads: `GET /health`, the four graph reads under `/tenant/graph`,
+Thirty-two are reads: `GET /health`, the five graph
+reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
 /compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the six release reads (`GET /operations`,
 `/operations/outcomes`, `/operations/outcomes/cost`, `/operations/:operationId`, and its `/options`
 and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/agents/:agentId` and its `/credentials`,
 `/tenant/principals`, `/tenant/targets`, `/tenant/registry-events`,
-`/tenant/proposals`, `/tenant/audit/checkpoint`, `/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
+`/tenant/proposals`, `/tenant/audit/checkpoint`,
+`/tenant/audit/export`, `/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
 `/tenant/model-usage`, `/tenant/model-usage/cost` and
 `/tenant/model-calls`. Twenty-two are writes made through the API in
 the test's setup, the release ones against the local fixture service only:
@@ -73,16 +75,19 @@ described from the type alone.
 The tenant checkpoint was answered there for a tenant with numbered
 events; one with none is described from the type alone.
 
-Next: `GET /tenant/graph/workflows` and `GET /tenant/audit/export`,
-the two tenant-scoped reads still undescribed. The test's synthetic
-tenant holds audit records but no workflow, so first record one
-synthetic workflow for it in that test (read how
-`tests/api/release-routes.test.ts` or the graph tests seed one), then
-write each answer as a schema from what the handler sends today and
-let the test show whether it fits before it is committed. Sixty
-operations still say "Not described" for their answer; the rest are
-the audit, workflow, intent, plan, settings, integration, build,
-channel and cloud routes.
+The audit copy's events are described only by the three fields every
+event carries (`eventId`, `signature`, `previousEventHash`); an
+event's other fields are not described. A workflows answer that
+stopped at its limit is not answered in that test.
+
+Next: the installation's audit reads, `GET /audit/checkpoint`, `GET
+/audit/export`, `GET /audit/verify` and `GET /audit/holds`. They are
+for the installation's own administrators, not a tenant's: read each
+handler and its guard first, call each in that test as the role the
+guard asks for, write the answer as a schema from what the handler
+sends today, and let the test show whether it fits before it is
+committed. Fifty-eight operations still say "Not described" for
+their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -491,6 +496,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the cost per verified outcome answer was described (M8) | 153 | 1633 | 0 | 2 |
 | After the tenant checkpoint answer was described (M8) | 153 | 1633 | 0 | 2 |
 | After the approvals inbox answer was described (M8) | 153 | 1634 | 0 | 2 |
+| After the tenant workflows and audit copy answers were described (M8) | 153 | 1634 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -549,6 +555,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- Exported `WorkflowsAnswerSchema` and `TenantAuditExportAnswerSchema`; the reference shows a 200 response for `GET /tenant/graph/workflows` and `GET /tenant/audit/export`.
 - The reference shows a 200 response for `GET /approvals/inbox`.
 - Exported `TenantCheckpointAnswerSchema`; the reference shows a 200 response for `GET /tenant/audit/checkpoint`.
 - Exported `OutcomeCostAnswerSchema`; the reference shows a 200 response for `GET /operations/outcomes/cost`.
