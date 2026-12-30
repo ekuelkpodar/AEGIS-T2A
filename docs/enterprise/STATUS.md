@@ -14,17 +14,18 @@ compliance.
 
 ## Exactly one next action
 
-**M8, an API reference generated from the routes themselves.** The
-brief: "Document actual routes in OpenAPI, generate examples and verify
-contracts in CI." There is no reference for the TypeScript API today
-and it has over a hundred routes. Next: a generator that walks the
-registered router and writes an OpenAPI document holding what the code
-itself states (each path and method, the bearer-token requirement, and
-the roles its guard names), checked in under `docs/api/`, with a test
-that fails when the document and the router differ. Request and
-response schemas are not in the router and are left out, and the
-document says so; they are added route by route afterwards from the
-existing zod schemas.
+**M8, query parameters and response shapes for the release routes in
+the API reference.** The reference ([docs/api](../api/README.md)) is
+generated from the router and holds paths, methods, the token
+requirement and roles; bodies and query parameters are "not described
+yet". The release routes already validate with zod schemas
+(`ReleaseRequestSchema`, `ListQuerySchema`, the decision body). Next:
+let a route carry its own request schema where the router can see it,
+as the role guard already does, starting with the release routes;
+generate the request body and query parameters from those same schemas
+so the document cannot say something the code does not check; keep the
+drift test. Response shapes follow only where a schema exists to
+generate them from.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
 prices), and whether a tenant may have prices of its own; where a
@@ -287,6 +288,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the model call ledger (M7) | 148 | 1574 | 0 | 2 |
 | After the model cost of one intent (M7) | 148 | 1579 | 0 | 2 |
 | After a measurement of the token limit under calls at once (M7) | 149 | 1582 | 0 | 2 |
+| After a generated API reference (M8) | 150 | 1586 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
