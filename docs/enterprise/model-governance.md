@@ -50,6 +50,35 @@ answer lists these under `notHere`.
 Tests: `tests/providers/model-call-ledger.test.ts`,
 `tests/api/release-routes.test.ts`.
 
+## The model cost of one piece of work
+
+`GET /api/v1/intents/<id>/model-cost` and
+`GET /api/v1/workflows/<id>/model-cost` (operator, approver or assessor;
+seen by whoever may see the intent or workflow, and a 404 otherwise,
+the same answer a missing one gets) add up the ledger rows that name
+the intent, in the intent's own tenant:
+
+- how many requests were sent and how each ended, and how many reported
+  no token counts;
+- the reported tokens;
+- the cost per currency under the recorded rate cards, the number of
+  calls whose cost is unknown, and `complete`, which is false when any
+  call is left out of the totals or there is no call at all.
+
+An intent with no row says so in `tied: false` and in its note: no
+model call in the ledger is tied to it, which is not a cost of zero.
+Calls from before the ledger existed and calls made for no stored
+intent are tied to nothing. A workflow is led to its intent by its own
+stored row. A governed release that names no intent has no model call
+tied to it.
+
+One known gap: an intent stored before intents carried a tenant has
+none on its row, while its calls are stored under its caller's tenant;
+such an intent reads as having no call tied to it.
+
+Tests: `tests/providers/model-call-ledger.test.ts`,
+`tests/api/tenant-graph-route.test.ts`.
+
 ## What usage costs
 
 `GET /api/v1/tenant/model-usage/cost` (operator, approver, assessor or
@@ -146,9 +175,7 @@ From the brief's M7, with nothing built yet: recording region, tool
 schema versions, provenance and owner per call; offline evaluation, shadow mode, limited rollout,
 suspension and rollback of a model configuration; reserving budget
 before paid work and reconciling it; deduplicated billing events;
-connector and infrastructure charges and review time; a cost summed for
-one workflow or release (the call ledger now carries the intent each
-call was for, but nothing adds them up yet); a baseline for cycle time and labor.
+connector and infrastructure charges and review time; a baseline for cycle time and labor.
 
 Known and left alone: the older in-memory tracker
 (`src/governance/budget/token-usage.ts`) prices an unknown model at a
