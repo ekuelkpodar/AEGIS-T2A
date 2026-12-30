@@ -61,6 +61,14 @@ function loggingMiddleware(req: Request, res: Response, next: NextFunction): voi
   next();
 }
 
+/** What the body parser refuses, by the kind it gives its error. Any other kind is an unexpected error. */
+const BODY_REFUSALS: Record<string, { status: number; error: string; code: string }> = {
+  'entity.parse.failed': { status: 400, error: 'The request body could not be read as JSON. Send one JSON object.', code: 'validation_error' },
+  'entity.too.large': { status: 413, error: 'The request body is larger than this server reads.', code: 'body_too_large' },
+  'charset.unsupported': { status: 415, error: 'The request body is in an encoding this server does not read.', code: 'unsupported_body' },
+  'encoding.unsupported': { status: 415, error: 'The request body is in an encoding this server does not read.', code: 'unsupported_body' },
+};
+
 /**
  * Turns an error into an answer. An error's text can carry what a tool or a remote service said, or what the
  * caller sent, so it is redacted before it is put in an answer; an unexpected error's text is never put in one.
@@ -68,6 +76,15 @@ function loggingMiddleware(req: Request, res: Response, next: NextFunction): voi
  */
 export function errorHandler(err: Error, req: Request, res: Response, _next: NextFunction): void {
   const requestId = req.headers['x-request-id'] as string;
+
+  // The body parser's own refusals. Its error carries the raw body and quotes it in its message, so only its
+  // kind is logged and nothing of it is put in the answer.
+  const refusal = BODY_REFUSALS[(err as { type?: unknown }).type as string];
+  if (refusal && Object.hasOwn(BODY_REFUSALS, (err as { type?: unknown }).type as string)) {
+    logger.warn({ requestId, kind: (err as { type?: unknown }).type }, 'Request body refused');
+    res.status(refusal.status).json({ error: refusal.error, code: refusal.code, requestId });
+    return;
+  }
 
   if (err instanceof ApiError) {
     logger.warn({ requestId, error: err.message, code: err.code }, 'API error');
@@ -150,11 +167,12 @@ export function createServer(auth: AuthSettings = resolveAuthSettings(getConfig(
   });
   app.use(limiter);
 
+  // Request tracking: the id first, so that a body that is refused is refused with one.
+  app.use(requestIdMiddleware);
+
   // Body parsing
   app.use(express.json({ limit: '10mb' }));
 
-  // Request tracking
-  app.use(requestIdMiddleware);
   app.use(loggingMiddleware);
 
   // API routes
