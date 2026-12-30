@@ -132,6 +132,63 @@ describe('POST /settings/test-llm', () => {
   });
 });
 
+describe('POST /settings/test-llm and an address the request names', () => {
+  const KEY = 'CANARY-installation-key-55aa';
+  const withEnv = async (env: Record<string, string>, run: () => Promise<void>): Promise<void> => {
+    for (const [name, value] of Object.entries(env)) setEnv(name, value);
+    resetConfig();
+    try {
+      await run();
+    } finally {
+      for (const name of Object.keys(env)) {
+        if (saved[name] === undefined) delete process.env[name];
+        else process.env[name] = saved[name];
+      }
+      resetConfig();
+    }
+  };
+
+  it('does not send the installation\'s own key there: the key is the one the request carries, or none', async () => {
+    const seen: string[] = [];
+    const listener = createHttpServer((req, res) => {
+      seen.push(`${req.url} ${JSON.stringify(req.headers)}`);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ candidates: [] }));
+    });
+    await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
+    const geminiUrl = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
+    try {
+      await withEnv({ GEMINI_API_KEY: KEY, ANTHROPIC_API_KEY: KEY, OPENAI_API_KEY: KEY }, async () => {
+        const none = await call('POST', '/settings/test-llm', { provider: 'gemini', geminiUrl });
+        const own = await call('POST', '/settings/test-llm', { provider: 'gemini', geminiUrl, apiKey: 'CANARY-callers-own-key' });
+        expect([none.status, own.status]).toEqual([200, 200]);
+        expect(seen).toHaveLength(2);
+        expect(seen.some((s) => s.includes(KEY))).toBe(false);
+        expect(seen[1]).toContain('CANARY-callers-own-key');
+        // Neither key is in an answer.
+        expect(JSON.stringify([none.json, own.json])).not.toContain('CANARY');
+      });
+    } finally {
+      await new Promise<void>((resolve) => listener.close(() => resolve()));
+    }
+  });
+
+  it.each([
+    ['offline mode', { AEGIS_OFFLINE: 'true' }],
+    ['an allowlist that does not have the host', { AEGIS_ALLOWED_HOSTS: 'models.example.mil' }],
+  ])('%s: a host that is not loopback is not contacted, and loopback still is', async (_name, env) => {
+    await withEnv(env, async () => {
+      // The network guard of these tests fails a test that tries a host that is not loopback, so passing shows no attempt.
+      for (const body of [{ provider: 'ollama', ollamaUrl: 'http://not-allowed.example.org:9' }, { provider: 'gemini', geminiUrl: 'http://not-allowed.example.org:9', apiKey: 'k' }]) {
+        expect((await call('POST', '/settings/test-llm', body)).json).toMatchObject({ success: false, message: 'Connection failed' });
+      }
+      ollamaHits.length = 0;
+      expect((await call('POST', '/settings/test-llm', { provider: 'ollama', ollamaUrl })).json).toMatchObject({ success: true });
+      expect(ollamaHits.length).toBeGreaterThan(0);
+    });
+  });
+});
+
 describe('app builder', () => {
   afterEach(() => {
     getFeatureFlags().setFlag('builder', false);
