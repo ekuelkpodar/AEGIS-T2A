@@ -17,16 +17,20 @@ What it holds is what the router states, and no more:
   above;
 - for a route that names the schema it validates with, the request body
   and query parameters, generated from that same schema. A route does
-  this with `accepts({ body, query })` in its definition. Twenty-one
+  this with `accepts({ body, query })` in its definition. Twenty-three
   routes do so far: the release routes, delegation, the tenant's policy
-  changes and the tenant registry (users, agents, credentials, roles,
-  proposals, targets). A test sends every one of the twenty with a body
+  changes, the tenant registry (users, agents, credentials, roles,
+  proposals, targets), the cost per verified outcome and the model
+  call ledger. A test sends every one of the twenty with a body
   schema a body that schema does not allow and checks each is refused
   with 400 (`tests/api/release-routes.test.ts`).
 
 A schema's shape is what is shown. A rule a schema states outside its
 shape is not: a policy change must change at least one thing, and the
-document shows only that `reason` is required.
+document shows only that `reason` is required. A period's `from` and
+`to` are shown as days; that the days must exist, be in order and span
+at most 366 days is checked by the route and not shown. A query
+parameter a route does not name is ignored and decides nothing.
 
 What it does not hold: response bodies and examples, and the request
 body or query of any route that has not named its schema. A route that

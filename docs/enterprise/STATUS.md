@@ -14,17 +14,16 @@ compliance.
 
 ## Exactly one next action
 
-**M8, name the query schema on the read routes that take a period or
-a limit.** Twenty-one routes now carry the schema they validate with
-([docs/api](../api/README.md)). The read routes added for M5 to M7
-(`/tenant/graph`, `/tenant/graph/workflows`, `/tenant/model-calls`,
-`/tenant/model-usage/cost`, `/operations/outcomes/cost`,
-`/operations/:id/evidence`) read `from`, `to`, `maxCalls` and the like
-by hand and refuse bad values with their own error codes. Next: for
-one of them at a time, state the query as a zod schema that the handler
-parses with, keep the refusals it gives today (a characterization test
-first), name it with `accepts`, and regenerate. A route whose refusals
-would change is left as it is and listed.
+**M8, the query schemas of the graph and evidence reads.** Twenty-three
+routes now carry the schema they validate with
+([docs/api](../api/README.md)); the period reads were restated as
+schemas with their refusals pinned word for word first. Left:
+`/tenant/graph` and `/tenant/graph/workflows` (limits read by hand)
+and the evidence routes. Next: the same two steps for
+`/tenant/graph/workflows` — a test pinning what it answers today to a
+bad or repeated `maxWorkflows`, then the schema its handler parses
+with, named with `accepts`, and the regenerated reference. If a refusal
+would change, the route is left as it is and listed here.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
 prices), and whether a tenant may have prices of its own; where a
@@ -290,6 +289,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After a generated API reference (M8) | 150 | 1586 | 0 | 2 |
 | After request schemas in the API reference (M8) | 150 | 1588 | 0 | 2 |
 | After schemas on registry, delegation and policy routes (M8) | 150 | 1589 | 0 | 2 |
+| After query schemas on two period reads (M8) | 150 | 1590 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
