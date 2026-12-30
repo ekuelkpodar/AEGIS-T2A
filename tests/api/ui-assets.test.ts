@@ -229,7 +229,7 @@ describe('UI assets', () => {
     expect(looked.length).toBeGreaterThan(15);
     expect(looked.filter((id) => !ids.has(id))).toEqual([]);
     for (const button of [...html.matchAll(/<button[^>]*class="[^"]*\bicon\b[^"]*"[^>]*>/g)].map((m) => m[0])) expect(button).toMatch(/aria-label="[^"]+"/);
-    // It only reads, from two routes, and does no arithmetic on amounts: they are shown as the server gave them.
+    // It only reads, from three routes, and does no arithmetic on amounts: they are shown as the server gave them.
     expect(js).not.toMatch(/method:/);
     expect(js).toContain("api('/operations/outcomes/cost' + (q.length ? '?' + q.join('&') : '')), api('/tenant/model-usage/cost')");
     expect(js).not.toMatch(/parseFloat|toFixed|Number\([^)]*[aA]mount|[aA]mount\s*[*\/]/);
@@ -238,6 +238,15 @@ describe('UI assets', () => {
     for (const reason of ['no_verified_outcomes', 'cost_unknown_for_some_usage', 'no_cost_recorded_in_period', 'several_currencies', 'no_rate_card_for_day', 'model_not_on_rate_card']) expect(js, reason).toContain(`${reason}:`);
     expect(js).toContain('That is not a cost of zero.');
     expect(js).toContain("'no, never'");
+    // The single calls are a third read of their own: every way a call ended and every unknown cost has words,
+    // a list cut at its limit says so, and a failed read leaves no earlier rows on the page.
+    expect([...js.matchAll(/api\('(\/[a-z/-]+)/g)].map((m) => m[1])).toEqual(['/tenant/model-calls', '/operations/outcomes/cost', '/tenant/model-usage/cost']);
+    for (const word of ['answered:', 'blocked:', 'no_answer:', 'tokens_not_reported:']) expect(js, word).toContain(word);
+    expect(js).toContain('This list stopped at its limit of');
+    expect(js).toContain("clear($('calls-body-rows')); $('calls-body').hidden = true;");
+    expect(js).toContain("'none recorded'");
+    expect(html).toContain('That does not by itself mean no call was made');
+    expect(html).toContain('The prompt and the reply are not kept.');
     expect(html).toContain('A computed charge, not an invoice.');
     for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="cost.html"');
   });

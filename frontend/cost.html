@@ -135,6 +135,25 @@
                             <p id="usage-empty" class="note" hidden>No model call was recorded for your tenant in this period.</p>
                         </article>
 
+                        <article class="extra" aria-labelledby="h-calls">
+                            <h2 id="h-calls"><i class="fas fa-list-ol" aria-hidden="true"></i> Single model calls in the period</h2>
+                            <p class="note">One line for each request that was sent to a model, newest first. The prompt and the reply are not kept.</p>
+                            <p id="calls-error" class="callout bad" hidden></p>
+                            <div id="calls-body" hidden>
+                                <p id="calls-limit" class="callout not-met" hidden></p>
+                                <div class="table-wrap">
+                                    <table>
+                                        <caption class="sr-only">Single model calls of your tenant in the period, newest first, each with its cost where one can be worked out</caption>
+                                        <thead><tr><th scope="col">When</th><th scope="col">Model</th><th scope="col">Purpose</th><th scope="col">How it ended</th><th scope="col">Tokens in</th><th scope="col">Tokens out</th><th scope="col">Cost</th><th scope="col">For intent</th></tr></thead>
+                                        <tbody id="calls-body-rows"></tbody>
+                                    </table>
+                                </div>
+                                <p id="calls-empty" class="note" hidden>No single call is listed for your tenant in this period. That does not by itself mean no call was made: see what this list does not hold.</p>
+                                <p id="calls-shown" class="note"></p>
+                                <ul id="calls-not-here" class="unknowns"></ul>
+                            </div>
+                        </article>
+
                         <article class="extra" aria-labelledby="h-not-included">
                             <h2 id="h-not-included"><i class="fas fa-circle-question" aria-hidden="true"></i> What is and is not in these figures</h2>
                             <ul id="included" class="unknowns"></ul>

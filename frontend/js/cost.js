@@ -53,6 +53,7 @@
     if (err.status === 401) return 'Your token was not accepted. It may have expired; sign in again.';
     if (err.code === 'no_tenant' || err.code === 'unknown_principal') return 'You are signed in, but you are not registered as a member of a tenant, so there is no usage of yours to show.';
     if (err.status === 403) return 'This page is for an operator, approver or assessor of a tenant. Your token carries none of those roles.';
+    if (err.status === undefined) return 'The server could not be reached.';
     return err.message + (err.code ? ' (' + err.code + ')' : '');
   }
 
@@ -91,7 +92,8 @@
   };
   var UNKNOWN = {
     no_rate_card_for_day: 'unknown: no rate card was in force that day',
-    model_not_on_rate_card: 'unknown: the rate card has no price for this model'
+    model_not_on_rate_card: 'unknown: the rate card has no price for this model',
+    tokens_not_reported: 'unknown: the provider reported no token counts'
   };
   function count(n) { return Number(n).toLocaleString('en-US'); }
   function cell(row, text, className) { var td = el('td', text, className); row.appendChild(td); return td; }
@@ -154,6 +156,39 @@
   }
 
   var asked = { from: '', to: '' }; // the period last asked for; empty means the server's own thirty days
+  var ENDED = { answered: 'Answered', blocked: 'Answered, and the reply was withheld by an output check', no_answer: 'Sent, and no answer came back' };
+
+  /** The single calls of the period shown. Its own read, so that its failure leaves the figures above in place. */
+  function loadCalls(period) {
+    $('calls-error').hidden = true;
+    return api('/tenant/model-calls?from=' + encodeURIComponent(period.from) + '&to=' + encodeURIComponent(period.to)).then(function (page) {
+      var rows = clear($('calls-body-rows'));
+      page.calls.forEach(function (c) {
+        var row = el('tr');
+        row.appendChild(el('td')).appendChild(timeNode(c.at));
+        cell(row, c.provider + ' / ' + c.model);
+        cell(row, c.purpose);
+        cell(row, ENDED[c.outcome] || c.outcome);
+        cell(row, c.inputTokens === null ? 'not reported' : count(c.inputTokens), c.inputTokens === null ? 'none' : '');
+        cell(row, c.outputTokens === null ? 'not reported' : count(c.outputTokens), c.outputTokens === null ? 'none' : '');
+        if (c.cost.status === 'priced') cell(row, c.cost.amount + ' ' + c.cost.currency); else cell(row, UNKNOWN[c.cost.reason] || 'unknown', 'none');
+        cell(row, c.intentId === null ? 'none recorded' : c.intentId, c.intentId === null ? 'none' : '');
+        rows.appendChild(row);
+      });
+      $('calls-empty').hidden = page.calls.length > 0;
+      $('calls-limit').hidden = !page.limits.stoppedAtLimit;
+      $('calls-limit').textContent = 'This list stopped at its limit of ' + count(page.limits.maxCalls) + ' calls. There may be earlier calls in the period that are not shown; choose a shorter period to see them.';
+      $('calls-shown').textContent = count(page.limits.callsRead) + ' call' + (page.limits.callsRead === 1 ? '' : 's') + ' listed for ' + page.period.from + ' to ' + page.period.to + '.';
+      var not = clear($('calls-not-here'));
+      page.notHere.forEach(function (t) { not.appendChild(el('li', 'Not in this list: ' + t + '.')); });
+      $('calls-body').hidden = false;
+    }, function (err) {
+      clear($('calls-body-rows')); $('calls-body').hidden = true; // nothing from an earlier read stays
+      $('calls-error').textContent = 'The single calls could not be read, so none are shown. ' + explain(err);
+      $('calls-error').hidden = false;
+    });
+  }
+
   function load() {
     var q = [];
     if (asked.from) q.push('from=' + encodeURIComponent(asked.from));
@@ -163,6 +198,7 @@
       show('cost');
       $('cost-error').hidden = true; $('period-error').hidden = true; $('cost-body').hidden = false;
       render(answers[0], answers[1]);
+      return loadCalls(answers[0].period);
     }, function (err) {
       show('cost');
       status('');
