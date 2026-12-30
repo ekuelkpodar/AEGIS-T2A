@@ -53,6 +53,7 @@
     if (err.status === 401) return 'Your token was not accepted. It may have expired; sign in again.';
     if (err.code === 'no_tenant' || err.code === 'unknown_principal') return 'You are signed in, but you are not registered as a member of a tenant, so there is no registry of yours to show.';
     if (err.status === 403) return 'This page is for an operator, approver or assessor of a tenant. Your token carries none of those roles.';
+    if (err.status === undefined) return 'The server could not be reached.';
     return err.message + (err.code ? ' (' + err.code + ')' : '');
   }
 
@@ -177,6 +178,12 @@
         line.appendChild(el('span', ' ' + parts.join(', ') + (t.known ? (t.generic ? ' \u00b7 can reach any allowed destination' : '') : ' \u00b7 not declared to the executor: what it would do is not known')));
         td.appendChild(line);
       });
+      var costCell = cell(row, null);
+      costCell.setAttribute('aria-live', 'polite');
+      var ask = el('button', 'Show', 'quiet'); ask.type = 'button';
+      ask.setAttribute('aria-label', 'Show the model cost of workflow ' + n.workflowId);
+      ask.addEventListener('click', function () { showModelCost(n.workflowId, costCell); });
+      costCell.appendChild(ask);
       flowRows.appendChild(row);
     });
     $('workflows-empty').hidden = flowCount > 0;
@@ -187,6 +194,24 @@
     var unknowns = clear($('unknowns'));
     own.unknowns.concat(gov.unknowns, flows.unknowns).forEach(function (u) { var li = el('li'); li.appendChild(icon('fa-circle-question')); li.appendChild(el('span', u)); unknowns.appendChild(li); });
     $('read-at').textContent = 'Read ' + when(own.readAt) + '.';
+  }
+
+  /** The model calls made for one workflow's intent, read when asked for. Amounts are shown as the server gave them. */
+  function showModelCost(workflowId, target) {
+    clear(target).appendChild(el('span', 'Reading\u2026', 'note'));
+    return api('/workflows/' + encodeURIComponent(workflowId) + '/model-cost').then(function (c) {
+      clear(target);
+      if (!c.tied) { target.appendChild(el('div', 'No model call is tied to this workflow. That is not a cost of zero.', 'none')); return; }
+      var k = c.calls, ended = [k.answered + ' answered'];
+      if (k.blocked) ended.push(k.blocked + ' answered and withheld by an output check');
+      if (k.noAnswer) ended.push(k.noAnswer + ' with no answer');
+      target.appendChild(el('div', k.sent + ' call' + (k.sent === 1 ? '' : 's') + ' sent: ' + ended.join(', ') + '.'));
+      target.appendChild(el('div', c.tokens.input + ' tokens in, ' + c.tokens.output + ' out' + (k.tokensNotReported ? '; ' + k.tokensNotReported + ' call' + (k.tokensNotReported === 1 ? '' : 's') + ' reported no tokens' : '') + '.'));
+      c.cost.totals.forEach(function (t) { target.appendChild(el('div', t.amount + ' ' + t.currency)); });
+      if (c.cost.unknownCalls) target.appendChild(el('div', 'Cost unknown for ' + c.cost.unknownCalls + ' call' + (c.cost.unknownCalls === 1 ? '' : 's') + (c.cost.totals.length ? ', so the amount above is not the whole cost.' : '. No amount can be given.'), 'none'));
+    }, function (err) {
+      clear(target).appendChild(el('div', err.status === 404 ? 'This workflow was not found for your tenant.' : 'Could not be read. ' + explain(err), 'none'));
+    });
   }
 
   function load() {

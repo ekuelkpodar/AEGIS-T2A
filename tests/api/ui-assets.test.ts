@@ -180,6 +180,14 @@ describe('UI assets', () => {
     expect(js).toContain('(simulated: changed nothing)');
     expect(html).toContain('A blank is "not recorded", never "none".');
     // Reachable from the other consoles.
+    // A workflow's model cost is read only when asked for, for that workflow, and an absence is never shown as zero.
+    expect(js).toContain("api('/workflows/' + encodeURIComponent(workflowId) + '/model-cost')");
+    expect(js).toContain("ask.addEventListener('click', function () { showModelCost(n.workflowId, costCell); });");
+    expect(js).toContain('No model call is tied to this workflow. That is not a cost of zero.');
+    expect(js).toContain('so the amount above is not the whole cost.');
+    expect(js).toContain("'Show the model cost of workflow ' + n.workflowId");
+    expect(js).not.toMatch(/parseFloat|toFixed|[aA]mount\s*[*\/]/);
+    expect(html).toContain('<th scope="col">Model cost</th>');
     for (const page of ['index.html', 'releases.html', 'evidence.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="ownership.html"');
   });
 
