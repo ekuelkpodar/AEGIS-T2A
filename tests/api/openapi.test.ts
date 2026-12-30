@@ -49,6 +49,31 @@ describe('the generated API reference', () => {
     }
   });
 
+  it('a route that says it reads nothing has no handler that reads a body or a query, and the reference says so', () => {
+    const router = createRouter(auth);
+    const nothing = routeFacts(router).filter((f) => f.schemas?.nothing).map((f) => `${f.method} ${f.path}`);
+    expect(nothing).toEqual(['POST /intents/:intentId/plan', 'POST /plans/:planId/simulate', 'POST /plans/:planId/execute', 'POST /workflows/:workflowId/resume', 'POST /workflows/:workflowId/cancel',
+      'POST /audit/holds/:holdId/release', 'POST /build/:buildId/stop']);
+    // Every function on the route, guards included, as it runs: none of them names the body or the query.
+    const stack = (router as unknown as { stack: { route?: { path: string; stack: { handle: (...args: unknown[]) => unknown }[] } }[] }).stack;
+    let read = 0;
+    for (const layer of stack) {
+      if (!layer.route || !nothing.includes(`POST ${layer.route.path}`)) continue;
+      const handler = layer.route.stack[layer.route.stack.length - 1]!.handle.toString();
+      expect(handler.length, layer.route.path).toBeGreaterThan(200); // the handler itself, not a wrapper around one
+      for (const part of layer.route.stack) {
+        read += 1;
+        expect(/\.(body|query)\b/.test(part.handle.toString()), `${layer.route.path}: ${part.handle.toString().slice(0, 80)}`).toBe(false);
+      }
+    }
+    expect(read).toBeGreaterThanOrEqual(nothing.length * 3);
+    const doc = buildOpenApi(router, '0.0.0-test') as { paths: Record<string, Record<string, { 'x-request'?: string; requestBody?: unknown; responses: Record<string, unknown> }>> };
+    const op = doc.paths['/workflows/{workflowId}/cancel']!['post']!;
+    expect([op['x-request'], op.requestBody, '400' in op.responses]).toEqual(['none', undefined, false]);
+    // A route that says nothing about its request still shows nothing, which proves nothing.
+    expect(doc.paths['/settings/test-llm']!['post']!['x-request']).toBeUndefined();
+  });
+
   it('a route that names the schema it validates with has its body and query generated from that schema', () => {
     const doc = buildOpenApi(router, version) as { paths: Record<string, Record<string, { requestBody?: { required: boolean; content: { 'application/json': { schema: { required?: string[]; additionalProperties?: boolean; properties: Record<string, { pattern?: string; enum?: string[] }> } } } }; parameters?: { name: string; in: string; required: boolean; schema: Record<string, unknown> }[]; responses: Record<string, unknown> }>> };
     const release = doc.paths['/operations/releases']!['post']!;

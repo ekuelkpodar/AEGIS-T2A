@@ -101,7 +101,8 @@
           roles: Array.isArray(op['x-required-roles']) ? op['x-required-roles'] : null,
           body: media && media.schema ? media.schema : null,
           example: media && media.example !== undefined ? media.example : undefined,
-          query: (op.parameters || []).filter(function (p) { return p['in'] === 'query'; })
+          query: (op.parameters || []).filter(function (p) { return p['in'] === 'query'; }),
+          nothing: op['x-request'] === 'none'
         });
       });
     });
@@ -125,6 +126,7 @@
     if (op.body && op.query.length) return 'Body and query';
     if (op.body) return 'Body';
     if (op.query.length) return 'Query';
+    if (op.nothing) return 'Nothing to send';
     return 'Not described';
   }
   function limits(schema) {
@@ -187,7 +189,9 @@
         var path = el('td', null, 'path'); path.appendChild(el('code', op.path)); row.appendChild(path);
         row.appendChild(el('td', who(op)));
         var req = el('td');
-        if (described(op) === 'Not described') req.appendChild(el('span', 'Not described', 'none')); else req.appendChild(detail(op));
+        if (described(op) === 'Not described') req.appendChild(el('span', 'Not described', 'none'));
+        else if (op.nothing) req.appendChild(el('span', 'Nothing to send: no body and no query', 'muted'));
+        else req.appendChild(detail(op));
         row.appendChild(req);
         tbody.appendChild(row);
       });

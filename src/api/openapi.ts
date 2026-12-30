@@ -16,6 +16,8 @@ export interface RequestSchemas {
   query?: z.ZodType;
   /** One request body the route accepts, with synthetic values only. A test parses it with `body`. */
   example?: unknown;
+  /** The route reads no body and no query: the path says everything. A test reads the handlers to hold it to that. */
+  nothing?: true;
 }
 
 /**
@@ -26,6 +28,11 @@ export interface RequestSchemas {
 export function accepts(schemas: RequestSchemas): RequestHandler & { requestSchemas: RequestSchemas } {
   const pass: RequestHandler = (_req, _res, next) => next();
   return Object.assign(pass, { requestSchemas: schemas });
+}
+
+/** Put on a route that reads no body and no query, so that the reference can say so instead of saying nothing. */
+export function readsNothing(): RequestHandler & { requestSchemas: RequestSchemas } {
+  return accepts({ nothing: true });
 }
 
 interface Handle { requiredRoles?: readonly string[]; requestSchemas?: RequestSchemas; stack?: Layer[] }
@@ -84,7 +91,7 @@ export function buildOpenApi(router: Router, version: string): Record<string, un
       const q = jsonSchema(fact.schemas.query) as { properties?: Record<string, unknown>; required?: string[] };
       for (const [name, schema] of Object.entries(q.properties ?? {})) parameters.push({ name, in: 'query', required: (q.required ?? []).includes(name), schema });
     }
-    if (fact.schemas) responses['400'] = { description: 'The request does not fit the schema shown.' };
+    if (fact.schemas && !fact.schemas.nothing) responses['400'] = { description: 'The request does not fit the schema shown.' };
     if (fact.needsToken) responses['401'] = { description: 'No bearer token, or one that was not accepted.' };
     if (fact.roles) responses['403'] = { description: 'The token carries none of the roles this route names, or the caller is registered in no tenant.' };
     (paths[path] ??= {})[fact.method.toLowerCase()] = {
@@ -94,6 +101,7 @@ export function buildOpenApi(router: Router, version: string): Record<string, un
       ...(fact.schemas?.body ? { requestBody: { required: true, content: { 'application/json': { schema: jsonSchema(fact.schemas.body), ...(fact.schemas.example !== undefined ? { example: fact.schemas.example } : {}) } } } } : {}),
       security: fact.needsToken ? [{ bearer: [] }] : [],
       ...(fact.roles ? { 'x-required-roles': fact.roles } : {}),
+      ...(fact.schemas?.nothing ? { 'x-request': 'none' } : {}),
       responses,
     };
   }

@@ -215,6 +215,9 @@ describe('UI assets', () => {
     expect(`${html}${js}`).not.toMatch(/\/(operations|tenant|intents|workflows|delegations)\//);
     // What the document does not describe is said to be not described, and state is words as well as style.
     expect(js).toContain("'Not described'");
+    // A route that reads no body and no query is said to need nothing, which is not the same as not described.
+    expect(js).toContain("op['x-request'] === 'none'");
+    expect(js).toContain("'Nothing to send: no body and no query'");
     expect(js).toContain('The server could not be reached');
     expect(html).toContain('Generated, and incomplete on purpose.');
     expect(html).toContain('No route matches these filters.');

@@ -30,7 +30,7 @@ import { readTenantOwnership } from '../graph/ownership.js';
 import { GovernanceLimitError, MAX_RELEASES, readTenantGovernance } from '../graph/governance.js';
 import { listObservations } from '../graph/observations.js';
 import { MAX_WORKFLOWS, readTenantWorkflows, WorkflowGraphLimitError } from '../graph/workflows.js';
-import { accepts, buildOpenApi } from './openapi.js';
+import { accepts, buildOpenApi, readsNothing } from './openapi.js';
 import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
 import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../compliance/dpia.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -354,7 +354,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Plans
   // ==========================================================================
 
-  router.post('/intents/:intentId/plan', requireRole('operator'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/intents/:intentId/plan', requireRole('operator'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const gateway = getGateway();
       const intent = await gateway.getIntent(req.params['intentId']!);
@@ -415,7 +415,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Simulations
   // ==========================================================================
 
-  router.post('/plans/:planId/simulate', requireRole('operator'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/plans/:planId/simulate', requireRole('operator'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const planner = getPlanner();
       const plan = await planner.getPlan(req.params['planId']!);
@@ -467,7 +467,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Workflows
   // ==========================================================================
 
-  router.post('/plans/:planId/execute', requireRole('operator'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/plans/:planId/execute', requireRole('operator'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const planner = getPlanner();
       const plan = await planner.getPlan(req.params['planId']!);
@@ -771,7 +771,7 @@ export function createRouter(auth: AuthSettings): Router {
 
   // Resume a workflow held because a completed write has no audit record yet. The engine writes that
   // record first; while it cannot, the workflow stays held and nothing further is sent.
-  router.post('/workflows/:workflowId/resume', requireRole('operator'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/workflows/:workflowId/resume', requireRole('operator'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const workflowEngine = getWorkflowEngine();
       const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);
@@ -806,7 +806,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/workflows/:workflowId/cancel', requireRole('operator'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/workflows/:workflowId/cancel', requireRole('operator'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const workflowEngine = getWorkflowEngine();
       const existing = await workflowEngine.getWorkflow(req.params['workflowId']!);
@@ -971,7 +971,7 @@ export function createRouter(auth: AuthSettings): Router {
       if (!holdProblem(error, res)) next(error);
     }
   });
-  router.post('/audit/holds/:holdId/release', requireRole('admin'), installationOnly, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/audit/holds/:holdId/release', requireRole('admin'), installationOnly, readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       res.json({ hold: await releaseLegalHold(String(req.params['holdId']), principalOf(res).sub) });
     } catch (error) {
@@ -2395,7 +2395,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/build/:buildId/stop', requireRole('admin'), installationOnly, requireBuilderEnabled, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/build/:buildId/stop', requireRole('admin'), installationOnly, requireBuilderEnabled, readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const build = activeBuilds.get(req.params['buildId']!);
 
