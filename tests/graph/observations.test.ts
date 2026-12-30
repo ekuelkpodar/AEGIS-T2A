@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getAuditLedger } from '../../src/audit/index.js';
 import { queryAll } from '../../src/core/database.js';
-import { graphDigest, readTenantGraph } from '../../src/graph/index.js';
+import { graphDigest, readTenantGraph, serviceNodeId, traverse } from '../../src/graph/index.js';
 import { importObservations, listObservations, MAX_OBSERVATIONS_PER_IMPORT } from '../../src/graph/observations.js';
 import { startHarness, type Harness } from '../helpers/release-harness.js';
 
@@ -83,9 +83,43 @@ describe('importing graph observations', () => {
     expect((await getAuditLedger().verifyChain()).valid).toBe(true);
   });
 
-  it('is not yet part of the service graph: the reading recorded with a release does not move', async () => {
-    const before = graphDigest(readTenantGraph('tenant-a', 'staging'));
+  it('with no import the graph is what it was: the digest of the synthetic tenant is unchanged', () => {
+    // Measured before imported observations were read into the graph.
+    expect(graphDigest(readTenantGraph('tenant-a', 'staging', NOW))).toBe('sha256:8921c4ff33ac72e009d5750c7270c2a297c41952fa4de9c1a5369cf6e078257a');
+  });
+
+  it('an observation inside its window is walked, with its source; one outside it is left out and said', async () => {
+    const before = graphDigest(readTenantGraph('tenant-a', 'staging', NOW));
     await run('tenant-a');
-    expect(graphDigest(readTenantGraph('tenant-a', 'staging'))).toBe(before);
+    const graph = readTenantGraph('tenant-a', 'staging', NOW);
+    expect(graphDigest(graph)).not.toBe(before);
+    expect(graph.edges.filter((e) => e.source !== 'registry:release_target').map((e) => [e.from, e.to, e.source])).toEqual([
+      ['service:staging/checkout', 'service:staging/billing-api', 'import:synthetic-catalogue'],
+      ['service:staging/reports', 'service:staging/billing-api', 'import:synthetic-catalogue'],
+    ]);
+    expect(graph.outsideWindow).toEqual([{ from: 'legacy-batch', to: 'billing-api', relation: 'calls', source: 'synthetic-catalogue', validity: 'ended' }]);
+    const r = traverse(graph, serviceNodeId('staging', 'billing-api'), { direction: 'dependents', freshHours: 24, now: NOW });
+    expect(r.visited.map((v) => [v.service, v.via.source, v.registered, v.via.freshness])).toEqual([
+      ['checkout', 'import:synthetic-catalogue', false, 'fresh'],
+      ['invoice-worker', 'registry:release_target', false, 'stale'],
+      ['reports', 'import:synthetic-catalogue', false, 'stale'],
+    ]);
+    expect(r.unknowns).toContain('checkout is reached only through a link recorded by an outside source (synthetic-catalogue), not by this tenant\'s registry');
+    expect(r.unknowns).toContain('synthetic-catalogue recorded that legacy-batch calls billing-api, for a period that has ended; it was not followed');
+    expect(r.visited.map((v) => v.service)).not.toContain('legacy-batch');
+    // The other tenant's graph is as it was.
+    expect(readTenantGraph('tenant-b', 'staging', NOW).edges.every((e) => e.source === 'registry:release_target')).toBe(true);
+    // Read after the window of the first observation has ended, it too is left out.
+    const later = readTenantGraph('tenant-a', 'staging', new Date('2027-02-01T00:00:00.000Z'));
+    expect(later.outsideWindow!.map((o) => o.from).sort()).toEqual(['checkout', 'legacy-batch']);
+  });
+
+  it('a release requested after an import records the new reading, with the source of each outside link', async () => {
+    const first = (await h.request()).operation.simulation.reach!;
+    await run('tenant-a');
+    const second = (await h.request()).operation.simulation.reach!;
+    expect(second.graphDigest).not.toBe(first.graphDigest);
+    expect(first.visited.map((v) => v.service)).toEqual(['invoice-worker']);
+    expect(second.visited.map((v) => [v.service, v.source])).toEqual([['checkout', 'import:synthetic-catalogue'], ['invoice-worker', undefined], ['reports', 'import:synthetic-catalogue']]);
   });
 });

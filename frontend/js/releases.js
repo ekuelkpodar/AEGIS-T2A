@@ -410,6 +410,7 @@
       : 'This release carries no reading from when it was requested; this one was read from your tenant\u2019s registry just now.';
     reach.visited.forEach(function (v) {
       var freshness = v.freshness || v.via.freshness, fresh = freshness === 'fresh';
+      var source = v.source || (v.via && v.via.source) || '', outside = source.indexOf('import:') === 0 ? source.slice(7) : '';
       var li = el('li', null, fresh ? 'fresh' : 'stale');
       li.appendChild(icon(fresh ? 'fa-link' : 'fa-triangle-exclamation'));
       var text = el('span');
@@ -420,6 +421,7 @@
         + (v.registered && v.sensitivities ? ' \u00b7 sensitivity ' + (v.sensitivities.length ? v.sensitivities.join(', ') : 'not recorded') : '')
         + (v.businessServices && v.businessServices.length ? ' \u00b7 part of ' + v.businessServices.join(', ') : '')
         + ' \u00b7 link ' + (fresh ? 'observed within ' + reach.freshHours + ' h' : freshness === 'stale' ? 'observed more than ' + reach.freshHours + ' h before' : 'never observed')
+        + (outside ? ' \u00b7 link recorded by an outside source (' + outside + ')' : '')
         + (v.reachedBy > 1 ? ' \u00b7 reached ' + v.reachedBy + ' ways' : '')));
       li.appendChild(text);
       list.appendChild(li);

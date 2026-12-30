@@ -187,6 +187,8 @@ export interface ServiceReachRecord {
     service: string; depth: number; registered: boolean; owners: string[]; relation: string; freshness: 'fresh' | 'stale' | 'never_observed'; reachedBy: number;
     /** As recorded on the tenant's targets; empty when none is, which is not "none". */
     businessServices: string[]; sensitivities: string[];
+    /** Set when the link that led here was recorded by an outside source ("import:<source>"), not by the registry. */
+    source?: string;
   }[];
   /** Groups of service names that depend on each other in a circle. */
   cycles: string[][];

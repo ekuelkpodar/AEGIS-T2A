@@ -118,6 +118,7 @@ describe('UI assets', () => {
     expect(html).toContain('A short list does not mean nothing else is affected.');
     expect(js).toContain('That is what the registry holds, not proof that none does.');
     expect(js).toContain('Treat it as unknown.');
+    expect(js).toContain("link recorded by an outside source (");
     // The three options: read from the server, never scored or recommended on the page.
     expect(js).toContain("'/operations/' + encodeURIComponent(op.operationId) + '/options'");
     expect(html).toContain('Nothing here is scored or ranked, and no option is recommended.');

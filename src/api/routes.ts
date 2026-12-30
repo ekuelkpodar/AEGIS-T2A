@@ -1117,7 +1117,7 @@ export function createRouter(auth: AuthSettings): Router {
       }
       const service = req.params['service'] ?? '';
       const now = new Date();
-      const graph = readTenantGraph(tenantId, environment);
+      const graph = readTenantGraph(tenantId, environment, now);
       const result = traverse(graph, serviceNodeId(environment, name.test(service) ? service : ''), {
         direction, freshHours: DEFAULT_FRESH_HOURS, now, ...(maxDepth !== undefined ? { maxDepth } : {}), ...(maxNodes !== undefined ? { maxNodes } : {}),
       });

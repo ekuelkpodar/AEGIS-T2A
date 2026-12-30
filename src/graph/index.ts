@@ -13,6 +13,7 @@
  */
 import { hashObject } from '../core/crypto.js';
 import { listTargetsOfTenant } from '../release/store.js';
+import { listObservations } from './observations.js';
 
 export const GRAPH_SOURCE = 'registry:release_target';
 
@@ -41,7 +42,8 @@ export interface DependsOnEdge {
   readonly direction: EdgeDirection;
   /** The relation as recorded, word for word. */
   readonly relation: string;
-  readonly source: typeof GRAPH_SOURCE;
+  /** The registry, or "import:<source>" for an observation imported from an outside source. */
+  readonly source: typeof GRAPH_SOURCE | `import:${string}`;
   /** The node whose registry record holds this observation. */
   readonly recordedOn: string;
   /** Null: recorded, never observed. */
@@ -52,6 +54,8 @@ export interface TenantGraph {
   readonly tenantId: string;
   readonly nodes: ReadonlyMap<string, ServiceNode>;
   readonly edges: readonly DependsOnEdge[];
+  /** Imported observations left out because the time of reading is outside the window their source gave. Absent when there is none. */
+  readonly outsideWindow?: ReadonlyArray<{ from: string; to: string; relation: string; source: string; validity: 'not_yet' | 'ended' }>;
 }
 
 export const serviceNodeId = (environment: string, service: string): string => `service:${environment}/${service}`;
@@ -68,7 +72,7 @@ function directionOf(relation: string): 'outbound' | 'inbound' | 'unknown' {
 }
 
 /** `tenantId` must come from the caller's authenticated identity, never from a request. */
-export function readTenantGraph(tenantId: string, environment?: string): TenantGraph {
+export function readTenantGraph(tenantId: string, environment?: string, now: Date = new Date()): TenantGraph {
   const targets = listTargetsOfTenant(tenantId, environment);
   const draft = new Map<string, { service: string; environment: string; targets: Array<ServiceNode['targets'][number]>; namedOwners: Set<string> }>();
   const node = (env: string, service: string) => {
@@ -95,19 +99,34 @@ export function readTenantGraph(tenantId: string, environment?: string): TenantG
       });
     }
   }
+  // Observations imported from an outside source: followed while inside the window their source gave.
+  const outsideWindow: Array<NonNullable<TenantGraph['outsideWindow']>[number]> = [];
+  for (const o of listObservations(tenantId, { environment, now })) {
+    if (o.validity === 'not_yet' || o.validity === 'ended') {
+      outsideWindow.push({ from: o.from, to: o.to, relation: o.relation, source: o.source, validity: o.validity });
+      continue;
+    }
+    node(o.environment, o.from); node(o.environment, o.to);
+    const here = serviceNodeId(o.environment, o.from), there = serviceNodeId(o.environment, o.to);
+    const direction = directionOf(o.relation);
+    edges.push({
+      kind: 'DEPENDS_ON', ...(direction === 'inbound' ? { from: there, to: here } : { from: here, to: there }),
+      direction: direction === 'unknown' ? 'unknown' : 'known', relation: o.relation, source: `import:${o.source}`, recordedOn: here, observedAt: o.observedAt,
+    });
+  }
   const nodes = new Map<string, ServiceNode>();
   for (const id of [...draft.keys()].sort()) {
     const d = draft.get(id)!;
     nodes.set(id, { id, kind: 'service', service: d.service, environment: d.environment, registered: d.targets.length > 0, targets: d.targets, namedOwners: [...d.namedOwners].sort() });
   }
-  const order = (e: DependsOnEdge): string => `${e.from}\u0000${e.to}\u0000${e.relation}\u0000${e.recordedOn}`;
+  const order = (e: DependsOnEdge): string => `${e.from}\u0000${e.to}\u0000${e.relation}\u0000${e.recordedOn}\u0000${e.source}`;
   edges.sort((a, b) => order(a).localeCompare(order(b)));
-  return { tenantId, nodes, edges };
+  return { tenantId, nodes, edges, ...(outsideWindow.length > 0 ? { outsideWindow } : {}) };
 }
 
 /** A digest of the graph's nodes and edges: two readings with the same digest held the same graph. */
 export function graphDigest(graph: TenantGraph): string {
-  const digest = hashObject({ tenantId: graph.tenantId, nodes: [...graph.nodes.values()], edges: graph.edges });
+  const digest = hashObject({ tenantId: graph.tenantId, nodes: [...graph.nodes.values()], edges: graph.edges, ...(graph.outsideWindow ? { outsideWindow: graph.outsideWindow } : {}) });
   return digest.startsWith('sha256:') ? digest : `sha256:${digest}`;
 }
 
@@ -140,7 +159,7 @@ export interface VisitedService {
   /** Edges from the start along the first path found. */
   readonly depth: number;
   /** The edge it was first reached by. */
-  readonly via: { readonly from: string; readonly to: string; readonly relation: string; readonly observedAt: string | null; readonly freshness: 'fresh' | 'stale' | 'never_observed'; readonly direction: EdgeDirection };
+  readonly via: { readonly from: string; readonly to: string; readonly relation: string; readonly observedAt: string | null; readonly freshness: 'fresh' | 'stale' | 'never_observed'; readonly direction: EdgeDirection; readonly source: DependsOnEdge['source'] };
   readonly registered: boolean;
   readonly owners: readonly string[];
   /** As the tenant recorded them on its targets; empty when none is recorded, which is not "none". */
@@ -300,7 +319,7 @@ export function traverse(graph: TenantGraph, start: string, options: TraversalOp
       const fresh = freshness(edge.observedAt);
       visited.set(next, {
         id: next, service: n.service, depth: depth + 1, registered: n.registered, reachedBy: 1,
-        via: { from: edge.from, to: edge.to, relation: edge.relation, observedAt: edge.observedAt, freshness: fresh, direction: edge.direction },
+        via: { from: edge.from, to: edge.to, relation: edge.relation, observedAt: edge.observedAt, freshness: fresh, direction: edge.direction, source: edge.source },
         owners: n.registered ? [...new Set(n.targets.map((t) => t.owner))].sort() : n.namedOwners,
         businessServices: labels(n, 'businessService'), sensitivities: labels(n, 'sensitivity'),
       });
@@ -320,6 +339,14 @@ export function traverse(graph: TenantGraph, start: string, options: TraversalOp
   for (const [field, words] of [['sensitivity', 'sensitivity'], ['businessService', 'business service']] as const) {
     const without = registeredHere.filter((n) => labels(n, field).length === 0).map((n) => n.service).sort();
     if (without.length > 0) unknowns.add(`No ${words} is recorded for: ${without.join(', ')}`);
+  }
+  for (const o of graph.outsideWindow ?? []) {
+    unknowns.add(`${o.source} recorded that ${o.from} ${o.relation} ${o.to}, for a period that has ${o.validity === 'ended' ? 'ended' : 'not begun'}; it was not followed`);
+  }
+  for (const v of visited.values()) {
+    if (v.via.source !== GRAPH_SOURCE && v.reachedBy === 1) {
+      unknowns.add(`${v.service} is reached only through a link recorded by an outside source (${v.via.source.slice('import:'.length)}), not by this tenant's registry`);
+    }
   }
   if (stoppedAtDepth.size > 0) unknowns.add(`Stopped ${maxDepth} step${maxDepth === 1 ? '' : 's'} from the start with more to follow from: ${[...stoppedAtDepth].map((id) => graph.nodes.get(id)!.service).sort().join(', ')}`);
   if (stoppedAtNodeLimit) unknowns.add(`Stopped after ${maxNodes} service${maxNodes === 1 ? '' : 's'}; more are connected`);

@@ -37,7 +37,7 @@ import { RegistryBoundPolicy } from './registry-publication.js';
 import { getAgentCredential, verifyAgentCredential } from './agent-credentials.js';
 import { agentStandingProblem, type StandingProblem } from './agent-records.js';
 import { delegationAuthority } from './delegation.js';
-import { graphDigest, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
+import { GRAPH_SOURCE, graphDigest, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
 import * as store from './store.js';
 import type { GovernedPrincipal, NewEvent, OperationRow, ReleaseTarget } from './store.js';
 import {
@@ -437,13 +437,13 @@ export class GovernedReleaseService {
     // What relies on this service, read once here so the reviewer, the page and the evidence all carry one reading.
     let reach: ServiceReachRecord | undefined;
     try {
-      const graph = readTenantGraph(target.tenantId, target.environment);
+      const graph = readTenantGraph(target.tenantId, target.environment, at);
       const walk = traverse(graph, serviceNodeId(target.environment, target.service), { direction: 'dependents', freshHours: this.dependencyFreshHours, now: at });
       const nameOf = (id: string): string => graph.nodes.get(id)?.service ?? id;
       reach = {
         schema: 'aegis.service-reach/v1', direction: 'dependents', graphDigest: graphDigest(graph), readAt: at.toISOString(),
         maxDepth: walk.limits.maxDepth, maxNodes: walk.limits.maxNodes, freshHours: this.dependencyFreshHours,
-        visited: walk.visited.map((v) => ({ service: v.service, depth: v.depth, registered: v.registered, owners: [...v.owners], relation: v.via.relation, freshness: v.via.freshness, reachedBy: v.reachedBy, businessServices: [...v.businessServices], sensitivities: [...v.sensitivities] })),
+        visited: walk.visited.map((v) => ({ service: v.service, depth: v.depth, registered: v.registered, owners: [...v.owners], relation: v.via.relation, freshness: v.via.freshness, reachedBy: v.reachedBy, businessServices: [...v.businessServices], sensitivities: [...v.sensitivities], ...(v.via.source !== GRAPH_SOURCE ? { source: v.via.source } : {}) })),
         cycles: walk.cycles.map((group) => group.map(nameOf)), unknowns: [...walk.unknowns], complete: walk.complete,
       };
     } catch {
