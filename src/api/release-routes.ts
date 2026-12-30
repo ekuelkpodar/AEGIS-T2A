@@ -36,6 +36,19 @@ const ListQuerySchema = z.object({
 
 const NoBody = z.object({}).strict();
 
+// Example requests for the API reference. Synthetic values only; a test parses each with its route's schema.
+const EXAMPLE_DIGEST = `sha256:${'0123456789abcdef'.repeat(4)}`;
+const EXAMPLES = {
+  release: { service: 'billing-api', environment: 'staging', artifact: { version: '2.4.1', digest: EXAMPLE_DIGEST }, agentId: 'release-agent', idempotencyKey: 'example-release-0001', note: 'Synthetic example' },
+  decision: { decision: 'approved', planDigest: EXAMPLE_DIGEST, reason: 'Reviewed the plan and its simulation' },
+  grant: { agentId: 'release-agent', granteeId: 'example.operator', scopes: ['release:deploy:billing-api:staging'], reason: 'Covers the on-call rota' },
+  policyChange: { releaseFreeze: true, reason: 'Freeze for the quarter-end close' },
+  user: { principalId: 'example.operator', displayName: 'Example Operator', roles: ['operator'] },
+  agent: { principalId: 'release-agent', displayName: 'Release agent', ownerId: 'example.operator', scopes: ['release:deploy:billing-api:staging'], delegators: ['example.operator'], purpose: 'Releases the billing service to staging' },
+  target: { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'Payments team', accountableTeam: 'Platform', allowedArtifacts: [{ version: '2.4.1', digest: EXAMPLE_DIGEST }] },
+  reason: { reason: 'No longer needed' },
+} as const;
+
 // Queries of the period reads. A parameter the schema does not name is not an error and decides nothing.
 const dayText = (which: 'from' | 'to') => {
   const message = `${which} must be a day written as YYYY-MM-DD`;
@@ -95,7 +108,7 @@ export function createReleaseRouter(): Router {
   const router = Router();
   const anyRole = requireRole('operator', 'approver', 'assessor');
 
-  router.post('/operations/releases', requireRole('operator'), accepts({ body: ReleaseRequestSchema }), handle(async (req, res) => {
+  router.post('/operations/releases', requireRole('operator'), accepts({ body: ReleaseRequestSchema, example: EXAMPLES.release }), handle(async (req, res) => {
     const { operation, created } = await getReleaseService().request(principalOf(res), req.body);
     res.status(created ? 201 : 200).json({ operation, created });
   }));
@@ -140,7 +153,7 @@ export function createReleaseRouter(): Router {
     res.json({ operation: getReleaseService().get(principalOf(res), req.params['operationId']!) });
   }));
 
-  router.post('/operations/:operationId/decision', requireRole('approver'), accepts({ body: DecisionSchema }), handle(async (req, res) => {
+  router.post('/operations/:operationId/decision', requireRole('approver'), accepts({ body: DecisionSchema, example: EXAMPLES.decision }), handle(async (req, res) => {
     const body = DecisionSchema.parse(req.body);
     res.json({ operation: await getReleaseService().decide(principalOf(res), req.params['operationId']!, body) });
   }));
@@ -173,7 +186,7 @@ export function createReleaseRouter(): Router {
 
   // ---- Delegation grants (Enterprise M2): pass on, for a while, part of what you may do through an agent. ----
   const delegation = new DelegationService();
-  router.post('/delegations', requireRole('operator'), accepts({ body: GrantSchema }), handle((req, res) => {
+  router.post('/delegations', requireRole('operator'), accepts({ body: GrantSchema, example: EXAMPLES.grant }), handle((req, res) => {
     getReleaseService();
     res.status(201).json({ grant: delegation.grant(principalOf(res), req.body) });
   }));
@@ -181,7 +194,7 @@ export function createReleaseRouter(): Router {
     getReleaseService();
     res.json({ grants: delegation.list(principalOf(res)) });
   }));
-  router.post('/delegations/:grantId/revoke', anyRole, accepts({ body: DelegationReasonSchema }), handle((req, res) => {
+  router.post('/delegations/:grantId/revoke', anyRole, accepts({ body: DelegationReasonSchema, example: EXAMPLES.reason }), handle((req, res) => {
     getReleaseService();
     res.json({ grant: delegation.revoke(principalOf(res), req.params['grantId']!, req.body) });
   }));
@@ -236,7 +249,7 @@ export function createReleaseRouter(): Router {
     getReleaseService();
     res.json({ changes: tenantPolicy.list(principalOf(res)) });
   }));
-  router.post('/tenant/policy/changes', requireRole('policy_author'), accepts({ body: ChangeSchema }), handle((req, res) => {
+  router.post('/tenant/policy/changes', requireRole('policy_author'), accepts({ body: ChangeSchema, example: EXAMPLES.policyChange }), handle((req, res) => {
     getReleaseService();
     res.status(201).json({ change: tenantPolicy.propose(principalOf(res), req.body) });
   }));
@@ -258,11 +271,11 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ principals: registry.listPrincipals(principalOf(res)) });
   }));
-  router.post('/tenant/users', admin, accepts({ body: NewUserSchema }), handle((req, res) => {
+  router.post('/tenant/users', admin, accepts({ body: NewUserSchema, example: EXAMPLES.user }), handle((req, res) => {
     enabled();
     res.status(201).json({ principal: registry.registerUser(principalOf(res), req.body) });
   }));
-  router.put('/tenant/agents', admin, accepts({ body: AgentSchema }), handle((req, res) => {
+  router.put('/tenant/agents', admin, accepts({ body: AgentSchema, example: EXAMPLES.agent }), handle((req, res) => {
     enabled();
     const { agent, created, record } = registry.putAgent(principalOf(res), req.body);
     res.status(created ? 201 : 200).json({ principal: agent, created, record });
@@ -327,7 +340,7 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ targets: registry.listTargets(principalOf(res)) });
   }));
-  router.put('/tenant/targets', admin, accepts({ body: TargetSchema }), handle((req, res) => {
+  router.put('/tenant/targets', admin, accepts({ body: TargetSchema, example: EXAMPLES.target }), handle((req, res) => {
     enabled();
     res.json({ target: registry.putTarget(principalOf(res), req.body) });
   }));

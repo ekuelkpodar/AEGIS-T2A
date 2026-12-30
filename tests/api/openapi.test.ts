@@ -79,6 +79,23 @@ describe('the generated API reference', () => {
     expect(Object.keys(doc.paths['/tenant/agents/{agentId}/credentials']!['post']!.requestBody!.content['application/json'].schema.properties)).toEqual(['ttlMinutes']);
   });
 
+  it('every example in the reference fits the schema of its own route, and holds no credential', () => {
+    const withExample = routeFacts(router).filter((f) => f.schemas?.example !== undefined);
+    expect(withExample.map((f) => `${f.method} ${f.path}`).sort()).toEqual([
+      'POST /delegations', 'POST /delegations/:grantId/revoke', 'POST /operations/:operationId/decision', 'POST /operations/releases',
+      'POST /tenant/policy/changes', 'POST /tenant/users', 'PUT /tenant/agents', 'PUT /tenant/targets',
+    ]);
+    for (const f of withExample) {
+      const parsed = f.schemas!.body!.safeParse(f.schemas!.example);
+      expect(parsed.success, `${f.method} ${f.path}: ${parsed.success ? '' : JSON.stringify(parsed.error.issues)}`).toBe(true);
+      expect(JSON.stringify(f.schemas!.example)).not.toMatch(/credential|secret|token|password|Bearer|tenantId/i);
+    }
+    const doc = buildOpenApi(router, version) as { paths: Record<string, Record<string, { requestBody?: { content: { 'application/json': { example?: Record<string, unknown> } } } }>> };
+    expect(doc.paths['/operations/releases']!['post']!.requestBody!.content['application/json'].example).toMatchObject({ service: 'billing-api', environment: 'staging', agentId: 'release-agent' });
+    // A route with a schema and no example shows none.
+    expect(doc.paths['/operations/{operationId}/execute']!['post']!.requestBody!.content['application/json'].example).toBeUndefined();
+  });
+
   it('is a well-formed OpenAPI 3 document that does not claim to describe responses', () => {
     const doc = buildOpenApi(router, version) as { openapi: string; info: { description: string; version: string }; servers: { url: string }[]; components: { securitySchemes: Record<string, unknown> } };
     expect(doc.openapi).toBe('3.0.3');
@@ -87,7 +104,7 @@ describe('the generated API reference', () => {
     expect(doc.servers).toEqual([{ url: '/api/v1' }]);
     expect(doc.components.securitySchemes).toEqual({ bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } });
     const text = JSON.stringify(doc);
-    expect(text).not.toMatch(/"schema":\{"\$ref|"example/);
+    expect(text).not.toMatch(/"schema":\{"\$ref/);
     expect(doc.info.description).toContain('Response bodies are not described yet');
     expect(text).not.toContain('openapi-test-secret');
   });

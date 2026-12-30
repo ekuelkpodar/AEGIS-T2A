@@ -794,6 +794,14 @@
                   "reason"
                 ],
                 "additionalProperties": false
+              },
+              "example": {
+                "agentId": "release-agent",
+                "granteeId": "example.operator",
+                "scopes": [
+                  "release:deploy:billing-api:staging"
+                ],
+                "reason": "Covers the on-call rota"
               }
             }
           }
@@ -855,6 +863,9 @@
                   "reason"
                 ],
                 "additionalProperties": false
+              },
+              "example": {
+                "reason": "No longer needed"
               }
             }
           }
@@ -1432,6 +1443,11 @@
                   "planDigest"
                 ],
                 "additionalProperties": false
+              },
+              "example": {
+                "decision": "approved",
+                "planDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "reason": "Reviewed the plan and its simulation"
               }
             }
           }
@@ -1821,6 +1837,17 @@
                   "idempotencyKey"
                 ],
                 "additionalProperties": false
+              },
+              "example": {
+                "service": "billing-api",
+                "environment": "staging",
+                "artifact": {
+                  "version": "2.4.1",
+                  "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                },
+                "agentId": "release-agent",
+                "idempotencyKey": "example-release-0001",
+                "note": "Synthetic example"
               }
             }
           }
@@ -2463,6 +2490,18 @@
                   "delegators"
                 ],
                 "additionalProperties": false
+              },
+              "example": {
+                "principalId": "release-agent",
+                "displayName": "Release agent",
+                "ownerId": "example.operator",
+                "scopes": [
+                  "release:deploy:billing-api:staging"
+                ],
+                "delegators": [
+                  "example.operator"
+                ],
+                "purpose": "Releases the billing service to staging"
               }
             }
           }
@@ -3353,6 +3392,10 @@
                   "reason"
                 ],
                 "additionalProperties": false
+              },
+              "example": {
+                "releaseFreeze": true,
+                "reason": "Freeze for the quarter-end close"
               }
             }
           }
@@ -4090,6 +4133,19 @@
                   "allowedArtifacts"
                 ],
                 "additionalProperties": false
+              },
+              "example": {
+                "project": "payments",
+                "service": "billing-api",
+                "environment": "staging",
+                "owner": "Payments team",
+                "accountableTeam": "Platform",
+                "allowedArtifacts": [
+                  {
+                    "version": "2.4.1",
+                    "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                  }
+                ]
               }
             }
           }
@@ -4161,6 +4217,13 @@
                   "displayName"
                 ],
                 "additionalProperties": false
+              },
+              "example": {
+                "principalId": "example.operator",
+                "displayName": "Example Operator",
+                "roles": [
+                  "operator"
+                ]
               }
             }
           }

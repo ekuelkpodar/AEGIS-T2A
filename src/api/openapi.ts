@@ -11,7 +11,12 @@
 import type { RequestHandler, Router } from 'express';
 import { z } from 'zod';
 
-export interface RequestSchemas { body?: z.ZodType; query?: z.ZodType }
+export interface RequestSchemas {
+  body?: z.ZodType;
+  query?: z.ZodType;
+  /** One request body the route accepts, with synthetic values only. A test parses it with `body`. */
+  example?: unknown;
+}
 
 /**
  * Put on a route to say which schema its handler validates the body or query with. It checks nothing itself:
@@ -86,7 +91,7 @@ export function buildOpenApi(router: Router, version: string): Record<string, un
       operationId: `${fact.method.toLowerCase()}${path.replace(/[{}]/g, '').replace(/[^A-Za-z0-9]+/g, '_')}`.replace(/_$/, ''),
       tags: [path.split('/')[1] ?? 'root'],
       ...(parameters.length ? { parameters } : {}),
-      ...(fact.schemas?.body ? { requestBody: { required: true, content: { 'application/json': { schema: jsonSchema(fact.schemas.body) } } } } : {}),
+      ...(fact.schemas?.body ? { requestBody: { required: true, content: { 'application/json': { schema: jsonSchema(fact.schemas.body), ...(fact.schemas.example !== undefined ? { example: fact.schemas.example } : {}) } } } } : {}),
       security: fact.needsToken ? [{ bearer: [] }] : [],
       ...(fact.roles ? { 'x-required-roles': fact.roles } : {}),
       responses,
