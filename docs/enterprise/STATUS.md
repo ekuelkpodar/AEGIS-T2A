@@ -14,17 +14,19 @@ compliance.
 
 ## Exactly one next action
 
-**M8, generated examples in the API reference.** The brief: "Document
-actual routes in OpenAPI, generate examples and verify contracts in
-CI." Twenty-four routes now carry the schema they validate with
-([docs/api](../api/README.md)) and CI fails when the document and the
-router differ. There are no examples. Next: for a route that names a
-body schema, let it also name one example request, taken from the
-synthetic fixtures the tests already use; the generator puts it in the
-document and a test parses every example with the route's own schema,
-so an example that the route would refuse cannot be published. Start
-with requesting a release. No example holds a credential or a real
-name.
+**M8, the API reference in the console.** The reference
+([docs/api](../api/README.md)) now has paths, roles, twenty-four
+request schemas and eight examples, and is checked against the router.
+It is a JSON file nobody can read in the product. Next: serve the
+generated document from the running server at `GET /api/v1/openapi.json`
+(built from the same router, so it is the running version's own), and a
+static console page that lists its routes by area with method, roles,
+whether a body or query is described and the example, with a filter by
+role. Plain JS and `textContent` only, as the other pages; states for
+loading, unavailable and denied; no outside requests. Whether the
+document needs a token is the one thing to settle in the slice: it
+holds no data and no secrets, but it stays behind the token as every
+other route does unless the owner says otherwise.
 
 Still undescribed and listed for later: the query of `/tenant/graph`
 and of the evidence routes, every response body, and the older routes
@@ -296,6 +298,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After schemas on registry, delegation and policy routes (M8) | 150 | 1589 | 0 | 2 |
 | After query schemas on two period reads (M8) | 150 | 1590 | 0 | 2 |
 | After the workflow limit as a schema (M8) | 150 | 1590 | 0 | 2 |
+| After examples in the API reference (M8) | 150 | 1591 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

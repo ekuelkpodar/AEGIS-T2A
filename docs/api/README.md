@@ -25,6 +25,13 @@ What it holds is what the router states, and no more:
   schema a body that schema does not allow and checks each is refused
   with 400 (`tests/api/release-routes.test.ts`).
 
+Eight of those routes also show one example request. Each example is
+named on the route beside its schema, holds synthetic values only, and
+a test parses it with that schema (`tests/api/openapi.test.ts`), so an
+example the schema would refuse cannot be published. Fitting the schema
+is all an example claims: whether the route then carries the request
+out depends on the tenant's own registry and policy.
+
 A schema's shape is what is shown. A rule a schema states outside its
 shape is not: a policy change must change at least one thing, and the
 document shows only that `reason` is required. A period's `from` and
