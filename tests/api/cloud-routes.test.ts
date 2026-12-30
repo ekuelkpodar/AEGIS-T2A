@@ -342,6 +342,16 @@ describe('POST /channels/test', () => {
     expect((await test({ channel: 'telegram' })).json).toMatchObject({ error: 'missing_configuration' });
     expect(await test({ channel: 'pager', config: {} })).toEqual({ status: 400, json: { success: false, error: 'Invalid channel' } });
   });
+
+  it('reads the body as before: a channel that is not one of the three is refused, and a configuration of any shape is only missing fields', async () => {
+    const invalid = { status: 400, json: { success: false, error: 'Invalid channel' } };
+    for (const body of [{}, [], { channel: 'Slack' }, { channel: ['slack'] }, { channel: null }, { channel: 'toString' }, { config: { botToken: 'x' } }]) expect([JSON.stringify(body), await test(body)]).toEqual([JSON.stringify(body), invalid]);
+    for (const config of [null, 'text', [], 7, { botToken: ['x'] }]) {
+      expect([JSON.stringify(config), await test({ channel: 'telegram', config, extra: 1 })])
+        .toEqual([JSON.stringify(config), { status: 200, json: { success: false, verified: false, error: 'missing_configuration', message: 'Missing Telegram bot token' } }]);
+    }
+    expect((await test({ channel: 'telegram', config: { botToken: 'synthetic-token' }, extra: 1 })).json).toMatchObject({ success: false, verified: false, error: 'not_verified' });
+  });
 });
 
 describe('GET /cloud/status', () => {

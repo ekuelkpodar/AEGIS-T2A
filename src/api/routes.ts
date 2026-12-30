@@ -112,6 +112,9 @@ const ApprovalRequestSchema = z
  */
 const CloudTestSchema = z.object({ provider: z.enum(['aws', 'azure', 'gcp', 'onprem']), config: z.unknown().optional() });
 
+/** A check of a channel's configuration. The channel is one of three; the configuration's shape is not judged here. */
+const ChannelTestSchema = z.object({ channel: z.enum(['telegram', 'slack', 'whatsapp']), config: z.unknown().optional() });
+
 /** A hold on the audit ledger's retention. An installation's administrator may name the tenant it is for. */
 const AuditHoldSchema = z.object({ tenantId: z.string().min(1).max(128).optional(), reason: z.string().min(1).max(500) }).strict();
 
@@ -2153,15 +2156,14 @@ export function createRouter(auth: AuthSettings): Router {
   // Channel Testing
   // ==========================================================================
 
-  router.post('/channels/test', requireRole('admin'), installationOnly, refuseWhenOffline, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/channels/test', requireRole('admin'), installationOnly, refuseWhenOffline, accepts({ body: ChannelTestSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { channel, config } = req.body;
-
-      const validChannels = ['telegram', 'slack', 'whatsapp'];
-      if (!validChannels.includes(channel)) {
+      const body = ChannelTestSchema.safeParse(req.body);
+      if (!body.success) {
         res.status(400).json({ success: false, error: 'Invalid channel' });
         return;
       }
+      const { channel, config } = body.data;
 
       // This route contacts no channel: it can only say whether the fields are there. It used to answer
       // success for any non-empty value; a check that was not made is not reported as a success.
@@ -2171,7 +2173,7 @@ export function createRouter(auth: AuthSettings): Router {
         slack: ['Slack credentials', ['botToken', 'signingSecret']],
         whatsapp: ['WhatsApp credentials', ['phoneNumberId', 'accessToken']],
       };
-      const [what, fields] = needs[channel as string]!;
+      const [what, fields] = needs[channel]!;
       if (!fields.every((f) => filled((config as Record<string, unknown> | undefined)?.[f]))) {
         res.json({ success: false, verified: false, error: 'missing_configuration', message: `Missing ${what}` });
         return;

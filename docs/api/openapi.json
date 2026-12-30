@@ -537,6 +537,30 @@
         "tags": [
           "channels"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "channel": {
+                    "type": "string",
+                    "enum": [
+                      "telegram",
+                      "slack",
+                      "whatsapp"
+                    ]
+                  },
+                  "config": {}
+                },
+                "required": [
+                  "channel"
+                ]
+              }
+            }
+          }
+        },
         "security": [
           {
             "bearer": []
@@ -546,6 +570,9 @@
           "admin"
         ],
         "responses": {
+          "400": {
+            "description": "The request does not fit the schema shown."
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
