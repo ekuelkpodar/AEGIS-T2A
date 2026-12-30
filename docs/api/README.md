@@ -70,3 +70,14 @@ npm run api:reference
 ```
 
 `npm run cli -- api-reference` prints it without writing.
+
+## A route that reads nothing
+
+Some writes take no body and no query: the path says everything
+(`POST /workflows/:id/cancel`, for one). Such a route carries
+`readsNothing()`, the document marks it `"x-request": "none"`, and the
+reference page says "Nothing to send" where it used to say "Not
+described". A test reads every function on each such route, guards
+included, and fails if one names the body or the query
+(`tests/api/openapi.test.ts`). A route with neither a schema nor this
+mark is still shown as not described, which proves nothing about it.
