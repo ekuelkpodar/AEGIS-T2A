@@ -17,9 +17,9 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Eighty-seven answers are described, each parsed from
+(open question 8). Ninety answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Fifty-seven are reads: `GET /health`, the five graph
+Sixty are reads: `GET /health`, the five graph
 reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
 /compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the
@@ -32,7 +32,8 @@ four audit reads `GET /audit/checkpoint`, `/audit/export`,
 `GET /intents/:intentId`, `GET /intents/:intentId/model-cost`,
 `GET /simulations/:simulationId`, `GET /compliance/ropa` and its
 `/:ropaId`, `GET /audit/events`, `GET /metrics` (text, not JSON), `GET /registry/adapters` and its
-`/:adapterId`, the six release reads (`GET /operations`,
+`/:adapterId`, `GET /integrations/tools`, its `/:toolId` and `GET
+/integrations/search`, the six release reads (`GET /operations`,
 `/operations/outcomes`, `/operations/outcomes/cost`, `/operations/:operationId`, and its `/options`
 and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/agents/:agentId` and its `/credentials`,
@@ -218,12 +219,23 @@ nothing else. Measured: six adapters (`http:request`,
 `webhook:invoke`), every one registered as writing and every one
 signed. The answers reuse `ToolAdapterSchema`, made strict.
 
-Next: `GET /integrations/tools`, `GET /integrations/tools/:toolId` and
-`GET /integrations/search`, which read the catalog that registration
-now fills in that test. Read what the three handlers send, call them
-as a tenant member, describe the answers from what comes back and let
-the test show whether they fit. Twenty-five operations still say
-"Not described" for their answer.
+The integration catalog reads are answered there from the catalog
+that registration fills. Measured: seven tools in order of name, one
+for each adapter and the catalog's own "Webhooks", which names no
+adapter; a search for "http" answers the HTTP tool's entries first.
+A search result carries the entry as indexed, with its word counts
+and a vector of 200 numbers, which is what makes that answer long
+(open question 17). `GET /integrations/health` answered an empty
+list there and stays undescribed.
+
+Next: `POST /intents` and `POST /intents/:intentId/plan`. Read the
+two handlers and the gateway first and write down what each can
+reach: whether a model is called, and what stands in for one when
+none is configured. Only if both run inside the process in that
+test's harness, submit one synthetic read-only intent as a tenant
+member and plan it, describe the answers and let the test show
+whether they fit; otherwise leave them undescribed and say why.
+Twenty-two operations still say "Not described" for their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -646,6 +658,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the audit events answer was described (M8) | 153 | 1635 | 0 | 2 |
 | After the metrics answer was described as text (M8) | 153 | 1635 | 0 | 2 |
 | After the tool adapter answers were described (M8) | 153 | 1635 | 0 | 2 |
+| After the integration catalog answers were described (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -705,6 +718,7 @@ change it; the governed release path does not use it.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `answers(schema, statuses, mediaType)` takes an optional third argument, the media type of an answer that is not JSON; a route fact carries `responseMediaType`. The reference shows a 200 `text/plain` response for `GET /metrics`.
+- The reference shows a 200 response for `GET /integrations/tools`, `GET /integrations/tools/:toolId` and `GET /integrations/search`.
 - The reference shows a 200 response for `GET /registry/adapters` and `GET /registry/adapters/:adapterId`.
 - The reference shows a 200 response for `GET /audit/events`.
 - Exported `RopaRecordAnswerSchema` and `RopaRecordsAnswerSchema`; the reference shows a 201 response for `POST /compliance/ropa` and a 200 response for `GET /compliance/ropa` and `GET /compliance/ropa/:ropaId`.
@@ -853,3 +867,4 @@ change it; the governed release path does not use it.
 14. `GET /channels/status` sends fixed text and reads neither the channel flags nor any channel. Should it report the flags (and say "not checked" for whether a channel works), or be removed with the channels behind their default-off flags? Unchanged until decided.
 15. A simulation of a read-only plan with risk 0 answers `humanReviewRequired: true`, and the audit event of a simulation names `system` as the actor, not the operator who asked, and carries no tenant, so the tenant's own assessor does not see it in `GET /audit/events`. Should review be asked only above a risk, and should the event name the caller? Unchanged until decided.
 16. `POST /compliance/ropa` makes a record of processing and writes no audit event, so who recorded it and when is only on the record's own timestamps. Should it write one, as other writes do? Unchanged until decided.
+17. `GET /integrations/search` sends each matching entry as indexed, with its word counts (`terms`), its vector of 200 numbers and its `norm`. Should a search answer leave those out and keep the entry's name, key, kind and scores? Unchanged until decided, because it would change a public answer.
