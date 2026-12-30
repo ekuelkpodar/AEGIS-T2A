@@ -13,6 +13,7 @@ import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from
 import { buildOpenApi, routeFacts } from '../../src/api/openapi.js';
 import { createRouter } from '../../src/api/routes.js';
 import { resetConfig } from '../../src/core/config.js';
+import { execute } from '../../src/core/database.js';
 import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
 import { resetReleaseService } from '../../src/release/runtime.js';
 import { getAuditLedger } from '../../src/audit/index.js';
@@ -64,6 +65,8 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /operations/outcomes/cost': { sub: 'alice', roles: ['operator'], path: '/operations/outcomes/cost', also: ['/operations/outcomes/cost?from=2026-01-01&to=2026-01-02'] },
   'GET /tenant/audit/checkpoint': { sub: 'bob', roles: ['assessor'], path: '/tenant/audit/checkpoint' },
   'GET /approvals/inbox': { sub: 'bob', roles: ['approver'], path: '/approvals/inbox' },
+  'GET /tenant/graph/workflows': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/workflows', also: ['/tenant/graph/workflows?maxWorkflows=1'] },
+  'GET /tenant/audit/export': { sub: 'bob', roles: ['assessor'], path: '/tenant/audit/export' },
   'GET /tenant/model-usage/cost': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage/cost' },
   'GET /tenant/model-usage': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage' },
   'GET /tenant/operations': { sub: 'bob', roles: ['assessor'], path: '/tenant/operations' },
@@ -221,6 +224,16 @@ beforeAll(async () => {
   writeStates.push((await write('POST /operations/:operationId/execute', 'alice', ['operator'], `/operations/${second.operationId}/execute`, {})).state);
   harness.running.fixture.setMode('healthy');
   writeStates.push((await write('POST /operations/:operationId/reconcile', 'alice', ['operator'], `/operations/${second.operationId}/reconcile`, {})).state);
+
+  // Two synthetic workflows whose plans name a tool the executor knows, a declared operation, and a name it has no manifest for.
+  const at = new Date().toISOString();
+  execute(`INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at, tenant_id)
+           VALUES ('int_answers', 'alice', 'synthetic', '{}', 'low', 'internal', '{}', 'approved', 0.9, ?, ?, 'tenant-a')`, [at, at]);
+  for (const [n, steps] of [[1, [{ toolAdapter: 'http', parameters: { method: 'POST', url: 'http://127.0.0.1:9/x' } }, { toolAdapter: 'op:orders.add_note', parameters: {} }]], [2, [{ toolAdapter: 'no-such-tool', parameters: {} }]]] as const) {
+    execute(`INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at, tenant_id)
+             VALUES (?, 'int_answers', 1, ?, 0, 1, 'low', 0, 'x', ?, ?, 'tenant-a')`, [`pln_answers_${n}`, JSON.stringify(steps), at, at]);
+    execute("INSERT INTO workflows (workflow_id, intent_id, plan_id, plan_version, status, updated_at, tenant_id) VALUES (?, 'int_answers', ?, 1, 'completed', ?, 'tenant-a')", [`wf_answers_${n}`, `pln_answers_${n}`, at]);
+  }
 
   const propose = async (changes: Record<string, unknown>) => {
     const proposed = await post('pat.policy', ['policy_author'], '/tenant/policy/changes', changes);
@@ -397,6 +410,20 @@ describe('a described response is the response the server gives', () => {
       ['olive.operator', 'omar.operator', 2, [], null],
       ['alice', 'omar.operator', 1, ['release:deploy:billing-api:staging'], null],
     ]);
+    // The workflows answered named a tool the executor knows, a declared operation, and a name it has no manifest for.
+    const workflows = answered['GET /tenant/graph/workflows'] as { nodes: Record<string, unknown>[]; edges: { from: string; to: string; steps: Record<string, number> }[]; limits: Record<string, unknown>; unknowns: string[] };
+    expect(workflows.nodes.filter((n) => n['kind'] === 'tool').map((n) => [n['name'], n['known'], n['namedOperation'], n['generic'] ?? null]))
+      .toEqual([['http', true, false, true], ['no-such-tool', false, false, null], ['op:orders.add_note', true, true, false]]);
+    expect(workflows.edges.map((e) => [e.from, e.to, e.steps])).toEqual([
+      ['workflow:wf_answers_1', 'tool:http', { read: 0, write: 1, unknown: 0 }],
+      ['workflow:wf_answers_1', 'tool:op:orders.add_note', { read: 0, write: 1, unknown: 0 }],
+      ['workflow:wf_answers_2', 'tool:no-such-tool', { read: 0, write: 0, unknown: 1 }],
+    ]);
+    expect([workflows.limits, workflows.unknowns.some((u) => u.includes('no-such-tool'))]).toEqual([{ maxWorkflows: 50, workflowsRead: 2, stoppedAtLimit: false }, true]);
+    // The audit copy answered was the caller's own tenant's, every event in it that tenant's, with a public key and no private one.
+    const copy = answered['GET /tenant/audit/export'] as { tenantId: string; eventCount: number; events: { tenantId: string }[]; publicKeys: { public_key_pem: string }[] };
+    expect([copy.tenantId, copy.eventCount > 0, copy.events.length === copy.eventCount, [...new Set(copy.events.map((e) => e.tenantId))]]).toEqual(['tenant-a', true, true, ['tenant-a']]);
+    expect([copy.publicKeys.length > 0, copy.publicKeys.every((k) => k.public_key_pem.startsWith('-----BEGIN PUBLIC KEY-----')), JSON.stringify(copy).includes('PRIVATE')]).toEqual([true, true, false]);
     // The reviewer's inbox held the release that waits for review, as one they could decide and not as their own.
     const inbox = answered['GET /approvals/inbox'] as { reviewable: { state: string; requesterId: string }[]; ownRequests: unknown[] };
     expect([inbox.reviewable.map((o) => [o.state, o.requesterId]), inbox.ownRequests]).toEqual([[['pending_review', 'alice']], []]);

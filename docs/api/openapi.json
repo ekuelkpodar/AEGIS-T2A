@@ -17754,6 +17754,101 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "number",
+                      "enum": [
+                        1
+                      ]
+                    },
+                    "exportedAt": {
+                      "type": "string"
+                    },
+                    "tenantId": {
+                      "type": "string"
+                    },
+                    "eventCount": {
+                      "type": "number"
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "eventId": {
+                            "type": "string"
+                          },
+                          "signature": {
+                            "type": "string"
+                          },
+                          "previousEventHash": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "eventId",
+                          "signature",
+                          "previousEventHash"
+                        ],
+                        "additionalProperties": {}
+                      }
+                    },
+                    "publicKeys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key_id": {
+                            "type": "string"
+                          },
+                          "algorithm": {
+                            "type": "string",
+                            "enum": [
+                              "ed25519",
+                              "ecdsa-p256"
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "retired_at": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "public_key_pem": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key_id",
+                          "algorithm",
+                          "created_at",
+                          "retired_at",
+                          "public_key_pem"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "exportedAt",
+                    "tenantId",
+                    "eventCount",
+                    "events",
+                    "publicKeys"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -17761,7 +17856,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -18966,6 +19061,203 @@
           "assessor"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tenantId": {
+                      "type": "string"
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "workflow"
+                                ]
+                              },
+                              "workflowId": {
+                                "type": "string"
+                              },
+                              "planId": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string"
+                              },
+                              "updatedAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "workflowId",
+                              "planId",
+                              "status",
+                              "updatedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "tool"
+                                ]
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "known": {
+                                "type": "boolean"
+                              },
+                              "namedOperation": {
+                                "type": "boolean"
+                              },
+                              "maturity": {
+                                "type": "string"
+                              },
+                              "owner": {
+                                "type": "string"
+                              },
+                              "generic": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "name",
+                              "known",
+                              "namedOperation"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "edges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "USES"
+                            ]
+                          },
+                          "from": {
+                            "type": "string"
+                          },
+                          "to": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string",
+                            "enum": [
+                              "workflow:plan"
+                            ]
+                          },
+                          "recordedAt": {
+                            "type": "string"
+                          },
+                          "steps": {
+                            "type": "object",
+                            "properties": {
+                              "read": {
+                                "type": "number"
+                              },
+                              "write": {
+                                "type": "number"
+                              },
+                              "unknown": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "read",
+                              "write",
+                              "unknown"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "undoSteps": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "from",
+                          "to",
+                          "source",
+                          "recordedAt",
+                          "steps",
+                          "undoSteps"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "limits": {
+                      "type": "object",
+                      "properties": {
+                        "maxWorkflows": {
+                          "type": "number"
+                        },
+                        "workflowsRead": {
+                          "type": "number"
+                        },
+                        "stoppedAtLimit": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "maxWorkflows",
+                        "workflowsRead",
+                        "stoppedAtLimit"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "unknowns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "readAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "tenantId",
+                    "nodes",
+                    "edges",
+                    "limits",
+                    "unknowns",
+                    "readAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -18976,7 +19268,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

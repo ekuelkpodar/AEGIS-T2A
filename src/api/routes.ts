@@ -14,7 +14,7 @@ import { explicitStateOf } from '../workflow/explicit-state.js';
 import { setOutboxGauges } from '../workflow/outbox-metrics.js';
 import { checkAgainstCheckpoint, takeAuditCheckpoint, takeTenantCheckpoint, TenantCheckpointAnswerSchema } from '../audit/checkpoint.js';
 import { LegalHoldError, listLegalHolds, placeLegalHold, releaseLegalHold } from '../audit/legal-hold.js';
-import { buildAuditExport } from '../audit/export.js';
+import { buildAuditExport, TenantAuditExportAnswerSchema } from '../audit/export.js';
 import { attemptsOfWorkflow, heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows, runningWorkflowOfPlan } from '../workflow/held.js';
 import { getAuditLedger } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
@@ -29,7 +29,7 @@ import { ReachAnswerSchema, DEFAULT_FRESH_HOURS, GraphError, MAX_DEPTH, MAX_NODE
 import { OwnershipAnswerSchema, readTenantOwnership } from '../graph/ownership.js';
 import { GovernanceAnswerSchema, GovernanceLimitError, MAX_RELEASES, readTenantGovernance } from '../graph/governance.js';
 import { ObservationsAnswerSchema, listObservations } from '../graph/observations.js';
-import { MAX_WORKFLOWS, readTenantWorkflows, WorkflowGraphLimitError } from '../graph/workflows.js';
+import { MAX_WORKFLOWS, readTenantWorkflows, WorkflowGraphLimitError, WorkflowsAnswerSchema } from '../graph/workflows.js';
 import { accepts, answers, buildOpenApi, readsNothing } from './openapi.js';
 import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
 import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../compliance/dpia.js';
@@ -1008,7 +1008,7 @@ export function createRouter(auth: AuthSettings): Router {
   // A tenant's own events with the public keys that signed them: the caller's tenant only, taken from the
   // token and never from the request. It verifies elsewhere by each event's signature and the tenant's own
   // numbers. Who took the copy is written to the ledger first, as an event of that tenant.
-  router.get('/tenant/audit/export', requireRole('admin', 'assessor'), readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/audit/export', requireRole('admin', 'assessor'), readsNothing(), answers(TenantAuditExportAnswerSchema), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const principal = principalOf(res);
       const tenantId = callerTenant(principal);
@@ -1227,7 +1227,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // The caller's own tenant's workflows and the tools their plans name. Reads only.
-  router.get('/tenant/graph/workflows', requireRole('operator', 'approver', 'assessor'), accepts({ query: WorkflowsQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/graph/workflows', requireRole('operator', 'approver', 'assessor'), accepts({ query: WorkflowsQuerySchema }), answers(WorkflowsAnswerSchema), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {

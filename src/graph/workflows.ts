@@ -8,6 +8,7 @@
  * manifest for is shown as unknown, never guessed at. Read only, one tenant
  * only, newest workflows first up to a limit that is reported when reached.
  */
+import { z } from 'zod';
 import { queryAll } from '../core/database.js';
 import type { PlanStep } from '../core/types.js';
 import { manifestFor, operationFor } from '../executor/manifests.js';
@@ -48,6 +49,29 @@ export interface TenantWorkflows {
   readonly limits: { readonly maxWorkflows: number; readonly workflowsRead: number; readonly stoppedAtLimit: boolean };
   readonly unknowns: readonly string[];
 }
+
+/**
+ * What `GET /tenant/graph/workflows` answers, for the API reference: the tenant's workflows, the tools their
+ * plans name, and what could not be known. `readAt` is when the server read them. A tool the executor has no
+ * manifest for carries `known` false and nothing more. A test parses the server's real answer with it.
+ */
+export const WorkflowsAnswerSchema = z.object({
+  tenantId: z.string(),
+  nodes: z.array(z.union([
+    z.object({ id: z.string(), kind: z.literal('workflow'), workflowId: z.string(), planId: z.string(), status: z.string(), updatedAt: z.string() }).strict(),
+    z.object({
+      id: z.string(), kind: z.literal('tool'), name: z.string(), known: z.boolean(), namedOperation: z.boolean(),
+      maturity: z.string().optional(), owner: z.string().optional(), generic: z.boolean().optional(),
+    }).strict(),
+  ])),
+  edges: z.array(z.object({
+    kind: z.literal('USES'), from: z.string(), to: z.string(), source: z.literal('workflow:plan'), recordedAt: z.string(),
+    steps: z.object({ read: z.number(), write: z.number(), unknown: z.number() }).strict(), undoSteps: z.number(),
+  }).strict()),
+  limits: z.object({ maxWorkflows: z.number(), workflowsRead: z.number(), stoppedAtLimit: z.boolean() }).strict(),
+  unknowns: z.array(z.string()),
+  readAt: z.string(),
+}).strict();
 
 export const workflowNodeId = (workflowId: string): string => `workflow:${workflowId}`;
 /** A tool is named as the executor resolves it: the manifest's id when there is one, else the name as the plan wrote it. */
