@@ -288,11 +288,7 @@ tenant, in the shape a tenant's own usage has, and reuses that
 schema. The test records one such row and reads back that one and
 none of a tenant's.
 
-Next: decide open question 19 with the owner, then, if the answer is
-to fix it, make a stored workflow answer `approvalRequired` from its
-status (`awaiting_approval`) or store the flag with an additive
-migration, with a characterization test of today's answer first.
-The fifteen undescribed routes are now a written list in that test,
+The fifteen undescribed routes are a written list in that test,
 `NOT_DESCRIBED`, each with its reason, and the test fails for a route
 that neither says what it answers nor is on the list. Writing the
 list corrected one reason: `POST /channels/test` contacts no channel
@@ -300,9 +296,16 @@ list corrected one reason: `POST /channels/test` contacts no channel
 values; it answered `missing_configuration` once and `not_verified`
 for each channel, never a success.
 
-Until then nothing more of the remaining fifteen operations can
-be described without a step executor that stands in, which the
-routes do not let a test put in place: that is the task after it.
+Next: a step executor that stands in, for tests only, so that `POST
+/workflows/:workflowId/approve` can be described. The route takes its
+executor from `getExecutor()`; read whether the executor module
+already lets a test replace it (as `setActiveProvider` does for the
+model) and, if it does, approve the waiting workflow the answer test
+already makes, with a stand-in that sends nothing and counts its
+calls, checked to be in place before the call. If the module has no
+such seam, write down the smallest additive one and ask before adding
+it. Open question 19 (a waiting workflow reads back
+`approvalRequired: false`) is for the owner and does not block this.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
