@@ -14,18 +14,18 @@ compliance.
 
 ## Exactly one next action
 
-**M8, a recovery queue page.** The brief lists, after the pages that
-exist, "agent inventory, policy decisions, recovery queue, evidence
-explorer, graph impact, compliance gaps, evaluations and cost
-reporting". Workflows held for a person are already listed by
-`GET /workflows/held` with the reason each is held, and the routes to
-resolve one exist; only the old dashboard shows them. Next: read that
-route and its tests first and write down, in the slice, exactly what a
-held workflow record holds; then a read-only console page that lists
-the caller's tenant's held workflows with why each is held, since
-when, the step and what was recorded about it, with empty, denied and
-unavailable states. Resolving from the page is a later slice, because
-it changes state and needs its own confirmation step.
+**M8, recording what happened to a held step from the recovery queue
+page.** The page (`/recovery.html`) lists a tenant's held workflows and
+is read only. `POST /workflows/:id/resolve-step` exists and is tested:
+an approver other than the requester records whether the step happened.
+Next: read that route's contract and tests and write down what it takes
+and what it refuses; then, on the page, for a workflow held for an
+unknown outcome, a form that states the step, asks which of the route's
+own answers applies and for a reason, shows exactly what will be
+recorded before it is sent, and sends it once. The server's refusals
+(the requester's own workflow, already resolved, wrong role) are shown
+in words. Nothing is offered for a workflow held for a missing audit
+record until its resume route has been read the same way.
 
 Still undescribed and listed for later: the query of `/tenant/graph`
 and of the evidence routes, every response body, and the older routes
@@ -301,6 +301,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the API reference in the console (M8) | 150 | 1593 | 0 | 2 |
 | After single model calls on the cost page (M8) | 150 | 1593 | 0 | 2 |
 | After a workflow's model cost on the ownership page (M8) | 150 | 1593 | 0 | 2 |
+| After a read-only recovery queue page (M8) | 150 | 1594 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

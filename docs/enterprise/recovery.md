@@ -106,3 +106,25 @@ never removes anything. Rolling migration 39 back (drop the table, then
 delete schema_version row 39) loses the observations and keeps the audit
 events that record each import
 ([ADR 0006](./adr/0006-imported-graph-observations.md)).
+
+## The recovery queue in the console
+
+`/recovery.html` reads `GET /api/v1/workflows/held` (approver) and
+lists the caller's own tenant's held workflows, newest first. What a
+held workflow's record holds, and so what the page shows: the workflow,
+the reason (`unknown_outcome` or `audit_record_missing`), the step, the
+attempt with no known end and when it was sent (or "not recorded"), and
+the error text stored with the hold. The page says in words why each
+kind is held and what ends the hold, and shows a reason it has no words
+for as exactly that.
+
+It is read only: it makes one read and no write, and says that
+recording what happened or resuming is done through the API. An empty
+list says only that no workflow is held. A caller without the approver
+role, an unregistered caller and an unreachable server each get an
+explanation and no rows. The server lists at most two hundred and does
+not say when it stopped there, so the page says there may be more when
+it shows two hundred.
+
+Checked by `tests/api/ui-assets.test.ts` and by hand in a browser at
+1280 and 390 wide with two synthetic tenants, each seeing only its own.
