@@ -663,6 +663,27 @@ ratesCmd
     }
   });
 
+// The API reference, generated from the routes (Enterprise M8).
+program
+  .command('api-reference')
+  .description('Print the OpenAPI document generated from the routes, or write it to docs/api/openapi.json')
+  .option('--write', 'Write docs/api/openapi.json instead of printing')
+  .action(async (options) => {
+    try {
+      const { readFileSync, writeFileSync } = await import('node:fs');
+      const { renderOpenApi } = await import('../api/openapi.js');
+      const { createRouter } = await import('../api/routes.js');
+      // The routes do not depend on the token settings; these exist only so the router can be built, and verify nothing.
+      const settings = resolveAuthSettings({ nodeEnv: 'test', jwtSecret: 'not-a-secret-only-for-listing-routes-0000', jwtAlgorithm: 'HS256', jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined });
+      const version = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
+      const text = renderOpenApi(createRouter(settings), version);
+      if (options.write) { writeFileSync('docs/api/openapi.json', text); console.log('Wrote docs/api/openapi.json'); } else process.stdout.write(text);
+    } catch (error) {
+      console.error('Generating the reference failed:', (error as Error).message);
+      process.exitCode = 1;
+    }
+  });
+
 // Compliance control catalog (WS2 M1)
 const catalogCmd = program.command('catalog').description('Compliance control catalog');
 

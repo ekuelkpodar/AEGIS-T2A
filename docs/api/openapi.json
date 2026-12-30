@@ -1,0 +1,3484 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "AEGIS-T2A API",
+    "version": "0.1.0",
+    "description": "Request and response bodies are not described in this document yet. It is generated from the router and holds what the router states: the path, the method, whether a bearer token is needed and which roles may call. A route's roles are in x-required-roles; a token with the admin role passes every role guard. Tenant, identity and permissions are taken from the token and the server's registry, never from a request body or query."
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  },
+  "paths": {
+    "/approvals/inbox": {
+      "get": {
+        "operationId": "get_approvals_inbox",
+        "tags": [
+          "approvals"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "approver"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/audit/checkpoint": {
+      "get": {
+        "operationId": "get_audit_checkpoint",
+        "tags": [
+          "audit"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/audit/checkpoint/check": {
+      "post": {
+        "operationId": "post_audit_checkpoint_check",
+        "tags": [
+          "audit"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/audit/events": {
+      "get": {
+        "operationId": "get_audit_events",
+        "tags": [
+          "audit"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/audit/export": {
+      "get": {
+        "operationId": "get_audit_export",
+        "tags": [
+          "audit"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/audit/holds": {
+      "get": {
+        "operationId": "get_audit_holds",
+        "tags": [
+          "audit"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_audit_holds",
+        "tags": [
+          "audit"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/audit/holds/{holdId}/release": {
+      "post": {
+        "operationId": "post_audit_holds_holdId_release",
+        "tags": [
+          "audit"
+        ],
+        "parameters": [
+          {
+            "name": "holdId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/audit/verify": {
+      "get": {
+        "operationId": "get_audit_verify",
+        "tags": [
+          "audit"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/build": {
+      "post": {
+        "operationId": "post_build",
+        "tags": [
+          "build"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/build/{buildId}": {
+      "get": {
+        "operationId": "get_build_buildId",
+        "tags": [
+          "build"
+        ],
+        "parameters": [
+          {
+            "name": "buildId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/build/{buildId}/stop": {
+      "post": {
+        "operationId": "post_build_buildId_stop",
+        "tags": [
+          "build"
+        ],
+        "parameters": [
+          {
+            "name": "buildId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/builds": {
+      "get": {
+        "operationId": "get_builds",
+        "tags": [
+          "builds"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/channels/status": {
+      "get": {
+        "operationId": "get_channels_status",
+        "tags": [
+          "channels"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/channels/test": {
+      "post": {
+        "operationId": "post_channels_test",
+        "tags": [
+          "channels"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/cloud/status": {
+      "get": {
+        "operationId": "get_cloud_status",
+        "tags": [
+          "cloud"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/cloud/test": {
+      "post": {
+        "operationId": "post_cloud_test",
+        "tags": [
+          "cloud"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/compliance/controls": {
+      "get": {
+        "operationId": "get_compliance_controls",
+        "tags": [
+          "compliance"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/compliance/dpia/templates": {
+      "get": {
+        "operationId": "get_compliance_dpia_templates",
+        "tags": [
+          "compliance"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/compliance/dpia/templates/{templateId}": {
+      "get": {
+        "operationId": "get_compliance_dpia_templates_templateId",
+        "tags": [
+          "compliance"
+        ],
+        "parameters": [
+          {
+            "name": "templateId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/compliance/gaps": {
+      "get": {
+        "operationId": "get_compliance_gaps",
+        "tags": [
+          "compliance"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/compliance/ropa": {
+      "get": {
+        "operationId": "get_compliance_ropa",
+        "tags": [
+          "compliance"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_compliance_ropa",
+        "tags": [
+          "compliance"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/compliance/ropa/{ropaId}": {
+      "get": {
+        "operationId": "get_compliance_ropa_ropaId",
+        "tags": [
+          "compliance"
+        ],
+        "parameters": [
+          {
+            "name": "ropaId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/delegations": {
+      "get": {
+        "operationId": "get_delegations",
+        "tags": [
+          "delegations"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_delegations",
+        "tags": [
+          "delegations"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/delegations/{grantId}/revoke": {
+      "post": {
+        "operationId": "post_delegations_grantId_revoke",
+        "tags": [
+          "delegations"
+        ],
+        "parameters": [
+          {
+            "name": "grantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/feature-flags": {
+      "get": {
+        "operationId": "get_feature_flags",
+        "tags": [
+          "feature-flags"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_feature_flags",
+        "tags": [
+          "feature-flags"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "get_health",
+        "tags": [
+          "health"
+        ],
+        "security": [],
+        "responses": {
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/health/identity": {
+      "get": {
+        "operationId": "get_health_identity",
+        "tags": [
+          "health"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/integrations/fallbacks": {
+      "get": {
+        "operationId": "get_integrations_fallbacks",
+        "tags": [
+          "integrations"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/integrations/health": {
+      "get": {
+        "operationId": "get_integrations_health",
+        "tags": [
+          "integrations"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/integrations/search": {
+      "get": {
+        "operationId": "get_integrations_search",
+        "tags": [
+          "integrations"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/integrations/tools": {
+      "get": {
+        "operationId": "get_integrations_tools",
+        "tags": [
+          "integrations"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/integrations/tools/{toolId}": {
+      "get": {
+        "operationId": "get_integrations_tools_toolId",
+        "tags": [
+          "integrations"
+        ],
+        "parameters": [
+          {
+            "name": "toolId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/intents": {
+      "post": {
+        "operationId": "post_intents",
+        "tags": [
+          "intents"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/intents/{intentId}": {
+      "get": {
+        "operationId": "get_intents_intentId",
+        "tags": [
+          "intents"
+        ],
+        "parameters": [
+          {
+            "name": "intentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/intents/{intentId}/model-cost": {
+      "get": {
+        "operationId": "get_intents_intentId_model_cost",
+        "tags": [
+          "intents"
+        ],
+        "parameters": [
+          {
+            "name": "intentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/intents/{intentId}/plan": {
+      "post": {
+        "operationId": "post_intents_intentId_plan",
+        "tags": [
+          "intents"
+        ],
+        "parameters": [
+          {
+            "name": "intentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "get_metrics",
+        "tags": [
+          "metrics"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/operations": {
+      "get": {
+        "operationId": "get_operations",
+        "tags": [
+          "operations"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/operations/{operationId}": {
+      "get": {
+        "operationId": "get_operations_operationId",
+        "tags": [
+          "operations"
+        ],
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/operations/{operationId}/decision": {
+      "post": {
+        "operationId": "post_operations_operationId_decision",
+        "tags": [
+          "operations"
+        ],
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "approver"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/operations/{operationId}/evidence": {
+      "get": {
+        "operationId": "get_operations_operationId_evidence",
+        "tags": [
+          "operations"
+        ],
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/operations/{operationId}/execute": {
+      "post": {
+        "operationId": "post_operations_operationId_execute",
+        "tags": [
+          "operations"
+        ],
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/operations/{operationId}/options": {
+      "get": {
+        "operationId": "get_operations_operationId_options",
+        "tags": [
+          "operations"
+        ],
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/operations/{operationId}/reconcile": {
+      "post": {
+        "operationId": "post_operations_operationId_reconcile",
+        "tags": [
+          "operations"
+        ],
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/operations/outcomes": {
+      "get": {
+        "operationId": "get_operations_outcomes",
+        "tags": [
+          "operations"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/operations/outcomes/cost": {
+      "get": {
+        "operationId": "get_operations_outcomes_cost",
+        "tags": [
+          "operations"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/operations/releases": {
+      "post": {
+        "operationId": "post_operations_releases",
+        "tags": [
+          "operations"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/plans/{planId}": {
+      "get": {
+        "operationId": "get_plans_planId",
+        "tags": [
+          "plans"
+        ],
+        "parameters": [
+          {
+            "name": "planId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/plans/{planId}/execute": {
+      "post": {
+        "operationId": "post_plans_planId_execute",
+        "tags": [
+          "plans"
+        ],
+        "parameters": [
+          {
+            "name": "planId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/plans/{planId}/simulate": {
+      "post": {
+        "operationId": "post_plans_planId_simulate",
+        "tags": [
+          "plans"
+        ],
+        "parameters": [
+          {
+            "name": "planId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/policy/rules": {
+      "get": {
+        "operationId": "get_policy_rules",
+        "tags": [
+          "policy"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/registry/adapters": {
+      "get": {
+        "operationId": "get_registry_adapters",
+        "tags": [
+          "registry"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/registry/adapters/{adapterId}": {
+      "get": {
+        "operationId": "get_registry_adapters_adapterId",
+        "tags": [
+          "registry"
+        ],
+        "parameters": [
+          {
+            "name": "adapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/settings": {
+      "get": {
+        "operationId": "get_settings",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/settings/model-usage": {
+      "get": {
+        "operationId": "get_settings_model_usage",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/settings/models": {
+      "get": {
+        "operationId": "get_settings_models",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/settings/ollama/discover": {
+      "get": {
+        "operationId": "get_settings_ollama_discover",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/settings/ollama/models": {
+      "get": {
+        "operationId": "get_settings_ollama_models",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/settings/ollama/models/{modelName}": {
+      "delete": {
+        "operationId": "delete_settings_ollama_models_modelName",
+        "tags": [
+          "settings"
+        ],
+        "parameters": [
+          {
+            "name": "modelName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      },
+      "get": {
+        "operationId": "get_settings_ollama_models_modelName",
+        "tags": [
+          "settings"
+        ],
+        "parameters": [
+          {
+            "name": "modelName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/settings/ollama/pull": {
+      "post": {
+        "operationId": "post_settings_ollama_pull",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/settings/test-llm": {
+      "post": {
+        "operationId": "post_settings_test_llm",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/simulations/{simulationId}": {
+      "get": {
+        "operationId": "get_simulations_simulationId",
+        "tags": [
+          "simulations"
+        ],
+        "parameters": [
+          {
+            "name": "simulationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/agents": {
+      "put": {
+        "operationId": "put_tenant_agents",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/agents/{agentId}": {
+      "get": {
+        "operationId": "get_tenant_agents_agentId",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/agents/{agentId}/activate": {
+      "post": {
+        "operationId": "post_tenant_agents_agentId_activate",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/agents/{agentId}/approve": {
+      "post": {
+        "operationId": "post_tenant_agents_agentId_approve",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/agents/{agentId}/credentials": {
+      "get": {
+        "operationId": "get_tenant_agents_agentId_credentials",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_tenant_agents_agentId_credentials",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/agents/{agentId}/credentials/{credentialId}/revoke": {
+      "post": {
+        "operationId": "post_tenant_agents_agentId_credentials_credentialId_revoke",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "credentialId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/audit/checkpoint": {
+      "get": {
+        "operationId": "get_tenant_audit_checkpoint",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/audit/export": {
+      "get": {
+        "operationId": "get_tenant_audit_export",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/compliance/evidence": {
+      "get": {
+        "operationId": "get_tenant_compliance_evidence",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/graph/governance": {
+      "get": {
+        "operationId": "get_tenant_graph_governance",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/graph/observations": {
+      "get": {
+        "operationId": "get_tenant_graph_observations",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/graph/ownership": {
+      "get": {
+        "operationId": "get_tenant_graph_ownership",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/graph/services/{service}/reach": {
+      "get": {
+        "operationId": "get_tenant_graph_services_service_reach",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/graph/workflows": {
+      "get": {
+        "operationId": "get_tenant_graph_workflows",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/model-calls": {
+      "get": {
+        "operationId": "get_tenant_model_calls",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor",
+          "policy_author"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/model-usage": {
+      "get": {
+        "operationId": "get_tenant_model_usage",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor",
+          "policy_author"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/model-usage/cost": {
+      "get": {
+        "operationId": "get_tenant_model_usage_cost",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor",
+          "policy_author"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/operations": {
+      "get": {
+        "operationId": "get_tenant_operations",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor",
+          "policy_author"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/policy": {
+      "get": {
+        "operationId": "get_tenant_policy",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor",
+          "policy_author"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/policy/changes": {
+      "get": {
+        "operationId": "get_tenant_policy_changes",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor",
+          "policy_author"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_tenant_policy_changes",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "policy_author"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/policy/changes/{changeId}/approve": {
+      "post": {
+        "operationId": "post_tenant_policy_changes_changeId_approve",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/policy/changes/{changeId}/reject": {
+      "post": {
+        "operationId": "post_tenant_policy_changes_changeId_reject",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor",
+          "policy_author"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/principals": {
+      "get": {
+        "operationId": "get_tenant_principals",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/principals/{principalId}/reactivate": {
+      "post": {
+        "operationId": "post_tenant_principals_principalId_reactivate",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "principalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/principals/{principalId}/retire": {
+      "post": {
+        "operationId": "post_tenant_principals_principalId_retire",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "principalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/principals/{principalId}/roles": {
+      "put": {
+        "operationId": "put_tenant_principals_principalId_roles",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "principalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/principals/{principalId}/suspend": {
+      "post": {
+        "operationId": "post_tenant_principals_principalId_suspend",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "principalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/proposals": {
+      "get": {
+        "operationId": "get_tenant_proposals",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/proposals/{proposalId}/confirm": {
+      "post": {
+        "operationId": "post_tenant_proposals_proposalId_confirm",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/proposals/{proposalId}/reject": {
+      "post": {
+        "operationId": "post_tenant_proposals_proposalId_reject",
+        "tags": [
+          "tenant"
+        ],
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/registry-events": {
+      "get": {
+        "operationId": "get_tenant_registry_events",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/targets": {
+      "get": {
+        "operationId": "get_tenant_targets",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_tenant_targets",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/tenant/users": {
+      "post": {
+        "operationId": "post_tenant_users",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/workflows/{workflowId}": {
+      "get": {
+        "operationId": "get_workflows_workflowId",
+        "tags": [
+          "workflows"
+        ],
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/workflows/{workflowId}/approve": {
+      "post": {
+        "operationId": "post_workflows_workflowId_approve",
+        "tags": [
+          "workflows"
+        ],
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "approver"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/workflows/{workflowId}/cancel": {
+      "post": {
+        "operationId": "post_workflows_workflowId_cancel",
+        "tags": [
+          "workflows"
+        ],
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/workflows/{workflowId}/model-cost": {
+      "get": {
+        "operationId": "get_workflows_workflowId_model_cost",
+        "tags": [
+          "workflows"
+        ],
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator",
+          "approver",
+          "assessor"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/workflows/{workflowId}/resolve-step": {
+      "post": {
+        "operationId": "post_workflows_workflowId_resolve_step",
+        "tags": [
+          "workflows"
+        ],
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "approver"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/workflows/{workflowId}/resume": {
+      "post": {
+        "operationId": "post_workflows_workflowId_resume",
+        "tags": [
+          "workflows"
+        ],
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "operator"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    },
+    "/workflows/held": {
+      "get": {
+        "operationId": "get_workflows_held",
+        "tags": [
+          "workflows"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "approver"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      }
+    }
+  }
+}
