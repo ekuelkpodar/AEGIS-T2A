@@ -14,12 +14,13 @@ compliance.
 
 ## Exactly one next action
 
-**M8, a request schema for `GET /tenant/compliance/evidence`.** The
-queries of all five `/tenant/graph` reads are schemas named on their
-routes, and the generated reference describes 28 routes' requests.
-Next: pin what `GET /tenant/compliance/evidence` accepts and refuses
-today, word for word, then give it a schema named with `accepts`,
-changing nothing it accepts or refuses.
+**M8, a request schema for `POST /workflows/:id/resolve-step`.** The
+generated reference describes 29 routes' requests; 22 writes are
+still undescribed. Next: the recovery page's one write. Pin what
+`POST /workflows/:id/resolve-step` accepts and refuses today
+(`happened`, `note`), word for word, then give it a schema named with
+`accepts`, changing nothing it accepts or refuses. After it, in the
+same way: `/workflows/:id/approve`, `/cancel` and `/resume`.
 
 `GET /audit/events` was measured on 2026-12-30 and is deliberately
 not described yet. It answered 500 to a `limit` or `offset` that is
@@ -43,8 +44,7 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: the query of the evidence
-routes, every response body, and the older routes
+Still undescribed and listed for later: 22 writes, every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -328,6 +328,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the reach route's query became a schema (M8) | 151 | 1606 | 0 | 2 |
 | After one query schema for three graph reads (M8) | 151 | 1607 | 0 | 2 |
 | After `GET /audit/events` refuses what it cannot read (M8) | 151 | 1608 | 0 | 2 |
+| After the tenant evidence read's query became a schema (M8) | 151 | 1609 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
