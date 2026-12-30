@@ -69,6 +69,12 @@ With `GOVERNED_RELEASE_ENABLED=true`, the web console at `/releases.html` (linke
 
 ![Sign-in card of the releases console](./docs/images/console-sign-in.png)
 
+### Evidence page
+
+The page at `/evidence.html` (linked as *Evidence* in the sidebar) is for an assessor or administrator of a tenant. For each policy rule mapped to a framework control it shows three separate facts: how far the mapping goes (`partial`, `supports`), whether a test of the policy names the rule, and how many decisions the tenant's own ledger records under it, with the latest time. It reads `GET /api/v1/tenant/compliance/evidence`; the tenant comes from the token. Nothing on it says a control is met, and it calls nothing current or expired. A framework whose source is still pending verification keeps that label. See [docs/enterprise/compliance-claims.md](./docs/enterprise/compliance-claims.md).
+
+![Evidence page showing rules with recorded decisions for one tenant](./docs/images/console-evidence.png)
+
 ### Tenant registry
 
 Users, agents and release targets are managed per tenant. A host operator creates the tenant and its first administrator; after that, administrators work through the API inside their own tenant, and every change is recorded as a signed, hash-linked event. Suspending an agent or a tenant stops a release that was already approved. Roles are held in the registry too: a role in a token counts only if the tenant also grants it, so removing it takes effect at once. A new agent cannot act until an administrator other than its owner approves its record and it is activated, and it stops again when its review date passes. Retiring a principal is final, and taking the admin role away or retiring a user needs a second administrator to confirm.
@@ -1180,7 +1186,7 @@ npm test -- tests/security/enterprise-security.test.ts
 npm test -- tests/security/phase2-components.test.ts
 ```
 
-> **Test status (measured 2026-12-28):** TypeScript 1475 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
+> **Test status (measured 2026-12-28):** TypeScript 1476 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
 
 ---
 

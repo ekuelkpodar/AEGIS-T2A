@@ -33,6 +33,22 @@ once, each named in a test of its own policy.
 | Review date | No | `source.retrieved` is when the framework text was fetched, not when a mapping was last reviewed |
 | Artifact reference | Partly | The rule (`policy_id`, `rule_id`), its rationale, the test file that names it, and per tenant the count and dates of its recorded decisions. The events themselves are in the tenant's audit export, not referenced one by one |
 
+## Where a person sees it
+
+`/evidence.html` in the console shows the tenant's view: one row per
+mapped rule under its control, with coverage, test and the ledger's
+count in separate columns and no combined mark. A rule with no recorded
+decision reads "None recorded" in the same grey as any other absence,
+not as a failing. A framework no rule is mapped to is named, and a
+source pending verification keeps its label. Checked in a browser
+against a local server with two synthetic tenants: each saw only its
+own counts; a caller without the role, of no tenant, or with a refused
+token got an explanation and no table; nothing was requested from
+another origin; no sideways overflow at 1280 or 390 pixels wide. That
+check was run by hand with a browser already on the build machine and
+is not part of the test suite, which has no browser dependency;
+`tests/api/ui-assets.test.ts` covers what can be checked without one.
+
 ## What this does not let anyone say
 
 - "Tested" on a mapping is about the rule, not the control.
