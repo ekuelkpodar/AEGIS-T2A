@@ -47,22 +47,43 @@ a parameter given twice answers 400. The answer carries `unknowns` and
 Tested through the real router with two tenants in
 `tests/api/tenant-graph-route.test.ts`.
 
+## Recorded with a release
+
+When a release is requested, the traversal (what relies on the service,
+five steps and two hundred services at most) is taken once and stored
+with the release's simulation as `simulation.reach`: the services
+visited, the circles, the unknowns, `complete`, the limits, when it was
+read, and a digest of the tenant's graph for that environment as it
+stood. Everyone who looks at that release then sees one reading, and the
+evidence export carries it. A later change to the registry does not move
+it; a release requested afterwards carries the new reading and another
+digest (`tests/release/simulation-record.test.ts`). The simulation
+record gained this one field and lost none; the same test pins the
+fields it had. A release requested before this was recorded has no
+`reach`. If the reading fails, the release is still planned and its
+`unknowns` say that what relies on the service could not be read.
+
+The reading does not change the policy decision: every governed release
+already needs a reviewer other than the requester, and the reviewer now
+sees it. Nothing scores it, and no count of affected services approves
+or denies anything.
+
 ## On the release detail page
 
 The release detail page of the console has a section "What relies on
-this service". It reads the route above for the release's service and
-environment and lists each service with its distance, owner, whether it
-is registered and how fresh the link is, then any circle, then
-everything the list cannot tell, under the statement that a short list
-does not mean nothing else is affected. An empty list reads "No service
-is recorded as relying on ... not proof that none does"; a list that
-could not be read says to treat it as unknown. It is read when the page
-opens, apart from the release, and changes no signed record: the plan
-and its simulation are as they were. Checked in a browser on a
+this service". It shows the reading recorded with the release, says when
+it was taken, and gives the graph digest. For a release with no recorded
+reading it reads the route above instead and says the reading was taken
+just now. It lists each service with its distance, owner, whether it is
+registered and how fresh the link was, then any circle, then everything
+the list cannot tell, under the statement that a short list does not
+mean nothing else is affected. An empty list reads "No service is
+recorded as relying on ... not proof that none does"; a list that could
+not be read says to treat it as unknown. Checked in a browser on a
 synthetic release at 1280 and 390 pixels wide (three services, one
-circle, three unknowns shown; no sideways overflow; no console error).
-That check is run by hand; `tests/api/ui-assets.test.ts` covers what
-needs no browser.
+circle, three unknowns and the digest shown; no sideways overflow; no
+console error). That check is run by hand;
+`tests/api/ui-assets.test.ts` covers what needs no browser.
 
 ## Direction of a relation
 
@@ -83,7 +104,9 @@ result says so, and it makes no circle.
   neither, and none is invented.
 - A dependency is taken to be in the same environment as the target that
   records it; the registry says no more.
-- The comparison of release, defer and staged rollout on one snapshot. Each call reads the registry afresh; there is no stored
+- The comparison of release, defer and staged rollout on one snapshot.
+  The digest names the snapshot; the graph itself is not stored, only
+  the reading taken from it. Each call reads the registry afresh; there is no stored
   snapshot to compare options against yet.
 - Sensitivity, business service and recovery feasibility per node.
 
