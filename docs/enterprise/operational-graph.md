@@ -115,6 +115,35 @@ explanation and no table; no request left the server's origin; no
 sideways overflow at 1280 or 390 pixels wide; the only console messages
 were the expected 403 responses.
 
+## Imported observations
+
+A dependency observed by an outside source can be imported into a
+tenant's graph (`src/graph/observations.ts`,
+[ADR 0006](./adr/0006-imported-graph-observations.md), migration 39).
+Each observation has the source's name, the source's own id, the two
+services, the relation as the source words it, when it was observed,
+and optionally the window it holds for and the source's own statement
+of confidence, kept as text. Nothing here works out a confidence.
+
+- Importing is safe to repeat: the same import again stores nothing new
+  and reports every observation unchanged; a changed observation
+  replaces its row; two sources keep their own rows.
+- The tenant is the caller's. An observation that names a tenant is
+  refused, and the other tenant sees none of it.
+- One bad observation and nothing of the import is stored; the refusal
+  names the position and the field and does not repeat the value.
+- An audit event with the source and the counts is written first.
+- Nothing is deleted by an import. A listing says where each
+  observation stands against its window: in it, not yet, ended, or no
+  window given.
+
+Maturity: a function and a synthetic fixture
+(`tests/fixtures/graph/observations-synthetic.json`,
+`tests/graph/observations.test.ts`). No route and no command calls it,
+no outside source is connected, and the observations are not yet part
+of the traversal: the reading recorded with a release does not move
+when they are imported.
+
 ## Business service and sensitivity
 
 A release target may carry two optional labels, set by the tenant's
