@@ -17,7 +17,7 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Thirty-four answers are described, each parsed from
+(open question 8). Thirty-six answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
 Twenty-six are reads: `GET /health`, the four graph reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
@@ -28,14 +28,15 @@ and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/principals`, `/tenant/targets`, `/tenant/registry-events`,
 `/tenant/proposals`, `/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
 `/tenant/model-usage`, `/tenant/model-usage/cost` and
-`/tenant/model-calls`. Eight are writes made through the API in the
+`/tenant/model-calls`. Ten are writes made through the API in the
 test's setup, the release ones against the local fixture service only:
 `POST /operations/releases` (201, and 200 for the same request made
 again), `/operations/:operationId/decision`, `/execute` and
 `/reconcile`, `POST /tenant/policy/changes` (201) with its
-`/approve` and `/reject`, and `PUT
+`/approve` and `/reject`, `PUT
 /tenant/principals/:principalId/roles` (200 when the roles changed,
-202 when the change only became a proposal).
+202 when the change only became a proposal), and `POST
+/tenant/proposals/:proposalId/confirm` and `/reject`.
 
 Not answered in that test, and so described from the types alone: a
 release whose `deploymentCheck` is not null; a plan that names a
@@ -47,13 +48,15 @@ timeout-after-accept mode did not leave the release uncertain under
 the server's own settings, so no answer for an uncertain release was
 parsed.
 
-Next: the tenant registry's other writes, starting with `POST
-/tenant/proposals/:proposalId/confirm` and `/reject`. A proposal is
-confirmed by a second administrator, so first add a second synthetic
-administrator to that test, make two proposals and decide one each
-way through the API, then write the answers as schemas from what the
-handlers send and let the test show whether they fit before they are
-committed. A proposal that expired is not answered in that test.
+A proposal that expired, and one to retire a user, are not answered in
+that test.
+
+Next: the tenant registry's writes on users, `POST /tenant/users`
+(201) and the suspend, reinstate and retire routes under
+`/tenant/principals/:principalId`. Make each through the API in that
+test on a synthetic user made for it, write the answers as schemas
+from what the handlers send, and let the test show whether they fit
+before they are committed.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -455,6 +458,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After three tenant registry read answers were described (M8) | 153 | 1633 | 0 | 2 |
 | After the registry events and agent credentials answers were described (M8) | 153 | 1633 | 0 | 2 |
 | After the proposals and role change answers were described (M8) | 153 | 1633 | 0 | 2 |
+| After the proposal decision answers were described (M8) | 153 | 1633 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -513,6 +517,7 @@ change it; the governed release path does not use it.
 - API reference: an operation that reads no body and no query carries `"x-request": "none"` (59 operations); exported `readsNothing()` beside `accepts()`.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
+- Exported `ProposalConfirmedAnswerSchema` and `ProposalRejectedAnswerSchema`; the reference shows a 200 response for `POST /tenant/proposals/:proposalId/confirm` and `/reject`.
 - Exported `ProposalsAnswerSchema` and `RolesSetAnswerSchema`; the reference shows a 200 response for `GET /tenant/proposals`, and a 200 and a 202 response for `PUT /tenant/principals/:principalId/roles`.
 - Exported `RegistryEventsAnswerSchema` and `AgentCredentialsAnswerSchema`; the reference shows a 200 response for `GET /tenant/registry-events` and `GET /tenant/agents/:agentId/credentials`.
 - Exported `PrincipalsAnswerSchema`, `AgentAnswerSchema` and `TargetsAnswerSchema`; the reference shows a 200 response for `GET /tenant/principals`, `GET /tenant/agents/:agentId` and `GET /tenant/targets`.
