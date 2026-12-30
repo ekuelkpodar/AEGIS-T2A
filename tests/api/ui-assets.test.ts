@@ -183,6 +183,36 @@ describe('UI assets', () => {
     for (const page of ['index.html', 'releases.html', 'evidence.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="ownership.html"');
   });
 
+  it('the usage and cost page is served, loads nothing from another origin, never builds HTML from data, and works nothing out itself', async () => {
+    const res = await fetch(`${base}/cost.html`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const refs = [...html.matchAll(/<(?:link|script)[^>]+(?:href|src)="([^"]+)"/g)].map((m) => m[1]!);
+    expect(refs).toEqual(['css/fonts.css', 'vendor/fontawesome/css/all.min.css', 'css/releases.css', 'css/evidence.css', 'css/ownership.css', 'css/cost.css', 'js/cost.js']);
+    for (const ref of refs) expect((await fetch(`${base}/${ref}`)).status, ref).toBe(200);
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/); // no inline script
+    const js = readFileSync('frontend/js/cost.js', 'utf8');
+    expect(js).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/);
+    expect(js).not.toMatch(/localStorage/);
+    expect(js).not.toMatch(/https?:\/\//);
+    const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]!));
+    const looked = [...new Set([...js.matchAll(/\$\('([a-z-]+)'\)/g)].map((m) => m[1]!))];
+    expect(looked.length).toBeGreaterThan(15);
+    expect(looked.filter((id) => !ids.has(id))).toEqual([]);
+    for (const button of [...html.matchAll(/<button[^>]*class="[^"]*\bicon\b[^"]*"[^>]*>/g)].map((m) => m[0])) expect(button).toMatch(/aria-label="[^"]+"/);
+    // It only reads, from two routes, and does no arithmetic on amounts: they are shown as the server gave them.
+    expect(js).not.toMatch(/method:/);
+    expect(js).toContain("api('/operations/outcomes/cost' + (q.length ? '?' + q.join('&') : '')), api('/tenant/model-usage/cost')");
+    expect(js).not.toMatch(/parseFloat|toFixed|Number\([^)]*[aA]mount|[aA]mount\s*[*\/]/);
+    // No figure is written into the page itself, and every reason for "unavailable" has words.
+    expect(html).not.toMatch(/\d+\.\d+\s*(USD|EUR|XTS)/);
+    for (const reason of ['no_verified_outcomes', 'cost_unknown_for_some_usage', 'no_cost_recorded_in_period', 'several_currencies', 'no_rate_card_for_day', 'model_not_on_rate_card']) expect(js, reason).toContain(`${reason}:`);
+    expect(js).toContain('That is not a cost of zero.');
+    expect(js).toContain("'no, never'");
+    expect(html).toContain('A computed charge, not an invoice.');
+    for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="cost.html"');
+  });
+
   it('the main console shows one page at a time', () => {
     // A bare "#page-settings { display: flex }" once showed Settings under every page.
     for (const file of ['dashboard.css', 'ux-fixes.css', 'enhanced-features.css', 'styles.css']) {
