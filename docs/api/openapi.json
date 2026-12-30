@@ -2983,6 +2983,268 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema": {
+                      "type": "string",
+                      "enum": [
+                        "aegis.agent-inventory/v1"
+                      ]
+                    },
+                    "tenantId": {
+                      "type": "string"
+                    },
+                    "readAt": {
+                      "type": "string"
+                    },
+                    "agents": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "agentId": {
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "suspended"
+                            ]
+                          },
+                          "retiredAt": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "ownerId": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scopes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "delegators": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "credentialRequired": {
+                            "type": "boolean"
+                          },
+                          "record": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "purpose": {
+                                "type": "string"
+                              },
+                              "accountableTeam": {
+                                "type": "string"
+                              },
+                              "approvedModels": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "dataClasses": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "autonomyCeiling": {
+                                "type": "string",
+                                "enum": [
+                                  "read_only",
+                                  "propose",
+                                  "act_with_approval"
+                                ]
+                              },
+                              "budgetMinor": {
+                                "nullable": true,
+                                "type": "number"
+                              },
+                              "governance": {
+                                "type": "string",
+                                "enum": [
+                                  "governed",
+                                  "inventory_only"
+                                ]
+                              },
+                              "lifecycle": {
+                                "type": "string",
+                                "enum": [
+                                  "registered",
+                                  "approved",
+                                  "active"
+                                ]
+                              },
+                              "registeredBy": {
+                                "type": "string"
+                              },
+                              "approvedBy": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "approvedAt": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "lastReviewAt": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "nextReviewAt": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "purpose",
+                              "accountableTeam",
+                              "approvedModels",
+                              "dataClasses",
+                              "autonomyCeiling",
+                              "budgetMinor",
+                              "governance",
+                              "lifecycle",
+                              "registeredBy",
+                              "approvedBy",
+                              "approvedAt",
+                              "lastReviewAt",
+                              "nextReviewAt",
+                              "version"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "standingProblem": {
+                            "nullable": true,
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "detail": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "detail"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "credentials": {
+                            "type": "object",
+                            "properties": {
+                              "usable": {
+                                "type": "number"
+                              },
+                              "expired": {
+                                "type": "number"
+                              },
+                              "revoked": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "usable",
+                              "expired",
+                              "revoked"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "gaps": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "no_owner",
+                                "owner_not_in_tenant",
+                                "owner_suspended",
+                                "owner_retired",
+                                "no_record",
+                                "purpose_not_stated",
+                                "accountable_team_not_stated",
+                                "not_approved",
+                                "not_activated",
+                                "review_date_not_set",
+                                "review_overdue"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "agentId",
+                          "displayName",
+                          "status",
+                          "retiredAt",
+                          "ownerId",
+                          "scopes",
+                          "delegators",
+                          "credentialRequired",
+                          "record",
+                          "standingProblem",
+                          "credentials",
+                          "gaps"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "agents": {
+                          "type": "number"
+                        },
+                        "withGaps": {
+                          "type": "number"
+                        },
+                        "mayNotActNow": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "agents",
+                        "withGaps",
+                        "mayNotActNow"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "schema",
+                    "tenantId",
+                    "readAt",
+                    "agents",
+                    "counts",
+                    "note"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -2990,7 +3252,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       },

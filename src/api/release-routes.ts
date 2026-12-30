@@ -12,6 +12,7 @@ import { exportReleaseEvidence } from '../release/evidence.js';
 import { getReleaseService } from '../release/runtime.js';
 import { AgentSchema, ApproveAgentSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
 import { DelegationService, GrantSchema, ReasonSchema as DelegationReasonSchema } from '../release/delegation.js';
+import { AgentInventorySchema } from '../release/agent-inventory.js';
 import { ChangeSchema, ReasonSchema as PolicyReasonSchema, TenantPolicyService } from '../release/tenant-policy.js';
 import { getPrincipal } from '../release/store.js';
 import { describeDeclaredOperations } from '../executor/named-operations.js';
@@ -21,7 +22,7 @@ import { ModelCallQueryError, readModelCalls } from '../providers/llm/calls.js';
 import { outcomeCost, periodOf, PeriodError } from '../release/outcome-cost.js';
 import { OPERATION_STATES, ReleaseError, ReleaseRequestSchema, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
-import { accepts, readsNothing } from './openapi.js';
+import { accepts, answers, readsNothing } from './openapi.js';
 
 const DecisionSchema = z.object({
   decision: z.enum(['approved', 'rejected']),
@@ -312,7 +313,7 @@ export function createReleaseRouter(): Router {
     res.json({ proposal: registry.rejectProposal(principalOf(res), req.params['proposalId']!, req.body) });
   }));
   // The tenant's agents with their records, and what is not recorded about each. Reads only.
-  router.get('/tenant/agents', admin, readsNothing(), handle((_req, res) => {
+  router.get('/tenant/agents', admin, readsNothing(), answers(AgentInventorySchema), handle((_req, res) => {
     enabled();
     res.json(registry.listAgents(principalOf(res)));
   }));

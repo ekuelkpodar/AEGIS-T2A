@@ -7,9 +7,10 @@
  * one made here. A count of credentials says how many could still be used;
  * no credential and no digest of one is returned.
  */
+import { z } from 'zod';
 import { queryAll } from '../core/database.js';
 import { listAgentCredentials } from './agent-credentials.js';
-import { agentStandingProblem, getAgentRecord, type AgentRecord } from './agent-records.js';
+import { AUTONOMY_CEILINGS, agentStandingProblem, getAgentRecord, type AgentRecord } from './agent-records.js';
 import { getPrincipal, type GovernedPrincipal } from './store.js';
 
 /** What a reader should know is missing or due. Each is a fact about the stored record, not a finding of fault. */
@@ -43,6 +44,51 @@ export interface AgentInventory {
   counts: { agents: number; withGaps: number; mayNotActNow: number };
   note: string;
 }
+
+const AGENT_GAPS = ['no_owner', 'owner_not_in_tenant', 'owner_suspended', 'owner_retired', 'no_record', 'purpose_not_stated',
+  'accountable_team_not_stated', 'not_approved', 'not_activated', 'review_date_not_set', 'review_overdue'] as const satisfies readonly AgentGap[];
+
+/**
+ * The inventory as it is sent, for the API reference. A test parses the server's real answer with it, for an
+ * agent with a record and for one without; that test, not the compiler, holds it to `AgentInventory`.
+ * No field is taken that is not named here.
+ */
+export const AgentInventorySchema = z.object({
+  schema: z.literal('aegis.agent-inventory/v1'),
+  tenantId: z.string(),
+  readAt: z.string(),
+  agents: z.array(z.object({
+    agentId: z.string(),
+    displayName: z.string().nullable(),
+    status: z.enum(['active', 'suspended']),
+    retiredAt: z.string().nullable(),
+    ownerId: z.string().nullable(),
+    scopes: z.array(z.string()),
+    delegators: z.array(z.string()),
+    credentialRequired: z.boolean(),
+    record: z.object({
+      purpose: z.string(),
+      accountableTeam: z.string(),
+      approvedModels: z.array(z.string()),
+      dataClasses: z.array(z.string()),
+      autonomyCeiling: z.enum(AUTONOMY_CEILINGS),
+      budgetMinor: z.number().nullable(),
+      governance: z.enum(['governed', 'inventory_only']),
+      lifecycle: z.enum(['registered', 'approved', 'active']),
+      registeredBy: z.string(),
+      approvedBy: z.string().nullable(),
+      approvedAt: z.string().nullable(),
+      lastReviewAt: z.string().nullable(),
+      nextReviewAt: z.string().nullable(),
+      version: z.number(),
+    }).strict().nullable(),
+    standingProblem: z.object({ code: z.string(), detail: z.string() }).strict().nullable(),
+    credentials: z.object({ usable: z.number(), expired: z.number(), revoked: z.number() }).strict(),
+    gaps: z.array(z.enum(AGENT_GAPS)),
+  }).strict()),
+  counts: z.object({ agents: z.number(), withGaps: z.number(), mayNotActNow: z.number() }).strict(),
+  note: z.string(),
+}).strict();
 
 const NOTE = 'This lists the agents registered in this tenant. An agent that runs somewhere and was never registered here is not in it, and nothing here says what an agent has done.';
 

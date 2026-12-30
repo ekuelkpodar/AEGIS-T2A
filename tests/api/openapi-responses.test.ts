@@ -18,6 +18,7 @@ import { buildOpenApi, routeFacts } from '../../src/api/openapi.js';
 import { createRouter } from '../../src/api/routes.js';
 import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, runMigrations } from '../../src/core/database.js';
+import { TenantRegistry } from '../../src/release/index.js';
 import { seedRegistry } from '../helpers/release-harness.js';
 
 const SECRET = 'openapi-responses-test-secret-at-least-32-chars';
@@ -30,6 +31,7 @@ let auth: AuthSettings;
 /** How each described route is called so that it succeeds: who calls it, and the path with real ids in it. */
 const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string }> = {
   'GET /health': { path: '/health' },
+  'GET /tenant/agents': { sub: 'bob', roles: ['admin'], path: '/tenant/agents' },
 };
 
 beforeAll(async () => {
@@ -40,6 +42,11 @@ beforeAll(async () => {
   resetConfig();
   runMigrations();
   seedRegistry(new Date().toISOString());
+  // One agent with a record beside the seeded one that has none, so both shapes of an entry are answered.
+  new TenantRegistry(() => new Date()).putAgent({ sub: 'bob', roles: ['admin'] }, {
+    principalId: 'recorded-agent', displayName: 'Recorded agent (synthetic)', ownerId: 'alice', scopes: [], delegators: ['alice'],
+    purpose: 'Synthetic agent for the answer test', accountableTeam: 'platform',
+  });
   auth = resolveAuthSettings({ nodeEnv: 'test', jwtSecret: SECRET, jwtAlgorithm: 'HS256', jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined });
   server = createServer(auth).listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
@@ -60,6 +67,7 @@ afterAll(async () => {
 describe('a described response is the response the server gives', () => {
   it('every route that says what it answers is called, and its real answer fits the schema it names', async () => {
     const described = routeFacts(createRouter(auth)).filter((f) => f.response);
+    const answered: Record<string, unknown> = {};
     expect(described.map((f) => `${f.method} ${f.path}`).sort()).toEqual(Object.keys(CALLS).sort());
     for (const fact of described) {
       const how = CALLS[`${fact.method} ${fact.path}`]!;
@@ -68,7 +76,11 @@ describe('a described response is the response the server gives', () => {
       const json: unknown = await res.json();
       const parsed = fact.response!.safeParse(json);
       expect([fact.path, res.status, parsed.success ? [] : parsed.error.issues], JSON.stringify(json).slice(0, 300)).toEqual([fact.path, 200, []]);
+      answered[`${fact.method} ${fact.path}`] = json;
     }
+    // The inventory answered both shapes of an entry: an agent with a record and one without.
+    const agents = (answered['GET /tenant/agents'] as { agents: { agentId: string; record: unknown }[] }).agents;
+    expect(agents.map((a) => [a.agentId, a.record === null])).toEqual([['recorded-agent', false], ['release-agent', true]]);
   });
 
   it('the reference shows that schema as the 200 answer, and shows no 200 for a route that says nothing', () => {
