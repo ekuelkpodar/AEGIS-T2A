@@ -26,6 +26,7 @@ import { getCatalog } from '../compliance/catalog.js';
 import { controlsView, gapsView, UnknownFrameworkError } from '../compliance/catalog-api.js';
 import { tenantEvidenceView } from '../compliance/tenant-evidence.js';
 import { DEFAULT_FRESH_HOURS, GraphError, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
+import { readTenantOwnership } from '../graph/ownership.js';
 import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
 import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../compliance/dpia.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -1034,6 +1035,26 @@ export function createRouter(auth: AuthSettings): Router {
   // What one of the caller's tenant's services relies on, or what relies on it, as far as the registry records
   // (docs/enterprise/operational-graph.md). The tenant is taken from the token; a service of another tenant is
   // simply not found. The answer lists what it could not see, and is not "nothing is affected" when it is short.
+  // Who owns what and who may act through which agent, in the caller's own tenant. Reads only.
+  router.get('/tenant/graph/ownership', requireRole('operator', 'approver', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const tenantId = callerTenant(principalOf(res));
+      if (!tenantId) {
+        res.status(403).json({ error: 'This view is of one tenant\'s registry, for a member of that tenant', code: 'no_tenant' });
+        return;
+      }
+      const raw = req.query['environment'];
+      const environment = typeof raw === 'string' ? raw : undefined;
+      if (raw !== undefined && (environment === undefined || !['development', 'staging', 'production'].includes(environment))) {
+        res.status(400).json({ error: 'environment must be development, staging or production', code: 'validation_error' });
+        return;
+      }
+      res.json({ ...readTenantOwnership(tenantId, environment), ...(environment ? { environment } : {}), readAt: new Date().toISOString() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get('/tenant/graph/services/:service/reach', requireRole('operator', 'approver', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));

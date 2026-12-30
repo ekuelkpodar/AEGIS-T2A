@@ -190,6 +190,29 @@ export function upsertTarget(t: ReleaseTarget, at: string): void {
   );
 }
 
+/** Who owns and answers for each target of one tenant, with when the record last changed. */
+export function listTargetOwnersOfTenant(tenantId: string, environment?: string): { service: string; environment: string; project: string; owner: string; accountableTeam: string; updatedAt: string }[] {
+  return queryAll<Record<string, unknown>>(
+    `SELECT service, environment, project, owner, accountable_team, updated_at FROM release_targets
+      WHERE tenant_id = ? ${environment === undefined ? '' : 'AND environment = ?'} ORDER BY environment, service, project`,
+    environment === undefined ? [tenantId] : [tenantId, environment],
+  ).map((row) => ({
+    service: row['service'] as string, environment: row['environment'] as string, project: row['project'] as string,
+    owner: row['owner'] as string, accountableTeam: row['accountable_team'] as string, updatedAt: row['updated_at'] as string,
+  }));
+}
+
+/** The principals of one tenant as far as ownership and standing delegation go. No credential and no scope is read. */
+export function listPrincipalLinksOfTenant(tenantId: string): { principalId: string; kind: 'user' | 'agent'; status: 'active' | 'suspended'; retired: boolean; ownerId: string | null; delegators: string[]; updatedAt: string }[] {
+  return queryAll<Record<string, unknown>>(
+    'SELECT principal_id, kind, status, retired_at, owner_id, delegators, updated_at FROM governed_principals WHERE tenant_id = ? ORDER BY principal_id', [tenantId],
+  ).map((row) => ({
+    principalId: row['principal_id'] as string, kind: row['kind'] as 'user' | 'agent', status: row['status'] as 'active' | 'suspended',
+    retired: typeof row['retired_at'] === 'string', ownerId: (row['owner_id'] as string | null) ?? null,
+    delegators: JSON.parse(row['delegators'] as string) as string[], updatedAt: row['updated_at'] as string,
+  }));
+}
+
 /** Every target of one tenant, in a fixed order. `environment` narrows it. */
 export function listTargetsOfTenant(tenantId: string, environment?: string): ReleaseTarget[] {
   const rows = queryAll<Record<string, unknown>>(

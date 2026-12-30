@@ -120,3 +120,31 @@ describe('GET /tenant/graph/services/:service/reach', () => {
     for (const role of ['operator', 'approver', 'assessor', 'admin'] as Role[]) expect((await reach('alice', 'billing-api', 'environment=staging', [role])).status).toBe(200);
   });
 });
+
+describe('GET /tenant/graph/ownership', () => {
+  it('shows the caller\'s own tenant: teams, agents and who may act through them, and nothing of another tenant', async () => {
+    const a = await get('alice', ['operator'], '/tenant/graph/ownership?environment=staging');
+    expect(a.status).toBe(200);
+    expect(a.json.tenantId).toBe('tenant-a');
+    expect(a.json.edges).toContainEqual(expect.objectContaining({ kind: 'OWNS', from: 'team:payments-team', to: 'service:staging/billing-api', role: 'owner', source: 'registry:release_target' }));
+    expect(a.json.edges).toContainEqual(expect.objectContaining({ kind: 'DELEGATES_TO', from: 'user:alice', to: 'agent:release-agent', role: 'standing', source: 'registry:principal' }));
+    expect(a.json.unknowns).toContain('No owner is recorded for agent release-agent');
+    expect(JSON.stringify(a.json)).not.toMatch(/mallory|release-agent-b|tenant-b/);
+    const b = await get('mallory', ['assessor'], '/tenant/graph/ownership');
+    expect(b.json.tenantId).toBe('tenant-b');
+    expect(JSON.stringify(b.json)).not.toMatch(/alice|"agent:release-agent"|tenant-a/);
+    // The tenant is the caller's: a tenant named in the request is not read.
+    const named = await get('mallory', ['assessor'], '/tenant/graph/ownership?tenantId=tenant-a');
+    expect(named.json.tenantId).toBe('tenant-b');
+  });
+
+  it('refuses a caller with no tenant, a role outside the three, and an environment that is not one', async () => {
+    // A caller who is registered in no tenant is refused before the route is reached.
+    const nobody = await get('nobody', ['operator'], '/tenant/graph/ownership');
+    expect([nobody.status, nobody.json.code, nobody.json.nodes]).toEqual([403, 'unknown_principal', undefined]);
+    expect((await get('alice', ['admin'], '/tenant/graph/ownership')).status).toBe(200); // admin is implied everywhere
+    expect((await get('alice', ['viewer' as Role], '/tenant/graph/ownership')).status).toBe(403);
+    expect((await get('alice', ['operator'], '/tenant/graph/ownership?environment=moon')).json.code).toBe('validation_error');
+    expect((await fetch(`${base}/api/v1/tenant/graph/ownership`)).status).toBe(401);
+  });
+});
