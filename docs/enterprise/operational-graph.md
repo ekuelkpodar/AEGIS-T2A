@@ -389,3 +389,17 @@ defaults apply), and draws no picture. Checked by
 `tests/api/ui-assets.test.ts` and by hand in a browser at 1280 and 390
 wide with two synthetic tenants: each saw its own services, and the
 other tenant's service was not found.
+
+## The reach route's query is one schema
+
+`environment`, `direction`, `maxDepth` and `maxNodes` of `GET
+/tenant/graph/services/:service/reach` are read by one schema
+(`ReachQuerySchema` in `src/api/routes.ts`) that the route names, so
+the generated reference describes them from the same object the
+handler uses. Nothing it accepts or refuses changed: the refusals were
+pinned word for word first, in the order environment, direction, a
+limit that is not a number, a limit out of range
+(`tests/api/tenant-graph-route.test.ts`). Two things the reference
+cannot show are kept as they were and are pinned: a parameter the
+route does not name is ignored, and a direction given more than once
+is read as the default (what relies on the service) and not refused.
