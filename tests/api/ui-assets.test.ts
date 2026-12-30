@@ -263,6 +263,38 @@ describe('UI assets', () => {
     for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html', 'cost.html', 'reference.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="recovery.html"');
   });
 
+  it('the agent inventory page is served, loads nothing from another origin, never builds HTML from data, and changes nothing', async () => {
+    const res = await fetch(`${base}/agents.html`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const refs = [...html.matchAll(/<(?:link|script)[^>]+(?:href|src)="([^"]+)"/g)].map((m) => m[1]!);
+    expect(refs).toEqual(['css/fonts.css', 'vendor/fontawesome/css/all.min.css', 'css/releases.css', 'css/evidence.css', 'css/ownership.css', 'css/agents.css', 'js/agents.js']);
+    for (const ref of refs) expect((await fetch(`${base}/${ref}`)).status, ref).toBe(200);
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/); // no inline script
+    const js = readFileSync('frontend/js/agents.js', 'utf8');
+    expect(js).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/);
+    expect(js).not.toMatch(/localStorage/);
+    expect(js).not.toMatch(/https?:\/\//);
+    const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]!));
+    for (const m of js.matchAll(/\$\('([a-z-]+)'\)/g)) expect(ids.has(m[1]!), m[1]).toBe(true);
+    // One read and no write.
+    expect([...js.matchAll(/api\('([^']+)'/g)].map((m) => m[1])).toEqual(['/tenant/agents']);
+    expect(js).not.toMatch(/method:|POST|PUT|DELETE|PATCH/);
+    expect(html).toContain('<strong>Read only.</strong>');
+    // Standing and gaps are the server's; the page has words for every gap the server can name, and shows one it does not know as it came.
+    const source = readFileSync('src/release/agent-inventory.ts', 'utf8');
+    const gaps = [...source.slice(source.indexOf('export type AgentGap'), source.indexOf('export interface AgentInventoryEntry')).matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!);
+    expect(gaps).toHaveLength(11);
+    for (const gap of gaps) expect(js, gap).toContain(`${gap}: '`);
+    expect(js).toContain("'Reported by the server as: ' + g");
+    expect(js).not.toMatch(/Date\.now|new Date\(\)/); // nothing is judged overdue by the browser's clock
+    // State is said in words beside the icon; an empty list claims only what it shows; no agent is written into the page itself.
+    expect(js).toContain("badge.appendChild(el('span', s.label))");
+    expect(html).toContain('That says nothing about agents that run somewhere and were never registered here.');
+    expect(html).not.toMatch(/-agent\b/);
+    for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html', 'cost.html', 'reference.html', 'recovery.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="agents.html"');
+  });
+
   it('the usage and cost page is served, loads nothing from another origin, never builds HTML from data, and works nothing out itself', async () => {
     const res = await fetch(`${base}/cost.html`);
     expect(res.status).toBe(200);
