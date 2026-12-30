@@ -1,7 +1,7 @@
 {
   "schema": "aegis.release-evidence/v1",
-  "exportedAt": "2026-12-30T16:02:41.433Z",
-  "operationId": "op_2daa50bf-8108-4698-a009-09102c113fef",
+  "exportedAt": "2026-12-30T16:06:47.693Z",
+  "operationId": "op_04c6af37-7b71-469f-82a5-c4cfc6bce1d4",
   "tenantId": "acme-synthetic",
   "summary": {
     "mode": "live",
@@ -19,7 +19,7 @@
     "providerWrites": [
       {
         "kind": "deploy",
-        "providerKey": "aegis-op_2daa50bf-8108-4698-a009-09102c113fef-deploy",
+        "providerKey": "aegis-op_04c6af37-7b71-469f-82a5-c4cfc6bce1d4-deploy",
         "status": "accepted"
       }
     ],
@@ -39,7 +39,7 @@
       "amountMinor": 0,
       "currency": "USD"
     },
-    "createdAt": "2026-12-30T16:02:40.745Z",
+    "createdAt": "2026-12-30T16:06:47.001Z",
     "estimatedCost": {
       "amountMinor": 0,
       "basis": "local release-service fixture; no charge",
@@ -62,7 +62,7 @@
         "field": "revision"
       }
     ],
-    "expiresAt": "2026-12-30T17:02:40.745Z",
+    "expiresAt": "2026-12-30T17:06:47.001Z",
     "operationKind": "release.deploy",
     "policy": {
       "policyId": "aegis.release",
@@ -72,7 +72,7 @@
       "currentDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "currentRevision": 1,
       "currentVersion": "1.4.2",
-      "observedAt": "2026-12-30T16:02:40.745Z"
+      "observedAt": "2026-12-30T16:06:47.001Z"
     },
     "project": "payments",
     "recovery": {
@@ -109,20 +109,20 @@
       "windowMs": 1000
     }
   },
-  "planDigest": "sha256:01c70873789ab4bc48e3f41bf25c8c27303b641753cc561630db74a1d20cd95c",
+  "planDigest": "sha256:989c2eb034661da4f5719b75119b6c5b80a271544d7826517409ac8d5d6a0abb",
   "diff": [
     "Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)",
     "Change version: 1.4.2 -> 1.5.0",
     "Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "Change revision: 1 -> 2",
-    "Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-30T16:02:40.745Z)",
+    "Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-30T16:06:47.001Z)",
     "Verify: version 1.5.0 is running and healthy within 1000 ms",
     "If unhealthy: restore 1.4.2",
     "Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted",
     "Recovery limitation: Runs only if nobody else has released to the service since this deploy",
     "Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0",
     "Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0",
-    "Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-30T17:02:40.745Z",
+    "Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-30T17:06:47.001Z",
     "Unchanged: configuration, data, other services and other environments"
   ],
   "policy": {
@@ -134,7 +134,7 @@
       "release-require-independent-approval"
     ],
     "reason": "A release changes the running version of a service, so a reviewer other than the requester must approve this exact plan",
-    "evaluatedAt": "2026-12-30T16:02:40.759Z"
+    "evaluatedAt": "2026-12-30T16:06:47.015Z"
   },
   "simulation": {
     "schema": "aegis.release-simulation/v1",
@@ -144,21 +144,21 @@
       "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "revision": 1,
       "health": "healthy",
-      "observedAt": "2026-12-30T16:02:40.745Z"
+      "observedAt": "2026-12-30T16:06:47.001Z"
     },
     "diff": [
       "Target: billing-api in staging (project payments, tenant acme-synthetic, owner payments-team)",
       "Change version: 1.4.2 -> 1.5.0",
       "Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "Change revision: 1 -> 2",
-      "Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-30T16:02:40.745Z)",
+      "Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-30T16:06:47.001Z)",
       "Verify: version 1.5.0 is running and healthy within 1000 ms",
       "If unhealthy: restore 1.4.2",
       "Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted",
       "Recovery limitation: Runs only if nobody else has released to the service since this deploy",
       "Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0",
       "Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0",
-      "Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-30T17:02:40.745Z",
+      "Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-30T17:06:47.001Z",
       "Unchanged: configuration, data, other services and other environments"
     ],
     "dependencies": [
@@ -166,7 +166,7 @@
         "service": "ledger-api",
         "relation": "calls",
         "owner": "ledger-team",
-        "observedAt": "2026-12-30T16:02:39.177Z",
+        "observedAt": "2026-12-30T16:06:45.431Z",
         "freshness": "fresh",
         "ageHours": 0
       },
@@ -195,8 +195,8 @@
     "reach": {
       "schema": "aegis.service-reach/v1",
       "direction": "dependents",
-      "graphDigest": "sha256:8b51a90cc31a8c9856bd747163b116f485789c30b267c0f439b855b97b7a67e5",
-      "readAt": "2026-12-30T16:02:40.745Z",
+      "graphDigest": "sha256:1659b8b6c191cda11de4a39f3dd3f85ffd86a708da2612e5cd76987bbba2a485",
+      "readAt": "2026-12-30T16:06:47.001Z",
       "maxDepth": 5,
       "maxNodes": 200,
       "freshHours": 24,
@@ -227,8 +227,8 @@
     }
   },
   "approval": {
-    "approvalId": "apv_05099835-7d60-4862-9d26-2fdddb41ff8a",
-    "operationId": "op_2daa50bf-8108-4698-a009-09102c113fef",
+    "approvalId": "apv_6d1c10cc-9623-4dfd-9533-d199cdbea8f7",
+    "operationId": "op_04c6af37-7b71-469f-82a5-c4cfc6bce1d4",
     "tenantId": "acme-synthetic",
     "reviewerId": "sam.reviewer",
     "requesterId": "riley.requester",
@@ -236,18 +236,18 @@
     "decision": "approved",
     "reason": "Reviewed the plan diff",
     "planRevision": 1,
-    "planDigest": "sha256:01c70873789ab4bc48e3f41bf25c8c27303b641753cc561630db74a1d20cd95c",
+    "planDigest": "sha256:989c2eb034661da4f5719b75119b6c5b80a271544d7826517409ac8d5d6a0abb",
     "target": "acme-synthetic/payments/billing-api/staging",
     "artifactDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "adapterId": "release-service",
     "adapterVersion": "1.0.0",
     "policyRevision": "2026-12-27.3",
-    "decidedAt": "2026-12-30T16:02:40.782Z",
-    "expiresAt": "2026-12-30T16:17:40.782Z",
-    "signature": "v1:ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050:H0D75c_aTWYdnErZznCeS__8TG3Qa3PC-SqJv1iojm4QQUd3p0QHmq2Keowl2IWcHk13kwgd4-fY_wyXq9olCg"
+    "decidedAt": "2026-12-30T16:06:47.037Z",
+    "expiresAt": "2026-12-30T16:21:47.037Z",
+    "signature": "v1:32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6:1xetsGUJZoMvhMBBZI7BDAreDeMH6WH6_HsTykZhULkTNU6rN0XsSMhgM2jv1KzkmSwewZzBLPPwj9ll6ZPdAQ"
   },
   "receipt": {
-    "providerKey": "aegis-op_2daa50bf-8108-4698-a009-09102c113fef-deploy",
+    "providerKey": "aegis-op_04c6af37-7b71-469f-82a5-c4cfc6bce1d4-deploy",
     "kind": "deploy",
     "adapter": {
       "id": "release-service",
@@ -259,7 +259,7 @@
     },
     "previousVersion": "1.4.2",
     "resultingRevision": 2,
-    "acceptedAt": "2026-12-30T16:02:40.799Z",
+    "acceptedAt": "2026-12-30T16:06:47.055Z",
     "replayed": false,
     "source": "reconciliation"
   },
@@ -271,7 +271,7 @@
     "expectedVersion": "1.5.0",
     "checks": 1,
     "windowMs": 1000,
-    "verifiedAt": "2026-12-30T16:02:41.412Z"
+    "verifiedAt": "2026-12-30T16:06:47.671Z"
   },
   "recovery": null,
   "deploymentCheck": null,
@@ -279,7 +279,7 @@
     {
       "seq": 1,
       "type": "release_requested",
-      "occurredAt": "2026-12-30T16:02:40.745Z",
+      "occurredAt": "2026-12-30T16:06:47.001Z",
       "actor": {
         "id": "riley.requester",
         "type": "user"
@@ -299,13 +299,13 @@
         "service": "billing-api"
       },
       "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
-      "recordHash": "5718a93bb0e73349f2bf5067ebc08ce51c883e77aaf6f45f58d61ac9bb1aabbe",
-      "signature": "v1:ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050:uudTiggDrP_HIqaBmOUBdzJv_YSI2fSv3TbmoacuqKkThyvSuQ_P5NyqBdYdB5iaPqLdFoHeRBCKVROCyNe5CA"
+      "recordHash": "e716679a773c735841707247f02c846410896d0e987a2e3f3c1d95356ec4dab5",
+      "signature": "v1:32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6:XeTbp9Me-aSUeQjbkua9dHqLEMlXzAaTMdt4Th9l99CGJC65XC5_RcT4pEiB-ahHkaKZFdyDe8HJqUPsJLYVAQ"
     },
     {
       "seq": 2,
       "type": "plan_built",
-      "occurredAt": "2026-12-30T16:02:40.745Z",
+      "occurredAt": "2026-12-30T16:06:47.001Z",
       "actor": {
         "id": "aegis-release-service",
         "type": "system"
@@ -316,34 +316,34 @@
           "Change version: 1.4.2 -> 1.5.0",
           "Change artifact digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "Change revision: 1 -> 2",
-          "Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-30T16:02:40.745Z)",
+          "Precondition: the service is still at version 1.4.2, revision 1 (observed 2026-12-30T16:06:47.001Z)",
           "Verify: version 1.5.0 is running and healthy within 1000 ms",
           "If unhealthy: restore 1.4.2",
           "Recovery limitation: Restores the artifact version only; data or schema changes made by the new version are not reverted",
           "Recovery limitation: Runs only if nobody else has released to the service since this deploy",
           "Requested by riley.requester through agent release-agent, using adapter release-service@1.0.0",
           "Estimated cost: 0 USD minor units (local release-service fixture; no charge); ceiling 0",
-          "Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-30T17:02:40.745Z",
+          "Policy aegis.release revision 2026-12-27.3; plan expires 2026-12-30T17:06:47.001Z",
           "Unchanged: configuration, data, other services and other environments"
         ],
-        "planDigest": "sha256:01c70873789ab4bc48e3f41bf25c8c27303b641753cc561630db74a1d20cd95c",
+        "planDigest": "sha256:989c2eb034661da4f5719b75119b6c5b80a271544d7826517409ac8d5d6a0abb",
         "planRevision": 1
       },
-      "prevHash": "5718a93bb0e73349f2bf5067ebc08ce51c883e77aaf6f45f58d61ac9bb1aabbe",
-      "recordHash": "22b22c221b67d2391ea6fc1fd1bd431380ff662e47319c791f83764add68bac7",
-      "signature": "v1:ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050:C6dGxgn-B2jNYMCERwxyjuC9WEogNjomsiPvR7vpprvIevIuEPlnxLcozPrSSTKZU_OvylkK9AiodNehZ2A8Dw"
+      "prevHash": "e716679a773c735841707247f02c846410896d0e987a2e3f3c1d95356ec4dab5",
+      "recordHash": "5932d394648f3ed402cc6e2e9aee87beec5e909e694f587705014fb24462931e",
+      "signature": "v1:32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6:PbO_lNEkey4Xd1tGxHFIIOnIzF4CTsR28jXpLDxjLv63ZDROOZmzRgdji5NWXbVv6_amcp9bo3UlsWet5AsaDg"
     },
     {
       "seq": 3,
       "type": "policy_evaluated",
-      "occurredAt": "2026-12-30T16:02:40.745Z",
+      "occurredAt": "2026-12-30T16:06:47.001Z",
       "actor": {
         "id": "aegis-release-service",
         "type": "system"
       },
       "payload": {
         "action": "deploy_release",
-        "evaluatedAt": "2026-12-30T16:02:40.759Z",
+        "evaluatedAt": "2026-12-30T16:06:47.015Z",
         "outcome": "AWAIT_APPROVAL",
         "policyId": "aegis.release",
         "reason": "A release changes the running version of a service, so a reviewer other than the requester must approve this exact plan",
@@ -353,14 +353,14 @@
           "release-require-independent-approval"
         ]
       },
-      "prevHash": "22b22c221b67d2391ea6fc1fd1bd431380ff662e47319c791f83764add68bac7",
-      "recordHash": "7eda199811449cc492d2e8dcff90d60d3b4ff35a8f52af8b48f198a5a1a65a04",
-      "signature": "v1:ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050:1iu6m50f6XDiZ3KTjPuH-YwjlgJTe8A3DVL6uu7l7OILxgntdR5frKUjs2cwVGZKZIvXGGwy_mNL6HUqO3VwBw"
+      "prevHash": "5932d394648f3ed402cc6e2e9aee87beec5e909e694f587705014fb24462931e",
+      "recordHash": "18297a9f7107a9f71358d326a60783130cb8db509a960b62674d0f97ff890ca4",
+      "signature": "v1:32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6:kcTmaxhcvGBNXFIotD-SjmAFvauezE8y0CV5HtXkVDUWS8dSXYAv4KvnZGZSKdiULFTGQCuyuLwSoT2Z8zXRDg"
     },
     {
       "seq": 4,
       "type": "simulation_completed",
-      "occurredAt": "2026-12-30T16:02:40.745Z",
+      "occurredAt": "2026-12-30T16:06:47.001Z",
       "actor": {
         "id": "aegis-release-service",
         "type": "system"
@@ -378,60 +378,60 @@
           "Whether the new version will be healthy is not known until it runs"
         ]
       },
-      "prevHash": "7eda199811449cc492d2e8dcff90d60d3b4ff35a8f52af8b48f198a5a1a65a04",
-      "recordHash": "75a3e3204731e79ce219d5358deb8e016dc3533e60157b84d54f22b4af1d9fd1",
-      "signature": "v1:ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050:AVXKud7QnldXIy24_kFJrFIlhsJPnBMA1LjDZ81ehbkFL0t2Cil08a-pmSF8AJdOpbyfkWFSKghbbcFswU6tDQ"
+      "prevHash": "18297a9f7107a9f71358d326a60783130cb8db509a960b62674d0f97ff890ca4",
+      "recordHash": "3c27a3d6fd8f90712fc168adbdbecfbcfffb084caf2f3b3cdd7567465dbe69e2",
+      "signature": "v1:32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6:HOPRCANQePKabk5bSpDLa1DI8uy6HstfjWE0mblRQxoATYfWTpcrrLtHzqWB4tcM5fP_JMrV2w-rh18FkmoqCg"
     },
     {
       "seq": 5,
       "type": "review_requested",
-      "occurredAt": "2026-12-30T16:02:40.745Z",
+      "occurredAt": "2026-12-30T16:06:47.001Z",
       "actor": {
         "id": "aegis-release-service",
         "type": "system"
       },
       "payload": {
-        "expiresAt": "2026-12-30T17:02:40.745Z",
-        "planDigest": "sha256:01c70873789ab4bc48e3f41bf25c8c27303b641753cc561630db74a1d20cd95c",
+        "expiresAt": "2026-12-30T17:06:47.001Z",
+        "planDigest": "sha256:989c2eb034661da4f5719b75119b6c5b80a271544d7826517409ac8d5d6a0abb",
         "reason": "A release changes the running version of a service, so a reviewer other than the requester must approve this exact plan"
       },
-      "prevHash": "75a3e3204731e79ce219d5358deb8e016dc3533e60157b84d54f22b4af1d9fd1",
-      "recordHash": "2806fad40448df14be399a0bb74d7fd59ac3de2dd2dabe78a7634d080ecfe51d",
-      "signature": "v1:ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050:KyS3Lsq0aXMy9Vmm-2bv_puvsRSOdygczMoq3iDD3UaARC_lkPcA8OHwTKfbvEBFgdPPxm6k0l3gvtFxwfHOCA"
+      "prevHash": "3c27a3d6fd8f90712fc168adbdbecfbcfffb084caf2f3b3cdd7567465dbe69e2",
+      "recordHash": "4e183199dd8a9e4f99d72b08272324fb68371298187c4681cf77cd854db53291",
+      "signature": "v1:32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6:8jooQ98ho-EXQRFimLojA6hTgGeGAkE7F4wLl_ynRkL8HB4nHZOUSnxpZmhDerzx0I5XtolqW9U5LZgS2uYMAw"
     },
     {
       "seq": 6,
       "type": "approval_granted",
-      "occurredAt": "2026-12-30T16:02:40.782Z",
+      "occurredAt": "2026-12-30T16:06:47.037Z",
       "actor": {
         "id": "sam.reviewer",
         "type": "user"
       },
       "payload": {
         "adapter": "release-service@1.0.0",
-        "approvalId": "apv_05099835-7d60-4862-9d26-2fdddb41ff8a",
+        "approvalId": "apv_6d1c10cc-9623-4dfd-9533-d199cdbea8f7",
         "artifactDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "expiresAt": "2026-12-30T16:17:40.782Z",
-        "planDigest": "sha256:01c70873789ab4bc48e3f41bf25c8c27303b641753cc561630db74a1d20cd95c",
+        "expiresAt": "2026-12-30T16:21:47.037Z",
+        "planDigest": "sha256:989c2eb034661da4f5719b75119b6c5b80a271544d7826517409ac8d5d6a0abb",
         "planRevision": 1,
         "policyRevision": "2026-12-27.3",
         "reason": "Reviewed the plan diff",
         "target": "acme-synthetic/payments/billing-api/staging"
       },
-      "prevHash": "2806fad40448df14be399a0bb74d7fd59ac3de2dd2dabe78a7634d080ecfe51d",
-      "recordHash": "55a641999394d070da68156a9ef205b3e546b5d7063f1f7708c60216d1b85178",
-      "signature": "v1:ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050:x5sKE-rDwVqZ5a7vvHk7p0YUwm-FLt3kGh0ldSoD8jkoBG8UUYkQEFpoVh0T4ir9NjvIFVt9ajeqjTsaH8g9Dg"
+      "prevHash": "4e183199dd8a9e4f99d72b08272324fb68371298187c4681cf77cd854db53291",
+      "recordHash": "adfada630ead2fab8c7e9abaa61ec9bb4b19a9332c2024200c86a6ca4f061e9c",
+      "signature": "v1:32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6:BvlQZS-WDZuqfFVZdYONghfeirINqUAnxHjl3Y00QaKiZt_sRf2QKyZbGCCK4bU-mgb-CANqv407IHfVh2VGDw"
     },
     {
       "seq": 7,
       "type": "pre_dispatch_checks_passed",
-      "occurredAt": "2026-12-30T16:02:40.788Z",
+      "occurredAt": "2026-12-30T16:06:47.043Z",
       "actor": {
         "id": "aegis-release-service",
         "type": "system"
       },
       "payload": {
-        "approvalId": "apv_05099835-7d60-4862-9d26-2fdddb41ff8a",
+        "approvalId": "apv_6d1c10cc-9623-4dfd-9533-d199cdbea8f7",
         "policy": {
           "outcome": "AWAIT_APPROVAL",
           "revision": "2026-12-27.3",
@@ -439,14 +439,14 @@
         },
         "targetRevision": 1
       },
-      "prevHash": "55a641999394d070da68156a9ef205b3e546b5d7063f1f7708c60216d1b85178",
-      "recordHash": "6235b1338ea154bc328aabc212f3af457b1fabb319eca1447690d0ebf0b8060a",
-      "signature": "v1:ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050:Czs3oRXJRNAjAPEX7HUH_clYw8tVCedyOH-MGxwdEVPsLzkl3XLSdxjCskAclY99BJqtQU7RcRSWn-F-6dyXBw"
+      "prevHash": "adfada630ead2fab8c7e9abaa61ec9bb4b19a9332c2024200c86a6ca4f061e9c",
+      "recordHash": "02c7daed93be8849d3ead6077d480b4eaa8ddb4db728e0aceda3f3111667ec72",
+      "signature": "v1:32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6:md5qKr0CmMLwNwxQuwRHuG13KFnzh-wGhBteadT_HHj8yBybLL89PXbS1aONxZXf2rrTqNWaMSHCBGHz2CKnCA"
     },
     {
       "seq": 8,
       "type": "dispatch_intent",
-      "occurredAt": "2026-12-30T16:02:40.796Z",
+      "occurredAt": "2026-12-30T16:06:47.052Z",
       "actor": {
         "id": "release-agent",
         "type": "agent"
@@ -454,7 +454,7 @@
       "payload": {
         "adapter": "release-service@1.0.0",
         "onBehalfOf": "riley.requester",
-        "providerKey": "aegis-op_2daa50bf-8108-4698-a009-09102c113fef-deploy",
+        "providerKey": "aegis-op_04c6af37-7b71-469f-82a5-c4cfc6bce1d4-deploy",
         "request": {
           "artifact": {
             "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -464,52 +464,52 @@
           "kind": "deploy"
         }
       },
-      "prevHash": "6235b1338ea154bc328aabc212f3af457b1fabb319eca1447690d0ebf0b8060a",
-      "recordHash": "df30ba07e10a6c04973f46effd25dd11e78c720c64a368fe5a1889fcfd24be91",
-      "signature": "v1:ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050:f_5HCuwE2zV-P_x2Nz3tFHkoua08E1W3Ie6UPJFXEm7UiV-YjmV7tjpHDe5LtfN_thW4Mcvt7PzXQPccp0b6BA"
+      "prevHash": "02c7daed93be8849d3ead6077d480b4eaa8ddb4db728e0aceda3f3111667ec72",
+      "recordHash": "ec42536042c1ceda8ab3b30ee008bf2f5f0a3cf4efc3ca55a3f6f076703f1d53",
+      "signature": "v1:32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6:sPjFgyROn1_d2SHuqpgk56IopJIzLFVKGgVhKZ40UAyU5FjW2PLxdtG6ji4Utn2aWSsu8O3gXq_N2wl5oLd8Bg"
     },
     {
       "seq": 9,
       "type": "outcome_unknown",
-      "occurredAt": "2026-12-30T16:02:41.400Z",
+      "occurredAt": "2026-12-30T16:06:47.657Z",
       "actor": {
         "id": "aegis-release-service",
         "type": "system"
       },
       "payload": {
         "detail": "No answer from the release service within 600 ms",
-        "providerKey": "aegis-op_2daa50bf-8108-4698-a009-09102c113fef-deploy"
+        "providerKey": "aegis-op_04c6af37-7b71-469f-82a5-c4cfc6bce1d4-deploy"
       },
-      "prevHash": "df30ba07e10a6c04973f46effd25dd11e78c720c64a368fe5a1889fcfd24be91",
-      "recordHash": "4b68a2de9a35528fe7dd735ae936a79e7a03c328a63fd3b5de90eaab7b817ecd",
-      "signature": "v1:ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050:zhAnAFekFZ8Qfa9w8w8NiNnkkL5mseZobdp-Aab_zUL__W88jUhQtBuNF6wk7lDQoahtUtn5TqaJz3UFNBJkDw"
+      "prevHash": "ec42536042c1ceda8ab3b30ee008bf2f5f0a3cf4efc3ca55a3f6f076703f1d53",
+      "recordHash": "bafb1aa17acc529f7e62cf5361fbb7c1c5a248e31c02cb0f93ef1dcb4f1a1cef",
+      "signature": "v1:32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6:PSeCdIMAHf5gjh3cYWgsThbt6SggEXN-_M1V7UoS5xKZUSkUG3sO4-TQoBfACurKNohb_rLTT5JkOTmFCgVcCQ"
     },
     {
       "seq": 10,
       "type": "reconciliation_started",
-      "occurredAt": "2026-12-30T16:02:41.402Z",
+      "occurredAt": "2026-12-30T16:06:47.659Z",
       "actor": {
         "id": "aegis-release-service",
         "type": "system"
       },
       "payload": {
-        "providerKey": "aegis-op_2daa50bf-8108-4698-a009-09102c113fef-deploy"
+        "providerKey": "aegis-op_04c6af37-7b71-469f-82a5-c4cfc6bce1d4-deploy"
       },
-      "prevHash": "4b68a2de9a35528fe7dd735ae936a79e7a03c328a63fd3b5de90eaab7b817ecd",
-      "recordHash": "37632c9e6824013a418ae0658f07385cd004261da4cb39cef58e7b390dfce019",
-      "signature": "v1:ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050:VbdJ8uyLoFKK0cFM_sCXs10cC6uvrWzdsrnygtLGqrKO7vHJytNssq6JdP6NYF6qJUWF67HKWSi2GgODbIptAg"
+      "prevHash": "bafb1aa17acc529f7e62cf5361fbb7c1c5a248e31c02cb0f93ef1dcb4f1a1cef",
+      "recordHash": "b87d48e06ac594d00af8a5c55b52fd012e9470fa3c885fbb0f62ba3e4440b367",
+      "signature": "v1:32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6:8m0bruj4Y5X_BQ3rVIG4_xgV22MP9yPUOB5E9SPQ6uUFhgKXWXYO8gOstWHdBSocuxNQTkDni9RJh3Pn9BqPAQ"
     },
     {
       "seq": 11,
       "type": "reconciled_applied",
-      "occurredAt": "2026-12-30T16:02:41.407Z",
+      "occurredAt": "2026-12-30T16:06:47.665Z",
       "actor": {
         "id": "aegis-release-service",
         "type": "system"
       },
       "payload": {
         "receipt": {
-          "acceptedAt": "2026-12-30T16:02:40.799Z",
+          "acceptedAt": "2026-12-30T16:06:47.055Z",
           "adapter": {
             "id": "release-service",
             "version": "1.0.0"
@@ -520,20 +520,20 @@
           },
           "kind": "deploy",
           "previousVersion": "1.4.2",
-          "providerKey": "aegis-op_2daa50bf-8108-4698-a009-09102c113fef-deploy",
+          "providerKey": "aegis-op_04c6af37-7b71-469f-82a5-c4cfc6bce1d4-deploy",
           "replayed": false,
           "resultingRevision": 2,
           "source": "reconciliation"
         }
       },
-      "prevHash": "37632c9e6824013a418ae0658f07385cd004261da4cb39cef58e7b390dfce019",
-      "recordHash": "0e074d9c86a75c541dfaa7c674a7be57430c0e3d49faee0e517685ad663b8a8e",
-      "signature": "v1:ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050:C2tFmtij8XCF6K63UC1dyi5RfRIP6ZMQTJmxLF7cIoeY2_Apc_OnedO8Ol91ELrIu7L0FZNo8OVWUwXtJEHzCw"
+      "prevHash": "b87d48e06ac594d00af8a5c55b52fd012e9470fa3c885fbb0f62ba3e4440b367",
+      "recordHash": "8810df0a03c7fc63f6befbf0c158a827bc1c446114fb1ab04c2d16e8b2034695",
+      "signature": "v1:32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6:sCXh1TAlU6AiXJb_1SeUVdGzpG2cbavMYjwxhNu5IDF4kaNMKoDaCKcCz_CP7dmfkAIZ-H8OAYgylRm12aU4AQ"
     },
     {
       "seq": 12,
       "type": "verification_passed",
-      "occurredAt": "2026-12-30T16:02:41.412Z",
+      "occurredAt": "2026-12-30T16:06:47.671Z",
       "actor": {
         "id": "aegis-release-service",
         "type": "system"
@@ -546,19 +546,19 @@
           "observedRevision": 2,
           "observedVersion": "1.5.0",
           "result": "verified",
-          "verifiedAt": "2026-12-30T16:02:41.412Z",
+          "verifiedAt": "2026-12-30T16:06:47.671Z",
           "windowMs": 1000
         }
       },
-      "prevHash": "0e074d9c86a75c541dfaa7c674a7be57430c0e3d49faee0e517685ad663b8a8e",
-      "recordHash": "cfb263a3e6932bd76983d72f5c7df2edef2ece4b8ded3f98032de1052387fdf5",
-      "signature": "v1:ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050:eeKLaTG7uBqMnWmDwc2gulQ0W4wNaBALMBRHSeW8q6HlvMAkoLiEWtwmcKySi6P3cbnP0rIHv2cY75y8cYE0CQ"
+      "prevHash": "8810df0a03c7fc63f6befbf0c158a827bc1c446114fb1ab04c2d16e8b2034695",
+      "recordHash": "ff0e4468f7cf22c8ebdd33e7da73396c5480ec7b25f33133bd42718a5ff21239",
+      "signature": "v1:32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6:taTOPzsIF6SxQwb1Wfg5Bnm1e65VrcCqKHCXYQJFZIY_aevzFS4T675szGs9scBdJ3zcl3YGlEI-ZsRFtw_IAQ"
     }
   ],
   "chain": {
     "records": 12,
     "firstPrevHash": "0000000000000000000000000000000000000000000000000000000000000000",
-    "headHash": "cfb263a3e6932bd76983d72f5c7df2edef2ece4b8ded3f98032de1052387fdf5"
+    "headHash": "ff0e4468f7cf22c8ebdd33e7da73396c5480ec7b25f33133bd42718a5ff21239"
   },
   "registry": {
     "records": [],
@@ -575,11 +575,11 @@
   },
   "publicKeys": [
     {
-      "key_id": "ee97af434b3500fc52532c71463f2eec3d0b29b163fe70e50123f2ad508ea050",
+      "key_id": "32ab20a17355edd7e7dd7edd7a5516f4c38b5f5f0b58f01a7bb1d6bb6e04c8d6",
       "algorithm": "ed25519",
-      "created_at": "2026-12-30T16:02:40.377Z",
+      "created_at": "2026-12-30T16:06:46.570Z",
       "retired_at": null,
-      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAtSsnmnCXhcmco5KY5SoVXPqNDD+qTWr9lUDPsID17Jk=\n-----END PUBLIC KEY-----\n"
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAZ4saZkHsI+wl0qZL3P2YzkAgV7iu81ysrRXDUFHWaxU=\n-----END PUBLIC KEY-----\n"
     }
   ],
   "limitations": [
