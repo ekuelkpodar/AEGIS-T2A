@@ -14,10 +14,14 @@ compliance.
 
 ## Exactly one next action
 
-**M8, request schemas for the remaining writes, oldest first.** Next:
-`POST /intents` and `POST /intents/:intentId/plan`. Pin what each
-accepts and refuses today, word for word, then name its schema on the
-route with `accepts`, changing nothing it accepts or refuses.
+**M8, a request schema for `POST /cloud/test`.** The generated
+reference describes 36 routes' requests; 15 writes are still
+undescribed, and each of them reads its body by hand. Next: `POST
+/cloud/test`, which destructures `provider` and `config` from the
+body. Pin what it accepts and refuses today, word for word (its tests
+are in `tests/api/cloud-routes.test.ts`), then read the body with one
+schema named with `accepts`, changing nothing it accepts or refuses.
+Never record a credential a test sends.
 
 Fixed on 2026-12-30, found while measuring: a request body the server
 could not read (JSON that stops early, a bare string, number or null,
@@ -30,15 +34,14 @@ with a synthetic marker in such a body found the marker on 1 log line
 before the change and on 0 after. Logs written before this change may
 hold such bodies; that is for the owner to weigh (open question 9).
 
-The generated reference describes 31 routes' requests; 20 writes are
-still undescribed (`/workflows/:id/cancel` and `/resume` take no
-body).
+`/workflows/:id/cancel` and `/resume` take no body.
 
 Recorded limit: refusals of a body come in two shapes. The governed
 release routes answer 400 with `code: invalid_request`; the older
-routes in `src/api/routes.ts`, `/workflows/:id/approve` and
-`/resolve-step` among them, answer 400 `Validation error` with
-`details` and no code. A test pins which is which. Giving the older
+routes in `src/api/routes.ts`, `/intents`, `/workflows/:id/approve`
+and `/resolve-step` among them, answer 400 `Validation error` with
+`details` and no code, and `/compliance/ropa` answers 400 `Invalid
+payload`. A test pins which is which. Giving the older
 answer a code would be additive.
 
 `GET /audit/events` was measured on 2026-12-30 and is deliberately
@@ -63,7 +66,7 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: 20 writes, every response body, and the older routes
+Still undescribed and listed for later: 15 writes, every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -350,6 +353,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the tenant evidence read's query became a schema (M8) | 151 | 1609 | 0 | 2 |
 | After the resolve-step and approve bodies were named on their routes (M8) | 151 | 1609 | 0 | 2 |
 | After an unreadable request body is refused and kept out of the log | 152 | 1618 | 0 | 2 |
+| After five more bodies were named on their routes (M8) | 152 | 1618 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
