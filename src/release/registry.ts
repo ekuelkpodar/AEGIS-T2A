@@ -12,6 +12,7 @@
  * Creating a tenant and its first administrator is a host operation
  * (`aegis tenant bootstrap`), not an API call.
  */
+import { agentInventory, type AgentInventory } from './agent-inventory.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { execute, queryAll, queryOne, transaction } from '../core/database.js';
@@ -385,6 +386,11 @@ export class TenantRegistry {
   }
 
   /** An agent and its record. A seeded agent that was never registered here has no record. */
+  /** The tenant's agents with their records and what is not recorded about each. A read; nothing is written. */
+  listAgents(caller: RegistryCaller): AgentInventory {
+    return agentInventory(this.admin(caller).tenantId, this.now());
+  }
+
   getAgent(caller: RegistryCaller, agentId: string): { agent: GovernedPrincipal; record: AgentRecord | null } {
     const me = this.admin(caller);
     const agent = this.agent(me.tenantId, agentId);

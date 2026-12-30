@@ -577,6 +577,23 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect(answers).toEqual({});
   });
 
+  it('an administrator reads the inventory of their own tenant\'s agents; nobody reads another tenant\'s', async () => {
+    const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
+    expect((await admin('GET', '/tenant/agents')).json).toMatchObject({ schema: 'aegis.agent-inventory/v1', tenantId: 'northwind', agents: [], counts: { agents: 0 } });
+    await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] });
+    await admin('PUT', '/tenant/agents', { principalId: 'northwind-bot', displayName: 'Northwind bot', ownerId: 'rita.requester', scopes: [], delegators: ['rita.requester'], purpose: 'Synthetic' });
+    const mine = await admin('GET', '/tenant/agents?tenantId=tenant-a');
+    expect(mine.status).toBe(200);
+    expect(mine.json.tenantId).toBe('northwind');
+    expect(mine.json.agents).toEqual([expect.objectContaining({ agentId: 'northwind-bot', ownerId: 'rita.requester', gaps: ['accountable_team_not_stated', 'not_approved'], standingProblem: expect.objectContaining({ code: 'agent_not_active' }) })]);
+    // tenant-a's administrator sees tenant-a's agents and not this one.
+    const theirs = await call('alice', ['admin'], 'GET', '/tenant/agents');
+    expect(theirs.json.tenantId).toBe('tenant-a');
+    expect(JSON.stringify(theirs.json)).not.toContain('northwind-bot');
+    expect((await call('ada.admin', ['operator', 'approver', 'assessor'], 'GET', '/tenant/agents')).status).toBe(403);
+    expect((await call('ghost', ['admin'], 'GET', '/tenant/agents')).json.code).toBe('unknown_principal');
+  });
+
   it('changes a user\'s roles, and a removed role stops the same token at once', async () => {
     const admin = (method: string, path: string, body?: unknown) => call('ada.admin', ['admin'], method, path, body);
     await admin('POST', '/tenant/users', { principalId: 'rita.requester', displayName: 'Rita', roles: ['operator'] });

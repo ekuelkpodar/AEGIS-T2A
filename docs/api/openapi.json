@@ -2415,6 +2415,31 @@
       }
     },
     "/tenant/agents": {
+      "get": {
+        "operationId": "get_tenant_agents",
+        "tags": [
+          "tenant"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "responses": {
+          "401": {
+            "description": "No bearer token, or one that was not accepted."
+          },
+          "403": {
+            "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
+          },
+          "default": {
+            "description": "Not described yet."
+          }
+        }
+      },
       "put": {
         "operationId": "put_tenant_agents",
         "tags": [

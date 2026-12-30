@@ -309,6 +309,11 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ proposal: registry.rejectProposal(principalOf(res), req.params['proposalId']!, req.body) });
   }));
+  // The tenant's agents with their records, and what is not recorded about each. Reads only.
+  router.get('/tenant/agents', admin, handle((_req, res) => {
+    enabled();
+    res.json(registry.listAgents(principalOf(res)));
+  }));
   router.get('/tenant/agents/:agentId', admin, handle((req, res) => {
     enabled();
     const { agent, record } = registry.getAgent(principalOf(res), req.params['agentId']!);
