@@ -47,6 +47,31 @@ a parameter given twice answers 400. The answer carries `unknowns` and
 Tested through the real router with two tenants in
 `tests/api/tenant-graph-route.test.ts`.
 
+## Who owns what
+
+`GET /tenant/graph/ownership?environment=` (operator, approver or
+assessor; the tenant is the caller's, from the token) returns team, user,
+agent and service nodes with two kinds of edge, read from the registry
+the tenant already keeps (`src/graph/ownership.ts`):
+
+- `OWNS`, a team to a service (`role` "owner" or "accountable", from the
+  target's record) and a user to an agent (from the agent's record);
+- `DELEGATES_TO`, a user to an agent they may act through (the standing
+  delegators on the agent's record).
+
+Each edge carries its `source` and `recordedAt`, when that registry
+record last changed. An agent's node says whether it is active,
+suspended or retired. An agent with no owner, an agent nobody may act
+through, and a name on a record that is not a registered user of the
+tenant are each listed under `unknowns`; so is the fact that
+delegations granted for a limited time are not shown, and that a team
+is only a name (who is in it is not recorded). It sits beside the
+service graph, not in it: the dependency traversal and the digest
+recorded with a release are unchanged
+(`tests/graph/ownership.test.ts`). No page shows it yet. A user node is
+there because a delegation starts from a person; the brief's list of
+node kinds does not name one.
+
 ## Business service and sensitivity
 
 A release target may carry two optional labels, set by the tenant's

@@ -205,6 +205,13 @@ administrator can reach.
   the token; another tenant's service is not found
   (`tests/api/tenant-graph-route.test.ts`, two tenants with a service of
   the same name).
+- `GET /api/v1/tenant/graph/ownership` shows the caller's own tenant's
+  teams, users and agents and who owns or may act through what. The
+  tenant comes from the token; a tenant named in the request is not
+  read, and nothing of another tenant appears (same test file).
+- `GET /api/v1/operations/<id>/options` sets out the options for a
+  release of the caller's tenant; another tenant's operation is not
+  found (`tests/api/release-routes.test.ts`).
 - `GET /api/v1/tenant/compliance/evidence` gives a tenant's administrator
   or assessor, per mapped policy rule, how many of that tenant's events
   record a decision under the rule, by outcome, with the first and latest
