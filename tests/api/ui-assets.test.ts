@@ -220,6 +220,36 @@ describe('UI assets', () => {
     for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html', 'cost.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="reference.html"');
   });
 
+  it('the recovery queue page is served, loads nothing from another origin, never builds HTML from data, and changes nothing', async () => {
+    const res = await fetch(`${base}/recovery.html`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const refs = [...html.matchAll(/<(?:link|script)[^>]+(?:href|src)="([^"]+)"/g)].map((m) => m[1]!);
+    expect(refs).toEqual(['css/fonts.css', 'vendor/fontawesome/css/all.min.css', 'css/releases.css', 'css/evidence.css', 'css/ownership.css', 'css/recovery.css', 'js/recovery.js']);
+    for (const ref of refs) expect((await fetch(`${base}/${ref}`)).status, ref).toBe(200);
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)/); // no inline script
+    const js = readFileSync('frontend/js/recovery.js', 'utf8');
+    expect(js).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(/);
+    expect(js).not.toMatch(/localStorage/);
+    expect(js).not.toMatch(/https?:\/\//);
+    const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]!));
+    const looked = [...new Set([...js.matchAll(/\$\('([a-z-]+)'\)/g)].map((m) => m[1]!))];
+    expect(looked.length).toBeGreaterThan(15);
+    expect(looked.filter((id) => !ids.has(id))).toEqual([]);
+    for (const button of [...html.matchAll(/<button[^>]*class="[^"]*\bicon\b[^"]*"[^>]*>/g)].map((m) => m[0])) expect(button).toMatch(/aria-label="[^"]+"/);
+    // One read and no write: it cannot resolve or resume anything, and says so.
+    expect(js).not.toMatch(/method:|resolve-step|\/resume/);
+    expect([...js.matchAll(/api\('([^']+)'/g)].map((m) => m[1])).toEqual(['/workflows/held']);
+    expect(html).toContain('<strong>Read only.</strong>');
+    // Both reasons a workflow is held have words, and one the page does not know is shown as such, not hidden.
+    for (const reason of ['unknown_outcome:', 'audit_record_missing:']) expect(js, reason).toContain(reason);
+    expect(js).toContain('Held for a reason this page has no words for');
+    // An empty list claims only what it shows, and no held workflow is written into the page itself.
+    expect(html).toContain('it says nothing about workflows that are running, finished or failed');
+    expect(html).not.toMatch(/wf_[a-z0-9]/);
+    for (const page of ['index.html', 'releases.html', 'evidence.html', 'ownership.html', 'cost.html', 'reference.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="recovery.html"');
+  });
+
   it('the usage and cost page is served, loads nothing from another origin, never builds HTML from data, and works nothing out itself', async () => {
     const res = await fetch(`${base}/cost.html`);
     expect(res.status).toBe(200);
