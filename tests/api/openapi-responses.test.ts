@@ -47,6 +47,8 @@ const ran: string[] = [];
 const heldWorkflow: string[] = [];
 /** The two workflows a finding was recorded for: first the one whose write happened, then the one whose write did not. */
 const resolved: string[] = [];
+/** The workflow that was cancelled before it started: its id and the status it had been stored with. */
+const cancelled: string[] = [];
 const PROMPT_CANARY = 'CANARY-prompt-5c2e91';
 const IMPORTED_BY = 'local:synthetic-importer-7f3a';
 const saved: Record<string, string | undefined> = {};
@@ -133,6 +135,7 @@ const readCatalog = (path: string): unknown => {
 /** The answers to the writes that say what they answer, made in order in the setup below, by route. */
 const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /workflows/:workflowId/resolve-step': [],
+  'POST /workflows/:workflowId/cancel': [],
   'POST /operations/releases': [],
   'POST /operations/:operationId/decision': [],
   'POST /operations/:operationId/execute': [],
@@ -300,7 +303,7 @@ beforeAll(async () => {
   // Two workflows that have really run, each with a stand-in executor that touches nothing. The first is two
   // read-only steps that complete, for the intent a model call above was recorded for. The second is one write
   // whose answer the executor reports as lost, which leaves the workflow held for a person.
-  const runPlan = async (intentId: string, sideEffect: boolean, stepCount: number, executor: (step: PlanStep) => StepExecutionResult) => {
+  const runPlan = async (intentId: string, sideEffect: boolean, stepCount: number, executor: (step: PlanStep) => StepExecutionResult, start = true) => {
     const planId = generatePlanId();
     const steps: PlanStep[] = Array.from({ length: stepCount }, (_, i) => ({
       stepId: generateStepId(), planId, sequenceNumber: i, action: sideEffect ? 'write' : 'read', description: `Synthetic step ${i}`, toolAdapter: 'http',
@@ -322,7 +325,7 @@ beforeAll(async () => {
     await engine.initialize();
     engine.setStepExecutor(async (step) => executor(step));
     const created = await engine.createWorkflow(plan);
-    const state = await engine.startWorkflow(created.workflowId, plan);
+    const state = start ? await engine.startWorkflow(created.workflowId, plan) : created;
     return { workflowId: created.workflowId, planId, status: state.status, stepId: steps[0]!.stepId };
   };
   const completed = await runPlan(RAN_INTENT, false, 2, (step) => ({ stepId: step.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 }));
@@ -339,6 +342,13 @@ beforeAll(async () => {
     const res = await fetch(`${base}/api/v1/workflows/${one.workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['approver'] })}` }, body: JSON.stringify({ happened, note: 'Synthetic finding' }) });
     WRITTEN['POST /workflows/:workflowId/resolve-step']!.push({ status: res.status, json: await res.json() });
     resolved.push(one.workflowId);
+  }
+  // A workflow that was stored and never started, cancelled through the API. Nothing of it was ever sent.
+  {
+    const neverStarted = await runPlan(generateIntentId(), true, 1, lost, false);
+    const res = await fetch(`${base}/api/v1/workflows/${neverStarted.workflowId}/cancel`, { method: 'POST', headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'alice', roles: ['operator'] })}` } });
+    WRITTEN['POST /workflows/:workflowId/cancel']!.push({ status: res.status, json: await res.json() });
+    cancelled.push(neverStarted.workflowId, neverStarted.status);
   }
   // The workflow that completed, and the one that is held. The cost is also asked for a workflow that was only stored and has no model call.
   CALLS['GET /workflows/:workflowId'] = { sub: 'bob', roles: ['assessor'], path: `/workflows/${completed.workflowId}`, also: [`/workflows/${heldOne.workflowId}`] };
@@ -579,6 +589,14 @@ describe('a described response is the response the server gives', () => {
       expect([attempt['state'], attempt['resolution'], attempt['resolvedBy'], attempt['resolutionNote'], typeof attempt['resolvedAt'], (json as { explicitState: string }).explicitState])
         .toEqual(happened ? ['completed', 'happened', 'bob', 'Synthetic finding', 'string', 'completed'] : ['failed', 'did_not_happen', 'bob', 'Synthetic finding', 'string', 'failed']);
     }
+    // The workflow that never started was answered as cancelled, with no step done; a held one and an ended one are refused.
+    const cancelAnswer = WRITTEN['POST /workflows/:workflowId/cancel']![0] as { status: number; json: { workflow: Record<string, unknown> } };
+    expect([cancelled[1], cancelAnswer.status, cancelAnswer.json.workflow['workflowId'], cancelAnswer.json.workflow['status'], cancelAnswer.json.workflow['completedSteps']]).toEqual(['pending', 200, cancelled[0], 'cancelled', []]);
+    const cancel = async (workflowId: string | undefined) => {
+      const res = await fetch(`${base}/api/v1/workflows/${workflowId}/cancel`, { method: 'POST', headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'alice', roles: ['operator'] })}` } });
+      return [res.status, ((await res.json()) as { code?: string }).code ?? null];
+    };
+    expect([await cancel(heldWorkflow[0]), await cancel(ran[0]), await cancel(cancelled[0])]).toEqual([[409, 'held'], [409, 'not_cancellable'], [409, 'not_cancellable']]);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });
@@ -603,9 +621,10 @@ describe('a described response is the response the server gives', () => {
       ['workflow:wf_answers_2', 'tool:no-such-tool', { read: 0, write: 0, unknown: 1 }],
     ]);
     // The four workflows that ran have made-up ids, so they come in any order: two reads for one, one write for each of the others.
+    // The cancelled workflow is read too: its one write is in its plan, though it was never sent.
     const oneWrite = (workflowId: string | undefined) => [`workflow:${workflowId}`, 'tool:http', { read: 0, write: 1, unknown: 0 }];
-    expect(ranEdges).toEqual([oneWrite(heldWorkflow[0]), oneWrite(resolved[0]), oneWrite(resolved[1]), [`workflow:${ran[0]}`, 'tool:http', { read: 2, write: 0, unknown: 0 }]].sort((x, y) => String(x[0]).localeCompare(String(y[0]))));
-    expect([workflows.limits, workflows.unknowns.some((u) => u.includes('no-such-tool'))]).toEqual([{ maxWorkflows: 50, workflowsRead: 6, stoppedAtLimit: false }, true]);
+    expect(ranEdges).toEqual([oneWrite(heldWorkflow[0]), oneWrite(resolved[0]), oneWrite(resolved[1]), oneWrite(cancelled[0]), [`workflow:${ran[0]}`, 'tool:http', { read: 2, write: 0, unknown: 0 }]].sort((x, y) => String(x[0]).localeCompare(String(y[0]))));
+    expect([workflows.limits, workflows.unknowns.some((u) => u.includes('no-such-tool'))]).toEqual([{ maxWorkflows: 50, workflowsRead: 7, stoppedAtLimit: false }, true]);
     // The audit copy answered was the caller's own tenant's, every event in it that tenant's, with a public key and no private one.
     const copy = answered['GET /tenant/audit/export'] as { tenantId: string; eventCount: number; events: { tenantId: string }[]; publicKeys: { public_key_pem: string }[] };
     expect([copy.tenantId, copy.eventCount > 0, copy.events.length === copy.eventCount, [...new Set(copy.events.map((e) => e.tenantId))]]).toEqual(['tenant-a', true, true, ['tenant-a']]);

@@ -230,6 +230,12 @@ const IntentAnswerSchema = z.object({ intent: TypedIntentSchema.strict() }).stri
  */
 const StepResolvedAnswerSchema = z.object({ workflow: WorkflowStateSchema.strict() }).strict();
 
+/**
+ * What `POST /workflows/:workflowId/cancel` answers: the workflow as it stands once cancelled. Only a workflow
+ * that is pending, running or waiting for approval is cancelled; a held or ended one is refused with 409.
+ */
+const WorkflowCancelledAnswerSchema = z.object({ workflow: WorkflowStateSchema.strict() }).strict();
+
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
 
@@ -956,7 +962,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/workflows/:workflowId/cancel', requireRole('operator'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/workflows/:workflowId/cancel', requireRole('operator'), readsNothing(), answers(WorkflowCancelledAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const workflowEngine = getWorkflowEngine();
       const existing = await workflowEngine.getWorkflow(req.params['workflowId']!);
