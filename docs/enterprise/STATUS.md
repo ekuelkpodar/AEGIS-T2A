@@ -14,12 +14,22 @@ compliance.
 
 ## Exactly one next action
 
-**M8, a request schema for `POST /audit/checkpoint/check`.** The
-generated reference describes 38 routes' requests; 13 writes are
-still undescribed. Next: `POST /audit/checkpoint/check`, which reads
-`checkpoint` from the body by hand. Pin what it accepts and refuses
-today, word for word, then read the body with one schema named with
-`accepts`, changing nothing it accepts or refuses.
+**`POST /settings/test-llm` takes an address from the request.** Read
+on 2026-12-30, not yet measured: the route passes `ollamaUrl` or
+`geminiUrl` from the body to a provider as its base address, and it
+does not carry `refuseWhenOffline`. The Ollama routes beside it
+refuse a caller's address (F10) for the reason that it lets a caller
+make the server fetch any address. Only an installation's
+administrator may call it. Next: measure, with a local listener and
+no outside host, whether the server connects to an address the body
+names, whether it does so in offline mode, and whether the API key
+the body carries reaches a log or an answer. Record what is found;
+fix only what the measurement shows, behind the same guard the cloud
+test uses, and ask the owner before refusing something an
+administrator may rely on.
+
+The generated reference describes 39 routes' requests; 12 writes are
+still undescribed.
 
 Fixed on 2026-12-30, found while measuring: a request body the server
 could not read (JSON that stops early, a bare string, number or null,
@@ -64,7 +74,7 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: 13 writes, every response body, and the older routes
+Still undescribed and listed for later: 12 writes, every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -354,6 +364,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After five more bodies were named on their routes (M8) | 152 | 1618 | 0 | 2 |
 | After the cloud test body became a schema (M8) | 152 | 1619 | 0 | 2 |
 | After the channels test body became a schema (M8) | 152 | 1620 | 0 | 2 |
+| After the checkpoint check body became a schema (M8) | 152 | 1620 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
