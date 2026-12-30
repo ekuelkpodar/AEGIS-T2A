@@ -17,9 +17,9 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Ninety answers are described, each parsed from
+(open question 8). Ninety-two answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Sixty are reads: `GET /health`, the five graph
+Sixty-two are reads: `GET /health`, the five graph
 reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
 /compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the
@@ -33,7 +33,7 @@ four audit reads `GET /audit/checkpoint`, `/audit/export`,
 `GET /simulations/:simulationId`, `GET /compliance/ropa` and its
 `/:ropaId`, `GET /audit/events`, `GET /metrics` (text, not JSON), `GET /registry/adapters` and its
 `/:adapterId`, `GET /integrations/tools`, its `/:toolId` and `GET
-/integrations/search`, the six release reads (`GET /operations`,
+/integrations/search`, `GET /openapi.json`, `GET /settings/models`, the six release reads (`GET /operations`,
 `/operations/outcomes`, `/operations/outcomes/cost`, `/operations/:operationId`, and its `/options`
 and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/agents/:agentId` and its `/credentials`,
@@ -228,14 +228,39 @@ and a vector of 200 numbers, which is what makes that answer long
 (open question 17). `GET /integrations/health` answered an empty
 list there and stays undescribed.
 
-Next: `POST /intents` and `POST /intents/:intentId/plan`. Read the
-two handlers and the gateway first and write down what each can
-reach: whether a model is called, and what stands in for one when
-none is configured. Only if both run inside the process in that
-test's harness, submit one synthetic read-only intent as a tenant
-member and plan it, describe the answers and let the test show
-whether they fit; otherwise leave them undescribed and say why.
-Twenty-two operations still say "Not described" for their answer.
+`GET /openapi.json` is described loosely, as an OpenAPI document
+whose paths hold operations with responses; the test checks that the
+served document has the same paths and methods as one built from the
+same routes. `GET /settings/models` is a list kept in the code and
+asks no provider; it is always called there with a provider named,
+because without one it reads the machine's own `LLM_PROVIDER`. Every
+price and context size it sends is null. The model ids in that list
+are the ones written into the code and are not checked against any
+provider (open question 18).
+
+Not described, and why. `POST /intents`, `POST
+/intents/:intentId/plan` and `POST /plans/:planId/execute` call the
+configured model provider or the real step executor. Measured on
+2026-12-30: this container's environment holds eight variables whose
+names mention a model provider (names counted, values not read), so
+calling those routes in a test here could reach a real, charged
+service. `GET /cloud/status`, `POST /cloud/test`, `POST
+/settings/test-llm`, `POST /channels/test` and the six
+`/settings/ollama` routes depend on the machine or reach out of the
+process. The four `/build` routes answer that the app builder is
+disabled. `GET /integrations/health` and `GET /settings/model-usage`
+answered empty lists. `POST /workflows/:workflowId/approve` and
+`/resume` continue a plan with the real step executor.
+
+Next: a model provider that stands in, for tests only. Read
+`setActiveProvider` in `src/providers/llm/index.ts` and what the
+intent parser and the planner expect back from a model; write a
+synthetic in-process provider under `tests/helpers/` that answers
+both and counts its calls; install it in the answer test before
+anything else and assert, in that test, that the active provider is
+the stand-in before `POST /intents` is called. Only then describe
+`POST /intents` and `POST /intents/:intentId/plan`. Twenty operations
+still say "Not described" for their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -659,6 +684,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the metrics answer was described as text (M8) | 153 | 1635 | 0 | 2 |
 | After the tool adapter answers were described (M8) | 153 | 1635 | 0 | 2 |
 | After the integration catalog answers were described (M8) | 153 | 1635 | 0 | 2 |
+| After the reference's own answer and the models list were described (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -718,6 +744,7 @@ change it; the governed release path does not use it.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `answers(schema, statuses, mediaType)` takes an optional third argument, the media type of an answer that is not JSON; a route fact carries `responseMediaType`. The reference shows a 200 `text/plain` response for `GET /metrics`.
+- The reference shows a 200 response for `GET /openapi.json` and `GET /settings/models`.
 - The reference shows a 200 response for `GET /integrations/tools`, `GET /integrations/tools/:toolId` and `GET /integrations/search`.
 - The reference shows a 200 response for `GET /registry/adapters` and `GET /registry/adapters/:adapterId`.
 - The reference shows a 200 response for `GET /audit/events`.
@@ -868,3 +895,4 @@ change it; the governed release path does not use it.
 15. A simulation of a read-only plan with risk 0 answers `humanReviewRequired: true`, and the audit event of a simulation names `system` as the actor, not the operator who asked, and carries no tenant, so the tenant's own assessor does not see it in `GET /audit/events`. Should review be asked only above a risk, and should the event name the caller? Unchanged until decided.
 16. `POST /compliance/ropa` makes a record of processing and writes no audit event, so who recorded it and when is only on the record's own timestamps. Should it write one, as other writes do? Unchanged until decided.
 17. `GET /integrations/search` sends each matching entry as indexed, with its word counts (`terms`), its vector of 200 numbers and its `norm`. Should a search answer leave those out and keep the entry's name, key, kind and scores? Unchanged until decided, because it would change a public answer.
+18. `GET /settings/models` answers a list of model ids written into the code, with no date and no check against a provider, so it goes out of date without anyone noticing. Should the list carry the date it was last checked, be read from configuration, or be removed in favour of the approved list (`AEGIS_APPROVED_MODELS`)? Unchanged until decided.
