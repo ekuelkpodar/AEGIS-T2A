@@ -47,6 +47,24 @@ a parameter given twice answers 400. The answer carries `unknowns` and
 Tested through the real router with two tenants in
 `tests/api/tenant-graph-route.test.ts`.
 
+## Business service and sensitivity
+
+A release target may carry two optional labels, set by the tenant's
+administrator through the existing registry route for targets
+(`businessService`, up to 80 characters, and `sensitivity`, up to 40;
+letters, digits, spaces and a few marks). They are the tenant's own
+words: nothing here ranks one sensitivity above another or decides
+anything from it. A change is written to the registry's signed record
+with what stood before. Each visited service carries
+`businessServices` and `sensitivities` (the distinct labels on its
+targets). A registered service with none recorded is named among the
+unknowns ("No sensitivity is recorded for: ..."), and the page shows
+"sensitivity not recorded": the absence is never shown as "not
+sensitive". A service that is only named as a dependency has no target
+and so no label. Migration 38 adds the two columns; its rollback is
+written beside it in `src/core/database.ts` (drop the two columns, then
+delete schema_version row 38; what was recorded in them is lost).
+
 ## Recorded with a release
 
 When a release is requested, the traversal (what relies on the service,
