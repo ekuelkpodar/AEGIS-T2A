@@ -14,18 +14,17 @@ compliance.
 
 ## Exactly one next action
 
-**M8, name the request schema on the tenant registry and policy
-routes.** Five release routes now carry the schema they validate with
-and the API reference shows their bodies and queries from it
-([docs/api](../api/README.md)). The registry and policy routes
-(`/tenant/users`, `/tenant/agents`, `/tenant/targets`,
-`/tenant/policy/changes`, `/delegations`) validate inside their
-services with zod schemas of their own. Next: for each, name that same
-schema on the route with `accepts`, regenerate, and add to the test
-that sends requests breaking the shown schema, one route at a time, so
-the reference never shows a schema the route does not enforce. A route
-whose handler validates by hand stays undescribed until it has a
-schema.
+**M8, name the query schema on the read routes that take a period or
+a limit.** Twenty-one routes now carry the schema they validate with
+([docs/api](../api/README.md)). The read routes added for M5 to M7
+(`/tenant/graph`, `/tenant/graph/workflows`, `/tenant/model-calls`,
+`/tenant/model-usage/cost`, `/operations/outcomes/cost`,
+`/operations/:id/evidence`) read `from`, `to`, `maxCalls` and the like
+by hand and refuse bad values with their own error codes. Next: for
+one of them at a time, state the query as a zod schema that the handler
+parses with, keep the refusals it gives today (a characterization test
+first), name it with `accepts`, and regenerate. A route whose refusals
+would change is left as it is and listed.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
 prices), and whether a tenant may have prices of its own; where a
@@ -290,6 +289,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After a measurement of the token limit under calls at once (M7) | 149 | 1582 | 0 | 2 |
 | After a generated API reference (M8) | 150 | 1586 | 0 | 2 |
 | After request schemas in the API reference (M8) | 150 | 1588 | 0 | 2 |
+| After schemas on registry, delegation and policy routes (M8) | 150 | 1589 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
