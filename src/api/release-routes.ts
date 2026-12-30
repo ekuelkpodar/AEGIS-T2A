@@ -10,7 +10,7 @@ import { Router, type NextFunction, type Request, type RequestHandler, type Resp
 import { z } from 'zod';
 import { EvidenceAnswerSchema, exportReleaseEvidence } from '../release/evidence.js';
 import { getReleaseService } from '../release/runtime.js';
-import { AgentAnswerSchema, AgentCredentialsAnswerSchema, AgentSchema, ProposalConfirmedAnswerSchema, ProposalRejectedAnswerSchema, ProposalsAnswerSchema, RolesSetAnswerSchema, RegistryEventsAnswerSchema, ApproveAgentSchema, PrincipalsAnswerSchema, TargetsAnswerSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
+import { AgentAnswerSchema, AgentCredentialsAnswerSchema, AgentPutAnswerSchema, AgentSchema, OnePrincipalAnswerSchema, RetiredAnswerSchema, ProposalConfirmedAnswerSchema, ProposalRejectedAnswerSchema, ProposalsAnswerSchema, RolesSetAnswerSchema, RegistryEventsAnswerSchema, ApproveAgentSchema, PrincipalsAnswerSchema, TargetsAnswerSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
 import { DelegationService, GrantSchema, ReasonSchema as DelegationReasonSchema } from '../release/delegation.js';
 import { AgentInventorySchema } from '../release/agent-inventory.js';
 import { ChangeApprovedAnswerSchema, ChangeSchema, OneChangeAnswerSchema, PolicyChangesAnswerSchema, ReasonSchema as PolicyReasonSchema, TenantPolicyAnswerSchema, TenantPolicyService } from '../release/tenant-policy.js';
@@ -279,17 +279,17 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ principals: registry.listPrincipals(principalOf(res)) });
   }));
-  router.post('/tenant/users', admin, accepts({ body: NewUserSchema, example: EXAMPLES.user }), handle((req, res) => {
+  router.post('/tenant/users', admin, accepts({ body: NewUserSchema, example: EXAMPLES.user }), answers(OnePrincipalAnswerSchema, [201]), handle((req, res) => {
     enabled();
     res.status(201).json({ principal: registry.registerUser(principalOf(res), req.body) });
   }));
-  router.put('/tenant/agents', admin, accepts({ body: AgentSchema, example: EXAMPLES.agent }), handle((req, res) => {
+  router.put('/tenant/agents', admin, accepts({ body: AgentSchema, example: EXAMPLES.agent }), answers(AgentPutAnswerSchema, [201, 200]), handle((req, res) => {
     enabled();
     const { agent, created, record } = registry.putAgent(principalOf(res), req.body);
     res.status(created ? 201 : 200).json({ principal: agent, created, record });
   }));
   for (const [action, status] of [['suspend', 'suspended'], ['reactivate', 'active']] as const) {
-    router.post(`/tenant/principals/:principalId/${action}`, admin, accepts({ body: ReasonSchema }), handle((req, res) => {
+    router.post(`/tenant/principals/:principalId/${action}`, admin, accepts({ body: ReasonSchema }), answers(OnePrincipalAnswerSchema), handle((req, res) => {
       enabled();
       res.json({ principal: registry.setStatus(principalOf(res), req.params['principalId']!, status, req.body) });
     }));
@@ -300,7 +300,7 @@ export function createReleaseRouter(): Router {
     // 202: recorded, but nothing changes until a second administrator confirms.
     res.status(proposal ? 202 : 200).json({ principal, proposal });
   }));
-  router.post('/tenant/principals/:principalId/retire', admin, accepts({ body: ReasonSchema }), handle((req, res) => {
+  router.post('/tenant/principals/:principalId/retire', admin, accepts({ body: ReasonSchema }), answers(RetiredAnswerSchema, [200, 202]), handle((req, res) => {
     enabled();
     const { principal, proposal } = registry.retire(principalOf(res), req.params['principalId']!, req.body);
     res.status(proposal ? 202 : 200).json({ principal, proposal });

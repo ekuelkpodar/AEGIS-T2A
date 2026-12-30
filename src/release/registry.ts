@@ -156,6 +156,17 @@ const proposalSchema = z.object({
  */
 export const ProposalsAnswerSchema = z.object({ proposals: z.array(proposalSchema) }).strict();
 
+/** What registering a user (201), suspending a principal and reactivating one answer: the principal as it now stands. */
+export const OnePrincipalAnswerSchema = z.object({ principal: principalSchema }).strict();
+/** What registering or changing an agent answers: 201 with `created` true for a new agent, 200 with `created` false for a change. */
+export const AgentPutAnswerSchema = AgentAnswerSchema.extend({ created: z.boolean() }).strict();
+/**
+ * What retiring a principal answers. 200, for an agent: it is retired and `proposal` is null. 202, for a user:
+ * nothing has changed; the principal is as it was and `proposal` is the retirement that waits for a second
+ * administrator.
+ */
+export const RetiredAnswerSchema = z.object({ principal: principalSchema, proposal: proposalSchema.nullable() }).strict();
+
 /** What confirming a proposal answers: the principal as the change left it, and the proposal, now confirmed. */
 export const ProposalConfirmedAnswerSchema = z.object({ principal: principalSchema, proposal: proposalSchema }).strict();
 /** What turning a proposal down answers: the proposal, now rejected. Nothing else changed. */

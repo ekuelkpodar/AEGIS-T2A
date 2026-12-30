@@ -85,6 +85,11 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'PUT /tenant/principals/:principalId/roles': [],
   'POST /tenant/proposals/:proposalId/confirm': [],
   'POST /tenant/proposals/:proposalId/reject': [],
+  'POST /tenant/users': [],
+  'PUT /tenant/agents': [],
+  'POST /tenant/principals/:principalId/suspend': [],
+  'POST /tenant/principals/:principalId/reactivate': [],
+  'POST /tenant/principals/:principalId/retire': [],
 };
 
 beforeAll(async () => {
@@ -240,6 +245,18 @@ beforeAll(async () => {
     });
     WRITTEN[`POST /tenant/proposals/:proposalId/${verb}`]!.push({ status: res.status, json: await res.json() });
   }
+  // The registry's writes on users and agents, on synthetic ones made for this: a user registered, suspended,
+  // reactivated, and its retirement asked for, which only becomes a proposal; an agent registered, changed, then retired.
+  const admin = async (route: string, method: string, path: string, body: unknown) => {
+    const res = await fetch(`${base}/api/v1${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['admin'] })}` }, body: JSON.stringify(body) });
+    WRITTEN[route]!.push({ status: res.status, json: await res.json() });
+  };
+  await admin('POST /tenant/users', 'POST', '/tenant/users', { principalId: 'temp.user', displayName: 'Temporary user (synthetic)', roles: ['assessor'] });
+  for (const verb of ['suspend', 'reactivate', 'retire']) await admin(`POST /tenant/principals/:principalId/${verb}`, 'POST', `/tenant/principals/temp.user/${verb}`, { reason: `Synthetic ${verb}` });
+  for (const purpose of ['Synthetic agent for the write answers', 'Synthetic agent, changed']) {
+    await admin('PUT /tenant/agents', 'PUT', '/tenant/agents', { principalId: 'answer-agent', displayName: 'Answer agent (synthetic)', ownerId: 'alice', scopes: [], delegators: ['alice'], purpose });
+  }
+  await admin('POST /tenant/principals/:principalId/retire', 'POST', '/tenant/principals/answer-agent/retire', { reason: 'Synthetic retirement' });
 });
 
 afterAll(async () => {
@@ -289,7 +306,7 @@ describe('a described response is the response the server gives', () => {
     }
     // The inventory answered both shapes of an entry: an agent with a record and one without.
     const agents = (answered['GET /tenant/agents'] as { agents: { agentId: string; record: unknown }[] }).agents;
-    expect(agents.map((a) => [a.agentId, a.record === null])).toEqual([['recorded-agent', false], ['release-agent', true]]);
+    expect(agents.map((a) => [a.agentId, a.record === null])).toEqual([['answer-agent', false], ['recorded-agent', false], ['release-agent', true]]);
     // The ownership answer held every kind of node and both kinds of edge.
     const graph = answered['GET /tenant/graph/ownership'] as { nodes: { kind: string }[]; edges: { kind: string }[]; unknowns: string[] };
     expect([...new Set(graph.nodes.map((n) => n.kind))].sort()).toEqual(['agent', 'service', 'team', 'user']);
@@ -320,7 +337,14 @@ describe('a described response is the response the server gives', () => {
     expect((answered['GET /tenant/proposals'] as { proposals: Record<string, unknown>[] }).proposals).toEqual([
       expect.objectContaining({ type: 'remove_admin_role', subject: 'alice', status: 'confirmed', proposedBy: 'bob', decidedBy: 'dana.admin' }),
       expect.objectContaining({ type: 'remove_admin_role', subject: 'carol.admin', status: 'rejected', proposedBy: 'bob', decidedBy: 'dana.admin' }),
+      expect.objectContaining({ type: 'retire_user', subject: 'temp.user', status: 'pending', proposedBy: 'bob', decidedBy: null }),
     ]);
+    // The user made for it was suspended and reactivated, and its retirement only waits; the agent was retired at once, for good.
+    const principalStates = (route: string) => WRITTEN[route]!.map((a) => { const p = (a.json as { principal: { status: string; retiredAt: string | null } }).principal; return [a.status, p.status, p.retiredAt !== null]; });
+    expect(['POST /tenant/users', 'POST /tenant/principals/:principalId/suspend', 'POST /tenant/principals/:principalId/reactivate', 'POST /tenant/principals/:principalId/retire'].map(principalStates))
+      .toEqual([[[201, 'active', false]], [[200, 'suspended', false]], [[200, 'active', false]], [[202, 'active', false], [200, 'suspended', true]]]);
+    expect(WRITTEN['PUT /tenant/agents']!.map((a) => { const j = a.json as { created: boolean; record: { purpose: string; version: number } }; return [a.status, j.created, j.record.purpose, j.record.version]; }))
+      .toEqual([[201, true, 'Synthetic agent for the write answers', 1], [200, false, 'Synthetic agent, changed', 2]]);
     const principalsNow = (answered['GET /tenant/principals'] as { principals: { principalId: string; roles: string[] }[] }).principals;
     expect(principalsNow.find((p) => p.principalId === 'carol.admin')!.roles).toEqual(['admin']);
     // The credentials answered were one usable and one revoked, and neither credential is in any answer of this test.
