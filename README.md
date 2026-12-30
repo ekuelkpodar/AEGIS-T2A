@@ -89,6 +89,12 @@ The page at `/cost.html` (linked as *Usage and cost* in the sidebar) shows a ten
 
 Below the usage it lists the period's single model calls, one line per request sent: how each ended, its tokens, its cost or why that is unknown, and the intent it was for. The prompt and the reply are not kept.
 
+### Agent inventory page
+
+`/agents.html`, for an administrator of a tenant: every agent registered in the tenant with its owner, scopes, record, credentials in use, whether it may take part in a release now and each thing that is not recorded or is due, in words. It reads `GET /api/v1/tenant/agents` and changes nothing. It lists registered agents only: an agent that was never registered here is not in it.
+
+![Agent inventory page with synthetic agents](docs/images/console-agents.png)
+
 ### Recovery queue page
 
 The page at `/recovery.html` (linked as *Recovery queue* in the sidebar) lists, for an approver, the workflows of their own tenant that are held for a person: a step that changes something was sent and how it ended is not known, or a step ran and its audit record could not be written. It says why each is held, since when, the step and attempt, and what was recorded. An approver who did not request the workflow can record there what happened to a step whose outcome is not known: the page says what each answer sets off, shows exactly what will be recorded, and sends it once on confirmation. Resuming a workflow held for a missing audit record is not offered on the page.
@@ -1214,7 +1220,7 @@ npm test -- tests/security/enterprise-security.test.ts
 npm test -- tests/security/phase2-components.test.ts
 ```
 
-> **Test status (measured 2026-12-28):** TypeScript 1600 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
+> **Test status (measured 2026-12-28):** TypeScript 1601 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
 
 ---
 

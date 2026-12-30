@@ -250,6 +250,18 @@ somewhere and was never registered is not in it, and it says nothing of
 what an agent has done. Tests: `tests/release/agent-inventory.test.ts`
 and `tests/api/release-routes.test.ts`.
 
+The console page `/agents.html` shows that answer and makes no other
+request: three counts, one card per agent with its standing as a text
+label and the server's reason, each gap in words, and the record's
+fields with "not stated", "not set" or "none recorded" where a value is
+absent. A gap the page has no words for is shown as the server named
+it. A filter shows only agents with a gap. Nothing is worked out in the
+browser, the clock included. It has states for no agents, not an
+administrator, not registered and server unreachable. Checked by
+`tests/api/ui-assets.test.ts` and by hand in a browser at 1280 and 390
+wide with two synthetic tenants, each seeing only its own agents; the
+page made no request other than reads of this server.
+
 ```bash
 # Host, once per tenant
 npm run cli -- tenant bootstrap --tenant northwind --name "Northwind" \
