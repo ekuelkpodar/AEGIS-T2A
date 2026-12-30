@@ -72,6 +72,30 @@ recorded with a release are unchanged
 there because a delegation starts from a person; the brief's list of
 node kinds does not name one.
 
+## Policy and evidence
+
+`GET /tenant/graph/governance?environment=&maxReleases=` (operator,
+approver or assessor; the caller's own tenant) returns service, policy
+and evidence nodes read from the releases the tenant holds
+(`src/graph/governance.ts`):
+
+- `EVIDENCES`, from an evidence node (one per release, with its plan
+  digest, its state, and whether it was live or simulated) to the
+  release's service;
+- `GOVERNED_BY`, from a service to a policy revision, with how many of
+  the releases read were decided under it and when the latest was.
+
+`GOVERNED_BY` means only that a release of the service was decided
+under that revision. A service with no release among those read does
+not appear, and the answer says that this tells nothing about its next
+release. A simulated release is marked as one and the answer says it is
+not evidence of a live release. The newest releases are read, fifty
+unless `maxReleases` says otherwise (1 to 200); when the limit is
+reached, `limits.stoppedAtLimit` is true and the unknowns say older
+releases are not shown. A release is never stored without a policy
+decision, so every release read has its revision
+(`tests/graph/governance.test.ts`). No page shows it yet.
+
 ## Business service and sensitivity
 
 A release target may carry two optional labels, set by the tenant's

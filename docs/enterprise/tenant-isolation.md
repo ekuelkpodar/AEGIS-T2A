@@ -209,6 +209,10 @@ administrator can reach.
   teams, users and agents and who owns or may act through what. The
   tenant comes from the token; a tenant named in the request is not
   read, and nothing of another tenant appears (same test file).
+- `GET /api/v1/tenant/graph/governance` shows which policy revision the
+  caller's own tenant's releases were decided under and which releases
+  evidence which service; the other tenant's releases do not appear
+  (`tests/graph/governance.test.ts`, same route test file).
 - `GET /api/v1/operations/<id>/options` sets out the options for a
   release of the caller's tenant; another tenant's operation is not
   found (`tests/api/release-routes.test.ts`).
