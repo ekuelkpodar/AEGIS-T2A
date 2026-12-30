@@ -189,6 +189,26 @@ its expiry. A release that is still running refreshes itself every three
 seconds. Icons come from the bundled Font Awesome files; nothing is loaded
 from another origin.
 
+### Policy decisions page
+
+`/policy.html` lists, for the caller's tenant, the policy decision
+stored on each release operation when it was requested: outcome, rule
+id, other rule ids that matched, reason, policy id and revision, the
+time, and the operation's present state with its reason code. It makes
+one read, `GET /api/v1/operations?limit=200` (operator, approver or
+assessor; the tenant comes from the caller's registration), and no
+write. The four counts are of the listed rows, and the page says so
+when the list is at its limit of 200. A filter narrows the rows to one
+outcome. A request that policy did not deny but that ended denied is
+marked as refused later, by a reviewer or a check. Limits: only the
+request-time decision is shown, since the decisions made again before
+dispatch and before a restore are in the operation's signed events;
+only release requests are covered, not model calls or older routes;
+older requests than the newest 200 are not reachable from the page.
+Checked by `tests/api/ui-assets.test.ts` and by hand in a browser at
+1280 and 390 wide with two synthetic tenants, each seeing only its own
+requests; the page made no request other than reads of this server.
+
 ## Evidence verification
 
 ```bash

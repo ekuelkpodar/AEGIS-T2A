@@ -89,6 +89,12 @@ The page at `/cost.html` (linked as *Usage and cost* in the sidebar) shows a ten
 
 Below the usage it lists the period's single model calls, one line per request sent: how each ended, its tokens, its cost or why that is unknown, and the intent it was for. The prompt and the reply are not kept.
 
+### Policy decisions page
+
+`/policy.html`, for an operator, approver or assessor of a tenant: what policy decided when each of the tenant's releases was requested (allowed, allowed only with a reviewer, or denied), the rule and reason, the policy and its revision, and what became of the request. It reads the tenant's newest 200 requests from `GET /api/v1/operations` and changes nothing. It shows the decision made at request time only; the later checks before a release is carried out are in each operation's evidence. A policy decision is not a finding of compliance.
+
+![Policy decisions page with synthetic requests](docs/images/console-policy.png)
+
 ### Agent inventory page
 
 `/agents.html`, for an administrator of a tenant: every agent registered in the tenant with its owner, scopes, record, credentials in use, whether it may take part in a release now and each thing that is not recorded or is due, in words. It reads `GET /api/v1/tenant/agents` and changes nothing. It lists registered agents only: an agent that was never registered here is not in it.
@@ -1220,7 +1226,7 @@ npm test -- tests/security/enterprise-security.test.ts
 npm test -- tests/security/phase2-components.test.ts
 ```
 
-> **Test status (measured 2026-12-28):** TypeScript 1601 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
+> **Test status (measured 2026-12-28):** TypeScript 1602 passed, 2 skipped (they need a FIPS provider); `tsc --noEmit` 0 errors; lint 0 errors (82 warnings); Rego 207/207 with 100% rule coverage; control-plane Python 24/24. No Temporal service was available, so nothing was run against one. [PLAN.md](./PLAN.md) records the counts for each finished task. CI (`.github/workflows/ci.yml`) runs the TypeScript suite, the Rego tests with a 100% rule-coverage gate, and the control-plane Python tests.
 
 ---
 
