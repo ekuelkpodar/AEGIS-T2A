@@ -26,7 +26,8 @@ describe('the generated API reference', () => {
     expect(new Set(facts.map((f) => `${f.method} ${f.path}`)).size).toBe(facts.length);
     // One from the main router, one from the release router mounted inside it.
     expect(facts).toContainEqual({ method: 'GET', path: '/workflows/:workflowId/model-cost', needsToken: true, roles: ['operator', 'approver', 'assessor'], schemas: { nothing: true } });
-    expect(facts).toContainEqual({ method: 'GET', path: '/operations/:operationId/options', needsToken: true, roles: ['operator', 'approver', 'assessor'], schemas: { nothing: true } });
+    // This one also says what it answers, so the fact carries that schema too.
+    expect(facts).toContainEqual(expect.objectContaining({ method: 'GET', path: '/operations/:operationId/options', needsToken: true, roles: ['operator', 'approver', 'assessor'], schemas: { nothing: true } }));
     const doc = buildOpenApi(router, version) as { paths: Record<string, Record<string, { operationId: string }>> };
     const documented = Object.entries(doc.paths).flatMap(([path, methods]) => Object.keys(methods).map((m) => `${m.toUpperCase()} ${path.replace(/\{([^}]+)\}/g, ':$1')}`));
     expect(documented.sort()).toEqual(facts.map((f) => `${f.method} ${f.path}`).sort());

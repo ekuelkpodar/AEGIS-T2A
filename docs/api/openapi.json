@@ -4992,6 +4992,117 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "operationId": {
+                      "type": "string"
+                    },
+                    "planDigest": {
+                      "type": "string"
+                    },
+                    "comparison": {
+                      "type": "object",
+                      "properties": {
+                        "schema": {
+                          "type": "string",
+                          "enum": [
+                            "aegis.release-options/v1"
+                          ]
+                        },
+                        "basedOn": {
+                          "nullable": true,
+                          "type": "object",
+                          "properties": {
+                            "graphDigest": {
+                              "type": "string"
+                            },
+                            "readAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "graphDigest",
+                            "readAt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "needsReview": {
+                          "type": "boolean"
+                        },
+                        "reviewReasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "options": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "option": {
+                                "type": "string",
+                                "enum": [
+                                  "release",
+                                  "defer",
+                                  "staged"
+                                ]
+                              },
+                              "describable": {
+                                "type": "boolean"
+                              },
+                              "statements": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "unknowns": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "option",
+                              "describable",
+                              "statements",
+                              "unknowns"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "schema",
+                        "basedOn",
+                        "needsReview",
+                        "reviewReasons",
+                        "options",
+                        "note"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "operationId",
+                    "planDigest",
+                    "comparison"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -4999,7 +5110,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -5074,6 +5185,106 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "outcomes": {
+                      "type": "object",
+                      "properties": {
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "byState": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "live",
+                                  "simulated"
+                                ]
+                              },
+                              "state": {
+                                "type": "string",
+                                "enum": [
+                                  "pending_review",
+                                  "approved",
+                                  "denied",
+                                  "simulated",
+                                  "running",
+                                  "uncertain",
+                                  "reconciling",
+                                  "verifying",
+                                  "verified",
+                                  "failed",
+                                  "recovering",
+                                  "recovered",
+                                  "manual_review",
+                                  "canceled"
+                                ]
+                              },
+                              "count": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "mode",
+                              "state",
+                              "count"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "liveOperations": {
+                          "type": "number"
+                        },
+                        "simulatedOperations": {
+                          "type": "number"
+                        },
+                        "verifiedLiveOutcomes": {
+                          "type": "number"
+                        },
+                        "recoveredLiveOutcomes": {
+                          "type": "number"
+                        },
+                        "failedLiveOutcomes": {
+                          "type": "number"
+                        },
+                        "unknownOutcomes": {
+                          "type": "number"
+                        },
+                        "countedOutcomes": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "tenantId",
+                        "byState",
+                        "liveOperations",
+                        "simulatedOperations",
+                        "verifiedLiveOutcomes",
+                        "recoveredLiveOutcomes",
+                        "failedLiveOutcomes",
+                        "unknownOutcomes",
+                        "countedOutcomes"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "outcomes"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -5081,7 +5292,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

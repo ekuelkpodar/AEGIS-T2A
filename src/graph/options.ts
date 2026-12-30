@@ -7,6 +7,7 @@
  * and anything missing sends the comparison to a person. It decides nothing:
  * the policy decision on the release is made elsewhere and is not touched.
  */
+import { z } from 'zod';
 import type { ReleasePlan, SimulationRecord } from '../release/types.js';
 
 export type ReleaseOption = 'release' | 'defer' | 'staged';
@@ -28,6 +29,28 @@ export interface OptionComparison {
   options: OptionView[];
   note: string;
 }
+
+/**
+ * What `GET /operations/:operationId/options` answers, for the API reference. Nothing in it scores, ranks or
+ * recommends an option, and there is no field for that. A test parses the server's real answer with it.
+ */
+export const OptionsAnswerSchema = z.object({
+  operationId: z.string(),
+  planDigest: z.string(),
+  comparison: z.object({
+    schema: z.literal('aegis.release-options/v1'),
+    basedOn: z.object({ graphDigest: z.string(), readAt: z.string() }).strict().nullable(),
+    needsReview: z.boolean(),
+    reviewReasons: z.array(z.string()),
+    options: z.array(z.object({
+      option: z.enum(['release', 'defer', 'staged']),
+      describable: z.boolean(),
+      statements: z.array(z.string()),
+      unknowns: z.array(z.string()),
+    }).strict()),
+    note: z.string(),
+  }).strict(),
+}).strict();
 
 export const OPTIONS_NOTE =
   'These are statements from what the registry recorded when the release was requested, with what is not known. '

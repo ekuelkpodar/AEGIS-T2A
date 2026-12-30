@@ -5,7 +5,7 @@
  * are never read from the request: bodies are strict and an unknown field is
  * a 400.
  */
-import { compareOptions } from '../graph/options.js';
+import { compareOptions, OptionsAnswerSchema } from '../graph/options.js';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
 import { exportReleaseEvidence } from '../release/evidence.js';
@@ -20,7 +20,7 @@ import { readModelUsage } from '../providers/llm/usage.js';
 import { priceUsage } from '../providers/llm/rate-card.js';
 import { ModelCallQueryError, readModelCalls } from '../providers/llm/calls.js';
 import { outcomeCost, periodOf, PeriodError } from '../release/outcome-cost.js';
-import { OPERATION_STATES, OperationViewSchema, ReleaseError, ReleaseRequestSchema, type OperationState } from '../release/types.js';
+import { OPERATION_STATES, OperationViewSchema, OutcomesAnswerSchema, ReleaseError, ReleaseRequestSchema, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
 import { accepts, answers, readsNothing } from './openapi.js';
 
@@ -136,7 +136,7 @@ export function createReleaseRouter(): Router {
     // The tenant is the caller's own, resolved as for the plain counts.
     res.json(outcomeCost(getReleaseService().outcomes(principalOf(res)).tenantId, period));
   }));
-  router.get('/operations/outcomes', anyRole, readsNothing(), handle((_req, res) => {
+  router.get('/operations/outcomes', anyRole, readsNothing(), answers(OutcomesAnswerSchema), handle((_req, res) => {
     res.json({ outcomes: getReleaseService().outcomes(principalOf(res)) });
   }));
 
@@ -172,7 +172,7 @@ export function createReleaseRouter(): Router {
   }));
 
   // Release, defer and staged rollout set out from the one reading recorded with the release. Reads only.
-  router.get('/operations/:operationId/options', anyRole, readsNothing(), handle((req, res) => {
+  router.get('/operations/:operationId/options', anyRole, readsNothing(), answers(OptionsAnswerSchema), handle((req, res) => {
     const op = getReleaseService().get(principalOf(res), req.params['operationId']!);
     res.json({ operationId: op.operationId, planDigest: op.planDigest, comparison: compareOptions(op.plan, op.simulation) });
   }));

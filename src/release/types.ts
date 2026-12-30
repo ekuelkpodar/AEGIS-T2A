@@ -411,6 +411,24 @@ export const OperationViewSchema = z.object({
   expiresAt: z.string(),
 }).strict();
 
+/**
+ * What `GET /operations/outcomes` answers, for the API reference: one tenant's releases counted by how they
+ * ended. A simulated release is counted as simulated and never as an outcome. A test parses the real answer.
+ */
+export const OutcomesAnswerSchema = z.object({
+  outcomes: z.object({
+    tenantId: z.string(),
+    byState: z.array(z.object({ mode: z.enum(['live', 'simulated']), state: z.enum(OPERATION_STATES), count: z.number() }).strict()),
+    liveOperations: z.number(),
+    simulatedOperations: z.number(),
+    verifiedLiveOutcomes: z.number(),
+    recoveredLiveOutcomes: z.number(),
+    failedLiveOutcomes: z.number(),
+    unknownOutcomes: z.number(),
+    countedOutcomes: z.number(),
+  }).strict(),
+}).strict();
+
 export class ReleaseError extends Error {
   constructor(
     readonly code:

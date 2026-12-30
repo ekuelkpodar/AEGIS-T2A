@@ -39,6 +39,8 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /operations': { sub: 'alice', roles: ['operator'], path: '/operations', also: ['/operations?state=verified,recovered', '/operations?limit=1', '/operations?state=canceled'] },
   // The ids are filled in once the releases exist.
   'GET /operations/:operationId': { sub: 'bob', roles: ['approver'], path: '', also: [] },
+  'GET /operations/outcomes': { sub: 'alice', roles: ['operator'], path: '/operations/outcomes' },
+  'GET /operations/:operationId/options': { sub: 'bob', roles: ['approver'], path: '', also: [] },
   'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
   'GET /tenant/graph/governance': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/governance', also: ['/tenant/graph/governance?environment=staging&maxReleases=1', '/tenant/graph/governance?environment=production'] },
   'GET /tenant/graph/observations': { sub: 'bob', roles: ['operator'], path: '/tenant/graph/observations', also: ['/tenant/graph/observations?environment=staging', '/tenant/graph/observations?environment=production'] },
@@ -75,6 +77,7 @@ beforeAll(async () => {
   states = [verified, recovered, pending, simulated].map((op) => op.state);
   const [first, ...rest] = [verified, recovered, pending, simulated].map((op) => `/operations/${op.operationId}`);
   CALLS['GET /operations/:operationId'] = { sub: 'bob', roles: ['approver'], path: first!, also: rest };
+  CALLS['GET /operations/:operationId/options'] = { sub: 'bob', roles: ['approver'], path: `${first!}/options`, also: rest.map((path) => `${path}/options`) };
   // Recorded decisions of tenant-a: two under a rule the catalog maps, one under a rule it does not.
   for (const policyDecision of ['aegis.step@r1/default-deny/DENY', 'aegis.step@r2/default-deny/DENY', 'none/pdp-failure/UNAVAILABLE']) {
     await getAuditLedger().record({ eventType: EventType.STEP_COMPLETED, tenantId: 'tenant-a', actorId: 'engine', actorType: ActorType.SYSTEM, action: 'step', inputs: {}, success: true, policyDecision });
@@ -142,6 +145,13 @@ describe('a described response is the response the server gives', () => {
     const listed = (answered['GET /operations'] as { operations: Record<string, unknown>[] }).operations;
     expect(listed.map((op) => op['state']).sort()).toEqual(['pending_review', 'recovered', 'simulated', 'verified']);
     for (const record of ['approval', 'receipt', 'verification', 'recovery']) expect([record, listed.some((op) => op[record] !== null), listed.some((op) => op[record] === null)]).toEqual([record, true, true]);
+    // The outcomes counted the verified and the recovered release as outcomes, and the simulated one as neither.
+    expect((answered['GET /operations/outcomes'] as { outcomes: Record<string, unknown> }).outcomes)
+      .toMatchObject({ tenantId: 'tenant-a', liveOperations: 3, simulatedOperations: 1, verifiedLiveOutcomes: 1, recoveredLiveOutcomes: 1, countedOutcomes: 2 });
+    // The options answer set out all three options and recommended none.
+    const options = (answered['GET /operations/:operationId/options'] as { comparison: { options: { option: string }[] } }).comparison;
+    expect(options.options.map((o) => o.option).sort()).toEqual(['defer', 'release', 'staged']);
+    expect(JSON.stringify(options)).not.toMatch(/"(score|rank|recommended)"/);
     // The catalog answers held controls with and without a mapped rule, and gaps as well as covered controls.
     const controls = (answered['GET /compliance/controls'] as { frameworks: { controls: { mappings: { tested: boolean; test_file?: string }[] }[] }[] }).frameworks.flatMap((f) => f.controls);
     expect([controls.some((c) => c.mappings.length > 0), controls.some((c) => c.mappings.length === 0)]).toEqual([true, true]);
