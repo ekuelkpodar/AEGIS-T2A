@@ -1391,6 +1391,28 @@
         "tags": [
           "integrations"
         ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "exclusiveMinimum": true,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
         "security": [
           {
             "bearer": []
@@ -1401,6 +1423,9 @@
           "approver"
         ],
         "responses": {
+          "400": {
+            "description": "The request does not fit the schema shown."
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },

@@ -1085,7 +1085,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/integrations/search', requireRole('operator', 'approver'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/search', requireRole('operator', 'approver'), accepts({ query: IntegrationSearchSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = IntegrationSearchSchema.safeParse(req.query);
       if (!parsed.success) {

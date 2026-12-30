@@ -747,6 +747,19 @@ describe('records of processing in a single-tenant installation (no registry)', 
     expect((await call('GET', `/compliance/ropa/${two.json.record.ropaId}`, { bearer: assessor })).status).toBe(200);
   });
 
+  it('the integrations search needs something to search for, and a limit that is a whole number above zero', async () => {
+    const operator = token('alice', ['operator']);
+    for (const query of ['', 'q=', 'limit=5', 'q=git&limit=0', 'q=git&limit=-1', 'q=git&limit=1.5', 'q=git&limit=abc', 'q=a&q=b']) {
+      const res = await call('GET', `/integrations/search?${query}`, { bearer: operator });
+      expect([query, res.status, res.json.error, Array.isArray(res.json.details)]).toEqual([query, 400, 'Invalid query', true]);
+    }
+    for (const query of ['q=git', 'q=git&limit=1', 'q=git&limit=01', 'q=git&unknown=1&tenantId=other']) {
+      const res = await call('GET', `/integrations/search?${query}`, { bearer: operator });
+      expect([query, res.status, res.json.count]).toEqual([query, 200, res.json.results.length]);
+    }
+    expect((await call('GET', '/integrations/search?q=git&limit=1', { bearer: operator })).json.count).toBeLessThanOrEqual(1);
+  });
+
   it('audit events carry no tenant, so they are signed and checked as before', async () => {
     const assessor = token('ivy', ['assessor']);
     const events = (await call('GET', '/audit/events?limit=5', { bearer: assessor })).json.events as Record<string, unknown>[];
