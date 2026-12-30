@@ -62,6 +62,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
   'GET /tenant/model-calls': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-calls', also: ['/tenant/model-calls?maxCalls=1', '/tenant/model-calls?intentId=int_answer_test', '/tenant/model-calls?from=2020-01-01&to=2020-01-02'] },
   'GET /operations/outcomes/cost': { sub: 'alice', roles: ['operator'], path: '/operations/outcomes/cost', also: ['/operations/outcomes/cost?from=2026-01-01&to=2026-01-02'] },
+  'GET /tenant/audit/checkpoint': { sub: 'bob', roles: ['assessor'], path: '/tenant/audit/checkpoint' },
   'GET /tenant/model-usage/cost': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage/cost' },
   'GET /tenant/model-usage': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-usage' },
   'GET /tenant/operations': { sub: 'bob', roles: ['assessor'], path: '/tenant/operations' },
@@ -388,6 +389,9 @@ describe('a described response is the response the server gives', () => {
       ['olive.operator', 'omar.operator', 2, [], null],
       ['alice', 'omar.operator', 1, ['release:deploy:billing-api:staging'], null],
     ]);
+    // The checkpoint answered was the caller's own tenant's, with numbered events behind it and a signature.
+    const checkpoint = (answered['GET /tenant/audit/checkpoint'] as { checkpoint: { tenantId: string; tenantSeq: number; lastEventId: string | null; signature: string } }).checkpoint;
+    expect([checkpoint.tenantId, checkpoint.tenantSeq > 0, checkpoint.lastEventId !== null, checkpoint.signature.length > 20]).toEqual(['tenant-a', true, true, true]);
     // The cost per verified outcome was not available, and said why: some of the usage has no price. No amount stood beside the reason.
     const outcomeCost = answered['GET /operations/outcomes/cost'] as { outcomes: Record<string, number>; cost: { complete: boolean }; costPerVerifiedOutcome: Record<string, unknown> };
     expect(outcomeCost.outcomes).toEqual({ verifiedLive: 2, recoveredLive: 2, failedLive: 0, otherEndedLive: 0, notEndedLive: 1, simulated: 1 });

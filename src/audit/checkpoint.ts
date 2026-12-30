@@ -11,6 +11,7 @@
  * A checkpoint is signed with the installation's key, so it shows that this
  * installation made it. It does not by itself show who holds that key.
  */
+import { z } from 'zod';
 import { chainHash, signObject, verifyObjectSignature } from '../core/crypto.js';
 import { queryOne, transaction } from '../core/database.js';
 
@@ -98,6 +99,19 @@ export interface TenantCheckpoint {
   takenAt: string;
   signature: string;
 }
+
+/**
+ * What `GET /tenant/audit/checkpoint` answers, for the API reference: the tenant's highest event number, the
+ * event that carries it, when it was read, and a signature over those. A test parses the server's real answer
+ * with it for a tenant that has numbered events; one with none (`tenantSeq` 0, `lastEventId` null) is described
+ * from the type alone.
+ */
+export const TenantCheckpointAnswerSchema = z.object({
+  checkpoint: z.object({
+    version: z.literal(1), kind: z.literal('tenant'), tenantId: z.string(), tenantSeq: z.number(), lastEventId: z.string().nullable(),
+    takenAt: z.string(), signature: z.string(),
+  }).strict(),
+}).strict();
 
 export function takeTenantCheckpoint(tenantId: string, now: Date = new Date()): TenantCheckpoint {
   const last = queryOne<{ event_id: string; tenant_seq: number }>(
