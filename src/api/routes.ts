@@ -1518,16 +1518,16 @@ export function createRouter(auth: AuthSettings): Router {
   // used to take ?url= (or a body url), which let a caller make the server
   // fetch any address; that override is now refused rather than ignored.
   const configuredOllamaUrl = (): string => getConfig().ollamaBaseUrl ?? 'http://localhost:11434';
-  const refuseUrlOverride = (req: Request, res: Response, next: NextFunction): void => {
+  const refuseUrlOverride = Object.assign((req: Request, res: Response, next: NextFunction): void => {
     const body = req.body as Record<string, unknown> | undefined;
     if (req.query['url'] !== undefined || (body && typeof body === 'object' && 'url' in body)) {
       res.status(400).json({ error: 'url is not accepted; the server uses OLLAMA_BASE_URL' });
       return;
     }
     next();
-  };
+  }, { refusesOnly: ['url'] as const });
 
-  router.get('/settings/ollama/models', requireRole('admin'), installationOnly, refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/ollama/models', requireRole('admin'), installationOnly, refuseUrlOverride, readsNothing(['url']), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = configuredOllamaUrl();
 
@@ -1541,7 +1541,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Enhanced Ollama discovery endpoint with full model details
-  router.get('/settings/ollama/discover', requireRole('admin'), installationOnly, refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/ollama/discover', requireRole('admin'), installationOnly, refuseUrlOverride, readsNothing(['url']), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = configuredOllamaUrl();
 
@@ -1555,7 +1555,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Get detailed info for a specific Ollama model
-  router.get('/settings/ollama/models/:modelName', requireRole('admin'), installationOnly, refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/ollama/models/:modelName', requireRole('admin'), installationOnly, refuseUrlOverride, readsNothing(['url']), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = configuredOllamaUrl();
       const modelName = req.params['modelName']!;
@@ -1575,7 +1575,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Pull an Ollama model
-  router.post('/settings/ollama/pull', requireRole('admin'), installationOnly, refuseUrlOverride, accepts({ body: OllamaPullSchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/settings/ollama/pull', requireRole('admin'), installationOnly, refuseUrlOverride, accepts({ body: OllamaPullSchema, refuses: ['url'] }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = OllamaPullSchema.safeParse(req.body);
       const model = body.success ? body.data.model : undefined;
@@ -1597,7 +1597,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Delete an Ollama model
-  router.delete('/settings/ollama/models/:modelName', requireRole('admin'), installationOnly, refuseUrlOverride, async (req: Request, res: Response, next: NextFunction) => {
+  router.delete('/settings/ollama/models/:modelName', requireRole('admin'), installationOnly, refuseUrlOverride, readsNothing(['url']), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = configuredOllamaUrl();
       const modelName = req.params['modelName']!;

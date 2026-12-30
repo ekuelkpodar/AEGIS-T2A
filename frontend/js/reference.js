@@ -102,7 +102,8 @@
           body: media && media.schema ? media.schema : null,
           example: media && media.example !== undefined ? media.example : undefined,
           query: (op.parameters || []).filter(function (p) { return p['in'] === 'query'; }),
-          nothing: op['x-request'] === 'none'
+          nothing: op['x-request'] === 'none',
+          refuses: Array.isArray(op['x-refuses']) ? op['x-refuses'] : []
         });
       });
     });
@@ -190,7 +191,7 @@
         row.appendChild(el('td', who(op)));
         var req = el('td');
         if (described(op) === 'Not described') req.appendChild(el('span', 'Not described', 'none'));
-        else if (op.nothing) req.appendChild(el('span', 'Nothing to send: no body and no query', 'muted'));
+        else if (op.nothing) req.appendChild(el('span', 'Nothing to send: no body and no query' + (op.refuses.length ? '. Refused if sent: ' + op.refuses.join(', ') : ''), 'muted'));
         else req.appendChild(detail(op));
         row.appendChild(req);
         tbody.appendChild(row);

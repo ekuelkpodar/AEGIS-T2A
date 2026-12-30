@@ -218,6 +218,7 @@ describe('UI assets', () => {
     // A route that reads no body and no query is said to need nothing, which is not the same as not described.
     expect(js).toContain("op['x-request'] === 'none'");
     expect(js).toContain("'Nothing to send: no body and no query'");
+    expect(js).toContain("'. Refused if sent: '");
     expect(js).toContain('The server could not be reached');
     expect(html).toContain('Generated, and incomplete on purpose.');
     expect(html).toContain('No route matches these filters.');

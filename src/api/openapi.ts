@@ -18,6 +18,8 @@ export interface RequestSchemas {
   example?: unknown;
   /** The route reads no body and no query: the path says everything. A test reads the handlers to hold it to that. */
   nothing?: true;
+  /** Names a guard on the route refuses when it finds them in the query or the body; it reads them for nothing else. */
+  refuses?: readonly string[];
 }
 
 /**
@@ -30,9 +32,13 @@ export function accepts(schemas: RequestSchemas): RequestHandler & { requestSche
   return Object.assign(pass, { requestSchemas: schemas });
 }
 
-/** Put on a route that reads no body and no query, so that the reference can say so instead of saying nothing. */
-export function readsNothing(): RequestHandler & { requestSchemas: RequestSchemas } {
-  return accepts({ nothing: true });
+/**
+ * Put on a route that reads no body and no query, so that the reference can say so instead of saying nothing.
+ * `refuses` names what a guard on the route refuses when it is sent (a guard that carries the same names as
+ * `refusesOnly`); the route still uses none of it.
+ */
+export function readsNothing(refuses?: readonly string[]): RequestHandler & { requestSchemas: RequestSchemas } {
+  return accepts({ nothing: true, ...(refuses ? { refuses } : {}) });
 }
 
 interface Handle { requiredRoles?: readonly string[]; requestSchemas?: RequestSchemas; stack?: Layer[] }
@@ -92,6 +98,7 @@ export function buildOpenApi(router: Router, version: string): Record<string, un
       for (const [name, schema] of Object.entries(q.properties ?? {})) parameters.push({ name, in: 'query', required: (q.required ?? []).includes(name), schema });
     }
     if (fact.schemas && !fact.schemas.nothing) responses['400'] = { description: 'The request does not fit the schema shown.' };
+    if (fact.schemas?.refuses) responses['400'] = { description: `Refused when the query or the body names: ${fact.schemas.refuses.join(', ')}.` };
     if (fact.needsToken) responses['401'] = { description: 'No bearer token, or one that was not accepted.' };
     if (fact.roles) responses['403'] = { description: 'The token carries none of the roles this route names, or the caller is registered in no tenant.' };
     (paths[path] ??= {})[fact.method.toLowerCase()] = {
@@ -102,6 +109,7 @@ export function buildOpenApi(router: Router, version: string): Record<string, un
       security: fact.needsToken ? [{ bearer: [] }] : [],
       ...(fact.roles ? { 'x-required-roles': fact.roles } : {}),
       ...(fact.schemas?.nothing ? { 'x-request': 'none' } : {}),
+      ...(fact.schemas?.refuses ? { 'x-refuses': [...fact.schemas.refuses] } : {}),
       responses,
     };
   }

@@ -52,26 +52,32 @@ describe('the generated API reference', () => {
   it('a route that says it reads nothing has no handler that reads a body or a query, and the reference says so', () => {
     const router = createRouter(auth);
     const nothing = routeFacts(router).filter((f) => f.schemas?.nothing).map((f) => `${f.method} ${f.path}`);
-    expect(nothing).toHaveLength(59);
-    expect(nothing.filter((r) => !r.startsWith('GET ')).sort()).toEqual(['POST /intents/:intentId/plan', 'POST /plans/:planId/simulate', 'POST /plans/:planId/execute', 'POST /workflows/:workflowId/resume',
+    expect(nothing).toHaveLength(63);
+    expect(nothing.filter((r) => !r.startsWith('GET ') && !r.startsWith('DELETE ')).sort()).toEqual(['POST /intents/:intentId/plan', 'POST /plans/:planId/simulate', 'POST /plans/:planId/execute', 'POST /workflows/:workflowId/resume',
       'POST /workflows/:workflowId/cancel', 'POST /audit/holds/:holdId/release', 'POST /build/:buildId/stop', 'POST /tenant/policy/changes/:changeId/approve', 'POST /tenant/proposals/:proposalId/confirm'].sort());
     // Every function on the route as it runs, but the role guard (which reads the token) and the marker itself.
     // A handler made by a wrapper keeps the function it wraps as `inner`, and that is what is read. None of them
     // names the body or the query, and none hands the whole request to something else: `req` appears once, as
     // the parameter, and otherwise only as `req.params` or `req.headers`.
-    type Fn = ((...args: unknown[]) => unknown) & { inner?: (...args: unknown[]) => unknown; requiredRoles?: unknown; requestSchemas?: unknown };
+    type Fn = ((...args: unknown[]) => unknown) & { inner?: (...args: unknown[]) => unknown; requiredRoles?: unknown; requestSchemas?: { refuses?: readonly string[] }; refusesOnly?: readonly string[] };
     interface Layer { route?: { path: string; methods: Record<string, boolean>; stack: { handle: Fn }[] }; handle?: { stack?: Layer[] } }
     // Routes of a router mounted inside this one are found too.
     const layers = (list: Layer[]): Layer[] => list.flatMap((layer) => (layer.route ? [layer] : layers(layer.handle?.stack ?? [])));
     const problems: string[] = [];
+    const refusing: string[] = [];
     let routes = 0;
     let read = 0;
     for (const layer of layers((router as unknown as { stack: Layer[] }).stack)) {
       for (const method of Object.keys(layer.route!.methods)) {
         const name = `${method.toUpperCase()} ${layer.route!.path}`;
+        // A guard that only refuses certain names says which, and the route's mark must say the same, on any route.
+        const refusedByGuards = layer.route!.stack.flatMap((part) => part.handle.refusesOnly ?? []);
+        const declared = layer.route!.stack.flatMap((part) => part.handle.requestSchemas?.refuses ?? []);
+        expect([name, declared], name).toEqual([name, refusedByGuards]);
+        if (refusedByGuards.length) refusing.push(name);
         if (!nothing.includes(name)) continue;
         routes += 1;
-        const own = layer.route!.stack.filter((part) => !part.handle.requiredRoles && !part.handle.requestSchemas);
+        const own = layer.route!.stack.filter((part) => !part.handle.requiredRoles && !part.handle.requestSchemas && !part.handle.refusesOnly);
         expect(own.length, name).toBeGreaterThan(0);
         for (const part of own) {
           const source = (part.handle.inner ?? part.handle).toString();
@@ -83,6 +89,7 @@ describe('the generated API reference', () => {
       }
     }
     expect(problems).toEqual([]);
+    expect(refusing).toEqual(['GET /settings/ollama/models', 'GET /settings/ollama/discover', 'GET /settings/ollama/models/:modelName', 'POST /settings/ollama/pull', 'DELETE /settings/ollama/models/:modelName']);
     expect([routes, read >= routes]).toEqual([nothing.length, true]);
     const doc = buildOpenApi(router, '0.0.0-test') as { paths: Record<string, Record<string, { 'x-request'?: string; requestBody?: unknown; parameters?: { in: string }[]; responses: Record<string, unknown> }>> };
     const op = doc.paths['/workflows/{workflowId}/cancel']!['post']!;
@@ -93,6 +100,8 @@ describe('the generated API reference', () => {
     }
     // A route that says nothing about its request still shows nothing, which proves nothing.
     expect(doc.paths['/audit/events']!['get']!['x-request']).toBeUndefined();
+    const ollama = doc.paths['/settings/ollama/models']!['get']! as unknown as { 'x-request': string; 'x-refuses': string[]; responses: Record<string, { description: string }> };
+    expect([ollama['x-request'], ollama['x-refuses'], ollama.responses['400']!.description]).toEqual(['none', ['url'], 'Refused when the query or the body names: url.']);
     expect(doc.paths['/settings/models']!['get']!['x-request']).toBeUndefined();
   });
 
