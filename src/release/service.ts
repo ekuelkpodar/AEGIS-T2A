@@ -443,7 +443,7 @@ export class GovernedReleaseService {
       reach = {
         schema: 'aegis.service-reach/v1', direction: 'dependents', graphDigest: graphDigest(graph), readAt: at.toISOString(),
         maxDepth: walk.limits.maxDepth, maxNodes: walk.limits.maxNodes, freshHours: this.dependencyFreshHours,
-        visited: walk.visited.map((v) => ({ service: v.service, depth: v.depth, registered: v.registered, owners: [...v.owners], relation: v.via.relation, freshness: v.via.freshness, reachedBy: v.reachedBy })),
+        visited: walk.visited.map((v) => ({ service: v.service, depth: v.depth, registered: v.registered, owners: [...v.owners], relation: v.via.relation, freshness: v.via.freshness, reachedBy: v.reachedBy, businessServices: [...v.businessServices], sensitivities: [...v.sensitivities] })),
         cycles: walk.cycles.map((group) => group.map(nameOf)), unknowns: [...walk.unknowns], complete: walk.complete,
       };
     } catch {

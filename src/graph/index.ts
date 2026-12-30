@@ -25,7 +25,7 @@ export interface ServiceNode {
   /** False for a service only named as someone's dependency: nothing else is known about it. */
   readonly registered: boolean;
   /** One entry per registered target of this name (a name can be registered under more than one project). */
-  readonly targets: ReadonlyArray<{ project: string; owner: string; accountableTeam: string; synthetic: boolean }>;
+  readonly targets: ReadonlyArray<{ project: string; owner: string; accountableTeam: string; synthetic: boolean; businessService?: string; sensitivity?: string }>;
   /** Owners named for it on other services' dependency records. */
   readonly namedOwners: readonly string[];
 }
@@ -79,7 +79,10 @@ export function readTenantGraph(tenantId: string, environment?: string): TenantG
   };
   const edges: DependsOnEdge[] = [];
   for (const target of targets) {
-    node(target.environment, target.service).targets.push({ project: target.project, owner: target.owner, accountableTeam: target.accountableTeam, synthetic: target.synthetic });
+    node(target.environment, target.service).targets.push({
+      project: target.project, owner: target.owner, accountableTeam: target.accountableTeam, synthetic: target.synthetic,
+      ...(target.businessService ? { businessService: target.businessService } : {}), ...(target.sensitivity ? { sensitivity: target.sensitivity } : {}),
+    });
     const here = serviceNodeId(target.environment, target.service);
     for (const dep of target.dependencies) {
       // A dependency is taken to be in the same environment as the target that records it; the registry says no more.
@@ -140,6 +143,9 @@ export interface VisitedService {
   readonly via: { readonly from: string; readonly to: string; readonly relation: string; readonly observedAt: string | null; readonly freshness: 'fresh' | 'stale' | 'never_observed'; readonly direction: EdgeDirection };
   readonly registered: boolean;
   readonly owners: readonly string[];
+  /** As the tenant recorded them on its targets; empty when none is recorded, which is not "none". */
+  readonly businessServices: readonly string[];
+  readonly sensitivities: readonly string[];
   /** How many edges led to it: above 1 for a service several others share. It is listed once. */
   readonly reachedBy: number;
 }
@@ -210,6 +216,10 @@ function circles(graph: TenantGraph, among: ReadonlySet<string>): string[][] {
     }
   }
   return groups.sort((a, b) => a[0]!.localeCompare(b[0]!));
+}
+
+function labels(node: ServiceNode, field: 'businessService' | 'sensitivity'): string[] {
+  return [...new Set(node.targets.map((t) => t[field]).filter((v): v is string => typeof v === 'string'))].sort();
 }
 
 export class GraphError extends Error {
@@ -292,6 +302,7 @@ export function traverse(graph: TenantGraph, start: string, options: TraversalOp
         id: next, service: n.service, depth: depth + 1, registered: n.registered, reachedBy: 1,
         via: { from: edge.from, to: edge.to, relation: edge.relation, observedAt: edge.observedAt, freshness: fresh, direction: edge.direction },
         owners: n.registered ? [...new Set(n.targets.map((t) => t.owner))].sort() : n.namedOwners,
+        businessServices: labels(n, 'businessService'), sensitivities: labels(n, 'sensitivity'),
       });
       parent.set(next, current);
       depthOf.set(next, depth + 1);
@@ -304,6 +315,12 @@ export function traverse(graph: TenantGraph, start: string, options: TraversalOp
     }
   }
 
+  // A registered service with no label recorded: said once per kind, so the absence is not read as "not sensitive".
+  const registeredHere = [start, ...visited.keys()].map((id) => graph.nodes.get(id)!).filter((n) => n.registered);
+  for (const [field, words] of [['sensitivity', 'sensitivity'], ['businessService', 'business service']] as const) {
+    const without = registeredHere.filter((n) => labels(n, field).length === 0).map((n) => n.service).sort();
+    if (without.length > 0) unknowns.add(`No ${words} is recorded for: ${without.join(', ')}`);
+  }
   if (stoppedAtDepth.size > 0) unknowns.add(`Stopped ${maxDepth} step${maxDepth === 1 ? '' : 's'} from the start with more to follow from: ${[...stoppedAtDepth].map((id) => graph.nodes.get(id)!.service).sort().join(', ')}`);
   if (stoppedAtNodeLimit) unknowns.add(`Stopped after ${maxNodes} service${maxNodes === 1 ? '' : 's'}; more are connected`);
   if (dependents) unknowns.add('Only services whose dependencies are recorded in the registry can appear; one that relies on these without a record is not shown');

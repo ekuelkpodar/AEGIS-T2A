@@ -53,12 +53,22 @@ export interface ReleaseTarget {
   synthetic: boolean;
   /** Where the target's source lives, when the tenant recorded it. Set by an administrator in the registry. */
   sourceRepository?: SourceRepository | undefined;
+  /** The business service this target is part of, when the tenant's administrator recorded one. */
+  businessService?: string | undefined;
+  /** The tenant's own sensitivity label for it, when recorded. Absent means not recorded, never "not sensitive". */
+  sensitivity?: string | undefined;
 }
 export interface SourceRepository { provider: 'github'; owner: string; repo: string }
 /** The stored column as a value: absent when nothing is recorded. */
-export function sourceRepositoryOf(row: Record<string, unknown>): { sourceRepository?: SourceRepository } {
+export function sourceRepositoryOf(row: Record<string, unknown>): { sourceRepository?: SourceRepository; businessService?: string; sensitivity?: string } {
   const stored = row['source_repository'];
-  return typeof stored === 'string' ? { sourceRepository: JSON.parse(stored) as SourceRepository } : {};
+  const businessService = row['business_service'];
+  const sensitivity = row['sensitivity'];
+  return {
+    ...(typeof stored === 'string' ? { sourceRepository: JSON.parse(stored) as SourceRepository } : {}),
+    ...(typeof businessService === 'string' ? { businessService } : {}),
+    ...(typeof sensitivity === 'string' ? { sensitivity } : {}),
+  };
 }
 
 export interface OperationRow {
@@ -165,16 +175,17 @@ export function upsertTarget(t: ReleaseTarget, at: string): void {
   execute(
     `INSERT INTO release_targets
        (tenant_id, project, service, environment, owner, accountable_team, adapter_id, adapter_version,
-        allowed_artifacts, dependencies, synthetic, created_at, updated_at, source_repository)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        allowed_artifacts, dependencies, synthetic, created_at, updated_at, source_repository, business_service, sensitivity)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(tenant_id, project, service, environment) DO UPDATE SET
        owner = excluded.owner, accountable_team = excluded.accountable_team, adapter_id = excluded.adapter_id,
        adapter_version = excluded.adapter_version, allowed_artifacts = excluded.allowed_artifacts,
-       dependencies = excluded.dependencies, updated_at = excluded.updated_at, source_repository = excluded.source_repository`,
+       dependencies = excluded.dependencies, updated_at = excluded.updated_at, source_repository = excluded.source_repository,
+       business_service = excluded.business_service, sensitivity = excluded.sensitivity`,
     [
       t.tenantId, t.project, t.service, t.environment, t.owner, t.accountableTeam, t.adapterId, t.adapterVersion,
       JSON.stringify(t.allowedArtifacts), JSON.stringify(t.dependencies), t.synthetic ? 1 : 0, at, at,
-      t.sourceRepository ? JSON.stringify(t.sourceRepository) : null,
+      t.sourceRepository ? JSON.stringify(t.sourceRepository) : null, t.businessService ?? null, t.sensitivity ?? null,
     ],
   );
 }

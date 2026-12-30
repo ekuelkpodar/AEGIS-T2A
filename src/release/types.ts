@@ -183,7 +183,11 @@ export interface ServiceReachRecord {
   maxDepth: number;
   maxNodes: number;
   freshHours: number;
-  visited: { service: string; depth: number; registered: boolean; owners: string[]; relation: string; freshness: 'fresh' | 'stale' | 'never_observed'; reachedBy: number }[];
+  visited: {
+    service: string; depth: number; registered: boolean; owners: string[]; relation: string; freshness: 'fresh' | 'stale' | 'never_observed'; reachedBy: number;
+    /** As recorded on the tenant's targets; empty when none is, which is not "none". */
+    businessServices: string[]; sensitivities: string[];
+  }[];
   /** Groups of service names that depend on each other in a circle. */
   cycles: string[][];
   unknowns: string[];

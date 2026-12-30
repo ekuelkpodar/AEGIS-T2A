@@ -50,9 +50,9 @@ describe('the simulation record', () => {
     expect(reach).toMatchObject({ schema: 'aegis.service-reach/v1', direction: 'dependents', readAt: at, maxDepth: 5, maxNodes: 200, freshHours: 24, complete: false, cycles: [] });
     expect(reach.graphDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(reach.visited).toEqual([
-      { service: 'checkout', depth: 1, registered: true, owners: ['checkout-team'], relation: 'calls', freshness: 'fresh', reachedBy: 1 },
-      { service: 'invoice-worker', depth: 1, registered: false, owners: ['billing-team'], relation: 'is called by', freshness: 'stale', reachedBy: 1 },
-      { service: 'storefront', depth: 2, registered: true, owners: ['storefront-team'], relation: 'calls', freshness: 'fresh', reachedBy: 1 },
+      { service: 'checkout', depth: 1, registered: true, owners: ['checkout-team'], relation: 'calls', freshness: 'fresh', reachedBy: 1, businessServices: [], sensitivities: [] },
+      { service: 'invoice-worker', depth: 1, registered: false, owners: ['billing-team'], relation: 'is called by', freshness: 'stale', reachedBy: 1, businessServices: [], sensitivities: [] },
+      { service: 'storefront', depth: 2, registered: true, owners: ['storefront-team'], relation: 'calls', freshness: 'fresh', reachedBy: 1, businessServices: [], sensitivities: [] },
     ]);
     expect(reach.unknowns.length).toBeGreaterThan(0);
     expect(JSON.stringify(reach)).not.toMatch(/only-in-b|tenant-b/);

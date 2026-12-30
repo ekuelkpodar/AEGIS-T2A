@@ -1183,6 +1183,17 @@ const MIGRATIONS: Array<{ version: number; name: string; sql: string }> = [
       CREATE INDEX IF NOT EXISTS idx_legal_holds_active ON legal_holds(tenant_id) WHERE released_at IS NULL;
     `,
   },
+  {
+    // Rollback: ALTER TABLE release_targets DROP COLUMN sensitivity, then business_service; then delete
+    // schema_version row 38. Version 37 code neither reads nor writes the columns; what was recorded in them is lost.
+    version: 38,
+    name: 'business_service_and_sensitivity_on_release_targets',
+    sql: `
+      -- Set by the tenant's administrator, when they record them; NULL means not recorded, never "none".
+      ALTER TABLE release_targets ADD COLUMN business_service TEXT;
+      ALTER TABLE release_targets ADD COLUMN sensitivity TEXT;
+    `,
+  },
 ];
 
 /**

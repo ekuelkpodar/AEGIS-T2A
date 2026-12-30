@@ -52,6 +52,9 @@ describe('migration 33, the append-only audit table', () => {
     // Migration 36 adds a column, so its own rollback is done in full (this ledger holds no numbered event).
     execute('DROP INDEX idx_audit_events_tenant_seq');
     execute('ALTER TABLE audit_events DROP COLUMN tenant_seq');
+    // Migration 38 adds two columns to another table; its rollback in full, likewise.
+    execute('ALTER TABLE release_targets DROP COLUMN sensitivity');
+    execute('ALTER TABLE release_targets DROP COLUMN business_service');
     execute('DELETE FROM schema_version WHERE version >= 33');
     expect([applied(), triggers()]).toEqual([0, []]);
     expect(await ledger.verifyChain()).toEqual({ valid: true, errors: [], eventsChecked: 1 });

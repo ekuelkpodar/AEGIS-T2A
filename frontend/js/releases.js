@@ -417,6 +417,8 @@
       text.appendChild(document.createTextNode(' \u00b7 ' + (v.depth === 1 ? 'directly' : v.depth + ' steps away')
         + ' \u00b7 ' + (v.owners.length ? 'owner ' + v.owners.join(', ') : 'owner not recorded')
         + (v.registered ? '' : ' \u00b7 not registered here')
+        + (v.registered && v.sensitivities ? ' \u00b7 sensitivity ' + (v.sensitivities.length ? v.sensitivities.join(', ') : 'not recorded') : '')
+        + (v.businessServices && v.businessServices.length ? ' \u00b7 part of ' + v.businessServices.join(', ') : '')
         + ' \u00b7 link ' + (fresh ? 'observed within ' + reach.freshHours + ' h' : freshness === 'stale' ? 'observed more than ' + reach.freshHours + ' h before' : 'never observed')
         + (v.reachedBy > 1 ? ' \u00b7 reached ' + v.reachedBy + ' ways' : '')));
       li.appendChild(text);

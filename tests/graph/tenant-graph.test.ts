@@ -121,8 +121,10 @@ describe('traversal', () => {
     const r = traverse(graph(), id('web'), opts('dependencies'));
     expect(r.complete).toBe(false);
     expect(r.unknowns).toEqual([
+      'No business service is recorded for: api, auth, db, ledger, search, web',
       'No dependencies are recorded for db; that is not evidence that it has none',
       'No dependencies are recorded for search; that is not evidence that it has none',
+      'No sensitivity is recorded for: api, auth, db, ledger, search, web',
       'The link between auth and idp ("calls") has never been observed',
       'The link between web and cdn ("calls") was last observed more than 24 hours ago',
       'The link between web and search is recorded as "shares a cache with", which does not say which depends on which; it was followed both ways',

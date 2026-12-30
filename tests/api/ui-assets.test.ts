@@ -118,6 +118,8 @@ describe('UI assets', () => {
     expect(html).toContain('A short list does not mean nothing else is affected.');
     expect(js).toContain('That is what the registry holds, not proof that none does.');
     expect(js).toContain('Treat it as unknown.');
+    // A service with no sensitivity recorded says so; it is never shown as if it had none.
+    expect(js).toContain("v.sensitivities.length ? v.sensitivities.join(', ') : 'not recorded'");
   });
 
   it('the evidence page is served, loads nothing from another origin, never builds HTML from data, and has every element its script looks up', async () => {

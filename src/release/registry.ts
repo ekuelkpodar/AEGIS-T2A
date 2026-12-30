@@ -78,6 +78,10 @@ export const TargetSchema = z.object({
   owner: name,
   accountableTeam: name,
   allowedArtifacts: z.array(AllowedArtifactSchema).max(200),
+  /** The business service this target is part of, in the tenant's own words. */
+  businessService: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._&/-]{0,79}$/).optional(),
+  /** The tenant's own sensitivity label ("internal", "CUI", ...). Which labels exist is the tenant's to decide; nothing here ranks them. */
+  sensitivity: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/).optional(),
   /** Where the target's source lives. The owner and name follow GitHub's own limits; nothing is read from it here. */
   sourceRepository: z.object({
     provider: z.literal('github'),
@@ -660,6 +664,8 @@ export class TenantRegistry {
         dependencies: t.dependencies.map((d) => ({ service: d.service, relation: d.relation, owner: d.owner, observedAt: d.observedAt ?? null })),
         synthetic: before?.synthetic ?? false,
         ...(t.sourceRepository ? { sourceRepository: t.sourceRepository } : {}),
+        ...(t.businessService ? { businessService: t.businessService } : {}),
+        ...(t.sensitivity ? { sensitivity: t.sensitivity } : {}),
       };
       upsertTarget(target, at);
       record(me.tenantId, before ? 'target_updated' : 'target_registered', { id: me.principalId, type: 'user' },
@@ -667,7 +673,12 @@ export class TenantRegistry {
           owner: t.owner, accountableTeam: t.accountableTeam, adapter: `${target.adapterId}@${target.adapterVersion}`,
           allowedArtifacts: t.allowedArtifacts,
           ...(t.sourceRepository ? { sourceRepository: t.sourceRepository } : {}),
-          ...(before ? { before: { owner: before.owner, allowedArtifacts: before.allowedArtifacts, ...(before.sourceRepository ? { sourceRepository: before.sourceRepository } : {}) } } : {}),
+          ...(t.businessService ? { businessService: t.businessService } : {}),
+          ...(t.sensitivity ? { sensitivity: t.sensitivity } : {}),
+          ...(before ? { before: {
+            owner: before.owner, allowedArtifacts: before.allowedArtifacts, ...(before.sourceRepository ? { sourceRepository: before.sourceRepository } : {}),
+            ...(before.businessService ? { businessService: before.businessService } : {}), ...(before.sensitivity ? { sensitivity: before.sensitivity } : {}),
+          } } : {}),
         }, at);
       return target;
     });
