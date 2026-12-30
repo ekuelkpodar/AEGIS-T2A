@@ -68,7 +68,7 @@ describe('the generated API reference', () => {
     // A route that names no schema shows none, and the document says that proves nothing.
     expect(doc.paths['/intents']!['post']!.requestBody).toBeUndefined();
     const named = routeFacts(router).filter((f) => f.schemas);
-    expect(named.filter((f) => f.schemas!.body)).toHaveLength(20);
+    expect(named.filter((f) => f.schemas!.body)).toHaveLength(22);
     expect(named.filter((f) => f.schemas!.query).map((f) => `${f.method} ${f.path}`)).toEqual(['GET /operations', 'GET /operations/outcomes/cost', 'GET /tenant/model-calls', 'GET /tenant/graph/ownership', 'GET /tenant/graph/workflows', 'GET /tenant/graph/observations', 'GET /tenant/graph/governance', 'GET /tenant/graph/services/:service/reach', 'GET /tenant/compliance/evidence']);
     expect(doc.paths['/tenant/model-calls']!['get']!.parameters!.find((p) => p.name === 'maxCalls')).toEqual({ name: 'maxCalls', in: 'query', required: false, schema: { type: 'integer', minimum: 1, maximum: 500 } });
     // A rule a schema states outside its shape is not in the document: the policy change needs at least one change.

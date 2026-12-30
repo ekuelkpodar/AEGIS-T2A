@@ -599,6 +599,12 @@ describe('resolving a write whose outcome is not known', () => {
     for (const body of [{ happened: false }, { happened: 'no', note: 'not a boolean' }, { happened: false, note: 'ok', resolvedBy: 'carol' }, { note: 'nothing said' }]) {
       expect((await call('POST', path, { bearer: bob, body })).status, JSON.stringify(body)).toBe(400);
     }
+    // The edges of the note, and a body that is a list: refused the same way, and nothing is recorded.
+    for (const body of [{ happened: false, note: 'ab' }, { happened: false, note: 'x'.repeat(501) }, { happened: 1, note: 'a number' }, { happened: null, note: 'nothing' }, []]) {
+      const res = await call('POST', path, { bearer: bob, body });
+      expect([JSON.stringify(body).slice(0, 40), res.status, res.json.error]).toEqual([JSON.stringify(body).slice(0, 40), 400, 'Validation error']);
+    }
+    expect(queryOne<{ n: number }>("SELECT COUNT(*) AS n FROM audit_events WHERE workflow_id = ? AND action = 'resolve_uncertain_step'", [workflowId])?.n).toBe(0);
     expect((await call('POST', '/workflows/wf-missing/resolve-step', { bearer: bob, body: { happened: false, note: 'missing' } })).status).toBe(404);
     expect(queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [workflowId])?.status).toBe('paused');
 

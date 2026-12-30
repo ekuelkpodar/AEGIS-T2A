@@ -106,6 +106,9 @@ const ApprovalRequestSchema = z
   })
   .strict();
 
+/** What a second person found about a step whose outcome is not known. Who found it is the caller, never a field. */
+const ResolveStepSchema = z.object({ happened: z.boolean(), note: z.string().min(3).max(500) }).strict();
+
 const IntegrationSearchSchema = z.object({
   q: z.string().min(1),
   limit: z.coerce.number().int().positive().optional(),
@@ -576,7 +579,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/workflows/:workflowId/approve', requireRole('approver'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/workflows/:workflowId/approve', requireRole('approver'), accepts({ body: ApprovalRequestSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       if (req.body && typeof req.body === 'object' && 'approverId' in req.body) {
         res.status(400).json({ error: 'approverId is taken from the bearer token, not the request body' });
@@ -698,9 +701,9 @@ export function createRouter(auth: AuthSettings): Router {
 
   // A write was sent and how it ended is not known; the workflow is held. Someone other than the requester
   // says what they found: it happened (the rest of the plan runs) or it did not (the earlier steps are undone).
-  router.post('/workflows/:workflowId/resolve-step', requireRole('approver'), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/workflows/:workflowId/resolve-step', requireRole('approver'), accepts({ body: ResolveStepSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const body = z.object({ happened: z.boolean(), note: z.string().min(3).max(500) }).strict().parse(req.body);
+      const body = ResolveStepSchema.parse(req.body);
       const resolvedBy = principalOf(res).sub;
       const workflowEngine = getWorkflowEngine();
       const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);
