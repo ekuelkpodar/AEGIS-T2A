@@ -14,16 +14,15 @@ compliance.
 
 ## Exactly one next action
 
-**M8, request schemas for the last three undescribed writes.** Of 42
-writes, 31 have a described request, 7 are marked as reading nothing
-(the plan, cancel, resume, hold release and build stop routes), and 4
-are still undescribed: `POST /settings/test-llm`, `POST
-/tenant/policy/changes/:changeId/approve`, `POST
-/tenant/proposals/:proposalId/confirm` (each reads a body) and
-`DELETE /settings/ollama/models/:modelName` (a guard on it reads the
-query to refuse a `url`). Next: the two tenant routes. Pin what each
-accepts and refuses today, word for word, then name its schema with
-`accepts`, changing nothing they accept or refuse.
+**M8, mark the reads that take nothing.** Of 42 writes, 31 have a
+described request, 9 are marked as reading nothing, and 2 are still
+undescribed: `POST /settings/test-llm` (reads five loose fields from
+its body; an unknown `provider` is not measured) and `DELETE
+/settings/ollama/models/:modelName` (a guard on it reads the query to
+refuse a `url`). Next: many reads (`GET`) take no query and are still
+shown as not described. Mark each with `readsNothing()` only where
+the guard test, which reads every function on the route, agrees; list
+the ones it refuses and why.
 
 `POST /settings/test-llm` was measured on 2026-12-30 because it
 passes `ollamaUrl` or `geminiUrl` from the body to a provider and
@@ -81,7 +80,7 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: 4 writes, the reads that take nothing (not yet marked), every response body, and the older routes
+Still undescribed and listed for later: 2 writes, the reads that take nothing (not yet marked), every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -376,6 +375,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the older validation refusal gained a code | 152 | 1623 | 0 | 2 |
 | After the Ollama pull body became a schema (M8) | 152 | 1624 | 0 | 2 |
 | After seven routes were marked as reading nothing (M8) | 152 | 1625 | 0 | 2 |
+| After two wrapped routes were marked as reading nothing (M8) | 152 | 1625 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

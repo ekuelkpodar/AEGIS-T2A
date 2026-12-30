@@ -79,5 +79,6 @@ Some writes take no body and no query: the path says everything
 reference page says "Nothing to send" where it used to say "Not
 described". A test reads every function on each such route, guards
 included, and fails if one names the body or the query
-(`tests/api/openapi.test.ts`). A route with neither a schema nor this
+(`tests/api/openapi.test.ts`); a handler made by the release routes'
+wrapper keeps the function it wraps, and that is read too. A route with neither a schema nor this
 mark is still shown as not described, which proves nothing about it.
