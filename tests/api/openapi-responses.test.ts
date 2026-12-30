@@ -17,13 +17,14 @@ import { getAuditLedger } from '../../src/audit/index.js';
 import { ActorType, EventType } from '../../src/core/types.js';
 import { importObservations } from '../../src/graph/observations.js';
 import { TenantRegistry } from '../../src/release/index.js';
-import { upsertTarget } from '../../src/release/store.js';
+import { upsertPrincipal, upsertTarget } from '../../src/release/store.js';
 import { ALICE, BOB, startHarness, type Harness } from '../helpers/release-harness.js';
 import { ARTIFACTS } from '../helpers/release-fixture.js';
 
 const SECRET = 'openapi-responses-test-secret-at-least-32-chars';
 let harness: Harness;
 let states: string[] = [];
+const policyWrites: number[] = [];
 const IMPORTED_BY = 'local:synthetic-importer-7f3a';
 const saved: Record<string, string | undefined> = {};
 let server: Server;
@@ -43,6 +44,8 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /operations/:operationId/options': { sub: 'bob', roles: ['approver'], path: '', also: [] },
   'GET /operations/:operationId/evidence': { sub: 'bob', roles: ['assessor'], path: '', also: [] },
   'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
+  'GET /tenant/policy': { sub: 'bob', roles: ['assessor'], path: '/tenant/policy' },
+  'GET /tenant/policy/changes': { sub: 'bob', roles: ['assessor'], path: '/tenant/policy/changes' },
   'GET /tenant/graph/governance': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/governance', also: ['/tenant/graph/governance?environment=staging&maxReleases=1', '/tenant/graph/governance?environment=production'] },
   'GET /tenant/graph/observations': { sub: 'bob', roles: ['operator'], path: '/tenant/graph/observations', also: ['/tenant/graph/observations?environment=staging', '/tenant/graph/observations?environment=production'] },
   'GET /tenant/graph/services/:service/reach': { sub: 'bob', roles: ['operator'], path: '/tenant/graph/services/billing-api/reach?environment=staging',
@@ -102,6 +105,21 @@ beforeAll(async () => {
   server = createServer(auth).listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  // Three policy changes, made through the API after the releases: one approved, one turned down, one waiting.
+  upsertPrincipal({ principalId: 'pat.policy', tenantId: 'tenant-a', kind: 'user', status: 'active', displayName: 'Pat (synthetic)', scopes: [], delegators: [], roles: ['policy_author'], synthetic: true }, new Date().toISOString());
+  const post = async (sub: string, roles: Role[], path: string, body: unknown) => {
+    const res = await fetch(`${base}/api/v1${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles })}` }, body: JSON.stringify(body) });
+    return { status: res.status, json: (await res.json()) as { change?: { changeId: string } } };
+  };
+  const propose = async (changes: Record<string, unknown>) => {
+    const proposed = await post('pat.policy', ['policy_author'], '/tenant/policy/changes', changes);
+    if (!proposed.json.change) throw new Error(`A policy change was not accepted: ${proposed.status} ${JSON.stringify(proposed.json)}`);
+    return proposed.json.change.changeId;
+  };
+  policyWrites.push((await post('bob', ['admin'], `/tenant/policy/changes/${await propose({ dailyTokenLimit: 1_000_000, approvedModels: ['ollama:synthetic-model'], reason: 'A daily limit' })}/approve`, {})).status);
+  policyWrites.push((await post('bob', ['admin'], `/tenant/policy/changes/${await propose({ maxCostCeilingMinor: 500, reason: 'A ceiling' })}/reject`, { reason: 'Not now' })).status);
+  await propose({ releaseFreeze: true, reason: 'Year-end freeze' });
 });
 
 afterAll(async () => {
@@ -147,6 +165,10 @@ describe('a described response is the response the server gives', () => {
     const listed = (answered['GET /operations'] as { operations: Record<string, unknown>[] }).operations;
     expect(listed.map((op) => op['state']).sort()).toEqual(['pending_review', 'recovered', 'simulated', 'verified']);
     for (const record of ['approval', 'receipt', 'verification', 'recovery']) expect([record, listed.some((op) => op[record] !== null), listed.some((op) => op[record] === null)]).toEqual([record, true, true]);
+    // The policy answered was the changed one, and the changes answered were in three states.
+    expect(policyWrites).toEqual([200, 200]);
+    expect((answered['GET /tenant/policy'] as { policy: Record<string, unknown> }).policy).toMatchObject({ version: 1, dailyTokenLimit: 1_000_000, approvedModels: ['ollama:synthetic-model'], updatedBy: 'bob', releaseFreeze: false });
+    expect((answered['GET /tenant/policy/changes'] as { changes: { status: string }[] }).changes.map((c) => c.status).sort()).toEqual(['approved', 'pending', 'rejected']);
     // The evidence held a signed timeline, the registry's records and public keys, and no private key.
     const pkg = (answered['GET /operations/:operationId/evidence'] as { evidence: { timeline: unknown[]; registry?: { records: unknown[] }; publicKeys: { public_key_pem: string }[]; summary: { state: string } } }).evidence;
     expect([pkg.summary.state, pkg.timeline.length > 0, (pkg.registry?.records.length ?? 0) > 0, pkg.publicKeys.length > 0]).toEqual(['verified', true, true, true]);

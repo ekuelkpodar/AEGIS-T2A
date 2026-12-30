@@ -13,7 +13,7 @@ import { getReleaseService } from '../release/runtime.js';
 import { AgentSchema, ApproveAgentSchema, IssueCredentialSchema, NewUserSchema, ReasonSchema, RolesSchema, TargetSchema, TenantRegistry } from '../release/registry.js';
 import { DelegationService, GrantSchema, ReasonSchema as DelegationReasonSchema } from '../release/delegation.js';
 import { AgentInventorySchema } from '../release/agent-inventory.js';
-import { ChangeSchema, ReasonSchema as PolicyReasonSchema, TenantPolicyService } from '../release/tenant-policy.js';
+import { ChangeSchema, PolicyChangesAnswerSchema, ReasonSchema as PolicyReasonSchema, TenantPolicyAnswerSchema, TenantPolicyService } from '../release/tenant-policy.js';
 import { getPrincipal } from '../release/store.js';
 import { describeDeclaredOperations } from '../executor/named-operations.js';
 import { readModelUsage } from '../providers/llm/usage.js';
@@ -205,7 +205,7 @@ export function createReleaseRouter(): Router {
   // ---- The tenant's own release policy (Enterprise M2): proposed by a policy author, approved by someone else. ----
   const tenantPolicy = new TenantPolicyService();
   const member = requireRole('operator', 'approver', 'assessor', 'policy_author');
-  router.get('/tenant/policy', member, readsNothing(), handle((_req, res) => {
+  router.get('/tenant/policy', member, readsNothing(), answers(TenantPolicyAnswerSchema), handle((_req, res) => {
     getReleaseService();
     res.json({ policy: tenantPolicy.current(principalOf(res)) });
   }));
@@ -248,7 +248,7 @@ export function createReleaseRouter(): Router {
       })),
     });
   }));
-  router.get('/tenant/policy/changes', member, readsNothing(), handle((_req, res) => {
+  router.get('/tenant/policy/changes', member, readsNothing(), answers(PolicyChangesAnswerSchema), handle((_req, res) => {
     getReleaseService();
     res.json({ changes: tenantPolicy.list(principalOf(res)) });
   }));

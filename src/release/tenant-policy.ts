@@ -84,6 +84,49 @@ export interface PolicyChange {
   decidedAt: string | null;
 }
 
+const operationIds = z.array(z.string());
+const policySchema = z.object({
+  tenantId: z.string(),
+  /** 0 until the tenant first changes anything. */
+  version: z.number(),
+  releaseFreeze: z.boolean(),
+  maxCostCeilingMinor: z.number().nullable(),
+  dailyTokenLimit: z.number().nullable(),
+  trustedOperations: operationIds,
+  enabledOperations: operationIds,
+  enabledOperationDigests: z.record(z.string(), z.string()),
+  approvedModels: z.array(z.string()),
+  updatedAt: z.string().nullable(),
+  updatedBy: z.string().nullable(),
+}).strict();
+const changeSchema = z.object({
+  changeId: z.string(),
+  tenantId: z.string(),
+  baseVersion: z.number(),
+  /** Only what the change would set; a field it leaves alone is absent. */
+  changes: z.object({
+    releaseFreeze: z.boolean().optional(),
+    maxCostCeilingMinor: z.number().nullable().optional(),
+    dailyTokenLimit: z.number().nullable().optional(),
+    trustedOperations: operationIds.optional(),
+    enabledOperations: operationIds.optional(),
+    approvedModels: z.array(z.string()).optional(),
+    enabledOperationDigests: z.record(z.string(), z.string()).optional(),
+  }).strict(),
+  reason: z.string(),
+  proposedBy: z.string(),
+  proposedAt: z.string(),
+  expiresAt: z.string(),
+  status: z.enum(['pending', 'approved', 'rejected', 'expired', 'superseded']),
+  decidedBy: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+}).strict();
+
+/** What `GET /tenant/policy` answers, for the API reference. A test parses the server's real answer with it. */
+export const TenantPolicyAnswerSchema = z.object({ policy: policySchema }).strict();
+/** What `GET /tenant/policy/changes` answers, for the API reference. A test parses the server's real answer with it. */
+export const PolicyChangesAnswerSchema = z.object({ changes: z.array(changeSchema) }).strict();
+
 export interface PolicyCaller { sub: string; roles: readonly string[] }
 
 /** A stored digest map that cannot be read holds no digest, so nothing enabled passes the step gate. */
