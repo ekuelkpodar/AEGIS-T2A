@@ -1,0 +1,45 @@
+/* Compliance evidence page. Loaded after css/releases.css, whose shell, tables and controls it uses. */
+select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-2); border-radius: .5rem; padding: .5rem .75rem; max-width: 100%; }
+.toolbar { justify-content: flex-start; gap: .75rem 1.25rem; }
+.toolbar .search { margin-left: auto; flex: 1 1 12rem; }
+.field { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.field select { min-width: 0; flex: 1 1 auto; }
+.field label { color: var(--muted); font-size: .88rem; }
+.check { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .88rem; cursor: pointer; }
+.check input { width: auto; accent-color: var(--primary); }
+.callout.not-met { display: flex; gap: .7rem; align-items: baseline; border-left-color: var(--info); background: var(--info-bg); }
+.callout.not-met i { color: var(--info); }
+
+.framework { margin: 0 0 1.75rem; }
+.framework h2 { margin-bottom: .2rem; font-size: 1.1rem; }
+.framework .source { color: var(--faint); font-size: .84rem; margin: 0 0 .75rem; }
+.framework .pending { margin: 0 0 .75rem; }
+.framework table { min-width: 46rem; }
+.framework th:first-child, .framework td:first-child { min-width: 15rem; }
+.framework th:nth-child(2), .framework td:nth-child(2) { min-width: 11rem; }
+.framework td:last-child, .framework td:last-child time { white-space: normal; }
+.framework th, .framework td { padding-left: .9rem; padding-right: .9rem; }
+.framework th:nth-child(n+3), .framework td:nth-child(n+3) { white-space: nowrap; }
+.unmapped-frameworks { margin: 0 0 1.5rem; }
+.unmapped-frameworks p { margin: 0 0 .5rem; }
+.framework td { vertical-align: top; }
+.control-id { font-family: var(--mono); font-size: .84rem; font-weight: 600; }
+.rule { font-family: var(--mono); font-size: .84rem; overflow-wrap: anywhere; }
+
+/* Each fact is words in its own column. No colour here means "good": a rule nothing has reached is not a failing. */
+.fact { display: inline-flex; align-items: center; gap: .4rem; font-size: .86rem; }
+.fact i { font-size: .8rem; color: var(--faint); }
+.fact.none { color: var(--faint); }
+.coverage { display: inline-block; padding: .05rem .6rem; border: 1px solid var(--line-2); border-radius: 999px; font-size: .78rem; color: var(--muted); }
+.count-n { font-weight: 700; font-variant-numeric: tabular-nums; }
+.by-outcome { display: block; color: var(--faint); font-size: .78rem; font-family: var(--mono); }
+.extra { margin-top: 2rem; }
+.extra .lede { margin-bottom: .75rem; }
+
+@media (max-width: 720px) {
+    .toolbar { align-items: stretch; flex-direction: column; }
+    .toolbar .search { max-width: none; margin-left: 0; flex-basis: auto; }
+    .field { flex-direction: column; align-items: stretch; }
+}
+/* Source notes carry long file names and addresses. */
+.pending, .unmapped-frameworks .note, .framework .source { overflow-wrap: anywhere; }
