@@ -14,16 +14,23 @@ compliance.
 
 ## Exactly one next action
 
-**M8, the last 8 requests the reference does not describe.** Of 112
-operations, 45 have a described request, 59 are marked as reading
-nothing, and 8 say nothing about their request: `GET
-/settings/models`, `GET /audit/events` and `GET /integrations/tools`
-(both kept loose on purpose, open question 8), the four Ollama routes
-whose guard reads the query to refuse a `url`, and `POST
-/settings/test-llm`. Next: `GET /settings/models`, which reads
-`provider` from the query by hand. Pin what it accepts and answers
-today, word for word, then name a schema on it with `accepts`,
-changing nothing it accepts or refuses.
+**M8, a request schema for `POST /settings/test-llm`.** Of 112
+operations, 46 have a described request, 59 are marked as reading
+nothing, and 7 say nothing about their request: `GET /audit/events`
+and `GET /integrations/tools` (both kept loose on purpose, open
+question 8), the four Ollama routes whose guard reads the query to
+refuse a `url`, and `POST /settings/test-llm`. Next: `POST
+/settings/test-llm`. Measure, with a local listener only, what it
+answers to an unknown `provider`, to fields that are not text, and to
+a body that is not an object; pin what it accepts today; then read
+the body with one schema named with `accepts`. Never record a key a
+test sends.
+
+`GET /settings/models` was measured on 2026-12-30: for a `provider`
+named `toString` or `constructor` its answer had no `models` at all,
+and for `__proto__` an empty object; each now has an empty list like
+any other unknown name. A `provider` given twice or as an object is
+still echoed as it was sent, with no models (open question 11).
 
 `GET /integrations/tools` was measured on 2026-12-30: it answered 500
 to a `limit` that is not a number or is an object, and now answers
@@ -86,7 +93,7 @@ and does not act on them (the recovery page's one write is not
 exercised). It is not in `npm test` or CI because Playwright is not a
 dependency of the project (open question 7).
 
-Still undescribed and listed for later: 8 requests, every response body, and the older routes
+Still undescribed and listed for later: 7 requests, every response body, and the older routes
 in `src/api/routes.ts` whose handlers validate by hand.
 
 Needs the owner's decision: the rate card to record (AEGIS ships no
@@ -388,6 +395,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the integrations search query was named and tested (M8) | 152 | 1627 | 0 | 2 |
 | After the integrations tools list refuses a limit it cannot read | 152 | 1628 | 0 | 2 |
 | After the ROPA list query became a schema (M8) | 152 | 1628 | 0 | 2 |
+| After the settings models query became a schema (M8) | 152 | 1629 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -547,3 +555,4 @@ change it; the governed release path does not use it.
 8. `GET /audit/events` and `GET /integrations/tools`: should `limit` have a largest value and be digits only? Today a negative `limit` returns every event of the tenant in one answer, and `5abc` is read as 5.
 9. Logs written before 2026-12-30 may hold the raw text of request bodies the server could not parse (malformed JSON sent to any route). Should deployed logs be searched or aged out? Nothing in this repository can tell whether any exist.
 10. `POST /settings/ollama/pull` passes on a `model` that is not text (a number, an object) and answers that it was pulled. Should a model that is not text be refused? It is pinned as it is today.
+11. `GET /settings/models` echoes a `provider` that is not one name (given twice, or an object) back as it was sent, with no models. Should it be refused?
