@@ -118,6 +118,10 @@ describe('UI assets', () => {
     expect(html).toContain('A short list does not mean nothing else is affected.');
     expect(js).toContain('That is what the registry holds, not proof that none does.');
     expect(js).toContain('Treat it as unknown.');
+    // The three options: read from the server, never scored or recommended on the page.
+    expect(js).toContain("'/operations/' + encodeURIComponent(op.operationId) + '/options'");
+    expect(html).toContain('Nothing here is scored or ranked, and no option is recommended.');
+    expect(js).toContain('Nothing should be read into their absence.');
     // A service with no sensitivity recorded says so; it is never shown as if it had none.
     expect(js).toContain("v.sensitivities.length ? v.sensitivities.join(', ') : 'not recorded'");
   });

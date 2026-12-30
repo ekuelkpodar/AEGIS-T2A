@@ -436,6 +436,35 @@
     $('detail-reach-digest').hidden = !recorded;
   }
 
+  // Release, defer and staged rollout, as the server sets them out from the reading recorded with the release.
+  var OPTION_TITLES = { release: 'Release now', defer: 'Wait', staged: 'Roll out in stages' };
+  function loadOptions(op) {
+    var box = clear($('detail-options')), reasons = clear($('detail-options-reasons')), error = $('detail-options-error');
+    error.hidden = true; $('detail-options-review').hidden = true;
+    return api('GET', '/operations/' + encodeURIComponent(op.operationId) + '/options').then(function (res) {
+      if (!current || current.op.operationId !== op.operationId) return;
+      var c = res.comparison;
+      $('detail-options-review').hidden = !c.needsReview;
+      c.reviewReasons.forEach(function (r) { reasons.appendChild(el('li', r)); });
+      c.options.forEach(function (o) {
+        var section = el('section', null, 'option' + (o.describable ? '' : ' undescribed'));
+        section.appendChild(el('h3', OPTION_TITLES[o.option] || o.option));
+        if (!o.describable) section.appendChild(el('p', 'Cannot be described from the record.', 'note'));
+        var statements = el('ul', null, 'statements');
+        o.statements.forEach(function (s) { statements.appendChild(el('li', s)); });
+        section.appendChild(statements);
+        section.appendChild(el('h4', 'Not known'));
+        var unknowns = el('ul', null, 'unknowns');
+        o.unknowns.forEach(function (u) { var li = el('li'); li.appendChild(icon('fa-circle-question')); li.appendChild(el('span', u)); unknowns.appendChild(li); });
+        section.appendChild(unknowns);
+        box.appendChild(section);
+      });
+    }, function (err) {
+      error.hidden = false;
+      error.textContent = 'The options could not be set out: ' + explain(err) + ' Nothing should be read into their absence.';
+    });
+  }
+
   function loadReach(op) {
     var service = op.plan.target.service;
     if (op.simulation.reach) { renderReach(op.simulation.reach, service, true); return Promise.resolve(); }
@@ -514,7 +543,7 @@
         deps.appendChild(li);
       });
       if (op.simulation.dependencies.length === 0) deps.appendChild(el('li', 'None recorded.'));
-      if (!quiet) loadReach(op);
+      if (!quiet) { loadReach(op); loadOptions(op); }
 
       var dec = clear($('detail-decision'));
       pair(dec, 'Policy', op.policy.policyId + ', revision ' + op.policy.revision);

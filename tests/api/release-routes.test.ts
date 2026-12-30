@@ -116,6 +116,7 @@ describe('governed release API, disabled (the default)', () => {
       ['GET', '/operations', ['operator'], undefined],
       ['GET', '/approvals/inbox', ['approver'], undefined],
       ['GET', '/operations/op_x/evidence', ['assessor'], undefined],
+      ['GET', '/operations/op_x/options', ['assessor'], undefined],
     ] as const) {
       const res = await call('alice', [...roles], method, path, body);
       expect([res.status, res.json.code], path).toEqual([503, 'capability_unavailable']);
@@ -127,6 +128,24 @@ describe('governed release API, disabled (the default)', () => {
 describe('governed release API, enabled', () => {
   beforeEach(() => start(true));
   afterEach(stop);
+
+  it('sets out release, defer and staged rollout from the reading recorded with the release, for its tenant only', async () => {
+    const op = (await call('alice', ['operator'], 'POST', '/operations/releases', release())).json.operation;
+    const res = await call('bob', ['approver'], 'GET', `/operations/${op.operationId}/options`);
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({ operationId: op.operationId, planDigest: op.planDigest, comparison: { schema: 'aegis.release-options/v1', needsReview: true } });
+    expect(res.json.comparison.basedOn).toEqual({ graphDigest: op.simulation.reach.graphDigest, readAt: op.simulation.reach.readAt });
+    expect(res.json.comparison.options.map((o: { option: string }) => o.option)).toEqual(['release', 'defer', 'staged']);
+    // Reading it changes nothing: the operation is as it was.
+    const after = (await call('bob', ['approver'], 'GET', `/operations/${op.operationId}`)).json.operation;
+    expect([after.state, after.planDigest, after.simulation]).toEqual([op.state, op.planDigest, op.simulation]);
+    // Another tenant's caller gets the same answer as for an operation that does not exist.
+    const other = await call('mallory', ['operator', 'approver'], 'GET', `/operations/${op.operationId}/options`);
+    const missing = await call('mallory', ['operator', 'approver'], 'GET', '/operations/op_does_not_exist/options');
+    expect([other.status, other.json.code]).toEqual([missing.status, missing.json.code]);
+    expect(other.status).toBe(404);
+    expect((await fetch(`${base}/api/v1/operations/${op.operationId}/options`)).status).toBe(401);
+  });
 
   it('needs a token and the right role', async () => {
     expect((await fetch(`${base}/api/v1/operations`)).status).toBe(401);

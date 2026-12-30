@@ -5,6 +5,7 @@
  * are never read from the request: bodies are strict and an unknown field is
  * a 400.
  */
+import { compareOptions } from '../graph/options.js';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
 import { exportReleaseEvidence } from '../release/evidence.js';
@@ -103,6 +104,12 @@ export function createReleaseRouter(): Router {
   router.post('/operations/:operationId/reconcile', requireRole('operator'), handle(async (req, res) => {
     NoBody.parse(req.body ?? {});
     res.json({ operation: await getReleaseService().reconcile(principalOf(res), req.params['operationId']!) });
+  }));
+
+  // Release, defer and staged rollout set out from the one reading recorded with the release. Reads only.
+  router.get('/operations/:operationId/options', anyRole, handle((req, res) => {
+    const op = getReleaseService().get(principalOf(res), req.params['operationId']!);
+    res.json({ operationId: op.operationId, planDigest: op.planDigest, comparison: compareOptions(op.plan, op.simulation) });
   }));
 
   router.get('/operations/:operationId/evidence', anyRole, handle((req, res) => {
