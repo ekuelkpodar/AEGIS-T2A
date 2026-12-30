@@ -16,6 +16,7 @@ import { resetConfig } from '../../src/core/config.js';
 import { getAuditLedger } from '../../src/audit/index.js';
 import { ActorType, EventType } from '../../src/core/types.js';
 import { importObservations } from '../../src/graph/observations.js';
+import { recordModelCall } from '../../src/providers/llm/calls.js';
 import { TenantRegistry } from '../../src/release/index.js';
 import { upsertPrincipal, upsertTarget } from '../../src/release/store.js';
 import { ALICE, BOB, startHarness, type Harness } from '../helpers/release-harness.js';
@@ -25,6 +26,7 @@ const SECRET = 'openapi-responses-test-secret-at-least-32-chars';
 let harness: Harness;
 let states: string[] = [];
 const policyWrites: number[] = [];
+const PROMPT_CANARY = 'CANARY-prompt-5c2e91';
 const IMPORTED_BY = 'local:synthetic-importer-7f3a';
 const saved: Record<string, string | undefined> = {};
 let server: Server;
@@ -44,6 +46,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /operations/:operationId/options': { sub: 'bob', roles: ['approver'], path: '', also: [] },
   'GET /operations/:operationId/evidence': { sub: 'bob', roles: ['assessor'], path: '', also: [] },
   'GET /tenant/compliance/evidence': { sub: 'bob', roles: ['assessor'], path: '/tenant/compliance/evidence', also: ['/tenant/compliance/evidence?framework=owasp-llm-top10-2025'] },
+  'GET /tenant/model-calls': { sub: 'bob', roles: ['assessor'], path: '/tenant/model-calls', also: ['/tenant/model-calls?maxCalls=1', '/tenant/model-calls?intentId=int_answer_test', '/tenant/model-calls?from=2020-01-01&to=2020-01-02'] },
   'GET /tenant/policy': { sub: 'bob', roles: ['assessor'], path: '/tenant/policy' },
   'GET /tenant/policy/changes': { sub: 'bob', roles: ['assessor'], path: '/tenant/policy/changes' },
   'GET /tenant/graph/governance': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/governance', also: ['/tenant/graph/governance?environment=staging&maxReleases=1', '/tenant/graph/governance?environment=production'] },
@@ -87,6 +90,10 @@ beforeAll(async () => {
   for (const policyDecision of ['aegis.step@r1/default-deny/DENY', 'aegis.step@r2/default-deny/DENY', 'none/pdp-failure/UNAVAILABLE']) {
     await getAuditLedger().record({ eventType: EventType.STEP_COMPLETED, tenantId: 'tenant-a', actorId: 'engine', actorType: ActorType.SYSTEM, action: 'step', inputs: {}, success: true, policyDecision });
   }
+  // Two model calls of tenant-a: one that reported its tokens and one that did not. The canary stands in for a prompt.
+  const call = { tenantId: 'tenant-a', provider: 'synthetic', model: 'synthetic-small', purpose: 'plan', actorId: 'alice', outcome: 'answered' as const, policyDecision: 'aegis.model/model-allow-approved/ALLOW' };
+  recordModelCall({ ...call, messages: [{ role: 'system', content: PROMPT_CANARY }], usage: { inputTokens: 10, outputTokens: 2 }, intentId: 'int_answer_test' });
+  recordModelCall({ ...call, messages: [], usage: null });
   // Two more services, so that billing-api has something two steps away: storefront calls checkout, which calls billing-api.
   for (const [service, calls] of [['checkout', 'billing-api'], ['storefront', 'checkout']] as const) {
     upsertTarget({
@@ -165,6 +172,10 @@ describe('a described response is the response the server gives', () => {
     const listed = (answered['GET /operations'] as { operations: Record<string, unknown>[] }).operations;
     expect(listed.map((op) => op['state']).sort()).toEqual(['pending_review', 'recovered', 'simulated', 'verified']);
     for (const record of ['approval', 'receipt', 'verification', 'recovery']) expect([record, listed.some((op) => op[record] !== null), listed.some((op) => op[record] === null)]).toEqual([record, true, true]);
+    // The model calls answered were one with tokens and one without, each with no cost given, and no prompt text.
+    const calls = (answered['GET /tenant/model-calls'] as { calls: { inputTokens: number | null; cost: { status: string; reason?: string } }[] }).calls;
+    expect(calls.map((c) => [c.inputTokens, c.cost.status, c.cost.reason]).sort()).toEqual([[10, 'unknown', 'no_rate_card_for_day'], [null, 'unknown', 'tokens_not_reported']].sort());
+    expect(JSON.stringify(calls)).not.toContain(PROMPT_CANARY);
     // The policy answered was the changed one, and the changes answered were in three states.
     expect(policyWrites).toEqual([200, 200]);
     expect((answered['GET /tenant/policy'] as { policy: Record<string, unknown> }).policy).toMatchObject({ version: 1, dailyTokenLimit: 1_000_000, approvedModels: ['ollama:synthetic-model'], updatedBy: 'bob', releaseFreeze: false });

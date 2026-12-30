@@ -18,7 +18,7 @@ import { getPrincipal } from '../release/store.js';
 import { describeDeclaredOperations } from '../executor/named-operations.js';
 import { readModelUsage } from '../providers/llm/usage.js';
 import { priceUsage } from '../providers/llm/rate-card.js';
-import { ModelCallQueryError, readModelCalls } from '../providers/llm/calls.js';
+import { ModelCallsAnswerSchema, ModelCallQueryError, readModelCalls } from '../providers/llm/calls.js';
 import { outcomeCost, periodOf, PeriodError } from '../release/outcome-cost.js';
 import { OPERATION_STATES, OperationViewSchema, OutcomesAnswerSchema, ReleaseError, ReleaseRequestSchema, type OperationState } from '../release/types.js';
 import { principalOf, requireRole } from './auth.js';
@@ -220,7 +220,7 @@ export function createReleaseRouter(): Router {
     res.json(priceUsage(readModelUsage(tenantPolicy.current(principalOf(res)).tenantId)));
   }));
   // The tenant's own model calls in a period, one row per request sent, each with its cost where one can be worked out.
-  router.get('/tenant/model-calls', member, accepts({ query: ModelCallsQuerySchema }), handle((req, res) => {
+  router.get('/tenant/model-calls', member, accepts({ query: ModelCallsQuerySchema }), answers(ModelCallsAnswerSchema), handle((req, res) => {
     getReleaseService();
     const query = readQuery(ModelCallsQuerySchema, req.query);
     try {

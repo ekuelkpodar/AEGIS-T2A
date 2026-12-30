@@ -9741,6 +9741,207 @@
           "policy_author"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema": {
+                      "type": "string",
+                      "enum": [
+                        "aegis.model-calls/v1"
+                      ]
+                    },
+                    "period": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "calls": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "callId": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string"
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string"
+                          },
+                          "purpose": {
+                            "type": "string"
+                          },
+                          "actorId": {
+                            "type": "string"
+                          },
+                          "intentId": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "enum": [
+                              "answered",
+                              "blocked",
+                              "no_answer"
+                            ]
+                          },
+                          "inputTokens": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "outputTokens": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "promptTemplateDigest": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "dataClassification": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "policyDecision": {
+                            "type": "string"
+                          },
+                          "cost": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "priced"
+                                    ]
+                                  },
+                                  "currency": {
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "type": "string"
+                                  },
+                                  "cardId": {
+                                    "type": "string"
+                                  },
+                                  "cardVersion": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "currency",
+                                  "amount",
+                                  "cardId",
+                                  "cardVersion"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown"
+                                    ]
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "no_rate_card_for_day",
+                                      "model_not_on_rate_card",
+                                      "tokens_not_reported"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "reason"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "callId",
+                          "at",
+                          "provider",
+                          "model",
+                          "purpose",
+                          "actorId",
+                          "intentId",
+                          "outcome",
+                          "inputTokens",
+                          "outputTokens",
+                          "promptTemplateDigest",
+                          "dataClassification",
+                          "policyDecision",
+                          "cost"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "limits": {
+                      "type": "object",
+                      "properties": {
+                        "maxCalls": {
+                          "type": "number"
+                        },
+                        "callsRead": {
+                          "type": "number"
+                        },
+                        "stoppedAtLimit": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "maxCalls",
+                        "callsRead",
+                        "stoppedAtLimit"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "notHere": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "schema",
+                    "period",
+                    "calls",
+                    "limits",
+                    "notHere"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -9751,7 +9952,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

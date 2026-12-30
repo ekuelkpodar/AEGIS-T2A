@@ -11,6 +11,7 @@
  *
  * Decided in docs/enterprise/adr/0008-model-call-ledger.md.
  */
+import { z } from 'zod';
 import { createHash, randomUUID } from 'node:crypto';
 import { execute, queryAll, queryOne } from '../../core/database.js';
 import type { LLMMessage } from './index.js';
@@ -93,6 +94,39 @@ export interface ModelCallsPage {
   /** What this list does not hold, so that an absence is not read as "no call". */
   notHere: string[];
 }
+
+/**
+ * What `GET /tenant/model-calls` answers, for the API reference. A call has no prompt and no completion in it,
+ * and the row is strict, so there is no field for either. A test parses the server's real answer with it for a
+ * call that reported tokens and one that did not. Not answered in that test, and so described from the types
+ * alone: a cost that is `priced`.
+ */
+export const ModelCallsAnswerSchema = z.object({
+  schema: z.literal('aegis.model-calls/v1'),
+  period: z.object({ from: z.string(), to: z.string() }).strict(),
+  calls: z.array(z.object({
+    callId: z.string(),
+    at: z.string(),
+    provider: z.string(),
+    model: z.string(),
+    purpose: z.string(),
+    actorId: z.string(),
+    intentId: z.string().nullable(),
+    outcome: z.enum(['answered', 'blocked', 'no_answer']),
+    /** Null: the provider reported no counts for this call. Never a guess. */
+    inputTokens: z.number().nullable(),
+    outputTokens: z.number().nullable(),
+    promptTemplateDigest: z.string().nullable(),
+    dataClassification: z.string().nullable(),
+    policyDecision: z.string(),
+    cost: z.union([
+      z.object({ status: z.literal('priced'), currency: z.string(), amount: z.string(), cardId: z.string(), cardVersion: z.string() }).strict(),
+      z.object({ status: z.literal('unknown'), reason: z.enum(['no_rate_card_for_day', 'model_not_on_rate_card', 'tokens_not_reported']) }).strict(),
+    ]),
+  }).strict()),
+  limits: z.object({ maxCalls: z.number(), callsRead: z.number(), stoppedAtLimit: z.boolean() }).strict(),
+  notHere: z.array(z.string()),
+}).strict();
 
 /**
  * One tenant's calls (or, for null, those made for no tenant) in a period of UTC days, newest first, each with its
