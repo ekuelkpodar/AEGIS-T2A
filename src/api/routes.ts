@@ -28,7 +28,7 @@ import { tenantEvidenceView } from '../compliance/tenant-evidence.js';
 import { DEFAULT_FRESH_HOURS, GraphError, MAX_DEPTH, MAX_NODES, readTenantGraph, serviceNodeId, traverse } from '../graph/index.js';
 import { OwnershipAnswerSchema, readTenantOwnership } from '../graph/ownership.js';
 import { GovernanceAnswerSchema, GovernanceLimitError, MAX_RELEASES, readTenantGovernance } from '../graph/governance.js';
-import { listObservations } from '../graph/observations.js';
+import { ObservationsAnswerSchema, listObservations } from '../graph/observations.js';
 import { MAX_WORKFLOWS, readTenantWorkflows, WorkflowGraphLimitError } from '../graph/workflows.js';
 import { accepts, answers, buildOpenApi, readsNothing } from './openapi.js';
 import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
@@ -1247,7 +1247,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // What an outside source's observations hold for the caller's own tenant. Reads only; importing is a host operation.
-  router.get('/tenant/graph/observations', requireRole('operator', 'approver', 'assessor'), accepts({ query: GraphEnvironmentQuerySchema }), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/tenant/graph/observations', requireRole('operator', 'approver', 'assessor'), accepts({ query: GraphEnvironmentQuerySchema }), answers(ObservationsAnswerSchema), (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = callerTenant(principalOf(res));
       if (!tenantId) {

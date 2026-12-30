@@ -13,11 +13,13 @@ import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from
 import { buildOpenApi, routeFacts } from '../../src/api/openapi.js';
 import { createRouter } from '../../src/api/routes.js';
 import { resetConfig } from '../../src/core/config.js';
+import { importObservations } from '../../src/graph/observations.js';
 import { TenantRegistry } from '../../src/release/index.js';
 import { startHarness, type Harness } from '../helpers/release-harness.js';
 
 const SECRET = 'openapi-responses-test-secret-at-least-32-chars';
 let harness: Harness;
+const IMPORTED_BY = 'local:synthetic-importer-7f3a';
 const saved: Record<string, string | undefined> = {};
 let server: Server;
 let base: string;
@@ -28,6 +30,7 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /health': { path: '/health' },
   'GET /tenant/agents': { sub: 'bob', roles: ['admin'], path: '/tenant/agents' },
   'GET /tenant/graph/governance': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/governance', also: ['/tenant/graph/governance?environment=staging&maxReleases=1', '/tenant/graph/governance?environment=production'] },
+  'GET /tenant/graph/observations': { sub: 'bob', roles: ['operator'], path: '/tenant/graph/observations', also: ['/tenant/graph/observations?environment=staging', '/tenant/graph/observations?environment=production'] },
   'GET /tenant/graph/ownership': { sub: 'bob', roles: ['assessor'], path: '/tenant/graph/ownership', also: ['/tenant/graph/ownership?environment=staging', '/tenant/graph/ownership?environment=production'] },
 };
 
@@ -46,6 +49,13 @@ beforeAll(async () => {
   // Two releases on record, one live and one simulated, so the governance read has something to show.
   await harness.request();
   await harness.request({ mode: 'simulated' });
+  // Two imported observations: one with every optional field and one with none, in each state a window can have.
+  const seen = new Date().toISOString();
+  await importObservations({ tenantId: 'tenant-a', source: 'synthetic-catalogue', by: IMPORTED_BY, observations: [
+    { externalId: 'dep/reports:billing-api', environment: 'staging', from: 'reports', to: 'billing-api', relation: 'reads from', observedAt: seen,
+      validFrom: '2026-01-01T00:00:00.000Z', validUntil: '2026-06-01T00:00:00.000Z', confidence: 'declared' },
+    { externalId: 'dep/ledger:billing-api', environment: 'staging', from: 'ledger', to: 'billing-api', relation: 'calls', observedAt: seen },
+  ] });
   auth = resolveAuthSettings({ nodeEnv: 'test', jwtSecret: SECRET, jwtAlgorithm: 'HS256', jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined });
   server = createServer(auth).listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', () => resolve()));
@@ -90,6 +100,10 @@ describe('a described response is the response the server gives', () => {
     expect([...new Set(graph.nodes.map((n) => n.kind))].sort()).toEqual(['agent', 'service', 'team', 'user']);
     expect([...new Set(graph.edges.map((e) => e.kind))].sort()).toEqual(['DELEGATES_TO', 'OWNS']);
     expect(graph.unknowns.length).toBeGreaterThan(0);
+    // The observations answer held one with a window that ended and one with none, and never who imported them.
+    const observed = answered['GET /tenant/graph/observations'] as { observations: { validity: string }[] };
+    expect(observed.observations.map((o) => o.validity).sort()).toEqual(['ended', 'no_window']);
+    expect(JSON.stringify(observed)).not.toContain(IMPORTED_BY);
     // The governance answer held every kind of node, both kinds of edge, and a live and a simulated release.
     const governance = answered['GET /tenant/graph/governance'] as { nodes: { kind: string; mode?: string }[]; edges: { kind: string }[] };
     expect([...new Set(governance.nodes.map((n) => n.kind))].sort()).toEqual(['evidence', 'policy', 'service']);

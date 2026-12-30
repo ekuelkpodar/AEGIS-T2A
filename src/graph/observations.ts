@@ -41,6 +41,33 @@ export interface GraphObservation extends ObservationInput {
   importedAt: string;
 }
 
+/**
+ * What `GET /tenant/graph/observations` answers, for the API reference. An observation is shown without the
+ * tenant (it is the caller's own) and without who on the host imported it; being strict, this refuses an
+ * answer that carried either. A test parses the server's real answer with it.
+ */
+export const ObservationsAnswerSchema = z.object({
+  tenantId: z.string(),
+  /** The environment asked for, when one was. */
+  environment: z.string().optional(),
+  readAt: z.string(),
+  observations: z.array(z.object({
+    source: z.string(),
+    externalId: z.string(),
+    environment: z.enum(['development', 'staging', 'production']),
+    from: z.string(),
+    to: z.string(),
+    relation: z.string(),
+    observedAt: z.string(),
+    validFrom: z.string().optional(),
+    validUntil: z.string().optional(),
+    confidence: z.string().optional(),
+    importedAt: z.string(),
+    validity: z.enum(['in_window', 'not_yet', 'ended', 'no_window']),
+  }).strict()),
+  note: z.string(),
+}).strict();
+
 export class ObservationImportError extends Error {
   constructor(public readonly code: 'invalid' | 'too_many' | 'duplicate_in_import' | 'unknown_tenant' | 'unreadable_file', message: string) { super(message); }
 }
