@@ -233,6 +233,23 @@ administrator of that tenant (token `admin` role **and** an active
 registration in the tenant). Each change writes a hash-linked, signed
 registry event in the same transaction.
 
+`GET /api/v1/tenant/agents` is the tenant's agent inventory, for its
+administrators: every registered agent with its owner, scopes, who may
+act through it, its record (purpose, accountable team, approved models,
+data classes, autonomy ceiling, budget, lifecycle, who approved it and
+when, review dates), a count of its credentials by whether they could
+still be used (no credential or digest is returned), and two things
+worked out from the stored rows. `standingProblem` is why the agent may
+not take part in a release now, from the same check a release request
+gets, or null. `gaps` names what is not recorded or is due: `no_owner`,
+`owner_not_in_tenant`, `owner_suspended`, `owner_retired`, `no_record`,
+`purpose_not_stated`, `accountable_team_not_stated`, `not_approved`,
+`not_activated`, `review_date_not_set`, `review_overdue`. It is a read
+and writes nothing. It lists agents registered here; an agent that runs
+somewhere and was never registered is not in it, and it says nothing of
+what an agent has done. Tests: `tests/release/agent-inventory.test.ts`
+and `tests/api/release-routes.test.ts`.
+
 ```bash
 # Host, once per tenant
 npm run cli -- tenant bootstrap --tenant northwind --name "Northwind" \

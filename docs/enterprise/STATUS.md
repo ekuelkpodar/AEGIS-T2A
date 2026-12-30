@@ -14,17 +14,14 @@ compliance.
 
 ## Exactly one next action
 
-**M8, an agent inventory page.** The brief's list of pages after the
-ones that exist: "agent inventory, policy decisions, recovery queue,
-evidence explorer, graph impact, compliance gaps, evaluations and cost
-reporting". Recovery, evidence, ownership and cost have pages. A
-tenant's agents and their records (owner, purpose, scopes, approved
-models, autonomy ceiling, review date, credentials issued) are read
-today only through the admin registry routes. Next: read what the
-ownership page already shows of agents and what `GET /tenant/agents/:id`
-adds; then a read-only page for a tenant administrator that lists the
-tenant's agents with each one's record and says what is not recorded
-(no owner, no review date, overdue review) in words. No change to an
+**M8, the agent inventory page.** `GET /tenant/agents` now returns a
+tenant's agents with each one's record, why it may not act now, and
+what is not recorded (`src/release/agent-inventory.ts`). Next: a
+read-only console page for a tenant administrator that shows that
+answer: one row per agent with its owner, standing in words, review
+date, credentials in use, and each gap in words beside a text label;
+filter to agents with something missing; loading, empty, not an
+administrator, unregistered and unreachable states. No change to an
 agent from the page in that slice.
 
 Still undescribed and listed for later: the query of `/tenant/graph`
@@ -303,6 +300,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After a workflow's model cost on the ownership page (M8) | 150 | 1593 | 0 | 2 |
 | After a read-only recovery queue page (M8) | 150 | 1594 | 0 | 2 |
 | After recording a held step's outcome from the page (M8) | 150 | 1594 | 0 | 2 |
+| After the agent inventory read (M8) | 151 | 1600 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -358,6 +356,7 @@ change it; the governed release path does not use it.
 - Config: `GOVERNED_RELEASE_ENABLED`, `RELEASE_SERVICE_URL`, `RELEASE_SERVICE_TOKEN`, `RELEASE_APPROVAL_TTL_SECONDS`, `RELEASE_WRITE_TIMEOUT_MS`, `RELEASE_VERIFY_WINDOW_MS`.
 - npm script: `demo:governed-release`. No dependency was added.
 - `Executor.listHandlers()`.
+- M8 agent inventory: route `GET /tenant/agents` (administrator); `TenantRegistry.listAgents`; exports `agentInventory` and its types.
 - M2 agent records: routes `GET /tenant/agents/:id`, `POST /tenant/agents/:id/approve|activate`; optional record fields on `PUT /tenant/agents`, which now also returns `record`; reason codes `agent_not_active`, `agent_not_governed`, `agent_review_overdue`, `autonomy_exceeded`, `over_agent_budget`; CLI `tenant agent|approve-agent|activate-agent`; migration 14. Behaviour change: an agent registered through the API cannot act until approved and activated.
 - M2 delegation: routes `POST|GET /delegations`, `POST /delegations/:grantId/revoke`; CLI `delegation grant|list|revoke`; `delegationGrantId` in the `release_requested` record; `grants` per agent in the published registry; migration 15.
 - M2 OIDC: settings `OIDC_ISSUER_URL`, `OIDC_JWKS_FILE`, `OIDC_ROLES_CLAIM`, `OIDC_SUBJECT_CLAIM`; CLI `token local-issuer`; `AuthSettings.algorithm` may now be `OIDC`. No new dependency.
