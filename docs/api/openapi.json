@@ -4594,6 +4594,172 @@
           "approver"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "entry": {
+                            "type": "object",
+                            "properties": {
+                              "entryId": {
+                                "type": "string"
+                              },
+                              "toolId": {
+                                "type": "string"
+                              },
+                              "capabilityKey": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "action",
+                                  "trigger",
+                                  "capability"
+                                ]
+                              },
+                              "tokenCount": {
+                                "type": "number"
+                              },
+                              "terms": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "number"
+                                }
+                              },
+                              "vector": {
+                                "type": "array",
+                                "items": {
+                                  "type": "number"
+                                }
+                              },
+                              "norm": {
+                                "type": "number"
+                              },
+                              "createdAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "entryId",
+                              "toolId",
+                              "capabilityKey",
+                              "name",
+                              "kind",
+                              "tokenCount",
+                              "terms",
+                              "vector",
+                              "norm",
+                              "createdAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "tool": {
+                            "type": "object",
+                            "properties": {
+                              "toolId": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "category": {
+                                "type": "string"
+                              },
+                              "subcategory": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "authType": {
+                                "type": "string"
+                              },
+                              "sensitivity": {
+                                "type": "string",
+                                "enum": [
+                                  "public",
+                                  "confidential",
+                                  "restricted"
+                                ]
+                              },
+                              "tier": {
+                                "type": "string",
+                                "enum": [
+                                  "tier1",
+                                  "tier2",
+                                  "tier3"
+                                ]
+                              },
+                              "metadata": {
+                                "type": "object",
+                                "additionalProperties": {}
+                              },
+                              "createdAt": {
+                                "type": "string"
+                              },
+                              "updatedAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "toolId",
+                              "name",
+                              "category",
+                              "sensitivity",
+                              "tier",
+                              "createdAt",
+                              "updatedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "score": {
+                            "type": "number"
+                          },
+                          "bm25": {
+                            "type": "number"
+                          },
+                          "vector": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "entry",
+                          "tool",
+                          "score",
+                          "bm25",
+                          "vector"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "count": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "results",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -4604,7 +4770,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -4625,6 +4791,88 @@
           "approver"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tools": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "toolId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "type": "string"
+                          },
+                          "subcategory": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "authType": {
+                            "type": "string"
+                          },
+                          "sensitivity": {
+                            "type": "string",
+                            "enum": [
+                              "public",
+                              "confidential",
+                              "restricted"
+                            ]
+                          },
+                          "tier": {
+                            "type": "string",
+                            "enum": [
+                              "tier1",
+                              "tier2",
+                              "tier3"
+                            ]
+                          },
+                          "metadata": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "toolId",
+                          "name",
+                          "category",
+                          "sensitivity",
+                          "tier",
+                          "createdAt",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "count": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "tools",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -4632,7 +4880,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -4664,6 +4912,81 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "object",
+                      "properties": {
+                        "toolId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "category": {
+                          "type": "string"
+                        },
+                        "subcategory": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "authType": {
+                          "type": "string"
+                        },
+                        "sensitivity": {
+                          "type": "string",
+                          "enum": [
+                            "public",
+                            "confidential",
+                            "restricted"
+                          ]
+                        },
+                        "tier": {
+                          "type": "string",
+                          "enum": [
+                            "tier1",
+                            "tier2",
+                            "tier3"
+                          ]
+                        },
+                        "metadata": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "toolId",
+                        "name",
+                        "category",
+                        "sensitivity",
+                        "tier",
+                        "createdAt",
+                        "updatedAt"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "tool"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -4671,7 +4994,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

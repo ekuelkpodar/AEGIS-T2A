@@ -262,6 +262,32 @@ const AdaptersAnswerSchema = z.object({ adapters: z.array(ToolAdapterSchema.stri
 /** What `GET /registry/adapters/:adapterId` answers: one of them. */
 const AdapterAnswerSchema = z.object({ adapter: ToolAdapterSchema.strict() }).strict();
 
+/** One tool of the integration catalog as the API answers it. `metadata` is what the tool was indexed from, such as its adapter. */
+const integrationToolAnswer = z.object({
+  toolId: z.string(), name: z.string(), category: z.string(), subcategory: z.string().optional(), description: z.string().optional(), authType: z.string().optional(),
+  sensitivity: z.enum(['public', 'confidential', 'restricted']), tier: z.enum(['tier1', 'tier2', 'tier3']), metadata: z.record(z.string(), z.unknown()).optional(),
+  createdAt: z.string(), updatedAt: z.string(),
+}).strict();
+/** What `GET /integrations/tools` answers: the catalog's tools, up to `limit`. */
+const IntegrationToolsAnswerSchema = z.object({ tools: z.array(integrationToolAnswer), count: z.number() }).strict();
+/** What `GET /integrations/tools/:toolId` answers: one of them. */
+const IntegrationToolAnswerSchema = z.object({ tool: integrationToolAnswer }).strict();
+/**
+ * What `GET /integrations/search` answers: the catalog entries that match, best first, each with its tool and its
+ * scores. The entry is sent as indexed, with the word counts and the vector the search compared.
+ */
+const IntegrationSearchAnswerSchema = z.object({
+  results: z.array(z.object({
+    entry: z.object({
+      entryId: z.string(), toolId: z.string(), capabilityKey: z.string(), name: z.string(), description: z.string().optional(), kind: z.enum(['action', 'trigger', 'capability']),
+      tokenCount: z.number(), terms: z.record(z.string(), z.number()), vector: z.array(z.number()), norm: z.number(), createdAt: z.string(),
+    }).strict(),
+    tool: integrationToolAnswer,
+    score: z.number(), bm25: z.number(), vector: z.number(),
+  }).strict()),
+  count: z.number(),
+}).strict();
+
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
 
@@ -1238,7 +1264,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Integrations
   // ==========================================================================
 
-  router.get('/integrations/tools', requireRole('operator', 'approver'), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/tools', requireRole('operator', 'approver'), answers(IntegrationToolsAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const catalog = getIntegrationCatalog();
       // Read as before (parseInt, base ten; a doubled one by its first). What cannot be read is refused.
@@ -1254,7 +1280,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/integrations/tools/:toolId', requireRole('operator', 'approver'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/tools/:toolId', requireRole('operator', 'approver'), readsNothing(), answers(IntegrationToolAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const catalog = getIntegrationCatalog();
       const tool = catalog.getTool(req.params['toolId']!);
@@ -1268,7 +1294,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/integrations/search', requireRole('operator', 'approver'), accepts({ query: IntegrationSearchSchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/search', requireRole('operator', 'approver'), accepts({ query: IntegrationSearchSchema }), answers(IntegrationSearchAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = IntegrationSearchSchema.safeParse(req.query);
       if (!parsed.success) {

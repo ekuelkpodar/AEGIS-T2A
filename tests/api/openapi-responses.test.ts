@@ -112,6 +112,10 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   'GET /registry/adapters': { sub: 'alice', roles: ['operator'], path: '/registry/adapters' },
   // The id is filled in from the list once it has been answered.
   'GET /registry/adapters/:adapterId': { sub: 'alice', roles: ['operator'], path: '' },
+  'GET /integrations/tools': { sub: 'alice', roles: ['operator'], path: '/integrations/tools', also: ['/integrations/tools?limit=1'] },
+  // The id is filled in from the list once it has been answered.
+  'GET /integrations/tools/:toolId': { sub: 'alice', roles: ['operator'], path: '' },
+  'GET /integrations/search': { sub: 'alice', roles: ['operator'], path: '/integrations/search?q=http', also: ['/integrations/search?q=send%20notification&limit=2', '/integrations/search?q=zzzz-no-such-word'] },
   'GET /metrics': { sub: 'root.operator', roles: ['admin'], path: '/metrics' },
   'GET /simulations/:simulationId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /intents/:intentId': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}` },
@@ -478,6 +482,11 @@ beforeAll(async () => {
     const adapters = ((await res.json()) as { adapters: { adapterId: string }[] }).adapters;
     CALLS['GET /registry/adapters/:adapterId']!.path = `/registry/adapters/${encodeURIComponent(adapters[0]!.adapterId)}`;
   }
+  {
+    const res = await fetch(`${base}/api/v1/integrations/tools`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'alice', roles: ['operator'] })}` } });
+    const tools = ((await res.json()) as { tools: { toolId: string }[] }).tools;
+    CALLS['GET /integrations/tools/:toolId']!.path = `/integrations/tools/${tools[0]!.toolId}`;
+  }
   // The one template's id, read from the list as a caller would find it.
   const listed = (await (await fetch(`${base}/api/v1/compliance/dpia/templates`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'bob', roles: ['assessor'] })}` } })).json()) as { templates: { templateId: string }[] };
   CALLS['GET /compliance/dpia/templates/:templateId']!.path = `/compliance/dpia/templates/${listed.templates[0]!.templateId}`;
@@ -691,6 +700,16 @@ describe('a described response is the response the server gives', () => {
       ['notification:send', true, 'low', 'string'], ['zapier:mcp', true, 'medium', 'string'], ['webhook:invoke', true, 'medium', 'string'],
     ]]);
     expect(answered['GET /registry/adapters/:adapterId']).toEqual({ adapter: adapterList.adapters[0] });
+    // The catalog holds one tool for each registered adapter and one of its own (Webhooks, which names no adapter),
+    // in order of name; a search answers the entries that match, best first.
+    const toolList = answered['GET /integrations/tools'] as { tools: { toolId: string; name: string; metadata: { adapterId?: string } }[]; count: number };
+    expect([toolList.count, toolList.tools.map((t) => [t.name, t.metadata.adapterId ?? null])]).toEqual([7, [
+      ['Database Query', 'database:query'], ['HTTP Request', 'http:request'], ['Notification', 'notification:send'], ['Shell Command', 'shell:command'],
+      ['Webhook Invoke', 'webhook:invoke'], ['Webhooks', null], ['Zapier MCP Bridge', 'zapier:mcp'],
+    ]]);
+    expect(answered['GET /integrations/tools/:toolId']).toEqual({ tool: toolList.tools[0] });
+    const found = answered['GET /integrations/search'] as { results: { entry: { capabilityKey: string }; tool: { name: string }; score: number }[]; count: number };
+    expect([found.count > 0, found.results[0]!.tool.name, found.results[0]!.entry.capabilityKey.startsWith('http:'), found.results.map((r) => r.score)]).toEqual([true, 'HTTP Request', true, found.results.map((r) => r.score).sort((x, y) => y - x)]);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });
