@@ -26,7 +26,7 @@ export const MAX_DELEGATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const DEFAULT_DELEGATION_TTL_MS = 8 * 60 * 60 * 1000;
 
 const idSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{1,62}[a-z0-9]$/);
-const GrantSchema = z.object({
+export const GrantSchema = z.object({
   agentId: idSchema,
   granteeId: idSchema,
   scopes: z.array(z.string().regex(/^release:(deploy|read):[a-z0-9][a-z0-9-]{0,62}:(development|staging|production)$/)).min(1).max(50),
@@ -35,7 +35,7 @@ const GrantSchema = z.object({
   expiresAt: z.string().datetime().optional(),
   reason: z.string().min(3).max(300),
 }).strict();
-const ReasonSchema = z.object({ reason: z.string().min(3).max(300) }).strict();
+export const ReasonSchema = z.object({ reason: z.string().min(3).max(300) }).strict();
 
 export interface DelegationGrant {
   grantId: string;

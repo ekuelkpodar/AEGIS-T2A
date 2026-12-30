@@ -23,7 +23,7 @@ import { declaredOperationDigests } from '../executor/named-operations.js';
 
 export const POLICY_CHANGE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-const ChangeSchema = z.object({
+export const ChangeSchema = z.object({
   releaseFreeze: z.boolean().optional(),
   maxCostCeilingMinor: z.number().int().min(0).max(1_000_000).nullable().optional(),
   /** The most tokens, input and output together, that model calls made for this tenant may use in one UTC day. null: no limit. */
@@ -48,7 +48,7 @@ const ChangeSchema = z.object({
 
 const sortedUnique = (ids: readonly string[]) => [...new Set(ids)].sort();
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
-const ReasonSchema = z.object({ reason: z.string().min(3).max(300) }).strict();
+export const ReasonSchema = z.object({ reason: z.string().min(3).max(300) }).strict();
 
 export interface TenantPolicy {
   tenantId: string;

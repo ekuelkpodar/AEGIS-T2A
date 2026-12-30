@@ -57,12 +57,12 @@ export const AgentSchema = z.object({
   budgetMinor: z.number().int().min(0).max(1_000_000).nullable().optional(),
   governance: z.enum(['governed', 'inventory_only']).optional(),
 }).strict();
-const ApproveAgentSchema = z.object({
+export const ApproveAgentSchema = z.object({
   reason: z.string().min(3).max(300),
   /** When the agent must be reviewed again. Default 180 days from now; at most 366. */
   nextReviewAt: z.string().datetime().optional(),
 }).strict();
-const IssueCredentialSchema = z.object({
+export const IssueCredentialSchema = z.object({
   ttlMinutes: z.number().int().min(1).max(AGENT_CREDENTIAL_MAX_TTL_MS / 60_000).optional(),
 }).strict();
 /**
@@ -93,7 +93,7 @@ export const TargetSchema = z.object({
     observedAt: z.string().datetime().nullable(),
   }).strict()).max(100).default([]),
 }).strict();
-const ReasonSchema = z.object({ reason: z.string().min(3).max(300) }).strict();
+export const ReasonSchema = z.object({ reason: z.string().min(3).max(300) }).strict();
 
 export interface Tenant {
   tenantId: string;

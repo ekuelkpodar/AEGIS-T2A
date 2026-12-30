@@ -8,6 +8,7 @@ import { resolveAuthSettings } from '../../src/api/auth.js';
 import { NOT_DESCRIBED, buildOpenApi, renderOpenApi, routeFacts } from '../../src/api/openapi.js';
 import { createRouter } from '../../src/api/routes.js';
 import { ReleaseRequestSchema } from '../../src/release/types.js';
+import { ChangeSchema } from '../../src/release/tenant-policy.js';
 
 const auth = resolveAuthSettings({ nodeEnv: 'test', jwtSecret: 'openapi-test-secret-that-is-at-least-32-chars', jwtAlgorithm: 'HS256', jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined });
 const router = createRouter(auth);
@@ -65,10 +66,16 @@ describe('the generated API reference', () => {
     expect(doc.paths['/operations/{operationId}/decision']!['post']!.requestBody!.content['application/json'].schema.required).toEqual(['decision', 'planDigest']);
     expect(doc.paths['/operations/{operationId}/execute']!['post']!.requestBody!.content['application/json'].schema).toEqual({ type: 'object', properties: {}, additionalProperties: false });
     // A route that names no schema shows none, and the document says that proves nothing.
-    expect(doc.paths['/tenant/targets']!['put']!.requestBody).toBeUndefined();
-    expect(routeFacts(router).filter((f) => f.schemas).map((f) => `${f.method} ${f.path}`).sort()).toEqual([
-      'GET /operations', 'POST /operations/:operationId/decision', 'POST /operations/:operationId/execute', 'POST /operations/:operationId/reconcile', 'POST /operations/releases',
-    ]);
+    expect(doc.paths['/intents']!['post']!.requestBody).toBeUndefined();
+    const named = routeFacts(router).filter((f) => f.schemas);
+    expect(named.filter((f) => f.schemas!.body)).toHaveLength(20);
+    expect(named.filter((f) => f.schemas!.query).map((f) => `${f.method} ${f.path}`)).toEqual(['GET /operations']);
+    // A rule a schema states outside its shape is not in the document: the policy change needs at least one change.
+    const change = doc.paths['/tenant/policy/changes']!['post']!.requestBody!.content['application/json'].schema;
+    expect(change.required).toEqual(['reason']);
+    expect(ChangeSchema.safeParse({ reason: 'nothing to change' }).success).toBe(false);
+    // The credential an agent is issued is in no request schema; only how long it lasts can be asked for.
+    expect(Object.keys(doc.paths['/tenant/agents/{agentId}/credentials']!['post']!.requestBody!.content['application/json'].schema.properties)).toEqual(['ttlMinutes']);
   });
 
   it('is a well-formed OpenAPI 3 document that does not claim to describe responses', () => {

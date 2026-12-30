@@ -15,6 +15,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from '../../src/api/server.js';
+import { createRouter } from '../../src/api/routes.js';
+import { routeFacts } from '../../src/api/openapi.js';
 import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from '../../src/api/auth.js';
 import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
@@ -533,6 +535,19 @@ describe('tenant registry API (Enterprise M2)', () => {
     const missing = await call('ada.admin', ['admin'], 'POST', '/tenant/principals/nobody-here/suspend', { reason: 'not mine' });
     expect([theirs.status, theirs.json.code, theirs.json.error]).toEqual([missing.status, missing.json.code, missing.json.error]);
     expect(theirs.status).toBe(404);
+  });
+
+  it('every route that names a body schema for the API reference refuses a body that schema does not allow', async () => {
+    const named = routeFacts(createRouter(auth)).filter((f) => f.schemas?.body);
+    expect(named.length).toBe(20);
+    const everyRole: Role[] = ['admin', 'operator', 'approver', 'assessor', 'policy_author'];
+    const answers: Record<string, unknown> = {};
+    for (const f of named) {
+      // Every one of these schemas is strict, so a field it does not name is refused.
+      const r = await call('ada.admin', everyRole, f.method, f.path.replace(/:[A-Za-z0-9_]+/g, 'no-such-id'), { notInTheSchema: true });
+      if (r.status !== 400 || r.json.code !== 'invalid_request') answers[`${f.method} ${f.path}`] = [r.status, r.json.code];
+    }
+    expect(answers).toEqual({});
   });
 
   it('changes a user\'s roles, and a removed role stops the same token at once', async () => {
