@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { createServer } from '../../src/api/server.js';
 import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from '../../src/api/auth.js';
 import { resetConfig } from '../../src/core/config.js';
-import { closeDatabase, runMigrations } from '../../src/core/database.js';
+import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
 import { importObservations } from '../../src/graph/observations.js';
 import { upsertTarget } from '../../src/release/store.js';
 import { seedRegistry } from '../helpers/release-harness.js';
@@ -184,5 +184,28 @@ describe('GET /tenant/graph/observations', () => {
     expect((await get('alice', ['viewer' as Role], '/tenant/graph/observations')).status).toBe(403);
     expect((await get('alice', ['operator'], '/tenant/graph/observations?environment=moon')).json.code).toBe('validation_error');
     expect((await fetch(`${base}/api/v1/tenant/graph/observations`)).status).toBe(401);
+  });
+});
+
+describe('GET /tenant/graph/workflows', () => {
+  it('shows the caller\'s own tenant\'s workflows and their tools, and refuses what is out of range', async () => {
+    const at = new Date().toISOString();
+    const steps = JSON.stringify([{ toolAdapter: 'http', parameters: { method: 'POST', url: 'http://127.0.0.1:9/x' } }]);
+    execute(`INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at, tenant_id)
+             VALUES ('int_route_graph', 'alice', 'test', '{}', 'low', 'internal', '{}', 'approved', 0.9, ?, ?, 'tenant-a')`, [at, at]);
+    execute(`INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at, tenant_id)
+             VALUES ('pln_route_graph', 'int_route_graph', 1, ?, 0, 1, 'low', 0, 'x', ?, ?, 'tenant-a')`, [steps, at, at]);
+    execute("INSERT INTO workflows (workflow_id, intent_id, plan_id, plan_version, status, updated_at, tenant_id) VALUES ('wf_route_graph', 'int_route_graph', 'pln_route_graph', 1, 'completed', ?, 'tenant-a')", [at]);
+
+    const a = await get('alice', ['assessor'], '/tenant/graph/workflows?tenantId=tenant-b');
+    expect([a.status, a.json.tenantId]).toEqual([200, 'tenant-a']);
+    expect(a.json.edges).toEqual([expect.objectContaining({ kind: 'USES', from: 'workflow:wf_route_graph', to: 'tool:http', steps: { read: 0, write: 1, unknown: 0 } })]);
+    const b = await get('mallory', ['operator'], '/tenant/graph/workflows?maxWorkflows=5');
+    expect(b.json).toMatchObject({ tenantId: 'tenant-b', nodes: [], edges: [], limits: { maxWorkflows: 5, workflowsRead: 0 } });
+    for (const query of ['maxWorkflows=0', 'maxWorkflows=201', 'maxWorkflows=abc', 'maxWorkflows=1.5']) {
+      expect((await get('alice', ['operator'], `/tenant/graph/workflows?${query}`)).json.code, query).toBe('validation_error');
+    }
+    expect((await get('alice', ['viewer' as Role], '/tenant/graph/workflows')).status).toBe(403);
+    expect((await fetch(`${base}/api/v1/tenant/graph/workflows`)).status).toBe(401);
   });
 });

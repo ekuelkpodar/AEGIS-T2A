@@ -29,6 +29,7 @@ import { DEFAULT_FRESH_HOURS, GraphError, readTenantGraph, serviceNodeId, traver
 import { readTenantOwnership } from '../graph/ownership.js';
 import { GovernanceLimitError, readTenantGovernance } from '../graph/governance.js';
 import { listObservations } from '../graph/observations.js';
+import { readTenantWorkflows, WorkflowGraphLimitError } from '../graph/workflows.js';
 import { createRopaRecord, listRopaRecords, getRopaRecord, RopaInput } from '../compliance/ropa.js';
 import { ensureDefaultTemplate, listDpiaTemplates, getDpiaTemplate } from '../compliance/dpia.js';
 import { getFeatureFlags } from '../deployment/feature-flags.js';
@@ -1053,6 +1054,26 @@ export function createRouter(auth: AuthSettings): Router {
       }
       res.json({ ...readTenantOwnership(tenantId, environment), ...(environment ? { environment } : {}), readAt: new Date().toISOString() });
     } catch (error) {
+      next(error);
+    }
+  });
+
+  // The caller's own tenant's workflows and the tools their plans name. Reads only.
+  router.get('/tenant/graph/workflows', requireRole('operator', 'approver', 'assessor'), (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const tenantId = callerTenant(principalOf(res));
+      if (!tenantId) {
+        res.status(403).json({ error: 'This view is of one tenant\'s workflows, for a member of that tenant', code: 'no_tenant' });
+        return;
+      }
+      const rawMax = req.query['maxWorkflows'];
+      const maxWorkflows = rawMax === undefined ? undefined : typeof rawMax === 'string' && /^\d{1,4}$/.test(rawMax) ? Number(rawMax) : Number.NaN;
+      res.json({ ...readTenantWorkflows(tenantId, { maxWorkflows }), readAt: new Date().toISOString() });
+    } catch (error) {
+      if (error instanceof WorkflowGraphLimitError) {
+        res.status(400).json({ error: error.message, code: 'validation_error' });
+        return;
+      }
       next(error);
     }
   });

@@ -155,16 +155,45 @@
     });
     $('observations-empty').hidden = data.observations.observations.length > 0;
 
+    var flows = data.workflows, tools = {}, flowRows = clear($('workflows-body')), flowCount = 0;
+    flows.nodes.forEach(function (n) { if (n.kind === 'tool') tools[n.id] = n; });
+    flows.nodes.forEach(function (n) {
+      if (n.kind !== 'workflow') return;
+      flowCount += 1;
+      var row = el('tr');
+      var th = el('th', n.workflowId, 'mono'); th.scope = 'row'; row.appendChild(th);
+      cell(row, n.status.replace(/_/g, ' '));
+      cell(row, when(n.updatedAt));
+      var used = flows.edges.filter(function (e) { return e.from === n.id; });
+      var td = cell(row, used.length ? null : 'none could be read', !used.length);
+      used.forEach(function (e) {
+        var t = tools[e.to], parts = [];
+        if (e.steps.write) parts.push(e.steps.write + ' write' + (e.steps.write === 1 ? '' : 's'));
+        if (e.steps.read) parts.push(e.steps.read + ' read' + (e.steps.read === 1 ? '' : 's'));
+        if (e.steps.unknown) parts.push(e.steps.unknown + ' of unknown effect');
+        if (e.undoSteps) parts.push(e.undoSteps + ' undo');
+        var line = el('div', null, t.known ? 'release' : 'release simulated');
+        line.appendChild(el('span', t.name, 'mono'));
+        line.appendChild(el('span', ' ' + parts.join(', ') + (t.known ? (t.generic ? ' \u00b7 can reach any allowed destination' : '') : ' \u00b7 not declared to the executor: what it would do is not known')));
+        td.appendChild(line);
+      });
+      flowRows.appendChild(row);
+    });
+    $('workflows-empty').hidden = flowCount > 0;
+    $('workflows-limit').textContent = flows.limits.stoppedAtLimit
+      ? 'Only the newest ' + flows.limits.maxWorkflows + ' workflows were read; older ones are not shown.'
+      : flows.limits.workflowsRead + ' workflow(s) read.';
+
     var unknowns = clear($('unknowns'));
-    own.unknowns.concat(gov.unknowns).forEach(function (u) { var li = el('li'); li.appendChild(icon('fa-circle-question')); li.appendChild(el('span', u)); unknowns.appendChild(li); });
+    own.unknowns.concat(gov.unknowns, flows.unknowns).forEach(function (u) { var li = el('li'); li.appendChild(icon('fa-circle-question')); li.appendChild(el('span', u)); unknowns.appendChild(li); });
     $('read-at').textContent = 'Read ' + when(own.readAt) + '.';
   }
 
   function load() {
     var query = $('environment').value ? '?environment=' + encodeURIComponent($('environment').value) : '';
     status('');
-    return Promise.all([api('/tenant/graph/ownership' + query), api('/tenant/graph/governance' + query), api('/tenant/graph/observations' + query)]).then(function (answers) {
-      data = { ownership: answers[0], governance: answers[1], observations: answers[2] };
+    return Promise.all([api('/tenant/graph/ownership' + query), api('/tenant/graph/governance' + query), api('/tenant/graph/observations' + query), api('/tenant/graph/workflows')]).then(function (answers) {
+      data = { ownership: answers[0], governance: answers[1], observations: answers[2], workflows: answers[3] };
       show('ownership');
       $('ownership-error').hidden = true; $('ownership-body').hidden = false;
       render();
