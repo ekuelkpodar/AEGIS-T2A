@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M8, add the Dashboard page to the console check with its four states, so it is checked in a browser on every run.**
+**M8, read the Settings panel and setup wizard of the console's first page request by request: it asks for a route that does not exist and asks a local Ollama from the browser.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -1070,15 +1070,39 @@ count over the whole record. An operator, who is the page's main
 user, sees no figure, because reading the audit record needs the
 assessor role (open question 31). `frontend/js/app.js` and
 `frontend/js/dashboard.js` are still in the repository and still
-loaded by no page; nothing was deleted. The look in a browser above
-was a one-off and is not part of `npm run check:console`, which
-covers the ten other pages. The new test file added 10 lint
+loaded by no page; nothing was deleted. The new test file added 10 lint
 warnings (137, was 127; 0 errors).
 
-Next: add `index.html` to `npm run check:console` with the four
-states above (no token, operator, assessor with nothing recorded,
-assessor with events), so the Dashboard is checked in a browser on
-every run and a fixed number fails it.
+The Dashboard in the console check (M8, 2026-12-31).
+`npm run check:console` now opens `index.html` in each of the four
+states above. A figure must be the number the API answered, counted
+by the check from the API's own answer apart from the page's script,
+or a dash with a reason in words; a page error or a write fails the
+run. Measured: 44 page visits (the ten pages at two widths for two
+tenants, and the Dashboard in 4 states), 0 failures.
+
+The check found two things the rest of `index.html` does on every
+load, in all 4 visits, signed in or not. They are printed by the
+check as NOTED lines and are not counted as the Dashboard's failure;
+neither was changed:
+
+- The browser asks `GET http://localhost:11434/api/tags` itself (the
+  setup wizard's look for a local Ollama). That is a request from the
+  operator's browser to another origin, which the server's content
+  security policy allows (`connect-src http://localhost:*`), and it
+  goes round the server's own rule that only the configured
+  `OLLAMA_BASE_URL` is asked.
+- `frontend/js/settings-panel.js` asks `GET /api/settings`, which is
+  not a route: it is answered 404, and so would the save
+  (`/api/settings` with a body) be. The Settings panel therefore
+  loads nothing from the server and what it "saves" is not kept by
+  it.
+
+Next: read the Settings panel and the setup wizard of `index.html`
+request by request (what each asks, of whom, and what answers), fix
+or mark as not connected each control that states a result the
+server did not give, and decide with the owner whether the browser
+may ask a local Ollama directly (open question 32).
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1547,6 +1571,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After a feature flag change was recorded before it is made (M2) | 159 | 1702 | 0 | 2 |
 | After pulling and deleting a local model was recorded before Ollama is asked (M2) | 159 | 1706 | 0 | 2 |
 | After the Dashboard was filled from the audit record, with a dash when nothing is counted (M8) | 160 | 1719 | 0 | 2 |
+| After the Dashboard's four states joined the console check (M8; console check 44 visits, 0 failures) | 160 | 1719 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -1783,3 +1808,4 @@ change it; the governed release path does not use it.
 29. A request turned away at the door (no valid token, 401; a valid token without the role, 403) leaves no record in the audit ledger. Should a 403 for the role be recorded there, with who asked? A 401 has nobody to record, and anyone can cause one.
 30. A feature flag set through `POST /feature-flags` is kept in memory: it is lost when the app restarts and each instance of the API has its own. Should flags set this way be stored, or should the route be removed in favour of `FEATURE_FLAGS_JSON` alone?
 31. The Dashboard counts from the audit record, which only an assessor or an administrator may read, so an operator sees dashes. Should there be a count an operator may read (their own intents and workflows), and should `frontend/js/app.js` and `frontend/js/dashboard.js`, which no page loads, be deleted?
+32. `index.html` asks a local Ollama (`http://localhost:11434/api/tags`) from the operator's browser on every load, and the content security policy allows any `http://localhost:*`. Should the browser ask only this server, which asks the configured Ollama, and the policy be narrowed to the page's own origin?
