@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M0, close the gap between picking a port and using it in the demonstration, the likely cause of one failed run in eleven.**
+**M0, a setting for the address the app listens on, so that the demonstration's app is on loopback only as its text says.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -494,16 +494,55 @@ not proven. The run that was cut off left the policy engine and one
 app process running without a parent; they were stopped by hand. A
 demonstration that is killed does not stop its children.
 
-Next: close that gap. Give the demonstration one helper that picks a
-port, starts the child and waits for it, and on a child that exits
-or is not ready tries once more on a new port, with the reason
-written to the report; use it for the policy engine and the app.
-Test the helper with stand-ins (first start fails, second works;
-both fail and the error says so; a child that exits is not waited for), run the end-to-end file ten times
-and the whole suite five, and report the counts. If the failure is
-seen again before that, read the kept output
-(`vitest-raw.log` of the local suite script) first: it decides
-whether this is the cause.
+Closed on 2026-12-31 (`src/demo/start-on-port.ts`, used by the
+demonstration for the policy engine and for the app). A child is
+started on a picked port and waited for; one that exits is not waited
+for until the deadline; a readiness read gives up after 3 seconds, so
+a port answered by a server that says nothing cannot hold the run;
+readiness also asks that it is the child started here that answers
+(the app accepts a token signed with this run's key; the policy
+engine lists the repository's policies); and a start that is given up
+is made again on a new port, up to four in all, with the reason
+written as a step of the report.
+
+Measured, with the same scratch script opening about 2,300 ports a
+second:
+
+| | Before | After |
+| --- | --- | --- |
+| End-to-end file under the script | 5 runs: 2 cut off after 300 s, 3 timed out at 240 s (3 failed, 1 passed), 0 passed | 5 runs, 5 passed, 21 to 28 s each |
+| Demonstration, all six scenarios, under the script | not measured | 10 runs, 10 exit 0; 11 starts of the app were given up and made again |
+| End-to-end file with nothing else running | 10 of 10 | 10 of 10 |
+
+The cause is now seen and not only likely: in every start that was
+given up, the app's own output ended with `listen EADDRINUSE`. With
+two attempts, one demonstration run of five under the script still
+failed (both ports taken); with four, none of ten did. The script is
+far harsher than a test suite, so this says the gap is real and is
+handled, not how often it happens in an ordinary run: that was one
+full run in eleven before the change and none in the two since.
+
+Two things this showed that are not changed here:
+
+- The app listens on every network interface (`0.0.0.0`), and has no
+  setting for it; `src/index.ts` passes only the port. The
+  demonstration's own text says it runs "on loopback only", which is
+  true of the fixture and the policy engine and not of the app it
+  starts. On a machine with other hosts on its network the
+  demonstration's app, with synthetic data and a key of its own, can
+  be reached from them while it runs.
+- A demonstration that is killed from outside does not stop its
+  children. The runs cut off above left the policy engine and an app
+  process behind each time; they were stopped by hand.
+
+Next: give the app a setting for the address it listens on, unset
+meaning what it does today, and have the demonstration and the
+offline end-to-end test set it to loopback, so that "loopback only"
+is true. Test that the default is unchanged, that the setting is
+honoured (reachable on loopback; refused on another address of the
+machine where there is one, skipped with the reason where there is
+none), and that a value that is not an address is refused at start.
+It is a new setting, additive, and is reported as such.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -946,6 +985,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the 400 body was described (M8) | 153 | 1637 | 0 | 2 |
 | After the reference page showed what a refusal answers (M8) | 153 | 1637 | 0 | 2 |
 | After where a tenant's registry records are handed out was pinned (M5) | 153 | 1637 | 0 | 2 |
+| After the demonstration started its children again on a new port when one was taken (M0) | 154 | 1644 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
