@@ -1129,6 +1129,11 @@ describe('a described response is the response the server gives', () => {
     for (const credential of issuedCredentials) expect(JSON.stringify(answered)).not.toContain(credential);
     // The registry's records answered were linked, each to the one before.
     const events = (answered['GET /tenant/registry-events'] as { events: { seq: number; prevHash: string; recordHash: string; type: string }[] }).events;
+    // Where a tenant's registry records are handed out, as of now: in the evidence of each of its releases, whole or
+    // up to the time of that export, and in the read above. They are a chain of their own, so the export of the
+    // audit ledger holds none of them, and the tenant's view of evidence by control does not count them.
+    const within = (route: string) => { const text = JSON.stringify(answered[route]); return events.filter((e) => text.includes(e.recordHash)).length; };
+    expect([within('GET /operations/:operationId/evidence'), within('GET /audit/export'), within('GET /tenant/compliance/evidence')]).toEqual([events.length, 0, 0]);
     expect(events.length).toBeGreaterThan(3);
     expect(events.every((e, i) => i === 0 || e.prevHash === events[i - 1]!.recordHash)).toBe(true);
     // The registry answers held users and agents, and a target with and one without what a tenant may record about it.
