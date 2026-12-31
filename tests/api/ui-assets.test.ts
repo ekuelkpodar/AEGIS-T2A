@@ -187,7 +187,7 @@ describe('UI assets', () => {
     expect(js).toContain('No model call is tied to this workflow. That is not a cost of zero.');
     expect(js).toContain('so the amount above is not the whole cost.');
     expect(js).toContain("'Show the model cost of workflow ' + n.workflowId");
-    expect(js).not.toMatch(/parseFloat|toFixed|[aA]mount\s*[*\/]/);
+    expect(js).not.toMatch(/parseFloat|toFixed|[aA]mount\s*[*/]/);
     expect(html).toContain('<th scope="col">Model cost</th>');
     for (const page of ['index.html', 'releases.html', 'evidence.html']) expect(readFileSync(`frontend/${page}`, 'utf8'), page).toContain('href="ownership.html"');
   });
@@ -441,7 +441,7 @@ describe('UI assets', () => {
     // It only reads, from three routes, and does no arithmetic on amounts: they are shown as the server gave them.
     expect(js).not.toMatch(/method:/);
     expect(js).toContain("api('/operations/outcomes/cost' + (q.length ? '?' + q.join('&') : '')), api('/tenant/model-usage/cost')");
-    expect(js).not.toMatch(/parseFloat|toFixed|Number\([^)]*[aA]mount|[aA]mount\s*[*\/]/);
+    expect(js).not.toMatch(/parseFloat|toFixed|Number\([^)]*[aA]mount|[aA]mount\s*[*/]/);
     // No figure is written into the page itself, and every reason for "unavailable" has words.
     expect(html).not.toMatch(/\d+\.\d+\s*(USD|EUR|XTS)/);
     for (const reason of ['no_verified_outcomes', 'cost_unknown_for_some_usage', 'no_cost_recorded_in_period', 'several_currencies', 'no_rate_card_for_day', 'model_not_on_rate_card']) expect(js, reason).toContain(`${reason}:`);

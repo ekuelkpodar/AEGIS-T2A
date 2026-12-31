@@ -20,12 +20,10 @@ import {
   DLPMemoryFilter,
   MemoryAccessControlList,
   SessionMemoryManager,
-  defaultMemoryIsolationConfig,
 } from '../../src/core/memory-isolation/index.js';
 import type {
   NamespaceIdentifier,
   MemoryAccessRequest,
-  DLPScanResult,
 } from '../../src/core/memory-isolation/index.js';
 
 describe('Memory Isolation Engine', () => {
@@ -442,8 +440,6 @@ import {
 } from '../../src/core/runtime-guard/index.js';
 import type {
   ToolExecutionRequest,
-  InterceptionResult,
-  RuntimePolicy,
 } from '../../src/core/runtime-guard/index.js';
 
 describe('Runtime Policy Enforcement Layer', () => {
@@ -790,7 +786,6 @@ import {
   verifyMerkleProof,
   ExecutionArtifactRecorder,
   ReplayEngine,
-  defaultReplayEngineConfig,
 } from '../../src/audit/replay/index.js';
 import type {
   LLMInteractionCapture,

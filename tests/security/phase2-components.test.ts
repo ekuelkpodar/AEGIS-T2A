@@ -8,7 +8,7 @@
  * - Queryable Audit Index (P1)
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 
 // =============================================================================
 // Compensation Feasibility Validator Tests
@@ -581,11 +581,8 @@ describe('BlastRadiusAnalyzer', () => {
 
 import {
   ConfidenceAwareParser,
-  defaultConfidenceParserConfig,
 } from '../../src/gateway/confidence-aware-parser.js';
 import type {
-  ConfidenceAwareParseResult,
-  DisambiguationSession,
 } from '../../src/gateway/confidence-aware-parser.js';
 
 describe('ConfidenceAwareParser', () => {
@@ -758,13 +755,10 @@ describe('ConfidenceAwareParser', () => {
 
 import {
   QueryableAuditIndex,
-  defaultAuditIndexConfig,
 } from '../../src/audit/queryable-audit-index.js';
 import type {
-  AuditQueryFilter,
-  ForensicReport,
 } from '../../src/audit/queryable-audit-index.js';
-import type { AuditEvent, EventType, ActorType } from '../../src/core/types.js';
+import type { AuditEvent, EventType } from '../../src/core/types.js';
 
 describe('QueryableAuditIndex', () => {
   let index: QueryableAuditIndex;

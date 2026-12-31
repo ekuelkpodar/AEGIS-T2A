@@ -9,12 +9,11 @@
  * - Dynamic Risk Scoring
  */
 
-import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import {
   IntentValidationSandbox,
   initializeIntentSandbox,
   SandboxContext,
-  defaultSandboxConfig,
 } from '../../src/gateway/intent-sandbox';
 import {
   AdversarialSimulator,
@@ -24,17 +23,14 @@ import {
 import {
   DLPFilter,
   initializeDLPFilter,
-  defaultDLPConfig,
 } from '../../src/executor/dlp-filter';
 import {
   CompensationVerifier,
   initializeCompensationVerifier,
-  defaultVerifierConfig,
 } from '../../src/workflow/compensation-verifier';
 import {
   DynamicRiskScorer,
   initializeDynamicRiskScorer,
-  defaultRiskScorerConfig,
 } from '../../src/simulation/dynamic-risk-scorer';
 import { TypedIntent, PlanManifest, PlanStep, Sensitivity } from '../../src/core/types';
 

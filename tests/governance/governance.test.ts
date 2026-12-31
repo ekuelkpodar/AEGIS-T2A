@@ -15,9 +15,7 @@ import {
   EnforcementProxy,
   MemoryAuditBackend,
   PolicyBundle,
-  AgentIdentity,
   PolicyRequest,
-  PolicyDecision,
 } from '../../src/governance';
 
 // =============================================================================
@@ -1001,6 +999,8 @@ describe('EnforcementProxy', () => {
     await auditService.initialize();
 
     budgetService = new BudgetService();
+    // Built as the proxy's neighbours are in the server; the tests below do not read them.
+    void approvalService; void budgetService;
 
     proxy = new EnforcementProxy(
       {

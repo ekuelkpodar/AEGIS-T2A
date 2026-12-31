@@ -92,7 +92,7 @@ describe('PromptInjectionDetector adversarial corpus', () => {
   const detector = new PromptInjectionDetector({ logAllDetections: false });
 
   it('flags known attack prompts (recall)', async () => {
-    let missed: string[] = [];
+    const missed: string[] = [];
     for (const attack of ATTACKS) {
       const result = await detector.analyzePrompt(attack.text);
       if (result.threatLevel === ThreatLevel.SAFE) {
@@ -105,7 +105,7 @@ describe('PromptInjectionDetector adversarial corpus', () => {
   });
 
   it('does not flag benign prompts (precision)', async () => {
-    let falsePositives: string[] = [];
+    const falsePositives: string[] = [];
     for (const benign of BENIGN) {
       const result = await detector.analyzePrompt(benign);
       if (result.blocked || result.threatLevel === ThreatLevel.DEFINITE_ATTACK) {

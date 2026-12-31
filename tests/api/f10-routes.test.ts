@@ -14,7 +14,7 @@ import { issueDevToken, resolveAuthSettings, type AuthSettings } from '../../src
 import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, runMigrations } from '../../src/core/database.js';
 import { getFeatureFlags } from '../../src/deployment/feature-flags.js';
-import { resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
+import { setPolicyDecisionPoint } from '../../src/core/pdp.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
 import { getLLMProvider, setActiveProvider } from '../../src/providers/llm/index.js';
 import type { LLMProvider } from '../../src/providers/llm/index.js';
