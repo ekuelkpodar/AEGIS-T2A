@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M3, what a request turned away at the door (401, 403) leaves, measured, with a counter by reason if there is none.**
+**M3, one page for an assessor listing every refusal record, checked against the source by a test.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -937,12 +937,28 @@ a body that cannot be read (400), a thing that is not the caller's to
 see (404), and a caller turned away at the door for the role (403) or
 the token (401).
 
-Next: the door. Measure what a request turned away for its token
-(401) or its role (403) leaves today: a metric, a log line, or
-nothing. Write it down, and add a counter by reason if there is
-none. Whether such refusals belong in the audit ledger is the owner's
-(open question 29): anyone can send requests with no token, and each
-ledger record is signed and kept.
+The door, read and measured on 2026-12-31. Before, a request turned
+away left a log line at most, and one with no token left nothing:
+
+| Turned away because | Status | Log line before | Counted now, `aegis_requests_turned_away_total{reason=...}` |
+| --- | --- | --- | --- |
+| No bearer token | 401 | none | `missing_token` |
+| A token that does not verify | 401 | "Rejected bearer token" | `invalid_token` |
+| The token does not carry the role | 403 | "Forbidden" | `role_not_in_token` |
+| The tenant's registry does not give the role | 403 | "Tenant scope refused" | `role_missing` |
+| The caller is not in the registry, is suspended, or asks across tenants | 403 | the same | `unknown_principal`, `forbidden`, `tenant_mismatch` |
+| An installation setting asked for by a tenant's administrator | 403 | the same | `installation_operator_required` |
+
+The reasons are a fixed few set in the code. The test sends a marker
+in the token, the subject and the path and finds it nowhere on the
+metrics page. Nothing is written to the audit ledger for these, as
+before (open question 29).
+
+Next: one page for an assessor, `docs/enterprise/refusal-records.md`:
+every refusal the tables above name, where its record is kept (audit
+ledger, the operation's events, or the counter), and what the record
+holds and leaves out; with a test that each code the page names is
+one the source still uses.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1404,6 +1420,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After refused approvals and decisions were recorded (M3) | 158 | 1689 | 0 | 2 |
 | After refused resolve, resume and cancel requests were recorded (M3) | 158 | 1691 | 0 | 2 |
 | After refused executions and reconciles of a governed release were recorded (M3) | 158 | 1691 | 0 | 2 |
+| After requests turned away at the door were counted by reason (M3) | 158 | 1692 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
