@@ -133,4 +133,16 @@ describe('the address the governance proxy listens on', () => {
     if (!(await otherAddressWorks())) return ctx.skip(`This system does not route ${OTHER}, so a refusal could not be tried.`);
     expect(await accepts(OTHER, port)).toBe(false);
   }, 90_000);
+
+  it('answers a request from any website with permission to read it, where the app gives none (open question 25)', async () => {
+    // Today's answers, pinned and not judged: the proxy sends "*" to any origin; the app sends nothing for an
+    // origin that is not in CORS_ORIGINS. Both ask for a token on their management routes all the same.
+    const origin = { origin: 'https://elsewhere.example.test' };
+    const proxy = await startApp('proxy-origin', '127.0.0.1', PROXY, '/health');
+    const app = await startApp('app-origin', '127.0.0.1');
+    const fromProxy = await fetchSoon(`http://127.0.0.1:${proxy}/api/v1/governance/policies`, { headers: origin });
+    const fromApp = await fetchSoon(`http://127.0.0.1:${app}/api/v1/health`, { headers: origin });
+    expect([fromProxy.status, fromProxy.headers.get('access-control-allow-origin')]).toEqual([401, '*']);
+    expect([fromApp.status, fromApp.headers.get('access-control-allow-origin')]).toEqual([200, null]);
+  }, 120_000);
 });
