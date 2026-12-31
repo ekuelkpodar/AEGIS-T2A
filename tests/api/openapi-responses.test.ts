@@ -12,7 +12,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createServer } from '../../src/api/server.js';
 import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from '../../src/api/auth.js';
-import { buildOpenApi, ForbiddenAnswerSchema, RoleRefusalSchema, routeFacts, TenancyRefusalSchema, UnauthorizedAnswerSchema } from '../../src/api/openapi.js';
+import { BadRequestAnswerSchema, buildOpenApi, ForbiddenAnswerSchema, RoleRefusalSchema, routeFacts, TenancyRefusalSchema, UnauthorizedAnswerSchema } from '../../src/api/openapi.js';
 import { createRouter } from '../../src/api/routes.js';
 import { getConfig, resetConfig } from '../../src/core/config.js';
 import { getIntegrationHealth } from '../../src/integrations/health.js';
@@ -1217,6 +1217,55 @@ describe('a described response is the response the server gives', () => {
     const shown = Object.values(doc.paths).flatMap((byMethod) => Object.values(byMethod));
     expect(shown.filter((op) => op.responses['401']?.content?.['application/json']?.schema.required?.join() === 'error,reason')).toHaveLength(111);
     expect(shown.filter((op) => op.responses['403']?.content?.['application/json']?.schema.anyOf?.length === 3)).toHaveLength(111);
+  });
+
+  it('a request its schema refuses is answered with a 400 that says at least the error, in one of six shapes', async () => {
+    const shapes: Record<string, number> = {};
+    const notRefused: string[] = [];
+    const notSwept: string[] = [];
+    for (const f of routeFacts(createRouter(auth))) {
+      const route = `${f.method} ${f.path}`;
+      if (!f.schemas || (f.schemas.nothing && !f.schemas.refuses)) continue;
+      // The model connection test builds a provider from whatever it is sent and the machine's own settings, so
+      // nothing made up is sent to it here; its refusals have their own test.
+      if (route === 'POST /settings/test-llm') { notSwept.push(route); continue; }
+      // One input the route's own schema refuses, for the body, for the query and for a name it refuses outright.
+      const tries: { query: string; body?: unknown }[] = [];
+      if (f.schemas.body) {
+        const bad = [{ __invalid__: true }, []].find((candidate) => !f.schemas!.body!.safeParse(candidate).success);
+        if (bad) tries.push({ query: '', body: bad });
+      }
+      if (f.schemas.query) {
+        const bad = [{ limit: 'x' }, { from: 'x' }, { q: '' }, { provider: ['a', 'b'] }, { tenantId: '' }].find((candidate) => !f.schemas!.query!.safeParse(candidate).success);
+        if (bad) tries.push({ query: `?${new URLSearchParams(bad as never).toString()}` });
+      }
+      if (f.schemas.refuses) tries.push({ query: `?${f.schemas.refuses[0]}=x` });
+      if (!tries.length) { notSwept.push(route); continue; }
+      for (const t of tries) {
+        let status = 0;
+        let json: Record<string, unknown> = {};
+        // A tenant's administrator, then a person with every role, then an operator of the installation: the first the route lets in.
+        for (const who of [{ sub: 'dana.admin', roles: ['admin'] }, { sub: 'alice', roles: ['operator', 'approver', 'assessor', 'admin', 'policy_author'] }, { sub: 'root.operator', roles: ['admin'] }]) {
+          const res = await fetch(`${base}/api/v1${f.path.replace(/:[A-Za-z]+/g, 'x')}${t.query}`, { method: f.method, headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', who)}` }, ...(f.method === 'GET' ? {} : { body: JSON.stringify(t.body ?? {}) }) });
+          status = res.status;
+          json = (await res.json()) as Record<string, unknown>;
+          if (status !== 403) break;
+        }
+        if (status !== 400) { notRefused.push(`${status} ${route}`); continue; }
+        expect(BadRequestAnswerSchema.safeParse(json).success, route).toBe(true);
+        const shape = Object.keys(json).sort().join(',');
+        shapes[shape] = (shapes[shape] ?? 0) + 1;
+      }
+    }
+    // Thirty-nine refusals, in five sets of fields; `details` is a list in some and one sentence in others, which makes six.
+    expect(shapes).toEqual({ 'code,details,error,requestId': 24, error: 6, 'code,error': 4, 'details,error': 3, 'error,success': 2 });
+    // Three are not a 400: one answers whatever it is sent, one reads what is not one name as no name, and the builder is off.
+    expect(notRefused.sort()).toEqual(['200 GET /settings/models', '200 POST /audit/checkpoint/check', '404 POST /build']);
+    expect(notSwept).toHaveLength(10);
+    // The reference shows that body wherever it shows a 400.
+    const doc = buildOpenApi(createRouter(auth), '0.0.0') as { paths: Record<string, Record<string, { responses: Record<string, { content?: Record<string, { schema: { required?: string[] } }> }> }>> };
+    const with400 = Object.values(doc.paths).flatMap((byMethod) => Object.values(byMethod)).filter((op) => op.responses['400']);
+    expect([with400.length, with400.filter((op) => op.responses['400']!.content?.['application/json']?.schema.required?.join() === 'error').length]).toEqual([51, 51]);
   });
 
   it('the reference shows that schema as the 200 answer, and shows no 200 for a route that says nothing', () => {

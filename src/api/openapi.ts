@@ -104,6 +104,17 @@ export const NOT_DESCRIBED = 'This document is generated from the router and hol
 
 const jsonSchema = (schema: z.ZodType): Record<string, unknown> => z.toJSONSchema(schema, { target: 'openapi-3.0', io: 'input' }) as Record<string, unknown>;
 
+/**
+ * What a 400 answers. The routes do not share one body: every one says `error`, and some add a `code`, the
+ * `details` of what did not fit (a list, or one sentence), the `requestId`, or `success: false`.
+ */
+export const BadRequestAnswerSchema = z.object({
+  error: z.string(),
+  code: z.string().optional(),
+  details: z.union([z.array(z.unknown()), z.string()]).optional(),
+  requestId: z.string().optional(),
+  success: z.literal(false).optional(),
+}).passthrough();
 /** What a 401 answers, on every route that needs a token: it comes from the one step that reads the token. */
 export const UnauthorizedAnswerSchema = z.object({ error: z.literal('Unauthorized'), reason: z.string() }).strict();
 /** A 403 for a token that carries none of the roles the route names. `requiredRoles` is the route's roles and then `admin`. */
@@ -136,6 +147,7 @@ export function buildOpenApi(router: Router, version: string): Record<string, un
       const refused = `Refused when the query or the body names: ${fact.schemas.refuses.join(', ')}.`;
       responses['400'] = { description: responses['400'] ? `${responses['400'].description} ${refused}` : refused };
     }
+    if (responses['400']) responses['400'].content = { 'application/json': { schema: jsonSchema(BadRequestAnswerSchema) } };
     if (fact.needsToken) responses['401'] = { description: 'No bearer token, or one that was not accepted.', content: { 'application/json': { schema: jsonSchema(UnauthorizedAnswerSchema) } } };
     if (fact.roles) responses['403'] = { description: 'The token carries none of the roles this route names, or the caller is registered in no tenant, or the route itself refuses.', content: { 'application/json': { schema: jsonSchema(ForbiddenAnswerSchema) } } };
     (paths[path] ??= {})[fact.method.toLowerCase()] = {
