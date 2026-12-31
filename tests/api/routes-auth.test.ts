@@ -932,6 +932,8 @@ describe('POST /intents: every refusal once the caller is known leaves an audit 
       // The reason is a fixed sentence: nothing the request, the model or its error wrote is kept in the record.
       if (res.status !== 201) expect(last.error_message).toMatch(/^The /);
       expect(JSON.stringify(events)).not.toContain(CANARY);
+      // Not in any column of any event kept for this caller either, the model call's own event included.
+      expect(JSON.stringify(queryAll('SELECT * FROM audit_events WHERE actor_id = ?', [sub]))).not.toContain(CANARY);
     } finally {
       resetPolicyDecisionPoint();
       setActiveProvider(original);
