@@ -9,6 +9,7 @@ import {
   ReleaseAdapterError, exportReleaseEvidence, setPrincipalStatus, upsertPrincipal, upsertTarget, findTargets,
   RELEASE_ADAPTER_ID, RELEASE_ADAPTER_VERSION, type ReleaseAdapter,
 } from '../../src/release/index.js';
+import { listEvents } from '../../src/release/store.js';
 import { ARTIFACTS } from '../helpers/release-fixture.js';
 import {
   ALICE, BOB, MALLORY, NOBODY, PDP_DOWN, POLICY_REVISION, deny, releasePolicy, startHarness, type Harness,
@@ -151,6 +152,13 @@ describe('an approval is bound to one plan', () => {
     const rejected = (await h.request()).operation;
     await h.service.decide(BOB, rejected.operationId, { decision: 'rejected', planDigest: rejected.planDigest });
     expect(await code(approve(h, rejected.operationId, rejected.planDigest))).toBe('already_decided');
+    // Each try that was not taken is written on the operation, with who tried and why it was not taken.
+    const refusals = (operationId: string) => listEvents('tenant-a', operationId).filter((e) => e.type === 'approval_refused').map((e) => [e.actor.id, e.payload]);
+    expect(refusals(operation.operationId)).toEqual([
+      [BOB.sub, { reasonCode: 'already_decided', decision: 'approved', state: 'approved' }],
+      [BOB.sub, { reasonCode: 'already_decided', decision: 'rejected', state: 'approved' }],
+    ]);
+    expect(refusals(rejected.operationId)).toEqual([[BOB.sub, { reasonCode: 'already_decided', decision: 'approved', state: 'denied' }]]);
     expect((await h.service.execute(ALICE, rejected.operationId)).state).toBe('denied');
   });
 

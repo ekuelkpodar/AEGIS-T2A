@@ -289,6 +289,13 @@ describe('approval separation of duties', () => {
       body: { decision: 'approved', approverId: 'carol' },
     });
     expect(res.status).toBe(400);
+    // The try is on record under who made it, not under the name in the body. It names no workflow: at that
+    // point the route has not looked whether the caller may see one.
+    const tries = queryAll<{ actor_id: string; action: string; workflow_id: string | null }>(
+      "SELECT actor_id, action, workflow_id FROM audit_events WHERE error_code = 'approver_in_body' ORDER BY rowid DESC LIMIT 1");
+    expect(tries).toEqual([{ actor_id: 'bob', action: 'approval_refused', workflow_id: null }]);
+    expect(queryAll("SELECT 1 FROM audit_events WHERE actor_id = 'carol'")).toEqual([]);
+    expect(usableWorkflowApproval(workflowId)).toBeNull();
   });
 
   it('refuses self-approval and records the refusal in the audit ledger', async () => {
@@ -342,7 +349,7 @@ describe('approval separation of duties', () => {
     expect(approvals[0]!.signature).toMatch(/^v\d+:/);
   });
 
-  it('records nothing when an approval is refused or the request is rejected', async () => {
+  it('keeps no approval record when an approval is refused or the request is rejected', async () => {
     const own = await seedWorkflow('alice');
     await call('POST', `/workflows/${own}/approve`, { bearer: token('alice', ['approver']), body: { decision: 'approved' } });
     const rejected = await seedWorkflow('alice');
@@ -504,6 +511,7 @@ describe('resolving a write whose outcome is not known', () => {
 
     const approve = await call('POST', `/workflows/${second}/approve`, { bearer: token('bob', ['approver']), body: { decision: 'approved', rationale: 'ok' } });
     expect([approve.status, approve.json.code, approve.json.workflowId]).toEqual([409, 'plan_in_progress', first]);
+    expect(queryAll('SELECT actor_id, action, error_code FROM audit_events WHERE workflow_id = ? AND event_type = ? AND success = 0 AND error_code IS NOT NULL ORDER BY rowid', [second, 'approval_denied'])).toEqual([{ actor_id: 'bob', action: 'approval_refused', error_code: 'plan_in_progress' }]);
     expect(queryAll('SELECT 1 FROM approvals WHERE workflow_id = ?', [second])).toEqual([]);
     expect(queryOne<{ status: string }>('SELECT status FROM workflows WHERE workflow_id = ?', [second])!.status).toBe('awaiting_approval');
 
@@ -513,6 +521,10 @@ describe('resolving a write whose outcome is not known', () => {
     const later = await call('POST', `/workflows/${second}/approve`, { bearer: token('bob', ['approver']), body: { decision: 'approved', rationale: 'ok' } });
     expect(later.json.code).toBeUndefined();
     expect(later.json.error).toBe('Cannot determine who requested this workflow; approval refused');
+    expect(queryAll('SELECT actor_id, action, error_code FROM audit_events WHERE workflow_id = ? AND event_type = ? AND success = 0 AND error_code IS NOT NULL ORDER BY rowid', [second, 'approval_denied'])).toEqual([
+      { actor_id: 'bob', action: 'approval_refused', error_code: 'plan_in_progress' },
+      { actor_id: 'bob', action: 'approval_refused', error_code: 'requester_unknown' },
+    ]);
   });
 
   it('cancelling: a waiting workflow is cancelled and who did is recorded; a held or ended one is refused', async () => {
@@ -627,6 +639,10 @@ describe('resolving a write whose outcome is not known', () => {
       expect(rejected.status, who).toBe(409);
       expect(rejected.json.code).toBe('not_rejectable');
     }
+    expect(queryAll('SELECT actor_id, action, error_code FROM audit_events WHERE workflow_id = ? AND event_type = ? AND success = 0 AND error_code IS NOT NULL ORDER BY rowid', [workflowId, 'approval_denied'])).toEqual([
+      { actor_id: 'alice', action: 'rejection_refused', error_code: 'not_rejectable' },
+      { actor_id: 'bob', action: 'rejection_refused', error_code: 'not_rejectable' },
+    ]);
     // The metrics page says how many are held, read from the stored state.
     const heldGauge = async () => {
       const page = await fetch(`${base}/api/v1/metrics`, { headers: { authorization: `Bearer ${token('root', ['admin'])}` } });
@@ -653,6 +669,7 @@ describe('resolving a write whose outcome is not known', () => {
     const approved = await call('POST', `/workflows/${workflowId}/approve`, { bearer: bob, body: { decision: 'approved' } });
     expect(approved.status).toBe(409);
     expect(approved.json.code).toBe('not_awaiting_approval');
+    expect(queryAll('SELECT actor_id, action, error_code FROM audit_events WHERE workflow_id = ? AND event_type = ? AND success = 0 AND error_code IS NOT NULL ORDER BY rowid', [workflowId, 'approval_denied'])).toContainEqual({ actor_id: 'bob', action: 'approval_refused', error_code: 'not_awaiting_approval' });
     expect(queryAll('SELECT 1 FROM approvals WHERE workflow_id = ?', [workflowId])).toEqual([]);
     expect(queryOne('SELECT status, error FROM workflows WHERE workflow_id = ?', [workflowId]))
       .toEqual({ status: 'paused', error: 'outcome_uncertain: connection lost; the step writes, so it was not sent again' });

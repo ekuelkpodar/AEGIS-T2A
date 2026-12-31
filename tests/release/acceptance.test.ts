@@ -73,6 +73,8 @@ describe('M1 acceptance scenarios', () => {
     expect(operation.reasonDetail).toContain('release-deny-agent-out-of-scope');
 
     await expect(approve(h, operation.operationId, operation.planDigest)).rejects.toMatchObject({ code: 'invalid_state' });
+    // The try is written on the operation.
+    expect(types(h, operation.operationId).filter((t) => t === 'approval_refused')).toHaveLength(1);
     const executed = await h.service.execute(ALICE, operation.operationId);
     expect(executed.state).toBe('denied');
     expect(provider(h)).toMatchObject({ appliedChanges: 0, writeRequests: 0, version: '1.4.2', revision: 1 });
@@ -181,6 +183,7 @@ describe('M1 acceptance scenarios', () => {
     expect(operation.simulation.reviewRequired).toMatchObject({ required: true, ruleId: 'release-require-independent-approval' });
 
     await expect(approve(h, operation.operationId, operation.planDigest)).rejects.toMatchObject({ code: 'simulation_only' });
+    expect(types(h, operation.operationId).filter((t) => t === 'approval_refused')).toHaveLength(1);
     await expect(h.service.execute(ALICE, operation.operationId)).rejects.toMatchObject({ code: 'simulation_only' });
     expect(provider(h)).toMatchObject({ appliedChanges: 0, writeRequests: 0, version: '1.4.2', revision: 1 });
     expect(h.service.outcomes(ALICE)).toMatchObject({ simulatedOperations: 1, liveOperations: 0, verifiedLiveOutcomes: 0, countedOutcomes: 0 });

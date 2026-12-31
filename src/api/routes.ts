@@ -1033,12 +1033,28 @@ export function createRouter(auth: AuthSettings): Router {
 
   router.post('/workflows/:workflowId/approve', requireRole('approver'), accepts({ body: ApprovalRequestSchema, example: { decision: 'approved', rationale: 'Reviewed the plan and its simulation' } }), answers(WorkflowDecidedAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const approverId = principalOf(res).sub;
+      /**
+       * A decision that was tried and not taken is recorded with who tried, as the refused self-approval
+       * below always was. The workflow is named only once the caller is known to be allowed to see it.
+       */
+      const notTaken = (decision: unknown, errorCode: string, errorMessage: string, workflowId?: string) => getAuditLedger().record({
+        eventType: EventType.APPROVAL_DENIED,
+        ...(workflowId ? { workflowId } : {}),
+        actorId: approverId,
+        actorType: ActorType.USER,
+        action: decision === 'rejected' ? 'rejection_refused' : 'approval_refused',
+        inputs: { decision: decision === 'approved' || decision === 'rejected' ? decision : null },
+        success: false,
+        errorCode,
+        errorMessage,
+      });
       if (req.body && typeof req.body === 'object' && 'approverId' in req.body) {
+        await notTaken((req.body as Record<string, unknown>)['decision'], 'approver_in_body', 'The request named an approver in its body; the approver is the authenticated caller');
         res.status(400).json({ error: 'approverId is taken from the bearer token, not the request body' });
         return;
       }
       const body = ApprovalRequestSchema.parse(req.body);
-      const approverId = principalOf(res).sub;
 
       const workflowEngine = getWorkflowEngine();
       const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);
@@ -1055,6 +1071,7 @@ export function createRouter(auth: AuthSettings): Router {
       if (body.decision === 'approved') {
         const runningId = runningWorkflowOfPlan(workflow.planId, workflow.workflowId);
         if (runningId) {
+          await notTaken(body.decision, PLAN_IN_PROGRESS, 'Another workflow of the same plan is running', workflow.workflowId);
           res.status(409).json({ error: `Workflow ${runningId} of the same plan is running. Approve this one once it has ended.`, code: PLAN_IN_PROGRESS, workflowId: runningId });
           return;
         }
@@ -1066,6 +1083,7 @@ export function createRouter(auth: AuthSettings): Router {
         const intent = await getGateway().getIntent(workflow.intentId);
         // A stored intent that does not say who asked is not a known requester either.
         if (!intent || typeof intent.userId !== 'string' || intent.userId === '') {
+          await notTaken(body.decision, 'requester_unknown', 'Who requested the workflow cannot be determined', workflow.workflowId);
           res.status(409).json({ error: 'Cannot determine who requested this workflow; approval refused' });
           return;
         }
@@ -1087,6 +1105,7 @@ export function createRouter(auth: AuthSettings): Router {
       // An approval is for a workflow that is waiting for one. In any other state it changes nothing: in
       // particular it is not a finding about a write whose outcome is not known.
       if (body.decision === 'approved' && workflow.status !== 'awaiting_approval') {
+        await notTaken(body.decision, 'not_awaiting_approval', 'The workflow is not waiting for approval', workflow.workflowId);
         res.status(409).json({ error: `A workflow that is ${workflow.status} is not waiting for approval`, code: 'not_awaiting_approval' });
         return;
       }
@@ -1124,6 +1143,7 @@ export function createRouter(auth: AuthSettings): Router {
         // Rejecting is for a request that has not run. It must not dismiss a workflow that is held for a
         // write with an unknown outcome, or rewrite one that has run or ended.
         if (workflow.status !== 'awaiting_approval' && workflow.status !== 'pending') {
+          await notTaken(body.decision, 'not_rejectable', 'The workflow has run or ended and cannot be rejected', workflow.workflowId);
           res.status(409).json({ error: `A workflow that is ${workflow.status} cannot be rejected`, code: 'not_rejectable' });
           return;
         }

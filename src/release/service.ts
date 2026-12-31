@@ -491,11 +491,21 @@ export class GovernedReleaseService {
     const at = this.now();
     const atIso = at.toISOString();
 
-    if (op.state === 'simulated') throw new ReleaseError('simulation_only', 409, 'A simulation cannot be approved or executed');
+    // A decision that is tried and not taken is written on the operation with who tried, as the two refusals
+    // further down always were. Only the reason: nothing the caller sent is kept for these.
+    const notTaken = (reasonCode: string) => store.appendEvents(op.operationId, op.tenantId, [{
+      type: 'approval_refused', actor, payload: { reasonCode, decision: input.decision === 'rejected' ? 'rejected' : 'approved', state: op.state },
+    }], atIso);
+    if (op.state === 'simulated') {
+      notTaken('simulation_only');
+      throw new ReleaseError('simulation_only', 409, 'A simulation cannot be approved or executed');
+    }
     if (store.getApproval(op.tenantId, op.operationId)) {
+      notTaken('already_decided');
       throw new ReleaseError('already_decided', 409, 'This operation already has a decision; a decision cannot be replaced or reused');
     }
     if (op.state !== 'pending_review') {
+      notTaken('invalid_state');
       throw new ReleaseError('invalid_state', 409, `The operation is ${op.state}, not pending review`);
     }
     if (Date.parse(op.plan.expiresAt) <= at.getTime()) {
