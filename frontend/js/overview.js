@@ -13,11 +13,21 @@
 
   var LATEST = 100; // how many of the latest events are asked for and counted
 
-  /** What the page should say, from the HTTP status and body of the events request (status 0: no answer). */
-  function summarize(status, body) {
+  /** A recorded action name in words: `enable_feature_flag` reads "Enable feature flag". Anything else is left as it is. */
+  function readable(action) {
+    if (!/^[a-z0-9]+(_[a-z0-9]+)*$/.test(action)) return action;
+    var words = action.replace(/_/g, ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+
+  /**
+   * What the page should say, from the HTTP status and body of the events request (status 0: no answer).
+   * `hadToken` tells a token the server did not accept from no token at all.
+   */
+  function summarize(status, body, hadToken) {
     var none = { intents: null, completed: null, items: [] };
     function say(state, message) { none.state = state; none.message = message; return none; }
-    if (status === 401) return say('signed-out', 'Not signed in: set an API access token in Settings, under Advanced, to see recorded activity.');
+    if (status === 401) return say('signed-out', hadToken ? 'Not signed in: the server did not accept this token. It may have expired; sign in again above.' : 'Not signed in: paste an API token above to see recorded activity.');
     if (status === 403) return say('denied', 'Not shown: this token does not have the assessor role, which reading the audit record needs.');
     if (status !== 200 || !body || !Array.isArray(body.events)) return say('unavailable', 'Unavailable: the API did not answer, so nothing is counted.');
     var events = body.events;
@@ -30,9 +40,15 @@
       intents: count('intent_created'),
       completed: count('workflow_completed'),
       items: events.slice(0, 5).map(function (e) {
-        return { ok: e.success === true, what: String(e.action || e.eventType || ''), who: String(e.actorId || ''), when: String(e.timestamp || '') };
+        return { ok: e.success === true, what: readable(String(e.action || e.eventType || '')), who: String(e.actorId || ''), when: String(e.timestamp || '') };
       }),
     };
+  }
+
+  /** A recorded time as this browser's place writes it; the recorded text itself when it is not a time. */
+  function when(text) {
+    var at = new Date(text);
+    return isNaN(at.getTime()) ? text : at.toLocaleString();
   }
 
   /** Put a summary on the page. */
@@ -43,6 +59,7 @@
     set('overview-state', summary.message);
     var state = doc.getElementById('overview-state');
     if (state) state.setAttribute('data-state', summary.state);
+    if (root.AegisOverview && typeof root.AegisOverview.onShow === 'function') root.AegisOverview.onShow(summary);
     var list = doc.getElementById('recent-activity');
     if (!list) return;
     while (list.firstChild) list.removeChild(list.firstChild);
@@ -56,11 +73,15 @@
     summary.items.forEach(function (item) {
       var row = doc.createElement('div');
       row.className = 'activity-item';
-      var what = doc.createElement('p');
       // The outcome is said in words, not by colour alone.
-      what.textContent = (item.ok ? 'Done: ' : 'Refused or failed: ') + item.what;
+      var outcome = doc.createElement('span');
+      outcome.className = item.ok ? 'outcome ok' : 'outcome no';
+      outcome.textContent = item.ok ? 'Done' : 'Refused or failed';
+      var what = doc.createElement('p');
+      what.textContent = item.what;
       var meta = doc.createElement('small');
-      meta.textContent = 'by ' + item.who + ', ' + item.when;
+      meta.textContent = 'by ' + item.who + ', ' + when(item.when);
+      row.appendChild(outcome);
       row.appendChild(what);
       row.appendChild(meta);
       list.appendChild(row);
@@ -73,10 +94,10 @@
     // The API client is a top-level const of js/api.js, so it is not a property of window.
     var api = typeof AegisAPI !== 'undefined' ? AegisAPI : {};
     var token = api.getStoredToken ? api.getStoredToken() : '';
-    if (!token) { show(doc, summarize(401, null)); return Promise.resolve(); }
+    if (!token) { show(doc, summarize(401, null, false)); return Promise.resolve(); }
     return root.fetch((api.baseUrl || '') + '/api/v1/audit/events?limit=' + LATEST, { headers: { Authorization: 'Bearer ' + token } })
-      .then(function (res) { return res.status === 200 ? res.json().then(function (body) { return summarize(200, body); }) : summarize(res.status, null); })
-      .catch(function () { return summarize(0, null); })
+      .then(function (res) { return res.status === 200 ? res.json().then(function (body) { return summarize(200, body, true); }) : summarize(res.status, null, true); })
+      .catch(function () { return summarize(0, null, true); })
       .then(function (summary) { show(doc, summary); });
   }
 

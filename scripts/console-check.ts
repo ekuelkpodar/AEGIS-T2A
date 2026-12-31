@@ -11,8 +11,10 @@
  * that still shows the sign-in form, or one tenant's names on the other's
  * screen. The Dashboard of index.html is then opened in each of its four
  * states (no token, a token without the role, nothing recorded, three events
- * recorded): a figure must be the number the API answered, or a dash with a
- * reason. It needs a Playwright with Chromium on this machine and is not a
+ * recorded) and twice more at phone width: a figure must be the number the
+ * API answered, or a dash with a reason; the page must open on the Dashboard
+ * and not the setup wizard, fit the screen, say who is signed in, show the
+ * sign-in card only when signed out, and style every menu link. It needs a Playwright with Chromium on this machine and is not a
  * dependency of the project: where there is none the script says the check
  * did not run and exits 2. Not run is not passed.
  */
@@ -157,12 +159,12 @@ async function main(): Promise<number> {
     // be in is opened once: a figure may only be a number the API answered, and otherwise a dash with a reason.
     const { getAuditLedger } = await import('../src/audit/index.js');
     const member = TENANTS[0].member;
-    const dashboard = async (label: string, roles: Array<'operator' | 'approver' | 'assessor' | 'admin'> | null, expectState: string, expectFigures: RegExp, refusedStatus?: string): Promise<void> => {
+    const dashboard = async (label: string, roles: Array<'operator' | 'approver' | 'assessor' | 'admin'> | null, expectState: string, expectFigures: RegExp, refusedStatus?: string, size: readonly [number, number] = WIDTHS[0]): Promise<void> => {
       visits += 1;
       dashboardVisits += 1;
       const fail = (what: string): void => { failures.push(`index.html, ${label}: ${what}`); };
       const token = roles ? issueDevToken(auth, 'test', { sub: member, roles }) : null;
-      const context = await browser.newContext({ viewport: { width: WIDTHS[0][0], height: WIDTHS[0][1] } });
+      const context = await browser.newContext({ viewport: { width: size[0], height: size[1] } });
       const page = await context.newPage();
       page.on('pageerror', ((e: Error) => fail(`page error: ${e.message}`)) as never);
       // The rest of index.html (the setup wizard and settings) is not what this visit checks, and it does things
@@ -181,6 +183,26 @@ async function main(): Promise<number> {
         if (token) await page.addInitScript(`window.sessionStorage.setItem('aegis.apiToken', ${JSON.stringify(token)})`);
         await page.goto(`${base}/index.html`);
         await page.waitForFunction((id) => !['loading', 'not-loaded'].includes(document.getElementById(id)!.getAttribute('data-state')!), 'overview-state');
+        await page.waitForFunction((id) => !document.getElementById(id)!.classList.contains('hidden') || !document.getElementById('setup-wizard')!.classList.contains('hidden'), 'app');
+        await page.waitForFunction((id) => !['not-checked', 'checking'].includes(document.getElementById(id)!.getAttribute('data-state')!), 'api-state');
+        const shell = await page.evaluate<{ overflow: boolean; wizard: boolean; app: boolean; signIn: boolean; who: string; api: string; menu: boolean; links: number; plain: number }>(`({
+          overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+          wizard: !document.getElementById('setup-wizard').classList.contains('hidden'),
+          app: !document.getElementById('app').classList.contains('hidden'),
+          signIn: !document.getElementById('home-signin').hidden,
+          who: document.getElementById('who-label').textContent,
+          api: document.getElementById('api-state').getAttribute('data-state'),
+          menu: getComputedStyle(document.getElementById('menu')).display !== 'none',
+          links: document.querySelectorAll('#side nav a').length,
+          plain: Array.from(document.querySelectorAll('#side nav a')).filter((a) => getComputedStyle(a).display !== 'flex').length,
+        })`);
+        if (shell.overflow) fail('the page is wider than the screen');
+        if (shell.wizard || !shell.app) fail('the setup wizard stands in front of the Dashboard');
+        if (shell.api !== 'reachable') fail(`says the API is ${shell.api}, and it answered`);
+        if (shell.signIn !== (expectState === 'signed-out')) fail(`${shell.signIn ? 'shows' : 'does not show'} the sign-in card in the state ${expectState}`);
+        if (shell.who !== (roles ? member : 'Not signed in')) fail(`says the tab is signed in as ${JSON.stringify(shell.who)}`);
+        if (shell.menu !== (size[0] < 960)) fail(`${shell.menu ? 'shows' : 'does not show'} the menu button at ${size[0]} wide`);
+        if (shell.links !== 13 || shell.plain !== 0) fail(`has ${shell.links} menu links, ${shell.plain} of them unstyled`);
         const seen = await page.evaluate<{ state: string; line: string; intents: string; completed: string; activity: number }>(`({
           state: document.getElementById('overview-state').getAttribute('data-state'),
           line: document.getElementById('overview-state').textContent,
@@ -212,6 +234,8 @@ async function main(): Promise<number> {
     await getAuditLedger().record({ ...synthetic, eventType: 'intent_rejected', action: 'create_intent', success: false, errorCode: 'clarification_needed', errorMessage: 'Synthetic refusal for the console check' });
     await getAuditLedger().record({ ...synthetic, eventType: 'workflow_completed', action: 'complete_workflow', success: true });
     await dashboard('as an assessor with three events recorded', ['assessor'], 'loaded', /^1$/);
+    await dashboard('with no token on a phone', null, 'signed-out', DASH, undefined, WIDTHS[1]);
+    await dashboard('as an assessor on a phone', ['assessor'], 'loaded', /^1$/, undefined, WIDTHS[1]);
   } finally {
     await browser.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -221,7 +245,7 @@ async function main(): Promise<number> {
 
   for (const failure of failures) console.log(`FAIL ${failure}`);
   for (const [what, times] of noted) console.log(`NOTED, not checked here: index.html ${what} (${times} of ${dashboardVisits} visits)`);
-  console.log(`${failures.length === 0 ? 'PASSED' : 'FAILED'}: ${visits} page visits (${PAGES.length} pages, ${WIDTHS.length} widths, ${TENANTS.length} tenants; and the Dashboard in ${dashboardVisits} states), ${failures.length} failures.`);
+  console.log(`${failures.length === 0 ? 'PASSED' : 'FAILED'}: ${visits} page visits (${PAGES.length} pages, ${WIDTHS.length} widths, ${TENANTS.length} tenants; and the Dashboard in ${dashboardVisits} visits), ${failures.length} failures.`);
   return failures.length === 0 ? 0 : 1;
 }
 

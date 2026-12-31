@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AEGIS-T2A | Text-to-Action Platform</title>
+    <title>Dashboard | AEGIS-T2A</title>
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="css/wizard.css">
     <link rel="stylesheet" href="css/dashboard.css">
@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="css/ux-fixes.css">
     <link rel="stylesheet" href="css/fonts.css">
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
+    <link rel="stylesheet" href="css/home.css">
 </head>
 <body>
     <!-- Loading Screen -->
@@ -407,69 +408,54 @@
     <!-- Main Application -->
     <div id="app" class="app-container hidden">
         <!-- Sidebar -->
-        <aside class="sidebar">
-            <div class="sidebar-header">
-                <div class="logo">
-                    <i class="fas fa-shield-halved"></i>
-                    <span>AEGIS-T2A</span>
-                </div>
-            </div>
+        <aside class="sidebar" id="side">
+            <a class="sidebar-header logo" href="index.html">
+                <i class="fas fa-shield-halved" aria-hidden="true"></i>
+                <span>AEGIS-T2A</span>
+            </a>
 
-            <nav class="sidebar-nav">
-                <a href="#dashboard" class="nav-item active" data-page="dashboard">
-                    <i class="fas fa-home"></i>
-                    <span>Dashboard</span>
-                </a>
-                <a href="#settings" class="nav-item" data-page="settings">
-                    <i class="fas fa-cog"></i>
-                    <span>Settings</span>
-                </a>
-                <a href="releases.html" class="nav-item">
-                    <i class="fas fa-rocket"></i>
-                    <span>Releases</span>
-                </a>
-                <a href="evidence.html" class="nav-item">
-                <a href="gaps.html" data-view="gaps"><i class="fas fa-list-check" aria-hidden="true"></i><span>Compliance gaps</span></a>
-                    <i class="fas fa-clipboard-list"></i>
-                    <span>Evidence</span>
-                </a>
-                <a href="ownership.html" class="nav-item">
-                <a href="impact.html" data-view="impact"><i class="fas fa-diagram-project" aria-hidden="true"></i><span>Service impact</span></a>
-                <a href="agents.html" data-view="agents"><i class="fas fa-robot" aria-hidden="true"></i><span>Agent inventory</span></a>
-                    <i class="fas fa-sitemap"></i>
-                    <span>Ownership</span>
-                </a>
-                <a href="cost.html" class="nav-item">
-                    <i class="fas fa-coins"></i>
-                    <span>Usage and cost</span>
-                </a>
-                <a href="recovery.html" class="nav-item">
-                <a href="policy.html" data-view="policy"><i class="fas fa-scale-balanced" aria-hidden="true"></i><span>Policy decisions</span></a>
-                    <i class="fas fa-life-ring"></i>
-                    <span>Recovery queue</span>
-                </a>
-                <a href="reference.html" class="nav-item">
-                    <i class="fas fa-book"></i>
-                    <span>API reference</span>
-                </a>
+            <!-- The same destinations, in the same order and groups, as every other console page. -->
+            <nav class="sidebar-nav" aria-label="Main">
+                <p class="nav-label">Workspace</p>
+                <a href="#dashboard" class="nav-item active" data-page="dashboard"><i class="fas fa-home" aria-hidden="true"></i><span>Dashboard</span></a>
+                <a href="#settings" class="nav-item" data-page="settings"><i class="fas fa-cog" aria-hidden="true"></i><span>Settings</span></a>
+                <p class="nav-label">Governed releases</p>
+                <a href="releases.html" class="nav-item"><i class="fas fa-rocket" aria-hidden="true"></i><span>Operations</span></a>
+                <a href="releases.html#inbox" class="nav-item"><i class="fas fa-inbox" aria-hidden="true"></i><span>Approval inbox</span></a>
+                <a href="recovery.html" class="nav-item"><i class="fas fa-life-ring" aria-hidden="true"></i><span>Recovery queue</span></a>
+                <a href="policy.html" class="nav-item"><i class="fas fa-scale-balanced" aria-hidden="true"></i><span>Policy decisions</span></a>
+                <p class="nav-label">Compliance</p>
+                <a href="evidence.html" class="nav-item"><i class="fas fa-clipboard-list" aria-hidden="true"></i><span>Evidence</span></a>
+                <a href="gaps.html" class="nav-item"><i class="fas fa-list-check" aria-hidden="true"></i><span>Compliance gaps</span></a>
+                <a href="ownership.html" class="nav-item"><i class="fas fa-sitemap" aria-hidden="true"></i><span>Ownership</span></a>
+                <a href="impact.html" class="nav-item"><i class="fas fa-diagram-project" aria-hidden="true"></i><span>Service impact</span></a>
+                <a href="agents.html" class="nav-item"><i class="fas fa-robot" aria-hidden="true"></i><span>Agent inventory</span></a>
+                <a href="cost.html" class="nav-item"><i class="fas fa-coins" aria-hidden="true"></i><span>Usage and cost</span></a>
+                <p class="nav-label">Integrate</p>
+                <a href="reference.html" class="nav-item"><i class="fas fa-book" aria-hidden="true"></i><span>API reference</span></a>
             </nav>
 
-            <div class="sidebar-footer">
-                <div class="connection-status">
-                    <span class="status-dot connected"></span>
-                    <span>Connected</span>
+            <!-- Filled by js/home.js: whose token this tab holds, and whether the API answered just now. -->
+            <div class="who">
+                <span class="avatar" id="who-avatar" aria-hidden="true">?</span>
+                <div class="who-text">
+                    <span id="who-label">Not signed in</span>
+                    <span id="who-roles" class="roles"></span>
+                    <span class="api-state" id="api-state" role="status" data-state="not-checked"><span class="api-dot" aria-hidden="true"></span><span id="api-state-text">API not checked</span></span>
                 </div>
-                <div class="version">v0.1.0</div>
+                <button type="button" id="sign-out" class="icon-btn" hidden aria-label="Sign out and forget the token" title="Sign out"><i class="fas fa-right-from-bracket" aria-hidden="true"></i></button>
             </div>
         </aside>
+        <div class="side-backdrop" id="side-backdrop" hidden></div>
 
         <!-- Main Content -->
         <main class="main-content">
             <!-- Top Bar -->
             <header class="top-bar">
+                <button type="button" id="menu" class="icon-btn menu-btn" aria-label="Open navigation" aria-controls="side" aria-expanded="false"><i class="fas fa-bars" aria-hidden="true"></i></button>
                 <div class="intent-bar">
                     <i class="fas fa-magic"></i>
-                    <input type="text" id="intent-input" placeholder="What would you like to do? (e.g., 'Build a graphic sandbox locally')">
+                    <input type="text" id="intent-input" placeholder="Describe what you want done, in plain words" aria-label="Describe what you want done">
                     <button class="btn btn-primary" id="submit-intent-btn" title="Submit" aria-label="Submit">
                         <i class="fas fa-paper-plane"></i>
                     </button>
@@ -486,15 +472,31 @@
             <div class="page-content">
                 <!-- Dashboard Page -->
                 <div class="page active" id="page-dashboard">
-                    <div class="page-header">
-                        <h1>Dashboard</h1>
-                        <p>Overview of your AEGIS-T2A instance</p>
+                    <div class="page-header home-head">
+                        <div>
+                            <h1>Dashboard</h1>
+                            <p>What this AEGIS server has recorded for you, and where to go next.</p>
+                        </div>
+                        <button type="button" class="btn btn-secondary" id="home-refresh"><i class="fas fa-rotate" aria-hidden="true"></i> Refresh</button>
                     </div>
+
+                    <!-- Shown by js/home.js while this tab holds no token the server accepts. -->
+                    <section class="home-signin" id="home-signin" hidden aria-labelledby="home-signin-title">
+                        <div class="home-signin-text">
+                            <h2 id="home-signin-title"><i class="fas fa-key" aria-hidden="true"></i> Sign in to see your data</h2>
+                            <p>Paste an API token for this server. It is kept for this browser tab only and signs you in to every page of the console.</p>
+                        </div>
+                        <form id="home-signin-form" autocomplete="off">
+                            <label for="home-token" class="sr-only">API token</label>
+                            <input type="password" id="home-token" spellcheck="false" placeholder="Paste a bearer token" required>
+                            <button type="submit" class="btn btn-primary"><i class="fas fa-right-to-bracket" aria-hidden="true"></i> Sign in</button>
+                        </form>
+                    </section>
 
                     <div class="stats-grid">
                         <div class="stat-card">
                             <div class="stat-icon blue">
-                                <i class="fas fa-comment-dots"></i>
+                                <i class="fas fa-comment-dots" aria-hidden="true"></i>
                             </div>
                             <div class="stat-content">
                                 <h3 id="stat-intents">&mdash;</h3>
@@ -503,24 +505,56 @@
                         </div>
                         <div class="stat-card">
                             <div class="stat-icon green">
-                                <i class="fas fa-check-circle"></i>
+                                <i class="fas fa-check-circle" aria-hidden="true"></i>
                             </div>
                             <div class="stat-content">
                                 <h3 id="stat-completed">&mdash;</h3>
                                 <p>Workflows completed</p>
                             </div>
                         </div>
+                        <div class="stat-card">
+                            <div class="stat-icon yellow">
+                                <i class="fas fa-heart-pulse" aria-hidden="true"></i>
+                            </div>
+                            <div class="stat-content">
+                                <h3 id="stat-api">&mdash;</h3>
+                                <p>API, checked just now</p>
+                            </div>
+                        </div>
                     </div>
                     <!-- Filled by js/overview.js from the audit record; a dash means not counted, and this line says why. -->
                     <p id="overview-state" role="status" data-state="not-loaded">Not counted: recorded activity has not been loaded.</p>
 
-                    <div class="dashboard-card">
-                        <div class="card-header">
-                            <h2><i class="fas fa-history"></i> Recent Activity</h2>
+                    <div class="home-columns">
+                        <div class="dashboard-card">
+                            <div class="card-header">
+                                <h2><i class="fas fa-history" aria-hidden="true"></i> Recent activity</h2>
+                                <a href="evidence.html">Evidence <i class="fas fa-arrow-right" aria-hidden="true"></i></a>
+                            </div>
+                            <div class="activity-list" id="recent-activity">
+                                <p class="empty-state">Recorded activity is not shown.</p>
+                            </div>
                         </div>
-                        <div class="activity-list" id="recent-activity">
-                            <p class="empty-state">Recorded activity is not shown.</p>
-                        </div>
+
+                        <nav class="dashboard-card go" aria-labelledby="go-title">
+                            <div class="card-header">
+                                <h2 id="go-title"><i class="fas fa-compass" aria-hidden="true"></i> Where to go</h2>
+                            </div>
+                            <p class="go-label">Governed releases</p>
+                            <a class="go-link" href="releases.html"><i class="fas fa-rocket" aria-hidden="true"></i><span><strong>Operations</strong><small>Every release requested in your tenant, newest first.</small></span></a>
+                            <a class="go-link" href="releases.html#inbox"><i class="fas fa-inbox" aria-hidden="true"></i><span><strong>Approval inbox</strong><small>Plans waiting for a decision from someone other than the requester.</small></span></a>
+                            <a class="go-link" href="recovery.html"><i class="fas fa-life-ring" aria-hidden="true"></i><span><strong>Recovery queue</strong><small>Workflows that stopped because something is not known.</small></span></a>
+                            <a class="go-link" href="policy.html"><i class="fas fa-scale-balanced" aria-hidden="true"></i><span><strong>Policy decisions</strong><small>What policy decided on each release request, and under which rule.</small></span></a>
+                            <p class="go-label">Compliance</p>
+                            <a class="go-link" href="evidence.html"><i class="fas fa-clipboard-list" aria-hidden="true"></i><span><strong>Evidence</strong><small>What your ledger records for each rule mapped to a control.</small></span></a>
+                            <a class="go-link" href="gaps.html"><i class="fas fa-list-check" aria-hidden="true"></i><span><strong>Compliance gaps</strong><small>Controls no policy rule is mapped to, by framework.</small></span></a>
+                            <a class="go-link" href="ownership.html"><i class="fas fa-sitemap" aria-hidden="true"></i><span><strong>Ownership</strong><small>Who owns each service and agent, and what governed it.</small></span></a>
+                            <a class="go-link" href="impact.html"><i class="fas fa-diagram-project" aria-hidden="true"></i><span><strong>Service impact</strong><small>What a service relies on, and what relies on it.</small></span></a>
+                            <a class="go-link" href="agents.html"><i class="fas fa-robot" aria-hidden="true"></i><span><strong>Agent inventory</strong><small>Each agent, who answers for it and what it may do.</small></span></a>
+                            <a class="go-link" href="cost.html"><i class="fas fa-coins" aria-hidden="true"></i><span><strong>Usage and cost</strong><small>Tokens providers reported and what they cost.</small></span></a>
+                            <p class="go-label">Integrate</p>
+                            <a class="go-link" href="reference.html"><i class="fas fa-book" aria-hidden="true"></i><span><strong>API reference</strong><small>Every route of this running server and who may call it.</small></span></a>
+                        </nav>
                     </div>
                 </div>
 
@@ -915,6 +949,7 @@
     <script src="js/settings-panel.js"></script>
     <script src="js/sandbox-builder.js"></script>
     <script src="js/overview.js"></script>
+    <script src="js/home.js"></script>
 
     <!-- Main Wizard and App Script - Everything in one place -->
     <script>
@@ -2081,12 +2116,14 @@
 
             // Show appropriate screen
             setTimeout(function() {
-                if (setupComplete) {
-                    showApp();
-                } else {
+                // The console opens on the Dashboard. The setup wizard no longer stands in front of it on a first
+                // visit: it is opened from Settings ("Run Setup Wizard"), or with index.html#setup.
+                if (!setupComplete && window.location.hash === '#setup') {
                     showWizard();
+                } else {
+                    showApp();
                 }
-            }, 500);
+            }, 0); // no made-up wait: the page is shown as soon as it is ready
 
             console.log('[AEGIS-T2A] Ready');
         }
