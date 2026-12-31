@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M3, an audit event for every refused resolve, resume, cancel, execute and reconcile, checked request by request.**
+**M3, a record of every refused execute and reconcile of a governed release, checked request by request.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -875,10 +875,37 @@ second decision tried on a decided operation is the case that
 matters: the first decision stands, and who tried to replace it is
 now on record.
 
-Next: the remaining routes that change a workflow or an operation:
-`POST /workflows/:workflowId/resolve-step`, `/resume` and `/cancel`,
-and `POST /operations/:operationId/execute` and `/reconcile`. The
-same table for each refusal, then this item is closed.
+The routes that settle, resume or cancel a workflow, measured on
+2026-12-31. The answers to the caller are unchanged. Before, none of
+these refusals left an event.
+
+| Route | Refused because | Status | Event now (not successful, with who asked) |
+| --- | --- | --- | --- |
+| `resolve-step` | The resolver is the requester | 403 | `resolution_refused`, `self_resolution` |
+| `resolve-step` | Who requested it cannot be determined | 409 | `resolution_refused`, `requester_unknown` |
+| `resolve-step` | The plan was not found | 409 | `resolution_refused`, `plan_not_found` |
+| `resolve-step` | Held for a missing audit record, not an unknown outcome | 409 | `resolution_refused`, `resume_instead` |
+| `resolve-step` | Not held for an unknown outcome | 409 | `resolution_refused`, `not_held` |
+| `resume` | Not held for a missing audit record | 409 | `workflow_resumed`, `not_resumable` |
+| `resume` | Cannot be resumed here | 409 | `workflow_resumed`, `not_supported` |
+| `cancel` | Held | 409 | `workflow_cancelled`, `held` |
+| `cancel` | Already ended | 409 | `workflow_cancelled`, `not_cancellable` |
+| any | Not the caller's to see | 404 | none |
+
+`resolution_refused` is a new event type (in `src/core/types.ts`).
+The finding offered (happened or not) is kept; the note is not, and
+the test puts a marker in the note and finds it in no event.
+
+One rule for all the refusal records added on 2026-12-31: the
+refusal stands whether or not its record can be written. A ledger
+that fails is counted (`aegis_audit_record_failures_total`) and the
+caller gets the same refusal, tested with a ledger made to fail.
+This is the opposite of the rule for actions, where no record means
+no action.
+
+Next: `POST /operations/:operationId/execute` and `/reconcile` on a
+governed release: each refusal, one request, and whether the
+operation's events say who tried. Then this item is closed.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1338,6 +1365,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After a denied intent could not be planned, and refused plans and runs left events (M3) | 158 | 1683 | 0 | 2 |
 | After each refused step was checked for its event (M3) | 158 | 1689 | 0 | 2 |
 | After refused approvals and decisions were recorded (M3) | 158 | 1689 | 0 | 2 |
+| After refused resolve, resume and cancel requests were recorded (M3) | 158 | 1691 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
