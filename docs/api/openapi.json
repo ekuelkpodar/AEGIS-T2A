@@ -19115,6 +19115,112 @@
           "url"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "models": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "type": "string"
+                          },
+                          "size": {
+                            "type": "number"
+                          },
+                          "sizeFormatted": {
+                            "type": "string"
+                          },
+                          "modifiedAt": {
+                            "type": "string"
+                          },
+                          "digest": {
+                            "type": "string"
+                          },
+                          "family": {
+                            "type": "string"
+                          },
+                          "parameterSize": {
+                            "type": "string"
+                          },
+                          "quantizationLevel": {
+                            "type": "string"
+                          },
+                          "capabilities": {
+                            "type": "object",
+                            "properties": {
+                              "chat": {
+                                "type": "boolean"
+                              },
+                              "embedding": {
+                                "type": "boolean"
+                              },
+                              "vision": {
+                                "type": "boolean"
+                              },
+                              "functionCalling": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "chat",
+                              "embedding",
+                              "vision",
+                              "functionCalling"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "displayName",
+                          "size",
+                          "sizeFormatted",
+                          "modifiedAt",
+                          "digest",
+                          "family",
+                          "parameterSize",
+                          "quantizationLevel",
+                          "capabilities"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "available",
+                    "url",
+                    "models",
+                    "timestamp"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "Refused when the query or the body names: url."
           },
@@ -19125,7 +19231,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -19149,6 +19255,32 @@
           "url"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "models": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "models",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "Refused when the query or the body names: url."
           },
@@ -19159,7 +19291,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -19193,6 +19325,32 @@
           "url"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "Refused when the query or the body names: url."
           },
@@ -19203,7 +19361,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       },
@@ -19235,6 +19393,91 @@
           "url"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "model": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "displayName": {
+                          "type": "string"
+                        },
+                        "size": {
+                          "type": "number"
+                        },
+                        "sizeFormatted": {
+                          "type": "string"
+                        },
+                        "modifiedAt": {
+                          "type": "string"
+                        },
+                        "digest": {
+                          "type": "string"
+                        },
+                        "family": {
+                          "type": "string"
+                        },
+                        "parameterSize": {
+                          "type": "string"
+                        },
+                        "quantizationLevel": {
+                          "type": "string"
+                        },
+                        "capabilities": {
+                          "type": "object",
+                          "properties": {
+                            "chat": {
+                              "type": "boolean"
+                            },
+                            "embedding": {
+                              "type": "boolean"
+                            },
+                            "vision": {
+                              "type": "boolean"
+                            },
+                            "functionCalling": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "chat",
+                            "embedding",
+                            "vision",
+                            "functionCalling"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "displayName",
+                        "size",
+                        "sizeFormatted",
+                        "modifiedAt",
+                        "digest",
+                        "family",
+                        "parameterSize",
+                        "quantizationLevel",
+                        "capabilities"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "model"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "Refused when the query or the body names: url."
           },
@@ -19245,7 +19488,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -19284,6 +19527,32 @@
           "url"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown. Refused when the query or the body names: url."
           },
@@ -19294,7 +19563,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

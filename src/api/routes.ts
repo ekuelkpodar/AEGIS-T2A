@@ -396,6 +396,27 @@ const LlmTestAnswerSchema = z.object({
   message: z.enum(['Connection successful', 'Connection failed']),
 }).strict();
 
+/** One model as an Ollama server describes it, with what this server works out from its name. */
+const ollamaModelAnswer = z.object({
+  name: z.string(), displayName: z.string(), size: z.number(), sizeFormatted: z.string(), modifiedAt: z.string(), digest: z.string(),
+  family: z.string(), parameterSize: z.string(), quantizationLevel: z.string(),
+  capabilities: z.object({ chat: z.boolean(), embedding: z.boolean(), vision: z.boolean(), functionCalling: z.boolean() }).strict(),
+}).strict();
+/** What `GET /settings/ollama/models` answers: the names the configured server lists (none if it does not answer) and its address. */
+const OllamaModelsAnswerSchema = z.object({ models: z.array(z.string()), url: z.string() }).strict();
+/**
+ * What `GET /settings/ollama/discover` answers. A server that does not answer is a 200 with `available: false`,
+ * no models and the `error`; one that answers has its `version` if it said one.
+ */
+const OllamaDiscoveryAnswerSchema = z.object({
+  available: z.boolean(), url: z.string(), version: z.string().optional(), models: z.array(ollamaModelAnswer),
+  error: z.string().optional(), timestamp: z.string(),
+}).strict();
+/** What `GET /settings/ollama/models/:modelName` answers. */
+const OllamaModelAnswerSchema = z.object({ model: ollamaModelAnswer }).strict();
+/** What a pull and a delete answer once the Ollama server has done it. */
+const OllamaDoneAnswerSchema = z.object({ success: z.literal(true), message: z.string() }).strict();
+
 const LLM_TEST_PROVIDERS = ['gemini', 'anthropic', 'openai', 'openrouter', 'ollama'] as const;
 /**
  * A provider to try, for this test only. Without a provider it is anthropic, as before. The key, the model and
@@ -1799,7 +1820,7 @@ export function createRouter(auth: AuthSettings): Router {
     next();
   }, { refusesOnly: ['url'] as const });
 
-  router.get('/settings/ollama/models', requireRole('admin'), installationOnly, refuseUrlOverride, readsNothing(['url']), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/ollama/models', requireRole('admin'), installationOnly, refuseUrlOverride, readsNothing(['url']), answers(OllamaModelsAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = configuredOllamaUrl();
 
@@ -1813,7 +1834,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Enhanced Ollama discovery endpoint with full model details
-  router.get('/settings/ollama/discover', requireRole('admin'), installationOnly, refuseUrlOverride, readsNothing(['url']), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/ollama/discover', requireRole('admin'), installationOnly, refuseUrlOverride, readsNothing(['url']), answers(OllamaDiscoveryAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = configuredOllamaUrl();
 
@@ -1827,7 +1848,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Get detailed info for a specific Ollama model
-  router.get('/settings/ollama/models/:modelName', requireRole('admin'), installationOnly, refuseUrlOverride, readsNothing(['url']), async (req: Request, res: Response, next: NextFunction) => {
+  router.get('/settings/ollama/models/:modelName', requireRole('admin'), installationOnly, refuseUrlOverride, readsNothing(['url']), answers(OllamaModelAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = configuredOllamaUrl();
       const modelName = req.params['modelName']!;
@@ -1847,7 +1868,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Pull an Ollama model
-  router.post('/settings/ollama/pull', requireRole('admin'), installationOnly, refuseUrlOverride, accepts({ body: OllamaPullSchema, refuses: ['url'] }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/settings/ollama/pull', requireRole('admin'), installationOnly, refuseUrlOverride, accepts({ body: OllamaPullSchema, refuses: ['url'] }), answers(OllamaDoneAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = OllamaPullSchema.safeParse(req.body);
       const model = body.success ? body.data.model : undefined;
@@ -1869,7 +1890,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Delete an Ollama model
-  router.delete('/settings/ollama/models/:modelName', requireRole('admin'), installationOnly, refuseUrlOverride, readsNothing(['url']), async (req: Request, res: Response, next: NextFunction) => {
+  router.delete('/settings/ollama/models/:modelName', requireRole('admin'), installationOnly, refuseUrlOverride, readsNothing(['url']), answers(OllamaDoneAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ollamaUrl = configuredOllamaUrl();
       const modelName = req.params['modelName']!;

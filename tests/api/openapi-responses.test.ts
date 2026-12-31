@@ -14,7 +14,7 @@ import { createServer } from '../../src/api/server.js';
 import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from '../../src/api/auth.js';
 import { buildOpenApi, routeFacts } from '../../src/api/openapi.js';
 import { createRouter } from '../../src/api/routes.js';
-import { resetConfig } from '../../src/core/config.js';
+import { getConfig, resetConfig } from '../../src/core/config.js';
 import { execute } from '../../src/core/database.js';
 import { computePlanChecksum } from '../../src/core/crypto.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
@@ -65,6 +65,12 @@ const model = standInModel();
 /** The tool of each step the stand-in was asked to run on a resume, and how each resume was answered: status, code, steps asked so far. */
 const resumedSteps: string[] = [];
 const resumes: unknown[][] = [];
+/** The test's own local server that stands in for an Ollama server, what it was asked, and the address configured before. */
+let standInOllama: Server | undefined;
+let configuredOllama: string | undefined;
+const ollamaAsked: string[] = [];
+/** How the Ollama routes refused: a delete and a read of a model the server does not have, a pull that names none, a url from the caller. */
+const ollamaRefused: number[] = [];
 /** What the test's own local server, standing in for a model server, was asked. */
 const localAsked: string[] = [];
 /** What the requester's own approval was answered with, and how many steps had been asked for by then. */
@@ -136,6 +142,10 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   // Always with a provider named: without one the route reads the machine's own LLM_PROVIDER.
   'GET /settings/models': { sub: 'root.operator', roles: ['admin'], path: '/settings/models?provider=anthropic', also: ['/settings/models?provider=gemini', '/settings/models?provider=openai', '/settings/models?provider=openrouter', '/settings/models?provider=ollama', '/settings/models?provider=no-such-provider'] },
   'GET /settings/model-usage': { sub: 'root.operator', roles: ['admin'], path: '/settings/model-usage' },
+  // Asked of the test's own local server, which stands in for an Ollama server.
+  'GET /settings/ollama/models': { sub: 'root.operator', roles: ['admin'], path: '/settings/ollama/models' },
+  'GET /settings/ollama/discover': { sub: 'root.operator', roles: ['admin'], path: '/settings/ollama/discover' },
+  'GET /settings/ollama/models/:modelName': { sub: 'root.operator', roles: ['admin'], path: '/settings/ollama/models/synthetic-model:1b' },
   'GET /metrics': { sub: 'root.operator', roles: ['admin'], path: '/metrics' },
   'GET /simulations/:simulationId': { sub: 'bob', roles: ['assessor'], path: '' },
   'GET /intents/:intentId': { sub: 'bob', roles: ['assessor'], path: `/intents/${RAN_INTENT}` },
@@ -177,6 +187,8 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /workflows/:workflowId/approve': [],
   'POST /workflows/:workflowId/resume': [],
   'POST /settings/test-llm': [],
+  'POST /settings/ollama/pull': [],
+  'DELETE /settings/ollama/models/:modelName': [],
   'POST /compliance/ropa': [],
   'POST /plans/:planId/simulate': [],
   'POST /operations/releases': [],
@@ -500,6 +512,38 @@ beforeAll(async () => {
     await tryIt();
     expect(getLLMProvider().name).toBe(STAND_IN_MODEL);
   }
+  // A server of this test's own on this machine stands in for an Ollama server, with one made-up model. The
+  // configuration the process already holds is pointed at it until the test ends; the routes take the address
+  // from nowhere else. A model is pulled and deleted here; the reads are made with the others.
+  {
+    const http = await import('node:http');
+    standInOllama = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        ollamaAsked.push(`${req.method} ${req.url}${body ? ` ${body}` : ''}`);
+        const named = body ? (JSON.parse(body) as { name?: string }).name : undefined;
+        const known = named === 'synthetic-model:1b';
+        const send = (status: number, json: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(json)); };
+        if (req.url === '/api/version') send(200, { version: '0.0.0-synthetic' });
+        else if (req.url === '/api/tags') send(200, { models: [{ name: 'synthetic-model:1b', size: 1024, modified_at: at, digest: 'sha256:synthetic', details: { family: 'synthetic', parameter_size: '1B', quantization_level: 'Q4' } }] });
+        else if (req.url === '/api/show') send(known ? 200 : 404, known ? { details: { family: 'synthetic', parameter_size: '1B', quantization_level: 'Q4' }, modelfile: '', size: 1024, modified_at: at, digest: 'sha256:synthetic' } : { error: 'not found' });
+        else if (req.url === '/api/pull') send(200, { status: 'success' });
+        else if (req.url === '/api/delete') send(known ? 200 : 404, {});
+        else send(404, {});
+      });
+    });
+    await new Promise<void>((done) => standInOllama!.listen(0, '127.0.0.1', () => done()));
+    configuredOllama = getConfig().ollamaBaseUrl;
+    getConfig().ollamaBaseUrl = `http://127.0.0.1:${(standInOllama.address() as AddressInfo).port}`;
+    const ask = async (method: string, path: string, body?: unknown) => {
+      const res = await fetch(`${base}/api/v1${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'root.operator', roles: ['admin'] })}` }, ...(body ? { body: JSON.stringify(body) } : {}) });
+      return { status: res.status, json: await res.json() };
+    };
+    WRITTEN['POST /settings/ollama/pull']!.push(await ask('POST', '/settings/ollama/pull', { model: 'synthetic-model:1b' }));
+    WRITTEN['DELETE /settings/ollama/models/:modelName']!.push(await ask('DELETE', '/settings/ollama/models/synthetic-model:1b'));
+    ollamaRefused.push((await ask('DELETE', '/settings/ollama/models/absent')).status, (await ask('GET', '/settings/ollama/models/absent')).status, (await ask('POST', '/settings/ollama/pull', {})).status, (await ask('GET', '/settings/ollama/models?url=http://127.0.0.1:9')).status);
+  }
   // The channel test, which contacts no channel: once with nothing configured, and once for each channel with
   // made-up values in the fields it looks for. The values are words, not credentials.
   for (const body of [
@@ -633,6 +677,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  getConfig().ollamaBaseUrl = configuredOllama;
+  if (standInOllama) await new Promise<void>((resolve) => standInOllama!.close(() => resolve()));
   await new Promise<void>((resolve) => server.close(() => resolve()));
   setNamedOperations([]);
   resetReleaseService();
@@ -652,11 +698,6 @@ afterAll(async () => {
 const NOT_DESCRIBED: Record<string, string> = {
   'GET /cloud/status': 'reads cloud credentials from the environment of the machine it runs on',
   'POST /cloud/test': 'tries a connection to a cloud provider',
-  'GET /settings/ollama/discover': 'asks the configured Ollama server',
-  'GET /settings/ollama/models': 'asks an Ollama server',
-  'GET /settings/ollama/models/:modelName': 'asks an Ollama server',
-  'DELETE /settings/ollama/models/:modelName': 'asks an Ollama server to delete a model',
-  'POST /settings/ollama/pull': 'asks an Ollama server to download a model',
   'POST /build': 'the app builder is off by default and starts containers',
   'GET /build/:buildId': 'the app builder is off by default',
   'POST /build/:buildId/stop': 'the app builder is off by default',
@@ -912,6 +953,22 @@ describe('a described response is the response the server gives', () => {
     expect(resumedSteps).toEqual(['http']);
     const resumed = WRITTEN['POST /workflows/:workflowId/resume']! as { json: { workflow: { status: string; error?: string; completedSteps: string[] } } }[];
     expect(resumed.map((r) => [r.json.workflow.status, r.json.workflow.completedSteps.length, r.json.workflow.error?.split(':')[0] ?? null])).toEqual([['paused', 1, 'evidence_not_recorded'], ['completed', 2, null]]);
+    // The Ollama routes, asked of the stand-in server: the pull and the delete it did, the list, the discovery and
+    // one model as it described them, and the refusals. The stand-in was asked only what these calls need.
+    expect([WRITTEN['POST /settings/ollama/pull'], WRITTEN['DELETE /settings/ollama/models/:modelName']]).toEqual([
+      [{ status: 200, json: { success: true, message: 'Model synthetic-model:1b pulled successfully' } }],
+      [{ status: 200, json: { success: true, message: 'Model synthetic-model:1b deleted' } }],
+    ]);
+    expect(ollamaRefused).toEqual([500, 404, 400, 400]);
+    const ollamaUrl = getConfig().ollamaBaseUrl;
+    expect(answered['GET /settings/ollama/models']).toEqual({ models: ['synthetic-model:1b'], url: ollamaUrl });
+    const discovered = answered['GET /settings/ollama/discover'] as { available: boolean; url: string; version: string; models: Record<string, unknown>[] };
+    expect([discovered.available, discovered.url, discovered.version, discovered.models]).toEqual([true, ollamaUrl, '0.0.0-synthetic', [(answered['GET /settings/ollama/models/:modelName'] as { model: unknown }).model]]);
+    expect(discovered.models[0]).toMatchObject({ name: 'synthetic-model:1b', displayName: 'Synthetic Model', size: 1024, sizeFormatted: '1.0 KB', family: 'synthetic', parameterSize: '1B', capabilities: { chat: true, embedding: false, vision: false, functionCalling: false } });
+    expect(ollamaAsked.map((line) => line.split(' ').slice(0, 2).join(' '))).toEqual([
+      'POST /api/pull', 'DELETE /api/delete', 'DELETE /api/delete', 'POST /api/show',
+      'GET /api/tags', 'GET /api/version', 'GET /api/tags', 'POST /api/show',
+    ]);
     // The connection test said the local server answered while it listened and did not once it had closed, each
     // with a 200; the server was asked one thing, once.
     expect(WRITTEN['POST /settings/test-llm']).toEqual([
