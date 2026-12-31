@@ -582,6 +582,43 @@ describe('in the audit ledger', () => {
   });
 });
 
+describe('in the audit ledger: every step the gate refuses', () => {
+  const deny = () => stubPdp(() => ({ outcome: 'DENY', policyId: 'aegis.step', ruleId: 'step-deny-stub', reason: 'not allowed' }));
+  const noAnswer = () => stubPdp(() => ({ outcome: 'DENY', failure: { kind: 'unreachable', detail: 'no answer' } }));
+  const unknownObligation = () => stubPdp(() => ({ outcome: 'ALLOW', policyId: 'aegis.step', ruleId: 'step-allow-stub', result: { obligations: [{ obligation: 'notify_owner' }] } }));
+  const now = () => new Date().toISOString();
+
+  /** [the refusal, how the stored state is made, the policy, what is done after the workflow exists] -> [code, policy decision on the event]. */
+  const CASES: Array<[string, () => PlanManifest, () => PolicyDecisionPoint, (plan: PlanManifest) => void, [string, string | null]]> = [
+    ['the intent was denied by policy', () => store({ policyStatus: 'denied' }), stepPolicy, () => undefined, ['policy_denied', null]],
+    ['the step policy denies the step', () => store(), deny, () => undefined, ['policy_denied', 'aegis.step/step-deny-stub/DENY']],
+    ['the policy engine gives no decision on the step', () => store(), noAnswer, () => undefined, ['policy_unavailable', 'none/pdp-failure/DENY']],
+    ['the policy allows only under a condition the gate cannot meet', () => store(), unknownObligation, () => undefined, ['obligation_unsupported', 'aegis.step/step-allow-stub/ALLOW']],
+    ['the stored plan was edited after the workflow was made', () => store(), stepPolicy, (plan) => execute("UPDATE plans SET steps = replace(steps, 'hello', 'changed') WHERE plan_id = ?", [plan.planId]), ['plan_mismatch', null]],
+    ['the tenant was suspended', () => {
+      execute("INSERT OR IGNORE INTO tenants (tenant_id, display_name, status, created_at, updated_at) VALUES ('tenant-refused', 'Refused', 'active', ?, ?)", [now(), now()]);
+      return store({ tenantId: 'tenant-refused' });
+    }, stepPolicy, () => execute("UPDATE tenants SET status = 'suspended' WHERE tenant_id = 'tenant-refused'"), ['tenant_not_active', null]],
+  ];
+
+  it.each(CASES)('%s: the workflow fails, nothing runs, and the step has a step_failed event with the code', async (_name, make, policy, afterwards, [code, decision]) => {
+    const plan = make();
+    const engine = new WorkflowEngine();
+    await engine.initialize();
+    const handler = vi.fn(async (s: PlanStep) => ok(s));
+    engine.setStepExecutor(authorizedStepExecutor(handler, policy()));
+    const workflow = await engine.createWorkflow(plan);
+    afterwards(plan);
+    const done = await engine.startWorkflow(workflow.workflowId, plan, { skipApproval: true });
+    expect([done.status, handler.mock.calls.length]).toEqual(['failed', 0]);
+    const events = queryAll<{ event_type: string; success: number; error_code: string | null; policy_decision: string | null; step_id: string; tenant_id: string | null }>(
+      "SELECT event_type, success, error_code, policy_decision, step_id, tenant_id FROM audit_events WHERE workflow_id = ? AND event_type IN ('step_failed', 'step_completed', 'approval_requested') ORDER BY rowid", [workflow.workflowId]);
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) expect(event).toMatchObject({ event_type: 'step_failed', success: 0, error_code: code, policy_decision: decision, step_id: plan.steps[0]!.stepId });
+    expect((await getAuditLedger().verifyChain()).valid).toBe(true);
+  });
+});
+
 describe('every place that runs workflow steps uses the gate', () => {
   const SRC = join(__dirname, '../../src');
   const sources = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
