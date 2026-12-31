@@ -25,9 +25,10 @@ What it holds is what the router states, and no more:
   schema a body that schema does not allow and checks each is refused
   with 400 (`tests/api/release-routes.test.ts`).
 
-Twenty-two of the thirty-two routes that take a body also show one
-example request (the ten that do not are named in the same test, so a
-new body cannot go without one unnoticed). Each example is
+Every route that takes a body, thirty-two of them, also shows one
+example request, and a test fails for a body without one. The three
+connection tests take keys; their examples name what to test and
+leave every key out. Each example is
 named on the route beside its schema, holds synthetic values only, and
 a test parses it with that schema (`tests/api/openapi.test.ts`), so an
 example the schema would refuse cannot be published. Fitting the schema
