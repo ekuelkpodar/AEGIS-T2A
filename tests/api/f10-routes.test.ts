@@ -2,7 +2,7 @@
  * F10: the Ollama routes use only OLLAMA_BASE_URL, and the app builder is
  * off unless the `builder` feature flag is on.
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import { createServer as createHttpServer, type Server } from 'http';
 import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync, unlinkSync } from 'fs';
@@ -12,7 +12,8 @@ import type { AddressInfo } from 'net';
 import { createServer } from '../../src/api/server.js';
 import { issueDevToken, resolveAuthSettings, type AuthSettings } from '../../src/api/auth.js';
 import { resetConfig } from '../../src/core/config.js';
-import { closeDatabase, runMigrations } from '../../src/core/database.js';
+import { closeDatabase, queryAll, runMigrations } from '../../src/core/database.js';
+import { getAuditLedger } from '../../src/audit/index.js';
 import { getFeatureFlags } from '../../src/deployment/feature-flags.js';
 import { setPolicyDecisionPoint } from '../../src/core/pdp.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
@@ -319,4 +320,51 @@ describe('app builder', () => {
       if (existsSync(buildsDir) && readdirSync(buildsDir).length === 0) rmdirSync(buildsDir);
     }
   }, 20_000);
+});
+
+describe('pulling or deleting a model on the installation\'s Ollama is on record before Ollama is asked', () => {
+  const events = () => queryAll<{ actor_id: string; action: string; target_resource: string; success: number; error_code: string | null }>(
+    "SELECT actor_id, action, target_resource, success, error_code FROM audit_events WHERE event_type = 'local_model_changed' ORDER BY rowid");
+
+  it('a pull and a delete each leave one event, with who and which model', async () => {
+    const before = events().length;
+    ollamaHits.length = 0;
+    expect((await call('POST', '/settings/ollama/pull', { model: 'llama3.2:latest' })).status).toBe(200);
+    expect((await call('DELETE', '/settings/ollama/models/llama3.2')).status).toBe(200);
+    expect(ollamaHits).toEqual(['POST /api/pull', 'DELETE /api/delete']);
+    expect(events().slice(before)).toEqual([
+      { actor_id: 'root', action: 'pull_model', target_resource: 'ollama_model:llama3.2:latest', success: 1, error_code: null },
+      { actor_id: 'root', action: 'delete_model', target_resource: 'ollama_model:llama3.2', success: 1, error_code: null },
+    ]);
+    expect((await getAuditLedger().verifyChain()).valid).toBe(true);
+  });
+
+  it('a name that is not a plain model name is recorded by its hash', async () => {
+    const before = events().length;
+    await call('POST', '/settings/ollama/pull', { model: 'a model with CANARY words 6c1e' });
+    expect(events().slice(before)).toEqual([{ actor_id: 'root', action: 'pull_model', target_resource: expect.stringMatching(/^ollama_model:sha256:[0-9a-f]{16}$/), success: 1, error_code: null }]);
+    expect(JSON.stringify(queryAll("SELECT * FROM audit_events WHERE event_type = 'local_model_changed'"))).not.toContain('CANARY');
+  });
+
+  it('with no record, Ollama is not asked', async () => {
+    const before = events().length;
+    ollamaHits.length = 0;
+    const spy = vi.spyOn(getAuditLedger(), 'record').mockRejectedValue(new Error('disk full'));
+    let pulled; let deleted;
+    try {
+      pulled = await call('POST', '/settings/ollama/pull', { model: 'llama3.2' });
+      deleted = await call('DELETE', '/settings/ollama/models/llama3.2');
+    } finally {
+      spy.mockRestore();
+    }
+    expect([pulled.status, pulled.json.code, deleted.status, deleted.json.code]).toEqual([503, 'audit_unavailable', 503, 'audit_unavailable']);
+    expect([ollamaHits, events().length]).toEqual([[], before]);
+  });
+
+  it('a request refused before Ollama is asked leaves no event', async () => {
+    const before = events().length;
+    expect((await call('POST', '/settings/ollama/pull', {})).status).toBe(400);
+    expect((await call('POST', '/settings/ollama/pull', { model: 'llama3.2', url: 'http://169.254.169.254/' })).status).toBe(400);
+    expect(events().length).toBe(before);
+  });
 });

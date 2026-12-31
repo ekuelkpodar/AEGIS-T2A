@@ -121,6 +121,8 @@ export const EventType = {
   RESOLUTION_REFUSED: 'resolution_refused',
   /** An installation operator turned a feature flag on or off. */
   FEATURE_FLAG_SET: 'feature_flag_set',
+  /** An installation operator asked the installation's Ollama to pull a model, or to delete one. */
+  LOCAL_MODEL_CHANGED: 'local_model_changed',
   STEP_STARTED: 'step_started',
   STEP_COMPLETED: 'step_completed',
   STEP_FAILED: 'step_failed',

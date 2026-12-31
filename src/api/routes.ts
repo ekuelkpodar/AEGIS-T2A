@@ -2065,6 +2065,36 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Pull an Ollama model
+  /** A model's name as an audit event may carry it: as it is when it is a plain name, else by its hash. */
+  const modelTarget = (model: unknown): string => {
+    const name = String(model);
+    return `ollama_model:${/^[A-Za-z0-9_.:/-]{1,128}$/.test(name) ? name : `sha256:${createHash('sha256').update(name).digest('hex').slice(0, 16)}`}`;
+  };
+  /**
+   * Who asked the installation's Ollama to pull or delete a model is on record before Ollama is asked. False,
+   * with the 503 already sent, when the record could not be written: Ollama is then not asked.
+   */
+  const recordedModelChange = async (res: Response, action: 'pull_model' | 'delete_model', model: unknown): Promise<boolean> => {
+    try {
+      await getAuditLedger().record({
+        eventType: EventType.LOCAL_MODEL_CHANGED, actorId: principalOf(res).sub, actorType: ActorType.USER,
+        action, targetResource: modelTarget(model), inputs: { model: String(model) }, success: true,
+      });
+      return true;
+    } catch {
+      getMetricsRegistry().inc('aegis_audit_record_failures_total', 1);
+      res.status(503).json({ error: 'The audit ledger cannot be written; Ollama was not asked', code: 'audit_unavailable' });
+      return false;
+    }
+  };
+  /** The same change, when Ollama did not do it. The answer to the caller does not wait on this record. */
+  const modelChangeFailed = (res: Response, action: 'pull_model' | 'delete_model', model: unknown) => recordRefusal({
+    eventType: EventType.LOCAL_MODEL_CHANGED, actorId: principalOf(res).sub, actorType: ActorType.USER,
+    action, targetResource: modelTarget(model), inputs: { model: String(model) }, success: false,
+    errorCode: action === 'pull_model' ? 'model_pull_failed' : 'model_delete_failed',
+    errorMessage: action === 'pull_model' ? 'Ollama did not pull the model' : 'Ollama did not delete the model',
+  });
+
   router.post('/settings/ollama/pull', requireRole('admin'), installationOnly, refuseUrlOverride, accepts({ body: OllamaPullSchema, example: BODY_EXAMPLES.ollamaPull, refuses: ['url'] }), answers(OllamaDoneAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = OllamaPullSchema.safeParse(req.body);
@@ -2077,8 +2107,14 @@ export function createRouter(auth: AuthSettings): Router {
       const ollamaUrl = configuredOllamaUrl();
       const ollamaProvider = new OllamaProvider({ baseUrl: ollamaUrl });
 
+      if (!(await recordedModelChange(res, 'pull_model', model))) return;
       // Start the pull (this is async and may take time)
-      await ollamaProvider.pullModel(model as string);
+      try {
+        await ollamaProvider.pullModel(model as string);
+      } catch (error) {
+        await modelChangeFailed(res, 'pull_model', model);
+        throw error;
+      }
 
       res.json({ success: true, message: `Model ${model} pulled successfully` });
     } catch (error) {
@@ -2093,9 +2129,17 @@ export function createRouter(auth: AuthSettings): Router {
       const modelName = req.params['modelName']!;
 
       const ollamaProvider = new OllamaProvider({ baseUrl: ollamaUrl });
-      const success = await ollamaProvider.deleteModel(modelName);
+      if (!(await recordedModelChange(res, 'delete_model', modelName))) return;
+      let success: boolean;
+      try {
+        success = await ollamaProvider.deleteModel(modelName);
+      } catch (error) {
+        await modelChangeFailed(res, 'delete_model', modelName);
+        throw error;
+      }
 
       if (!success) {
+        await modelChangeFailed(res, 'delete_model', modelName);
         res.status(500).json({ error: 'Failed to delete model' });
         return;
       }
