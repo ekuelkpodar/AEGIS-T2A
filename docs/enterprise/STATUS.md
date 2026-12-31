@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M3, a record of every refused execute and reconcile of a governed release, checked request by request.**
+**M3, what a request turned away at the door (401, 403) leaves, measured, with a counter by reason if there is none.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -903,9 +903,46 @@ caller gets the same refusal, tested with a ledger made to fail.
 This is the opposite of the rule for actions, where no record means
 no action.
 
-Next: `POST /operations/:operationId/execute` and `/reconcile` on a
-governed release: each refusal, one request, and whether the
-operation's events say who tried. Then this item is closed.
+`POST /operations/:operationId/execute` and `/reconcile` on a
+governed release, measured on 2026-12-31. The answers to the caller
+are unchanged. The records are events on the operation, so they are
+in its evidence package and on its timeline in the console
+("Execution refused", "Reconcile refused").
+
+| Refused because | Status | Before | Now |
+| --- | --- | --- | --- |
+| Execute, not the requester | 403 | none | `execution_refused`, `not_requester`, with who asked |
+| Execute, not yet approved | 409 | none | `execution_refused`, `approval_required` |
+| Execute, a simulation | 409 | none | `execution_refused`, `simulation_only` |
+| Execute, stopped by the checks before dispatch | 200, state denied | `dispatch_blocked` | unchanged |
+| Reconcile, neither the requester nor an administrator | 403 | none | `reconcile_refused`, `not_requester_or_admin` |
+| The caller does not hold the role, or is suspended | 403 | none | none: turned away before the operation is looked at |
+| Not the caller's tenant's operation | 404 | none | none |
+
+Found while testing it: the test named "only the requester may
+execute" used a caller who holds no role in the registry, so he was
+turned away for the role and the requester rule itself was never
+reached. The rule was right; it is now tested with a caller who holds
+the operator role and is not the requester.
+
+One count moved with it, as it should: the evidence package of the
+CLI test's release has 13 records, not 12, because that test tries
+to execute before approval and the try is now on the operation.
+
+This closes the item: every route that creates, plans, runs,
+approves, settles, resumes, cancels, executes or reconciles keeps a
+record of a refusal made once the caller and the thing asked about
+are known. What still leaves no record, by the same rule everywhere:
+a body that cannot be read (400), a thing that is not the caller's to
+see (404), and a caller turned away at the door for the role (403) or
+the token (401).
+
+Next: the door. Measure what a request turned away for its token
+(401) or its role (403) leaves today: a metric, a log line, or
+nothing. Write it down, and add a counter by reason if there is
+none. Whether such refusals belong in the audit ledger is the owner's
+(open question 29): anyone can send requests with no token, and each
+ledger record is signed and kept.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1366,6 +1403,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After each refused step was checked for its event (M3) | 158 | 1689 | 0 | 2 |
 | After refused approvals and decisions were recorded (M3) | 158 | 1689 | 0 | 2 |
 | After refused resolve, resume and cancel requests were recorded (M3) | 158 | 1691 | 0 | 2 |
+| After refused executions and reconciles of a governed release were recorded (M3) | 158 | 1691 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -1599,3 +1637,4 @@ change it; the governed release path does not use it.
 26. The governance proxy's `GET /ready` answers `ready: true` when it cannot reach its policy engine and has no policy bundles, and it then denies everything. Should it answer not ready (503) so that a load balancer takes it out? It would change what a deployment's health checks see, so it is not done.
 27. The governance proxy has a setting, `FAIL_CLOSED=false`, with which an error it does not know is answered "allowing (fail-open)". It is off unless set. Should the setting be removed, or refused in production? Removing it changes a documented option, so it is not done.
 28. A plan that is made is recorded in the audit ledger with actor `system`; who asked for it is not in the event. Should the person who asked be the actor (as for refused plans since 2026-12-31)? And an intent the policy engine could not decide on is answered 403 "Intent denied by policy", the same words as a real denial; should it be 503 `policy_unavailable`, as for the model call policy?
+29. A request turned away at the door (no valid token, 401; a valid token without the role, 403) leaves no record in the audit ledger. Should a 403 for the role be recorded there, with who asked? A 401 has nobody to record, and anyone can cause one.
