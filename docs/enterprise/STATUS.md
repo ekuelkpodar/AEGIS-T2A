@@ -419,12 +419,31 @@ not known. Nothing in that file or in what it runs was changed in
 this slice. If it fails again the raw output is now kept, and the
 cause is to be read from it before anything else is done.
 
-Next: the 400s. The reference shows a 400 on 51 operations, each
-with a sentence and no body. Send each of those routes a body or a
-query its schema refuses, collect the bodies, and group them by
-shape; describe the shapes that cover most routes and name the routes
-that answer differently. Measure first: nothing is described until
-the shapes are known.
+What a 400 answers, measured on 2026-12-31. Each route that names a
+schema was sent one input that its own schema refuses (a body, a
+query, or a name it refuses outright); `POST /settings/test-llm` was
+left out, because it builds a provider from whatever it is sent and
+the machine's own settings, and nine reads have a schema that refuses
+none of the inputs tried. Thirty-nine refusals came back as a 400.
+Every one says `error` as text. Beyond that they differ: 24 are
+`{error, code, details, requestId}` (21 with code `invalid_request`
+and `details` a list, 3 with `validation_error` and `details` one
+sentence), 6 are `{error}`, 4 are `{error, code}`, 3 are `{error,
+details}` and 2 are `{error, success: false}` (open question 22).
+Three were not a 400: `POST /audit/checkpoint/check` answers whatever
+it is sent, `GET /settings/models` reads what is not one name as no
+name, and `POST /build` is off. The reference now shows, on each of
+its 51 operations with a 400, a body that says at least `error` and
+names the other fields as optional; the test parses every measured
+400 with it and pins the counts.
+
+Next: show a refusal's body on the console's reference page
+(`frontend/js/reference.js`, `/reference.html`). The page shows what
+a route takes and what it answers; it does not yet show the 400, 401
+and 403 bodies the document now holds. Show them once, in a section
+of their own, since they are the same on every route, with the
+loading, empty and unavailable states the page already has, add a pin
+to `tests/api/ui-assets.test.ts`, and run the console check.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -864,6 +883,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After fourteen more request examples (M8) | 153 | 1635 | 0 | 2 |
 | After every request body had an example (M8) | 153 | 1635 | 0 | 2 |
 | After the 401 and 403 bodies were described (M8); two runs of three, see the note on `tests/e2e/governed-release.test.ts` | 153 | 1636 | 0 | 2 |
+| After the 400 body was described (M8) | 153 | 1637 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -923,6 +943,7 @@ change it; the governed release path does not use it.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `answers(schema, statuses, mediaType)` takes an optional third argument, the media type of an answer that is not JSON; a route fact carries `responseMediaType`. The reference shows a 200 `text/plain` response for `GET /metrics`.
+- The reference shows a body for the 400 of each of its 51 operations that have one; `src/api/openapi.ts` exports `BadRequestAnswerSchema`.
 - The reference shows a body for the 401 and the 403 of every guarded operation; `src/api/openapi.ts` exports `UnauthorizedAnswerSchema`, `RoleRefusalSchema`, `TenancyRefusalSchema` and `ForbiddenAnswerSchema`.
 - The reference shows a 200 response for `GET /cloud/status` and `POST /cloud/test`.
 - The reference shows a 200 response for `GET /integrations/health`.
@@ -1089,3 +1110,4 @@ change it; the governed release path does not use it.
 19. Every workflow read from the store answers `approvalRequired: false`, also one whose status is `awaiting_approval`: the flag is not stored. Should the answer be derived from the status, should the flag be stored (an additive migration), or should the field be dropped from workflow answers? It changes the value of a public answer, so unchanged until decided.
 20. A 403 from a route that is for installation operators names its required role twice (`requiredRoles: ["admin", "admin"]`), seen on 2026-12-30 while measuring. Cosmetic, but it is in a public answer, so unchanged until decided: should the list be made distinct?
 21. `GET /integrations/health` answers one list for the installation to any tenant's operator or approver (measured on 2026-12-31: the other tenant's operator reads the same entries). An entry's `lastError` can be the message of whatever failed when an adapter was called. Should the route be for installation operators only, or the list be kept per tenant? Unchanged until decided.
+22. A 400 has five sets of fields across the routes, and `details` is a list in some and one sentence in others (measured on 2026-12-31: 39 refusals; counts under "What a 400 answers"). Every one says `error` as text, which is all the reference claims. Should the routes be brought to one body, `{error, code, details, requestId}`? It would change public answers, so nothing is changed until decided.

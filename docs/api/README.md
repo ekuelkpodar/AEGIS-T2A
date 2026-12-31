@@ -50,7 +50,11 @@ tenancy check refuses the caller (`unknown_principal` for a caller
 registered in no tenant); or a route's own refusal, which says at
 least `error`. A test makes the first two refusals happen on every
 route and parses them (`tests/api/openapi-responses.test.ts`). A 400
-is shown with a sentence and no body; its shape differs by route.
+differs by route: every one says `error` as text, and some add a
+`code`, the `details` of what did not fit (a list in some routes, one
+sentence in others), the `requestId` or `success: false`. The
+reference shows that much and no more, and the same test sends each
+route an input its schema refuses and parses the 400.
 
 What it does not hold: the answer of any route that has not said what
 it answers (all but a hundred and eight so far, see "A described answer" below), and
