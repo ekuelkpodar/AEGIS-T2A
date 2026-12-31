@@ -17,7 +17,7 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). Ninety-eight answers are described, each parsed from
+(open question 8). Ninety-nine answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
 Sixty-three are reads: `GET /health`, the five graph
 reads under `/tenant/graph`,
@@ -42,9 +42,10 @@ and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/proposals`, `/tenant/audit/checkpoint`,
 `/tenant/audit/export`, `/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
 `/tenant/model-usage`, `/tenant/model-usage/cost` and
-`/tenant/model-calls`. Thirty-five are writes made through the API in
+`/tenant/model-calls`. Thirty-six are writes made through the API in
 the test's setup, the release ones against the local fixture service only:
 `POST /workflows/:workflowId/approve` (a rejection and an approval),
+`POST /workflows/:workflowId/resume`,
 `POST
 /channels/test`, `POST /intents` (201) and `POST
 /intents/:intentId/plan` (201), both
@@ -288,8 +289,16 @@ through the real step gate, the stand-in is asked for the one read
 and nothing else, the workflow completes, and the answer carries the
 approval with the plan's checksum and an expiry 24 hours later.
 
-Not described, and why. `POST /workflows/:workflowId/resume`
-continues a plan with the real step executor.
+`POST /workflows/:workflowId/resume` is answered there for a workflow
+of the other tenant held because the audit record of a completed
+write could not be written (the ledger is made to fail for that one
+kind of event). Measured on 2026-12-31, with the stand-in step
+executor in place: resumed while the record still cannot be written,
+200 with the workflow still held and nothing run; resumed once it
+can, the second write runs on the stand-in and the workflow
+completes; a third resume is refused with 409 `not_resumable`.
+
+Not described, and why.
 `GET /cloud/status`, `POST /cloud/test`, `POST /settings/test-llm`
 and the five `/settings/ollama` routes depend on the machine or
 reach out of the process. The four `/build` routes
@@ -302,7 +311,7 @@ tenant, in the shape a tenant's own usage has, and reuses that
 schema. The test records one such row and reads back that one and
 none of a tenant's.
 
-The fourteen undescribed routes are a written list in that test,
+The thirteen undescribed routes are a written list in that test,
 `NOT_DESCRIBED`, each with its reason, and the test fails for a route
 that neither says what it answers nor is on the list. Writing the
 list corrected one reason: `POST /channels/test` contacts no channel
@@ -310,13 +319,14 @@ list corrected one reason: `POST /channels/test` contacts no channel
 values; it answered `missing_configuration` once and `not_verified`
 for each channel, never a success.
 
-Next: `POST /workflows/:workflowId/resume`, the same way. Read
-`tests/workflow/evidence-before-send.test.ts` for how a workflow comes
-to be held because the audit record of a completed write is missing;
-make one such synthetic workflow in the answer test, replace the step
-executor with the stand-in as for the approval, resume it through the
-API, describe the answer and let the test show whether it fits.
-Fourteen operations still say "Not described" for their answer.
+Next: `POST /settings/test-llm`, with the provider's own connection
+test replaced. Read `testProviderConnection` and what the route does
+with its result (it was measured on 2026-12-30 for its refusals
+only); if a test can replace that one function so that no provider is
+asked, describe the answer for a success and a failure and let the
+test show whether it fits; if it cannot be replaced without changing
+the application, say so and leave the route on the written list.
+Thirteen operations still say "Not described" for their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -747,6 +757,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the channel test answer was described and the undescribed routes were listed with reasons (M8) | 153 | 1635 | 0 | 2 |
 | After the approval route's answer was described by a rejection (M8) | 153 | 1635 | 0 | 2 |
 | After an approval was given through the API with a stand-in step executor (M8) | 153 | 1635 | 0 | 2 |
+| After the resume answer was described (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -806,6 +817,7 @@ change it; the governed release path does not use it.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `answers(schema, statuses, mediaType)` takes an optional third argument, the media type of an answer that is not JSON; a route fact carries `responseMediaType`. The reference shows a 200 `text/plain` response for `GET /metrics`.
+- The reference shows a 200 response for `POST /workflows/:workflowId/resume`.
 - The reference shows a 200 response for `POST /workflows/:workflowId/approve`.
 - The reference shows a 200 response for `POST /channels/test`.
 - The reference shows a 200 response for `GET /settings/model-usage`.
