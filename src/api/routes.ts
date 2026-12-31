@@ -940,7 +940,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/workflows/:workflowId/approve', requireRole('approver'), accepts({ body: ApprovalRequestSchema }), answers(WorkflowDecidedAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/workflows/:workflowId/approve', requireRole('approver'), accepts({ body: ApprovalRequestSchema, example: { decision: 'approved', rationale: 'Reviewed the plan and its simulation' } }), answers(WorkflowDecidedAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       if (req.body && typeof req.body === 'object' && 'approverId' in req.body) {
         res.status(400).json({ error: 'approverId is taken from the bearer token, not the request body' });
@@ -1062,7 +1062,7 @@ export function createRouter(auth: AuthSettings): Router {
 
   // A write was sent and how it ended is not known; the workflow is held. Someone other than the requester
   // says what they found: it happened (the rest of the plan runs) or it did not (the earlier steps are undone).
-  router.post('/workflows/:workflowId/resolve-step', requireRole('approver'), accepts({ body: ResolveStepSchema }), answers(StepResolvedAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/workflows/:workflowId/resolve-step', requireRole('approver'), accepts({ body: ResolveStepSchema, example: { happened: true, note: 'Confirmed in the target system that the change was made' } }), answers(StepResolvedAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = ResolveStepSchema.parse(req.body);
       const resolvedBy = principalOf(res).sub;

@@ -63,6 +63,17 @@ const EXAMPLES = {
   agent: { principalId: 'release-agent', displayName: 'Release agent', ownerId: 'example.operator', scopes: ['release:deploy:billing-api:staging'], delegators: ['example.operator'], purpose: 'Releases the billing service to staging' },
   target: { project: 'payments', service: 'billing-api', environment: 'staging', owner: 'Payments team', accountableTeam: 'Platform', allowedArtifacts: [{ version: '2.4.1', digest: EXAMPLE_DIGEST }] },
   reason: { reason: 'No longer needed' },
+  nothing: {},
+  rejectChange: { reason: 'Not agreed for this quarter' },
+  roles: { roles: ['operator', 'approver'], reason: 'Joins the approvers for staging releases' },
+  suspend: { reason: 'On leave until the next review' },
+  reactivate: { reason: 'Back from leave' },
+  retire: { reason: 'Left the team' },
+  rejectProposal: { reason: 'Not the change that was meant' },
+  approveAgent: { reason: 'Reviewed its scopes and its owner', nextReviewAt: '2030-01-01T00:00:00.000Z' },
+  activateAgent: { reason: 'Approved and ready to run' },
+  issue: { ttlMinutes: 60 },
+  revokeIssued: { reason: 'Replaced after the review' },
 } as const;
 
 // Queries of the period reads. A parameter the schema does not name is not an error and decides nothing.
@@ -176,12 +187,12 @@ export function createReleaseRouter(): Router {
     res.json({ operation: await getReleaseService().decide(principalOf(res), req.params['operationId']!, body) });
   }));
 
-  router.post('/operations/:operationId/execute', requireRole('operator'), accepts({ body: NoBody }), answers(OneOperationSchema), handle(async (req, res) => {
+  router.post('/operations/:operationId/execute', requireRole('operator'), accepts({ body: NoBody, example: EXAMPLES.nothing }), answers(OneOperationSchema), handle(async (req, res) => {
     NoBody.parse(req.body ?? {});
     res.json({ operation: await getReleaseService().execute(principalOf(res), req.params['operationId']!) });
   }));
 
-  router.post('/operations/:operationId/reconcile', requireRole('operator'), accepts({ body: NoBody }), answers(OneOperationSchema), handle(async (req, res) => {
+  router.post('/operations/:operationId/reconcile', requireRole('operator'), accepts({ body: NoBody, example: EXAMPLES.nothing }), answers(OneOperationSchema), handle(async (req, res) => {
     NoBody.parse(req.body ?? {});
     res.json({ operation: await getReleaseService().reconcile(principalOf(res), req.params['operationId']!) });
   }));
@@ -275,7 +286,7 @@ export function createReleaseRouter(): Router {
     getReleaseService();
     res.json(tenantPolicy.approve(principalOf(res), req.params['changeId']!));
   }));
-  router.post('/tenant/policy/changes/:changeId/reject', member, accepts({ body: PolicyReasonSchema }), answers(OneChangeAnswerSchema), handle((req, res) => {
+  router.post('/tenant/policy/changes/:changeId/reject', member, accepts({ body: PolicyReasonSchema, example: EXAMPLES.rejectChange }), answers(OneChangeAnswerSchema), handle((req, res) => {
     getReleaseService();
     res.json({ change: tenantPolicy.reject(principalOf(res), req.params['changeId']!, req.body) });
   }));
@@ -299,18 +310,18 @@ export function createReleaseRouter(): Router {
     res.status(created ? 201 : 200).json({ principal: agent, created, record });
   }));
   for (const [action, status] of [['suspend', 'suspended'], ['reactivate', 'active']] as const) {
-    router.post(`/tenant/principals/:principalId/${action}`, admin, accepts({ body: ReasonSchema }), answers(OnePrincipalAnswerSchema), handle((req, res) => {
+    router.post(`/tenant/principals/:principalId/${action}`, admin, accepts({ body: ReasonSchema, example: EXAMPLES[action] }), answers(OnePrincipalAnswerSchema), handle((req, res) => {
       enabled();
       res.json({ principal: registry.setStatus(principalOf(res), req.params['principalId']!, status, req.body) });
     }));
   }
-  router.put('/tenant/principals/:principalId/roles', admin, accepts({ body: RolesSchema }), answers(RolesSetAnswerSchema, [200, 202]), handle((req, res) => {
+  router.put('/tenant/principals/:principalId/roles', admin, accepts({ body: RolesSchema, example: EXAMPLES.roles }), answers(RolesSetAnswerSchema, [200, 202]), handle((req, res) => {
     enabled();
     const { principal, proposal } = registry.setRoles(principalOf(res), req.params['principalId']!, req.body);
     // 202: recorded, but nothing changes until a second administrator confirms.
     res.status(proposal ? 202 : 200).json({ principal, proposal });
   }));
-  router.post('/tenant/principals/:principalId/retire', admin, accepts({ body: ReasonSchema }), answers(RetiredAnswerSchema, [200, 202]), handle((req, res) => {
+  router.post('/tenant/principals/:principalId/retire', admin, accepts({ body: ReasonSchema, example: EXAMPLES.retire }), answers(RetiredAnswerSchema, [200, 202]), handle((req, res) => {
     enabled();
     const { principal, proposal } = registry.retire(principalOf(res), req.params['principalId']!, req.body);
     res.status(proposal ? 202 : 200).json({ principal, proposal });
@@ -323,7 +334,7 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json(registry.confirmProposal(principalOf(res), req.params['proposalId']!));
   }));
-  router.post('/tenant/proposals/:proposalId/reject', admin, accepts({ body: ReasonSchema }), answers(ProposalRejectedAnswerSchema), handle((req, res) => {
+  router.post('/tenant/proposals/:proposalId/reject', admin, accepts({ body: ReasonSchema, example: EXAMPLES.rejectProposal }), answers(ProposalRejectedAnswerSchema), handle((req, res) => {
     enabled();
     res.json({ proposal: registry.rejectProposal(principalOf(res), req.params['proposalId']!, req.body) });
   }));
@@ -337,15 +348,15 @@ export function createReleaseRouter(): Router {
     const { agent, record } = registry.getAgent(principalOf(res), req.params['agentId']!);
     res.json({ principal: agent, record });
   }));
-  router.post('/tenant/agents/:agentId/approve', admin, accepts({ body: ApproveAgentSchema }), answers(AgentRecordAnswerSchema), handle((req, res) => {
+  router.post('/tenant/agents/:agentId/approve', admin, accepts({ body: ApproveAgentSchema, example: EXAMPLES.approveAgent }), answers(AgentRecordAnswerSchema), handle((req, res) => {
     enabled();
     res.json({ record: registry.approveAgent(principalOf(res), req.params['agentId']!, req.body) });
   }));
-  router.post('/tenant/agents/:agentId/activate', admin, accepts({ body: ReasonSchema }), answers(AgentRecordAnswerSchema), handle((req, res) => {
+  router.post('/tenant/agents/:agentId/activate', admin, accepts({ body: ReasonSchema, example: EXAMPLES.activateAgent }), answers(AgentRecordAnswerSchema), handle((req, res) => {
     enabled();
     res.json({ record: registry.activateAgent(principalOf(res), req.params['agentId']!, req.body) });
   }));
-  router.post('/tenant/agents/:agentId/credentials', admin, accepts({ body: IssueCredentialSchema }), answers(CredentialIssuedAnswerSchema, [201]), handle((req, res) => {
+  router.post('/tenant/agents/:agentId/credentials', admin, accepts({ body: IssueCredentialSchema, example: EXAMPLES.issue }), answers(CredentialIssuedAnswerSchema, [201]), handle((req, res) => {
     enabled();
     // The only time the credential is ever sent. Not cached by anything in between.
     res.setHeader('Cache-Control', 'no-store');
@@ -355,7 +366,7 @@ export function createReleaseRouter(): Router {
     enabled();
     res.json({ credentials: registry.listAgentCredentials(principalOf(res), req.params['agentId']!) });
   }));
-  router.post('/tenant/agents/:agentId/credentials/:credentialId/revoke', admin, accepts({ body: ReasonSchema }), answers(CredentialRevokedAnswerSchema), handle((req, res) => {
+  router.post('/tenant/agents/:agentId/credentials/:credentialId/revoke', admin, accepts({ body: ReasonSchema, example: EXAMPLES.revokeIssued }), answers(CredentialRevokedAnswerSchema), handle((req, res) => {
     enabled();
     res.json({ credential: registry.revokeAgentCredential(principalOf(res), req.params['agentId']!, req.params['credentialId']!, req.body) });
   }));
