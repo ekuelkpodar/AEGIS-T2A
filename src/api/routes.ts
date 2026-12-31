@@ -364,6 +364,18 @@ const WorkflowDecidedAnswerSchema = z.object({
  */
 const WorkflowResumedAnswerSchema = z.object({ workflow: WorkflowStateSchema.strict() }).strict();
 
+/**
+ * What `GET /integrations/health` answers: the last state recorded for each adapter that has been called since
+ * this process started, by adapter id. It is kept in memory, so it is empty after a restart, and it is one list
+ * for the installation, not a tenant's own.
+ */
+const IntegrationHealthAnswerSchema = z.object({
+  health: z.array(z.object({
+    adapterId: z.string(), status: z.enum(['healthy', 'degraded', 'down']), lastCheckedAt: z.string(), lastError: z.string().optional(),
+  }).strict()),
+  count: z.number().int(),
+}).strict();
+
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
 
@@ -1427,7 +1439,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.get('/integrations/health', requireRole('operator', 'approver'), readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/integrations/health', requireRole('operator', 'approver'), readsNothing(), answers(IntegrationHealthAnswerSchema), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const health = getIntegrationHealth().list();
       res.json({ health, count: health.length });

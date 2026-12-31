@@ -15,6 +15,7 @@ import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from
 import { buildOpenApi, routeFacts } from '../../src/api/openapi.js';
 import { createRouter } from '../../src/api/routes.js';
 import { getConfig, resetConfig } from '../../src/core/config.js';
+import { getIntegrationHealth } from '../../src/integrations/health.js';
 import { execute } from '../../src/core/database.js';
 import { computePlanChecksum } from '../../src/core/crypto.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
@@ -142,6 +143,8 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   // Always with a provider named: without one the route reads the machine's own LLM_PROVIDER.
   'GET /settings/models': { sub: 'root.operator', roles: ['admin'], path: '/settings/models?provider=anthropic', also: ['/settings/models?provider=gemini', '/settings/models?provider=openai', '/settings/models?provider=openrouter', '/settings/models?provider=ollama', '/settings/models?provider=no-such-provider'] },
   'GET /settings/model-usage': { sub: 'root.operator', roles: ['admin'], path: '/settings/model-usage' },
+  // Read twice: by one tenant's operator and by the other's.
+  'GET /integrations/health': { sub: 'alice', roles: ['operator'], path: '/integrations/health' },
   // Asked of the test's own local server, which stands in for an Ollama server.
   'GET /settings/ollama/models': { sub: 'root.operator', roles: ['admin'], path: '/settings/ollama/models' },
   'GET /settings/ollama/discover': { sub: 'root.operator', roles: ['admin'], path: '/settings/ollama/discover' },
@@ -544,6 +547,10 @@ beforeAll(async () => {
     WRITTEN['DELETE /settings/ollama/models/:modelName']!.push(await ask('DELETE', '/settings/ollama/models/synthetic-model:1b'));
     ollamaRefused.push((await ask('DELETE', '/settings/ollama/models/absent')).status, (await ask('GET', '/settings/ollama/models/absent')).status, (await ask('POST', '/settings/ollama/pull', {})).status, (await ask('GET', '/settings/ollama/models?url=http://127.0.0.1:9')).status);
   }
+  // Integration health is kept in memory and written only when an adapter is called. No adapter is called here:
+  // two made-up states are put where a call would put them, one with an error and one without.
+  getIntegrationHealth().update('synthetic:down', 'down', 'Synthetic failure');
+  getIntegrationHealth().update('synthetic:up', 'healthy');
   // The channel test, which contacts no channel: once with nothing configured, and once for each channel with
   // made-up values in the fields it looks for. The values are words, not credentials.
   for (const body of [
@@ -702,7 +709,6 @@ const NOT_DESCRIBED: Record<string, string> = {
   'GET /build/:buildId': 'the app builder is off by default',
   'POST /build/:buildId/stop': 'the app builder is off by default',
   'GET /builds': 'the app builder is off by default',
-  'GET /integrations/health': 'its entries exist only after a real adapter call',
 };
 
 describe('a described response is the response the server gives', () => {
@@ -953,6 +959,13 @@ describe('a described response is the response the server gives', () => {
     expect(resumedSteps).toEqual(['http']);
     const resumed = WRITTEN['POST /workflows/:workflowId/resume']! as { json: { workflow: { status: string; error?: string; completedSteps: string[] } } }[];
     expect(resumed.map((r) => [r.json.workflow.status, r.json.workflow.completedSteps.length, r.json.workflow.error?.split(':')[0] ?? null])).toEqual([['paused', 1, 'evidence_not_recorded'], ['completed', 2, null]]);
+    // Integration health as it was put there, in adapter order, the error only where there was one. It is one list
+    // for the installation: the other tenant's operator reads the same.
+    const health = answered['GET /integrations/health'] as { health: Record<string, unknown>[]; count: number };
+    expect(health.health.map((h) => [h['adapterId'], h['status'], h['lastError'], 'lastError' in h])).toEqual([['synthetic:down', 'down', 'Synthetic failure', true], ['synthetic:up', 'healthy', undefined, false]]);
+    expect(health.count).toBe(2);
+    const otherTenant = await fetch(`${base}/api/v1/integrations/health`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'mallory', roles: ['operator'] })}` } });
+    expect(await otherTenant.json()).toEqual(health);
     // The Ollama routes, asked of the stand-in server: the pull and the delete it did, the list, the discovery and
     // one model as it described them, and the refusals. The stand-in was asked only what these calls need.
     expect([WRITTEN['POST /settings/ollama/pull'], WRITTEN['DELETE /settings/ollama/models/:modelName']]).toEqual([
