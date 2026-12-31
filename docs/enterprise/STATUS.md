@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M3, an audit event for every refused approval, checked request by request.**
+**M3, an audit event for every refused resolve, resume, cancel, execute and reconcile, checked request by request.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -842,13 +842,43 @@ decision the step's event says `.../DENY` with the code
 `policy_unavailable`, where the build route's event says
 `.../UNAVAILABLE`. The code tells them apart in both.
 
-Next: the approval routes, the same question:
-`POST /workflows/:workflowId/approve` and
-`POST /operations/:operationId/decision`. For each refusal (the
-requester approving their own request, a plan digest that does not
-match, an expired or already decided request, a workflow that is not
-waiting), one request against the app, and whether an audit event
-records who tried.
+The approval routes, measured on 2026-12-31. The answers to the
+caller are unchanged.
+
+`POST /workflows/:workflowId/approve` (audit ledger, event
+`approval_denied`, not successful, with who tried):
+
+| The decision is not taken because | Status | Before | Now |
+| --- | --- | --- | --- |
+| The approver is the requester | 403 | recorded, `self_approval_refused` | unchanged |
+| The body names an approver | 400 | none | `approval_refused`, `approver_in_body`, under the caller; no workflow is named, and nothing under the name in the body |
+| Another workflow of the plan is running | 409 | none | `approval_refused`, `plan_in_progress` |
+| Who requested the workflow cannot be determined | 409 | none | `approval_refused`, `requester_unknown` |
+| The workflow is not waiting for approval | 409 | none | `approval_refused`, `not_awaiting_approval` |
+| A rejection of a workflow that has run or ended | 409 | none | `rejection_refused`, `not_rejectable` |
+| The workflow is not the caller's to see | 404 | none | none |
+
+`POST /operations/:operationId/decision` (the operation's own
+events, type `approval_refused`, with who tried):
+
+| The decision is not taken because | Status | Before | Now |
+| --- | --- | --- | --- |
+| The reviewer is the requester | 403 | recorded, `self_review` | unchanged |
+| The plan digest does not match | 409 | recorded, `digest_mismatch` | unchanged |
+| The plan has expired | 409 | recorded, `plan_expired` | unchanged |
+| The operation already has a decision | 409 | none | `already_decided`, with the decision tried and the state |
+| The operation is not pending review | 409 | none | `invalid_state`, the same |
+| The operation is a simulation | 409 | none | `simulation_only`, the same |
+
+The new events on an operation are part of its evidence timeline. A
+second decision tried on a decided operation is the case that
+matters: the first decision stands, and who tried to replace it is
+now on record.
+
+Next: the remaining routes that change a workflow or an operation:
+`POST /workflows/:workflowId/resolve-step`, `/resume` and `/cancel`,
+and `POST /operations/:operationId/execute` and `/reconcile`. The
+same table for each refusal, then this item is closed.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1307,6 +1337,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After a refused intent left an audit event (M3) | 158 | 1681 | 0 | 2 |
 | After a denied intent could not be planned, and refused plans and runs left events (M3) | 158 | 1683 | 0 | 2 |
 | After each refused step was checked for its event (M3) | 158 | 1689 | 0 | 2 |
+| After refused approvals and decisions were recorded (M3) | 158 | 1689 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
