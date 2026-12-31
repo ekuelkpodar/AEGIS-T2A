@@ -59,6 +59,10 @@ describe('lifecycle', () => {
     registry.putAgent(ADMIN, NEW);
     expect(await code(() => registry.approveAgent(OWNER_AS_ADMIN, 'new-agent', { reason: 'it is mine' }))).toBe('forbidden');
     expect(getAgentRecord('tenant-a', 'new-agent')!.lifecycle).toBe('registered');
+    // The try is on the registry's record, with who tried and why it was refused. The reason given is not kept.
+    expect(listRegistryEvents('tenant-a').at(-1)).toMatchObject({
+      type: 'change_refused', actor: { id: 'alice', type: 'user' }, subject: 'new-agent', payload: { action: 'approve_agent', reasonCode: 'owner_approval' },
+    });
   });
 
   it('a change that lets the agent do more withdraws the approval; narrowing does not', async () => {

@@ -33,6 +33,33 @@ const code = async (fn: () => unknown): Promise<string> => {
 const types = () => listRegistryEvents('tenant-a').map((e) => e.type);
 const provider = () => h.running.fixture.stats();
 
+describe('a change an administrator tries to make to themselves', () => {
+  it('is refused, changes nothing, and is on the registry\'s record with who tried', async () => {
+    const before = getPrincipal('alice');
+    expect(await code(() => registry.setRoles(A, 'alice', { roles: ['admin', 'operator'], reason: 'CANARY-reason-77aa' }))).toBe('forbidden');
+    expect(await code(() => registry.setStatus(A, 'alice', 'suspended', { reason: 'CANARY-reason-77aa' }))).toBe('forbidden');
+    expect(await code(() => registry.retire(A, 'alice', { reason: 'CANARY-reason-77aa' }))).toBe('forbidden');
+    expect(getPrincipal('alice')).toEqual(before);
+    const events = listRegistryEvents('tenant-a').slice(-3);
+    expect(events.map((e) => [e.type, e.actor.id, e.subject, e.payload])).toEqual([
+      ['change_refused', 'alice', 'alice', { action: 'set_roles', reasonCode: 'self_role_change' }],
+      ['change_refused', 'alice', 'alice', { action: 'set_status', reasonCode: 'self_status_change' }],
+      ['change_refused', 'alice', 'alice', { action: 'retire', reasonCode: 'self_retirement' }],
+    ]);
+    // The reason the caller typed is not kept for a refusal, and the registry's chain still checks.
+    expect(JSON.stringify(events)).not.toContain('CANARY');
+    expect(checkRegistryChain(listRegistryEvents('tenant-a'))).toEqual([]);
+  });
+
+  it('a refusal for the role, or for another tenant\'s person, leaves nothing', async () => {
+    const count = () => listRegistryEvents('tenant-a').length + listRegistryEvents('tenant-b').length;
+    const before = count();
+    expect(await code(() => registry.setRoles({ sub: 'dan', roles: ['admin'] }, 'bob', { roles: ['operator'], reason: 'not an administrator' }))).toBe('forbidden');
+    expect(await code(() => registry.setStatus(A, 'mallory', 'suspended', { reason: 'another tenant' }))).toBe('not_found');
+    expect(count()).toBe(before);
+  });
+});
+
 describe('taking the admin role away needs two administrators', () => {
   it('one administrator alone changes nothing', async () => {
     const { principal, proposal } = registry.setRoles(A, 'bob', { roles: ['operator'], reason: 'leaving the admin group' });
@@ -50,7 +77,15 @@ describe('taking the admin role away needs two administrators', () => {
     expect(await code(() => registry.setRoles(A, 'bob', { roles: [], reason: 'asking twice' }))).toBe('conflict');
     expect(await code(() => registry.setRoles(C, 'bob', { roles: [], reason: 'asking twice' }))).toBe('conflict');
     expect(getPrincipal('bob')!.roles).toContain('admin');
-    expect(types().slice(-1)).toEqual(['change_proposed']);
+    // Nothing changed after the proposal. Each of the three tries that would have put one person on both sides
+    // is on the registry's record with who tried; the two turned away for the role or the tenant, and the two
+    // asked twice, are not.
+    expect(listRegistryEvents('tenant-a').slice(-4).map((e) => [e.type, e.actor.id, e.subject, e.payload])).toEqual([
+      ['change_proposed', A.sub, 'bob', expect.anything()],
+      ['change_refused', A.sub, id, { action: 'confirm_proposal', reasonCode: 'confirmation_by_proposer' }],
+      ['change_refused', B.sub, id, { action: 'confirm_proposal', reasonCode: 'confirmation_of_own_change' }],
+      ['change_refused', B.sub, id, { action: 'reject_proposal', reasonCode: 'rejection_of_own_change' }],
+    ]);
   });
 
   it('a second administrator confirms and the change is made, recorded with both names', () => {

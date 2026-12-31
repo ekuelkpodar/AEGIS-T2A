@@ -32,11 +32,11 @@ const used = (text: string) => source.includes(`'${text}'`);
 
 describe('docs/enterprise/refusal-records.md', () => {
   const ledger = rows('Refusals kept in the audit ledger');
-  const operation = rows('Refusals kept on a governed operation');
+  const operation = [...rows('Refusals kept on a governed operation'), ...rows('Refusals kept on the tenant registry\'s record')];
   const counted = rows('Refusals that are counted only');
 
   it('has the rows it is meant to have', () => {
-    expect([ledger.length, operation.length, counted.length]).toEqual([32, 11, 8]);
+    expect([ledger.length, operation.length, counted.length]).toEqual([32, 11 + 7, 8]);
     for (const row of [...ledger, ...operation]) expect(row, row.join(' | ')).toHaveLength(5);
     for (const row of counted) expect(row, row.join(' | ')).toHaveLength(3);
   });

@@ -1021,7 +1021,10 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect(events.map((e: any) => e.type)).toEqual([
       'tenant_created', 'user_registered', 'user_registered', 'user_registered', 'target_registered', 'agent_registered', 'agent_updated',
       'agent_approved', 'agent_activated', 'principal_suspended',
+      // The administrator's try to suspend herself, refused above.
+      'change_refused',
     ]);
+    expect(events[events.length - 1]).toMatchObject({ actor: { id: 'ada.admin', type: 'user' }, subject: 'ada.admin', payload: { action: 'set_status', reasonCode: 'self_status_change' } });
     expect(checkRegistryChain(events)).toEqual([]);
   });
 });
