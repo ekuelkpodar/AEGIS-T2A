@@ -17,9 +17,10 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). A hundred and six answers are described, each parsed from
+(open question 8). A hundred and eight answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Sixty-seven are reads: `GET /health`, `GET /integrations/health`,
+Sixty-eight are reads: `GET /health`, `GET /cloud/status`,
+`GET /integrations/health`,
 the three `/settings/ollama` reads, the five graph
 reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
@@ -43,10 +44,11 @@ and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/proposals`, `/tenant/audit/checkpoint`,
 `/tenant/audit/export`, `/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
 `/tenant/model-usage`, `/tenant/model-usage/cost` and
-`/tenant/model-calls`. Thirty-nine are writes made through the API in
+`/tenant/model-calls`. Forty are writes made through the API in
 the test's setup, the release ones against the local fixture service only:
 `POST /workflows/:workflowId/approve` (a rejection and an approval),
 `POST /workflows/:workflowId/resume`, `POST /settings/test-llm`,
+`POST /cloud/test`,
 `POST /settings/ollama/pull`, `DELETE
 /settings/ollama/models/:modelName`,
 `POST
@@ -313,7 +315,7 @@ tenant, in the shape a tenant's own usage has, and reuses that
 schema. The test records one such row and reads back that one and
 none of a tenant's.
 
-The six undescribed routes are a written list in that test,
+The four undescribed routes are a written list in that test,
 `NOT_DESCRIBED`, each with its reason, and the test fails for a route
 that neither says what it answers nor is on the list. Writing the
 list corrected one reason: `POST /channels/test` contacts no channel
@@ -349,15 +351,33 @@ two made-up states where a call would put them. Measured: both are
 answered in adapter order, the error only where there was one, and
 the other tenant's operator reads the same list (open question 21).
 
-Next: the four `/build` routes. Read the flag that turns them on and
-each handler; say what a call does outside the process (the builder
-starts containers). Whatever can be answered with the builder off or
-with nothing started (a list, a read of one build, a refusal) is
-described and checked; a route that can only be answered by starting
-a build stays on the written list with that reason. Six operations
-still say "Not described" for their answer: these four and two
-`/cloud` routes, which are not called here because the container
-holds cloud credentials.
+`GET /cloud/status` and `POST /cloud/test` are answered there with no
+cloud variable set: the test removes the eight variables the status
+route reads from its own process, checks that none is set, and puts
+them back when it ends (the container this was measured in holds
+some). Measured on 2026-12-31: the status answers every provider as
+not configured and tries none, except the local Docker check, which
+depends on the machine and is pinned as either of its two answers;
+the test answers 200 with `success: false` and what is missing for
+no credentials, no kind of on-premises system and a kind that is not
+one, and 400 for a provider that is not one. Not measured: a
+configured provider, a test that works, and `details`, which are
+described from the handlers alone.
+
+The four `/build` routes stay undescribed, read on 2026-12-31. They
+answer 404 while the `builder` flag is off. With it on, `POST /build`
+asks a model, writes files under `builds/` in the working directory
+and runs Docker, which a test here will not do; and the other three
+answer about a build that exists only once one has been started, so
+only an empty list could be checked. The written list now says this.
+
+Next: a characterization test of what a tenant's reader sees of
+connection tests. `GET /cloud/status` and `POST /cloud/test` each
+record a `connection_tested` audit event; read which tenant, if any,
+that event carries and who can read it through `GET /audit/events`,
+pin today's answer in `tests/api/`, and write down as an open
+question anything that differs from how other installation-level
+events are kept. No behaviour changes in that slice.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -792,6 +812,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the model connection test answer was described (M8) | 153 | 1635 | 0 | 2 |
 | After the five Ollama answers were described (M8) | 153 | 1635 | 0 | 2 |
 | After the integration health answer was described (M8) | 153 | 1635 | 0 | 2 |
+| After the two cloud answers were described (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -851,6 +872,7 @@ change it; the governed release path does not use it.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `answers(schema, statuses, mediaType)` takes an optional third argument, the media type of an answer that is not JSON; a route fact carries `responseMediaType`. The reference shows a 200 `text/plain` response for `GET /metrics`.
+- The reference shows a 200 response for `GET /cloud/status` and `POST /cloud/test`.
 - The reference shows a 200 response for `GET /integrations/health`.
 - The reference shows a 200 response for each of the five `/settings/ollama` routes.
 - The reference shows a 200 response for `POST /settings/test-llm`.
