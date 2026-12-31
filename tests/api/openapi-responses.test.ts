@@ -1224,6 +1224,43 @@ describe('a described response is the response the server gives', () => {
     expect(shown.filter((op) => op.responses['403']?.content?.['application/json']?.schema.anyOf?.length === 3)).toHaveLength(111);
   });
 
+  it('a query value a read route declares, given twice or as an object, is refused, or read as not given where the route says so', async () => {
+    // Express gives a list for a name given twice and an object for `name[x]=`. A route that cast either to text
+    // would hand on something that is not text.
+    const out: Record<string, string> = {};
+    let asked = 0;
+    for (const f of routeFacts(createRouter(auth))) {
+      if (f.method !== 'GET') continue;
+      const shape = (f.schemas?.query as unknown as { shape?: Record<string, unknown> } | undefined)?.shape;
+      if (!shape) continue;
+      for (const name of Object.keys(shape)) {
+        // And a value the declared schema itself refuses for this name (a count or a time that is not one): the
+        // handler has to refuse it too, or the reference promises a check the route does not make.
+        const declaredRefuses = !f.schemas!.query!.safeParse({ [name]: 'x' }).success;
+        for (const [kind, query] of [['twice', `${name}=a&${name}=b`], ['object', `${name}[x]=a`], ...(declaredRefuses ? [['not what it declares', `${name}=x`] as const] : [])] as const) {
+          let status = 0;
+          for (const who of [{ sub: 'dana.admin', roles: ['admin'] }, { sub: 'alice', roles: ['operator', 'approver', 'assessor', 'admin', 'policy_author'] }, { sub: 'root.operator', roles: ['admin'] }]) {
+            const res = await fetch(`${base}/api/v1${f.path.replace(/:[A-Za-z]+/g, 'x')}?${query}`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', who as { sub: string; roles: Role[] })}` } });
+            status = res.status;
+            await res.text();
+            if (status !== 403) break;
+          }
+          asked += 1;
+          if (status !== 400) out[`${f.path} ${name} ${kind}`] = String(status);
+        }
+      }
+    }
+    // Fifty-two for the twenty-six declared names, twice and as an object, and fifteen names whose schema refuses "x".
+    expect(asked).toBe(67);
+    // Sixty-three are a 400. Two routes read a value that is not one name as no name, on purpose: the list of
+    // records of processing then answers for the caller's own tenant, as it does with no name, and the model list
+    // answers for the configured provider.
+    expect(out).toEqual({
+      '/compliance/ropa tenantId twice': '200', '/compliance/ropa tenantId object': '200',
+      '/settings/models provider twice': '200', '/settings/models provider object': '200',
+    });
+  });
+
   it('a request its schema refuses is answered with a 400 that says at least the error, in one of six shapes', async () => {
     const shapes: Record<string, number> = {};
     const notRefused: string[] = [];
