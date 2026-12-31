@@ -97,13 +97,19 @@ describe('the governance proxy, whole, with no policy engine to reach', () => {
     expect([nobody.status, nobody.json?.['message']]).toEqual([403, 'No authorization header provided']);
   }, 60_000);
 
-  it('today keeps no audit event for those denials, and says it is ready (pinned, not endorsed: see STATUS)', async () => {
+  it('keeps an audit event for each of those denials, with the reason, and none for a request with no token', async () => {
     const agent = await agentToken(base);
-    await call(base, 'POST', '/evaluate', agent, { tool: 'aws', action: 'list-buckets', parameters: {} });
-    // A denial made because the policy engine could not be reached, and one for a missing token, leave nothing
-    // in the proxy's audit log: only a decision the policy engine made is recorded.
-    expect((await call(base, 'GET', '/audit/events', operator)).json).toEqual({ events: [], total: 0 });
-    // And the readiness answer is "ready" while it can decide nothing.
+    const before = ((await call(base, 'GET', '/audit/events?tenant_id=tenant-a', operator)).json!['total']) as number;
+    const denied = await call(base, 'POST', '/evaluate', agent, { tool: 'aws', action: 'list-buckets', parameters: {} });
+    await call(base, 'POST', '/evaluate', undefined, { tool: 'aws', action: 'list-buckets' });
+    const after = (await call(base, 'GET', '/audit/events?tenant_id=tenant-a', operator)).json!;
+    expect(after['total']).toBe(before + 1);
+    const event = (after['events'] as Array<Record<string, string>>).find((e) => e['correlation_id'] === denied.json!['correlation_id']);
+    expect([event?.['event_type'], event?.['decision'], event?.['agent_id'], event?.['tenant_id'], event?.['tool'], event?.['action']]).toEqual(['action_denied', 'DENY', 'agent-1', 'tenant-a', 'aws', 'list-buckets']);
+    expect(event?.['decision_reason']).toMatch(/^Policy decision unavailable/);
+  }, 60_000);
+
+  it('today says it is ready while it can decide nothing (pinned, not endorsed: open question 26)', async () => {
     expect((await call(base, 'GET', '/ready')).json).toMatchObject({ ready: true, opa_available: false, policy_bundles: 0 });
   }, 60_000);
 });

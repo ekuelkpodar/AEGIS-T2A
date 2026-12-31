@@ -159,9 +159,11 @@ export class EnforcementProxy extends EventEmitter {
     const startTime = Date.now();
     const correlationId = request.metadata?.correlation_id || crypto.randomUUID();
 
+    // Known once the token is validated. An outcome reached after that is audited, whichever way it ends.
+    let identity: AgentIdentity | undefined;
     try {
       // Step 1: Validate authentication token
-      const identity = await this.validateAuthentication(request.authorization);
+      identity = await this.validateAuthentication(request.authorization);
 
       // Step 2: Check for override token
       if (request.override_token) {
@@ -171,12 +173,15 @@ export class EnforcementProxy extends EventEmitter {
           request
         );
         if (overrideResult.valid) {
-          return this.createAllowedResponse(
+          const allowed = this.createAllowedResponse(
             request.parameters,
             'Action approved via override token',
             correlationId,
             startTime
           );
+          // Let through without asking the policy engine: that is the outcome most worth a record.
+          await this.logOutcomeWithoutPolicy(identity, request, allowed, 'ALLOW', correlationId);
+          return allowed;
         }
       }
 
@@ -249,8 +254,32 @@ export class EnforcementProxy extends EventEmitter {
 
       return response;
     } catch (error) {
-      return this.handleError(error, correlationId, startTime);
+      const response = this.handleError(error, correlationId, startTime);
+      // A refusal that the policy engine did not make (it could not be reached, the rate limit, the budget) left
+      // no audit event: only the last step above writes one. With no validated token there is no agent or
+      // tenant to record it for, so that one case still leaves none.
+      if (identity) await this.logOutcomeWithoutPolicy(identity, request, response, response.decision ?? 'DENY', correlationId);
+      return response;
     }
+  }
+
+  /** The audit event for an outcome the policy engine did not decide. */
+  private async logOutcomeWithoutPolicy(
+    identity: AgentIdentity,
+    request: ActionRequest,
+    response: ActionResponse,
+    decision: PolicyDecision,
+    correlationId: string
+  ): Promise<void> {
+    let policyVersion = 'unknown';
+    try { policyVersion = this.policyEngine.getVersion(); } catch { /* the version is a label here, not a condition */ }
+    await this.logAuditEvent(
+      { agent: identity, tool: request.tool, action: request.action, parameters: request.parameters ?? {}, context: this.buildContext(request, correlationId) },
+      { decision, reason: response.message ?? 'No reason given', policy_version: policyVersion, evaluation_ms: 0 },
+      response,
+      correlationId,
+      request.metadata
+    );
   }
 
   /**
@@ -513,8 +542,9 @@ export class EnforcementProxy extends EventEmitter {
       };
     }
 
-    // Unknown error - fail-closed
-    this.emit('error', { error, correlation_id: correlationId });
+    // Unknown error - fail-closed. An 'error' event with nobody listening is itself thrown by Node, which took
+    // this path out before the denial below was returned; it is emitted only when somebody listens.
+    if (this.listenerCount('error') > 0) this.emit('error', { error, correlation_id: correlationId });
 
     if (this.config.fail_closed) {
       return {
