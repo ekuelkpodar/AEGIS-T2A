@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M3, an audit event for every refusal on the application's own decision path, checked request by request.**
+**M3, an audit event for every step the step executor refuses, checked refusal by refusal.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -780,8 +780,47 @@ read is 503. And an intent the policy engine could not decide on is
 answered 403 "Intent denied by policy", the same words as a real
 denial, where the model call policy's failure is 503.
 
-Next: the same table for `POST /intents/:intentId/plan`,
-`POST /plans/:planId/execute` and the step executor.
+`POST /intents/:intentId/plan` and `POST /plans/:planId/execute`,
+measured the same way on 2026-12-31. Their answers to the caller are
+unchanged except for the first row.
+
+| How the request ends | Status | Before | Now |
+| --- | --- | --- | --- |
+| Plan made | 201 | `plan_generated`, actor `system` | unchanged |
+| The intent was denied by policy | 403 `intent_denied` (new) | not refused: the model was asked for a plan | `plan_generated`, not successful, `intent_denied`, with who asked; the model is not asked |
+| No plan could be made | 400 | none | `plan_generated`, not successful, `plan_not_generated`, with who asked |
+| Workflow started | 201 | `workflow_started` | unchanged |
+| The plan belongs to a governed release | 409 `governed_plan` | none | `workflow_started`, not successful, `governed_plan` |
+| A workflow of the plan is held | 409 `plan_held` | none | the same, `plan_held`, with the held workflow |
+| A workflow of the plan is running | 409 `plan_in_progress` | none | the same, `plan_in_progress`, with the running workflow |
+| The intent or plan is not the caller's to see | 404 | none | none |
+
+The first refusal is a fix, not only a record. An intent that policy
+denied is stored, marked denied, and nothing read that mark: given
+its id, `POST /intents/:intentId/plan` called the model for a plan
+(measured: a `model_called` event for `model_call:plan`, successful,
+after the denial). The request that creates the intent does not
+answer with the id of a denied one, so the id had to come from
+somewhere else, such as the audit ledger an assessor reads. The route
+now refuses it, 403 `intent_denied`.
+
+Read and not changed:
+- A plan that is made is recorded with actor `system`, not the person
+  who asked for it. The refusals above record the person. Changing
+  the successful event changes what the ledger says about existing
+  flows, so it is left for the owner (open question 28).
+- The 404 rows leave no event. Whoever asks cannot see the intent or
+  plan, and an event would have to be written to a tenant that is not
+  theirs or to none.
+- The race inside execute (two requests claim the same plan at once)
+  cancels the second workflow, which leaves its own
+  `workflow_cancelled`.
+
+Next: the step executor, the same question: every way
+`authorizedStepExecutor` refuses a step (policy denies, policy gives
+no decision, tenant not active, plan mismatch, invalid parameters,
+capability unavailable), one test each, and the `step_failed` event
+each leaves or does not.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1238,6 +1277,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the governance proxy was run whole in a test (M2) | 157 | 1664 | 0 | 2 |
 | After the proxy kept an audit event for every outcome (M2) | 158 | 1671 | 0 | 2 |
 | After a refused intent left an audit event (M3) | 158 | 1681 | 0 | 2 |
+| After a denied intent could not be planned, and refused plans and runs left events (M3) | 158 | 1683 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -1470,3 +1510,4 @@ change it; the governed release path does not use it.
 25. The governance proxy answers a request from any website with `access-control-allow-origin: *`; the app gives that header only to the origins in `CORS_ORIGINS`. Should the proxy follow the app's rule? It would change what the proxy answers to browsers, so it is not done.
 26. The governance proxy's `GET /ready` answers `ready: true` when it cannot reach its policy engine and has no policy bundles, and it then denies everything. Should it answer not ready (503) so that a load balancer takes it out? It would change what a deployment's health checks see, so it is not done.
 27. The governance proxy has a setting, `FAIL_CLOSED=false`, with which an error it does not know is answered "allowing (fail-open)". It is off unless set. Should the setting be removed, or refused in production? Removing it changes a documented option, so it is not done.
+28. A plan that is made is recorded in the audit ledger with actor `system`; who asked for it is not in the event. Should the person who asked be the actor (as for refused plans since 2026-12-31)? And an intent the policy engine could not decide on is answered 403 "Intent denied by policy", the same words as a real denial; should it be 503 `policy_unavailable`, as for the model call policy?
