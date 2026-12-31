@@ -27,6 +27,15 @@ import { PrincipalIdSchema } from '../core/types.js';
 import { componentLogger } from '../core/logger.js';
 import { guardedFetch } from '../core/offline.js';
 import { OidcConfigError, OidcVerifier } from './oidc.js';
+import { getMetricsRegistry } from '../observability/metrics.js';
+
+/**
+ * Counts a request turned away at the door, by reason. The reasons are a fixed few, set here and where the
+ * tenancy refusals are answered; nothing a caller sends becomes a label.
+ */
+export function countTurnedAway(reason: string): void {
+  getMetricsRegistry().incLabelled('aegis_requests_turned_away_total', { reason });
+}
 
 const logger = componentLogger('auth');
 
@@ -176,11 +185,13 @@ export function authenticate(settings: AuthSettings): RequestHandler {
     const header = req.headers.authorization;
     const match = header ? /^Bearer\s+(\S+)$/i.exec(header) : null;
     if (!match) {
+      countTurnedAway('missing_token');
       unauthorized(res, 'Missing bearer token');
       return;
     }
     const reject = (error: unknown): void => {
       const reason = error instanceof Error ? error.message : 'Invalid token';
+      countTurnedAway('invalid_token');
       logger.warn({ path: req.path, reason }, 'Rejected bearer token');
       unauthorized(res, reason);
     };
@@ -208,6 +219,7 @@ export function requireRole(...roles: Role[]): RequestHandler & { requiredRoles:
       next();
       return;
     }
+    countTurnedAway('role_not_in_token');
     logger.warn({ path: req.path, sub: principal.sub, roles: principal.roles, need: roles }, 'Forbidden');
     res.status(403).json({ error: 'Forbidden', requiredRoles: [...roles, 'admin'] });
   };

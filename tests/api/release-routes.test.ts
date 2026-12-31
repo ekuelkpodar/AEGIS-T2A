@@ -545,13 +545,19 @@ describe('governed release API, enabled', () => {
   });
 
   it('on the older routes a role must be given by the registry as well as the token', async () => {
+    const { getMetricsRegistry } = await import('../../src/observability/metrics.js');
+    const turnedAway = () => Number(/^aegis_requests_turned_away_total\{reason="role_missing"\} (\d+)$/m.exec(getMetricsRegistry().renderPrometheus())?.[1] ?? 0);
+    const before = turnedAway();
     expect((await call('alice', ['operator'], 'GET', '/registry/adapters')).status).toBe(200);
+    expect(turnedAway()).toBe(before);
     setPrincipalRoles('tenant-a', 'alice', ['approver'], 'no longer an operator', new Date().toISOString());
     // The same token, a moment later.
     const rules = await call('alice', ['operator'], 'GET', '/registry/adapters');
     expect([rules.status, rules.json.code]).toEqual([403, 'role_missing']);
     const intent = await call('alice', ['operator'], 'POST', '/intents', { text: 'list all S3 buckets' });
     expect([intent.status, intent.json.code]).toEqual([403, 'role_missing']);
+    // Each is counted, by the reason it was turned away for.
+    expect(turnedAway()).toBe(before + 2);
     // A token claiming admin does not make up for it; a role she does hold still works.
     expect((await call('alice', ['admin'], 'POST', '/intents', { text: 'list all S3 buckets' })).status).toBe(403);
     expect((await call('alice', ['approver'], 'GET', '/registry/adapters')).status).toBe(200);

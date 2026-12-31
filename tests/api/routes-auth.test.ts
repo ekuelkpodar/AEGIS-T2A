@@ -1016,3 +1016,22 @@ describe('a refusal stands when its audit record cannot be written', () => {
     expect(failures()).toBe(before + 1);
   });
 });
+
+describe('requests turned away at the door are counted by reason', () => {
+  it('no token, a token that does not verify, and a token without the role; a request let in is not counted', async () => {
+    const { getMetricsRegistry } = await import('../../src/observability/metrics.js');
+    const counts = () => Object.fromEntries(['missing_token', 'invalid_token', 'role_not_in_token'].map((reason) =>
+      [reason, Number(new RegExp(`^aegis_requests_turned_away_total\\{reason="${reason}"\\} (\\d+)$`, 'm').exec(getMetricsRegistry().renderPrometheus())?.[1] ?? 0)]));
+    const before = counts();
+    const MARK = 'CANARY-door-9b1f';
+    expect((await call('GET', '/audit/events')).status).toBe(401);
+    expect((await call('GET', '/audit/events', { bearer: `not-a-token-${MARK}` })).status).toBe(401);
+    expect((await call('GET', `/audit/events?x=${MARK}`, { bearer: token(`door-${MARK}`, ['operator']) })).status).toBe(403);
+    expect((await call('GET', '/audit/events', { bearer: token('ann', ['assessor']) })).status).toBe(200);
+    expect(counts()).toEqual({ missing_token: before['missing_token']! + 1, invalid_token: before['invalid_token']! + 1, role_not_in_token: before['role_not_in_token']! + 1 });
+    // The reasons are a fixed few: nothing the caller sent (token, subject, path) is in the metrics page.
+    expect(getMetricsRegistry().renderPrometheus()).not.toContain(MARK);
+    // And, as before, none of the three left anything in the audit ledger (open question 29).
+    expect(queryAll('SELECT 1 FROM audit_events WHERE actor_id LIKE ?', [`%${MARK}%`])).toEqual([]);
+  });
+});

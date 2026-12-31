@@ -10,7 +10,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { createRouter } from './routes.js';
-import { resolveAuthSettings, type AuthSettings } from './auth.js';
+import { countTurnedAway, resolveAuthSettings, type AuthSettings } from './auth.js';
 import { TenancyError } from './tenancy.js';
 import { AttemptTakenOverError, RunTakenOverError } from '../workflow/index.js';
 import { getConfig } from '../core/config.js';
@@ -97,6 +97,7 @@ export function errorHandler(err: Error, req: Request, res: Response, _next: Nex
   }
 
   if (err instanceof TenancyError) {
+    countTurnedAway(err.code);
     logger.warn({ requestId, code: err.code }, 'Tenant scope refused');
     res.status(err.status).json({ error: redactText(err.message), code: err.code, requestId });
     return;
