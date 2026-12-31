@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M0, lint the tests and the scripts, which `npm run lint` does not cover.**
+**M2, what the governance proxy's routes do with a body that is not what they expect.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -628,12 +628,24 @@ loose and not empty: a stand-in policy failure named its text
 the text), and a query passed `eventTypes`, which the ledger ignores,
 and then filtered the result itself; it now passes `eventType`.
 
-Not done: `npm run lint` covers `src` only as well.
+`npm run lint` covers `tests` and `scripts` as well since 2026-12-31.
+Measured on them before: 27 errors and 46 warnings (23 names imported
+or assigned and never used, 2 `let` that are never reassigned, 2
+needless escapes in a pattern). After: 0 errors, 46 warnings. No
+assertion was changed. The whole lint is now 0 errors and 128
+warnings (82 in `src`, as before, and the 46).
 
-Next: measure what ESLint reports on `tests` and `scripts` with the
-repository's own configuration, fix the errors without changing what
-any test asserts, and have `npm run lint` cover them once the count
-of errors is none; report the counts before and after.
+Seen while fixing the types: the governance proxy's route that makes
+a budget hands the request body to the budget service as it came
+(`createBudget(body as any)`, `src/governance/api/routes.ts`).
+
+Next: read that route and the others of the proxy that take a body,
+measure what each answers to a body that is not what it expects (a
+period that does not exist, a limit that is text, fields that are
+not its own), and give those that pass it on unchecked a schema that
+refuses it with a 400, with a test per route. The route already asks
+for an installation operator; this is about what an operator's
+mistaken or malformed body does.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1083,6 +1095,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the governance proxy read the listen address too (M0) | 156 | 1652 | 0 | 2 |
 | After the two servers' answer to an unlisted origin was pinned (M0) | 156 | 1653 | 0 | 2 |
 | After the tests and scripts were type-checked, 38 errors to none (M0) | 156 | 1653 | 0 | 2 |
+| After the lint covered tests and scripts, 27 errors to none (M0) | 156 | 1653 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
