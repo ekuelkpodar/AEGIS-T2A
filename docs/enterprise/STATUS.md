@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M2, confirm that the cloud test, channel test and build routes record who asked, made or refused; then the sweep is closed.**
+**M8, make the console's Dashboard page say only what is measured: its two figures and its activity list are fixed text today.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -1016,11 +1016,42 @@ recorded by its hash. A request refused before Ollama is asked (no
 model named, a `url` given) leaves no event, as before.
 `local_model_changed` is a new event type.
 
-Next: the last of the installation's routes: `POST /cloud/test`,
-`POST /channels/test` and the build routes, which earlier slices gave
-audit events. For each, one request that is made and one that is
-refused once the caller is known, to confirm a record names who
-asked; then this sweep is closed.
+The last of the installation's routes, read on 2026-12-31: nothing
+to change. `POST /cloud/test` and `POST /channels/test` go through
+`governedConnectionTest`, which records `connection_tested` under the
+caller for a test that is made, one that fails, one the policy
+refuses and one the policy engine gives no decision on
+(`tests/api/cloud-routes.test.ts`, the tests from "puts the test to
+the policy" to "a test that fails is recorded"). `POST /build`
+records `build_requested` under the caller before anything is
+generated, and a build the policy refuses with its rule
+(`tests/api/builder-audit.test.ts`). Two answers leave no record, by
+the rule used everywhere in this sweep: a request that names nothing
+to test, and a build asked for while the builder is turned off.
+
+This closes the sweep that began with the governance proxy: for
+every route that changes something, a request that is made or
+refused once the caller and the thing asked about are known leaves a
+record that names who asked. `docs/enterprise/refusal-records.md` is
+the list for an assessor.
+
+Found while looking for where the console shows these records, read
+in the source and not run in a browser: the Dashboard page of
+`frontend/index.html` shows "0 Total Intents", "0 Completed" and "No
+recent activity" as fixed text. Nothing fills them. The script that
+would (`frontend/js/app.js`, `loadDashboardData`) is not loaded by
+the page, and if it were it would count nothing: it looks for event
+types in capital letters (`INTENT`, `COMPLETED`) and the ledger's are
+lower case. So the first page an operator sees states figures that
+are not measured.
+
+Next: make the Dashboard page say only what is measured. Decide what
+its two figures are from what the API already answers for the
+caller's role (an operator cannot read `GET /audit/events`), fill
+them from the API with loading, empty, denied and unavailable states
+in words, or take the cards out; remove or load `frontend/js/app.js`
+and `frontend/js/dashboard.js` accordingly; and add the page's
+figures to the console check so a fixed number fails it.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
