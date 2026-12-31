@@ -21,8 +21,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -35,6 +33,7 @@ import { verifyReleaseEvidence, type ReleaseEvidencePackage } from '../release/e
 import { redact } from '../release/redact.js';
 import { SYNTHETIC, seedSyntheticReleaseRegistry } from '../release/synthetic.js';
 import type { OperationView } from '../release/types.js';
+import { fetchSoon, startOnFreePort, waitFor } from './start-on-port.js';
 
 export const SCENARIOS = ['healthy', 'denied', 'expired', 'self-review', 'timeout-after-accept', 'failed-health'] as const;
 export type Scenario = (typeof SCENARIOS)[number];
@@ -93,22 +92,8 @@ const EXPECT: Record<Scenario, Expectation> = {
 };
 
 const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const { port } = server.address() as AddressInfo;
-  await new Promise<void>((r) => server.close(() => r()));
-  return port;
-}
-
-async function waitFor(check: () => Promise<boolean>, what: () => string, ms: number): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await check().catch(() => false))) {
-    if (Date.now() > deadline) throw new Error(`${what()} did not become ready in ${ms} ms`);
-    await new Promise((r) => setTimeout(r, 150));
-  }
-}
+/** How many times a child is started, each on a new port, before the run gives up: a picked port can be taken before the child listens on it. */
+const START_ATTEMPTS = 4;
 
 function stop(child: ChildProcess | undefined): Promise<void> {
   if (!child || child.exitCode !== null) return Promise.resolve();
@@ -163,29 +148,48 @@ async function runScenario(scenario: Scenario, opaUrl: string, options: DemoOpti
     // Generated per run, held in memory and the child's environment only; the keystore they protect is deleted below.
     const jwtSecret = randomBytes(32).toString('hex');
     const kek = randomBytes(32);
-    const port = await freePort();
-    const base = `http://127.0.0.1:${port}`;
-    app = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
-      stdio: ['ignore', 'ignore', 'pipe'],
-      env: {
-        PATH: process.env['PATH'], HOME: process.env['HOME'],
-        NODE_ENV: 'development', LOG_LEVEL: 'warn', PORT: String(port),
-        DATABASE_PATH: join(dir, 'aegis.db'), AEGIS_KEYSTORE_DIR: join(dir, 'keys'), AEGIS_KEK: kek.toString('hex'),
-        JWT_SECRET: jwtSecret, OPA_URL: opaUrl,
-        AEGIS_OFFLINE: 'true', LLM_PROVIDER: 'ollama', OLLAMA_BASE_URL: 'http://127.0.0.1:9',
-        RATE_LIMIT_MAX_REQUESTS: '100000',
-        GOVERNED_RELEASE_ENABLED: 'true', RELEASE_SERVICE_URL: provider.url, RELEASE_SERVICE_TOKEN: provider.token,
-        RELEASE_APPROVAL_TTL_SECONDS: scenario === 'expired' ? '1' : '900',
-        RELEASE_WRITE_TIMEOUT_MS: '600', RELEASE_VERIFY_WINDOW_MS: '1000',
-      },
-    });
-    app.stderr?.on('data', (c) => { stderr = (stderr + String(c)).slice(-4000); });
-    await waitFor(async () => (await fetch(`${base}/api/v1/health`)).ok, () => `The app (${redact(stderr)})`, 60_000);
-
     const auth = resolveAuthSettings({
       nodeEnv: 'development', jwtSecret, jwtAlgorithm: 'HS256',
       jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined,
     });
+    // The port is picked and then used, and another program can be given it in between: see start-on-port.ts.
+    const started = await startOnFreePort<ChildProcess>({
+      start: (port) => {
+        stderr = '';
+        const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+          stdio: ['ignore', 'ignore', 'pipe'],
+          env: {
+            PATH: process.env['PATH'], HOME: process.env['HOME'],
+            NODE_ENV: 'development', LOG_LEVEL: 'warn', PORT: String(port),
+            DATABASE_PATH: join(dir, 'aegis.db'), AEGIS_KEYSTORE_DIR: join(dir, 'keys'), AEGIS_KEK: kek.toString('hex'),
+            JWT_SECRET: jwtSecret, OPA_URL: opaUrl,
+            AEGIS_OFFLINE: 'true', LLM_PROVIDER: 'ollama', OLLAMA_BASE_URL: 'http://127.0.0.1:9',
+            RATE_LIMIT_MAX_REQUESTS: '100000',
+            GOVERNED_RELEASE_ENABLED: 'true', RELEASE_SERVICE_URL: provider.url, RELEASE_SERVICE_TOKEN: provider.token,
+            RELEASE_APPROVAL_TTL_SECONDS: scenario === 'expired' ? '1' : '900',
+            RELEASE_WRITE_TIMEOUT_MS: '600', RELEASE_VERIFY_WINDOW_MS: '1000',
+          },
+        });
+        child.stderr?.on('data', (c) => { stderr = (stderr + String(c)).slice(-4000); });
+        return child;
+      },
+      ready: async (port, child) => {
+        const at = `http://127.0.0.1:${port}/api/v1`;
+        // The reason comes first and the end of the app's own output after it: that is where its error is.
+        await waitFor(async () => (await fetchSoon(`${at}/health`)).ok, () => 'The app', 60_000, () => child.exitCode !== null)
+          .catch((error: Error) => { throw new Error(`${error.message}. Its last output: ${redact(stderr).slice(-300).trim()}`); });
+        // Only the app started here accepts a token signed with this run's key, so this tells it from any other
+        // server that was given the same port.
+        const own = await fetchSoon(`${at}/openapi.json`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'development', { sub: SYNTHETIC.requester, roles: ['operator'] })}` } });
+        if (own.status !== 200 || child.exitCode !== null) throw new Error('the port is answered by another server, not by the app started here');
+      },
+      stop,
+      attempts: START_ATTEMPTS,
+    });
+    app = started.child;
+    const base = `http://127.0.0.1:${started.port}`;
+    for (const reason of started.givenUp) step(`The app was started again on a new port (${redact(reason).slice(0, 500)})`);
+
     const requester = issueDevToken(auth, 'development', { sub: SYNTHETIC.requester, roles: ['operator'] });
     const requesterAsApprover = issueDevToken(auth, 'development', { sub: SYNTHETIC.requester, roles: ['operator', 'approver'] });
     const reviewer = issueDevToken(auth, 'development', { sub: SYNTHETIC.reviewer, roles: ['approver'] });
@@ -316,12 +320,23 @@ export async function runGovernedReleaseDemo(options: DemoOptions): Promise<Demo
   if (spawnSync(opaBin, ['version'], { encoding: 'utf8' }).status !== 0) {
     throw new Error(`This demonstration needs an OPA binary and "${opaBin}" did not run. Install OPA or set AEGIS_OPA_BIN to its path.`);
   }
-  const opaPort = await freePort();
-  const opaUrl = `http://127.0.0.1:${opaPort}`;
-  const opa = spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${opaPort}`, 'src/governance/policy/opa'], { stdio: 'ignore' });
+  const startedOpa = await startOnFreePort<ChildProcess>({
+    start: (port) => spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${port}`, 'src/governance/policy/opa'], { stdio: 'ignore' }),
+    ready: async (port, child) => {
+      const at = `http://127.0.0.1:${port}`;
+      await waitFor(async () => (await fetchSoon(`${at}/health`)).ok, () => 'OPA', 30_000, () => child.exitCode !== null);
+      // It is the policy engine started here that answers, with the repository's policies, and not another server on the port.
+      const loaded = (await (await fetchSoon(`${at}/v1/policies`)).json().catch(() => null)) as { result?: unknown } | null;
+      if (!loaded || !Array.isArray(loaded.result) || loaded.result.length === 0 || child.exitCode !== null) throw new Error('the port is answered by another server, not by the policy engine started here');
+    },
+    stop,
+    attempts: START_ATTEMPTS,
+  });
+  const opa = startedOpa.child;
+  const opaUrl = `http://127.0.0.1:${startedOpa.port}`;
+  for (const reason of startedOpa.givenUp) log(`  The policy engine was started again on a new port (${reason.slice(0, 300)})`);
   const scenarios: ScenarioReport[] = [];
   try {
-    await waitFor(async () => (await fetch(`${opaUrl}/health`)).ok, () => 'OPA', 30_000);
     for (const scenario of options.scenarios) {
       log(`\n  Scenario: ${scenario}`);
       scenarios.push(await runScenario(scenario, opaUrl, options));
