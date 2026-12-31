@@ -1634,7 +1634,28 @@ export function createRouter(auth: AuthSettings): Router {
         return;
       }
       const flags = getFeatureFlags();
-      const flag = flags.setFlag(parsed.data.name, parsed.data.enabled, parsed.data.description);
+      // A flag can turn on a part of the installation that is off by default. Who set it, to what, and what it
+      // was before is on record first: with no record, the flag is not set. A name that is not a plain
+      // identifier is recorded by its hash, and the description is not recorded.
+      const name = parsed.data.name;
+      const plain = /^[A-Za-z0-9_.:-]{1,64}$/.test(name);
+      try {
+        await getAuditLedger().record({
+          eventType: EventType.FEATURE_FLAG_SET,
+          actorId: principalOf(res).sub,
+          actorType: ActorType.USER,
+          action: parsed.data.enabled ? 'enable_feature_flag' : 'disable_feature_flag',
+          targetResource: `feature_flag:${plain ? name : `sha256:${createHash('sha256').update(name).digest('hex').slice(0, 16)}`}`,
+          inputs: { name, enabled: parsed.data.enabled },
+          outputs: { was: flags.listFlags().find((f) => f.name === name)?.enabled ?? null, now: parsed.data.enabled },
+          success: true,
+        });
+      } catch {
+        getMetricsRegistry().inc('aegis_audit_record_failures_total', 1);
+        res.status(503).json({ error: 'The audit ledger cannot be written; the flag was not changed', code: 'audit_unavailable' });
+        return;
+      }
+      const flag = flags.setFlag(name, parsed.data.enabled, parsed.data.description);
       res.status(201).json({ flag });
     } catch (error) {
       next(error);

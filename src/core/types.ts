@@ -119,6 +119,8 @@ export const EventType = {
   WORKFLOW_CANCELLED: 'workflow_cancelled',
   /** A finding about a held write (did it happen or not) was offered and not taken. */
   RESOLUTION_REFUSED: 'resolution_refused',
+  /** An installation operator turned a feature flag on or off. */
+  FEATURE_FLAG_SET: 'feature_flag_set',
   STEP_STARTED: 'step_started',
   STEP_COMPLETED: 'step_completed',
   STEP_FAILED: 'step_failed',

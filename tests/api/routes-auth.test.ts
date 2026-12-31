@@ -1035,3 +1035,52 @@ describe('requests turned away at the door are counted by reason', () => {
     expect(queryAll('SELECT 1 FROM audit_events WHERE actor_id LIKE ?', [`%${MARK}%`])).toEqual([]);
   });
 });
+
+describe('POST /feature-flags: who set a flag is on record before it is set', () => {
+  const root = () => token('root', ['admin']);
+  const events = () => queryAll<{ actor_id: string; action: string; target_resource: string; success: number }>(
+    "SELECT actor_id, action, target_resource, success FROM audit_events WHERE event_type = 'feature_flag_set' ORDER BY rowid");
+  const flagNow = async (name: string) => (await call('GET', '/feature-flags', { bearer: root() })).json.flags.find((f: { name: string }) => f.name === name)?.enabled;
+
+  it('turning a flag on and off leaves one event each, with who and which flag', async () => {
+    const before = events().length;
+    expect((await call('POST', '/feature-flags', { bearer: root(), body: { name: 'test.audited-flag', enabled: true } })).status).toBe(201);
+    expect((await call('POST', '/feature-flags', { bearer: root(), body: { name: 'test.audited-flag', enabled: false } })).status).toBe(201);
+    expect(events().slice(before)).toEqual([
+      { actor_id: 'root', action: 'enable_feature_flag', target_resource: 'feature_flag:test.audited-flag', success: 1 },
+      { actor_id: 'root', action: 'disable_feature_flag', target_resource: 'feature_flag:test.audited-flag', success: 1 },
+    ]);
+    expect(await flagNow('test.audited-flag')).toBe(false);
+    expect((await getAuditLedger().verifyChain()).valid).toBe(true);
+  });
+
+  it('a name that is not a plain identifier is recorded by its hash, and the description is not recorded', async () => {
+    const MARK = 'CANARY flag 3e0d';
+    const before = events().length;
+    expect((await call('POST', '/feature-flags', { bearer: root(), body: { name: `a name with ${MARK}`, enabled: true, description: `because ${MARK}` } })).status).toBe(201);
+    const [event] = events().slice(before);
+    expect(event).toMatchObject({ actor_id: 'root', action: 'enable_feature_flag', target_resource: expect.stringMatching(/^feature_flag:sha256:[0-9a-f]{16}$/) });
+    expect(JSON.stringify(queryAll("SELECT * FROM audit_events WHERE event_type = 'feature_flag_set'"))).not.toContain('CANARY');
+  });
+
+  it('with no record there is no change: a ledger that cannot be written leaves the flag as it was', async () => {
+    await call('POST', '/feature-flags', { bearer: root(), body: { name: 'test.kept-flag', enabled: false } });
+    const before = events().length;
+    const spy = vi.spyOn(getAuditLedger(), 'record').mockRejectedValue(new Error('disk full'));
+    let res;
+    try {
+      res = await call('POST', '/feature-flags', { bearer: root(), body: { name: 'test.kept-flag', enabled: true } });
+    } finally {
+      spy.mockRestore();
+    }
+    expect([res.status, res.json.code]).toEqual([503, 'audit_unavailable']);
+    expect([await flagNow('test.kept-flag'), events().length]).toEqual([false, before]);
+  });
+
+  it('someone who is not an administrator changes nothing and leaves no event', async () => {
+    const before = events().length;
+    expect((await call('POST', '/feature-flags', { bearer: token('olivia', ['operator']), body: { name: 'test.kept-flag', enabled: true } })).status).toBe(403);
+    expect((await call('POST', '/feature-flags', { bearer: root(), body: { name: '', enabled: true } })).status).toBe(400);
+    expect([await flagNow('test.kept-flag'), events().length]).toEqual([false, before]);
+  });
+});
