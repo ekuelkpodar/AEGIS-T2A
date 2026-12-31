@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M8, make the console's Dashboard page say only what is measured: its two figures and its activity list are fixed text today.**
+**M8, add the Dashboard page to the console check with its four states, so it is checked in a browser on every run.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -1045,13 +1045,40 @@ types in capital letters (`INTENT`, `COMPLETED`) and the ledger's are
 lower case. So the first page an operator sees states figures that
 are not measured.
 
-Next: make the Dashboard page say only what is measured. Decide what
-its two figures are from what the API already answers for the
-caller's role (an operator cannot read `GET /audit/events`), fill
-them from the API with loading, empty, denied and unavailable states
-in words, or take the cards out; remove or load `frontend/js/app.js`
-and `frontend/js/dashboard.js` accordingly; and add the page's
-figures to the console check so a fixed number fails it.
+Fixed the same day (M8). The Dashboard's two figures and its
+activity list are now filled by `frontend/js/overview.js` from what
+`GET /audit/events?limit=100` answers for the token in use: intents
+accepted and workflows completed, counted in the events answered,
+with a line that says how many events that was and that older ones
+are not counted. With no answer there is no figure: each shows a
+dash, and the line says why in words (not signed in; the token has
+no assessor role; the API did not answer; nothing recorded yet).
+The page's own markup starts with dashes and "Not counted", so a
+script that fails to load leaves no number. Each event's outcome is
+said in words, and event text is written as text, never as HTML.
+
+Looked at in a browser on 2026-12-31 (Chromium, 1280 wide, synthetic
+tokens, a new empty database): no token, dashes and "Not signed in";
+an operator, dashes and "Not shown: this token does not have the
+assessor role"; an assessor with nothing recorded, 0 and 0 and
+"Nothing is recorded yet"; an assessor after three events were
+recorded, 1 and 1, "Counted in the latest 3 recorded events" and
+three lines of activity. No page error in any of the four.
+
+Limits. The figures cover the latest 100 events only; the API has no
+count over the whole record. An operator, who is the page's main
+user, sees no figure, because reading the audit record needs the
+assessor role (open question 31). `frontend/js/app.js` and
+`frontend/js/dashboard.js` are still in the repository and still
+loaded by no page; nothing was deleted. The look in a browser above
+was a one-off and is not part of `npm run check:console`, which
+covers the ten other pages. The new test file added 10 lint
+warnings (137, was 127; 0 errors).
+
+Next: add `index.html` to `npm run check:console` with the four
+states above (no token, operator, assessor with nothing recorded,
+assessor with events), so the Dashboard is checked in a browser on
+every run and a fixed number fails it.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1519,6 +1546,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After refused policy approvals and delegations were recorded (M2) | 159 | 1698 | 0 | 2 |
 | After a feature flag change was recorded before it is made (M2) | 159 | 1702 | 0 | 2 |
 | After pulling and deleting a local model was recorded before Ollama is asked (M2) | 159 | 1706 | 0 | 2 |
+| After the Dashboard was filled from the audit record, with a dash when nothing is counted (M8) | 160 | 1719 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -1754,3 +1782,4 @@ change it; the governed release path does not use it.
 28. A plan that is made is recorded in the audit ledger with actor `system`; who asked for it is not in the event. Should the person who asked be the actor (as for refused plans since 2026-12-31)? And an intent the policy engine could not decide on is answered 403 "Intent denied by policy", the same words as a real denial; should it be 503 `policy_unavailable`, as for the model call policy?
 29. A request turned away at the door (no valid token, 401; a valid token without the role, 403) leaves no record in the audit ledger. Should a 403 for the role be recorded there, with who asked? A 401 has nobody to record, and anyone can cause one.
 30. A feature flag set through `POST /feature-flags` is kept in memory: it is lost when the app restarts and each instance of the API has its own. Should flags set this way be stored, or should the route be removed in favour of `FEATURE_FLAGS_JSON` alone?
+31. The Dashboard counts from the audit record, which only an assessor or an administrator may read, so an operator sees dashes. Should there be a count an operator may read (their own intents and workflows), and should `frontend/js/app.js` and `frontend/js/dashboard.js`, which no page loads, be deleted?
