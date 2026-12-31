@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M0, find what starts the second server in `src/governance/server.ts`, which listens on every interface, and what it serves.**
+**M0, compare what the governance proxy and the app answer to a cross-origin request, and bring the proxy to the app's rule.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -579,13 +579,25 @@ runs, both ways passed each time. A kill that cannot be caught
 `docs/enterprise/governed-release.md` says so. The option is new and
 additive: `runGovernedReleaseDemo({ signal })`.
 
-Next: `src/governance/server.ts` also listens with the port only, so
-on every interface, and does not read `AEGIS_LISTEN_HOST`. Read what
-starts it today (no script in `package.json` names it) and what it
-serves without a sign-in; if it is still started by anything, have it
-honour the setting with a test, and if nothing starts it, write that
-down with the evidence and leave the file alone (decision D6: nothing
-is deleted without asking).
+The second server, the governance proxy in
+`src/governance/server.ts`, read and measured on 2026-12-31. It is
+started by `deploy/docker/Dockerfile.proxy` (`node
+dist/governance/server.js`) and by no script in `package.json`.
+Started locally, it answered on `127.0.0.1` and on `127.0.0.2`; `/`
+and `/health` answer without a sign-in (service name, version
+`1.0.0`, status) and a management route without a token answered 401.
+It now reads `AEGIS_LISTEN_HOST` like the app: unset, every interface
+as before, which is what its container needs; set, that address only.
+`tests/e2e/listen-address.test.ts` starts it both ways. No test had
+started this server before.
+
+Next: the governance proxy answers any website's cross-origin request
+(`app.use(cors())` with no list of origins), where the app has a
+rule of its own. Read the app's rule, measure what each server sends
+for a request from an origin that is not listed, and, where they
+differ, bring the proxy to the app's rule behind the same setting,
+with a test. If the proxy's answer is found to be relied on, write
+that down and ask instead.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1032,6 +1044,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the app could be told which address to listen on (M0) | 155 | 1648 | 0 | 2 |
 | After seven test files started the policy engine through one helper (M0) | 155 | 1648 | 0 | 2 |
 | After the demonstration's command stopped its children when told to end (M0) | 156 | 1650 | 0 | 2 |
+| After the governance proxy read the listen address too (M0) | 156 | 1652 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
