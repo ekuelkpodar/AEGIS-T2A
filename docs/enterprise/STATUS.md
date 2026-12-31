@@ -371,13 +371,27 @@ and runs Docker, which a test here will not do; and the other three
 answer about a build that exists only once one has been started, so
 only an empty list could be checked. The written list now says this.
 
-Next: a characterization test of what a tenant's reader sees of
-connection tests. `GET /cloud/status` and `POST /cloud/test` each
-record a `connection_tested` audit event; read which tenant, if any,
-that event carries and who can read it through `GET /audit/events`,
-pin today's answer in `tests/api/`, and write down as an open
-question anything that differs from how other installation-level
-events are kept. No behaviour changes in that slice.
+Who reads the record of a connection test, measured on 2026-12-31
+and pinned in the same test. Each test that reaches the gate records
+a `connection_tested` audit event that names who asked and belongs to
+no tenant. Neither tenant's assessor sees it in `GET /audit/events`;
+an operator of the installation is refused that read altogether (403,
+"not a registered principal of any tenant", open question 12); the
+installation's administrator gets it in `GET /audit/export`, which is
+the whole ledger. That is how the installation's other records are
+kept too (rate cards, legal holds, exports), so nothing differs and
+no new question arises. In that test the policy decision point is the
+harness's stand-in, so the connect policy itself is not what allowed
+these tests there; the policy has its own Rego tests.
+
+Next: an example for each request body in the reference. Measured on
+2026-12-31 from `docs/api/openapi.json`: 32 operations take a body
+and 8 show an example. For the 24 without, give `accepts()` an
+example made of synthetic values (no value shaped like a credential),
+and add to `tests/api/openapi.test.ts` a check that every example
+parses with the schema it sits beside and that every body has one.
+Start with the eleven tenant and workflow routes, whose schemas are
+smallest.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -813,6 +827,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the five Ollama answers were described (M8) | 153 | 1635 | 0 | 2 |
 | After the integration health answer was described (M8) | 153 | 1635 | 0 | 2 |
 | After the two cloud answers were described (M8) | 153 | 1635 | 0 | 2 |
+| After who reads a connection test's record was pinned (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
