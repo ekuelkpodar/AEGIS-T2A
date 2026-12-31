@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M2, an audit event for every outcome of the governance proxy's decision path, not only for decisions the policy engine made.**
+**M3, an audit event for every refusal on the application's own decision path, checked request by request.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -720,13 +720,39 @@ reads the audit events.
   `ready: true` with `opa_available: false` and no policy bundles,
   while the proxy can decide nothing.
 
-Next: have the proxy keep an audit event for every outcome of
-`processAction` once the agent is known: a denial for an unreachable
-policy engine, a rate limit, a spent budget, and an action let
-through by an override token (read the last two paths first; they
-were not run here). Change the pinned test from "keeps no audit
-event" to the event it then keeps, and leave `/ready` for the owner
-(open question 26).
+The first of the two is closed (2026-12-31). Once the agent's token
+is validated, every outcome of `processAction` has an audit event: a
+decision the policy engine made (as before), a denial because the
+policy engine could not be reached or failed, a refusal for the rate
+limit or the budget, and an action let through by an override token,
+which says so in its reason. A request with no valid token still
+leaves none: there is no agent or tenant to record it for.
+`tests/governance/proxy-audit-outcomes.test.ts` has one test per
+outcome, and the whole-proxy test now finds the event for the denial
+where it found none. An audit log that fails does not change the
+answer.
+
+Found while testing it, and fixed with it: for an error it does not
+know, the proxy emitted an `error` event and then returned its
+"request denied (fail-closed)" answer. Nothing listens for that
+event, in the server or anywhere, and Node throws an `error` event
+nobody listens for, so the denial was never returned: the call threw
+and the route answered 500. It still allowed nothing. The event is
+now emitted only when somebody listens, and the designed denial (403)
+is returned and audited.
+
+Read and not changed: with `FAIL_CLOSED=false` the same path answers
+"allowing (fail-open)", allowed, for an error it does not know. It
+is off unless set. Whether that setting should exist is the owner's
+(open question 27).
+
+Next: the application's own decision path, the same question. List
+every way `POST /intents`, `POST /plans/:planId/execute` and the step
+executor can refuse before or without a policy decision (policy
+engine unreachable, rate limit, budget, tenancy, an invalid body) and
+check, with one request each against the running app, that an audit
+event exists for each refusal made once the caller is known; write
+the table, and add the event where one is missing.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1181,6 +1207,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the proxy's read routes refused malformed query values (M2) | 156 | 1660 | 0 | 2 |
 | After the application's declared query values were swept, 67 requests (M8) | 156 | 1661 | 0 | 2 |
 | After the governance proxy was run whole in a test (M2) | 157 | 1664 | 0 | 2 |
+| After the proxy kept an audit event for every outcome (M2) | 158 | 1671 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -1412,3 +1439,4 @@ change it; the governed release path does not use it.
 24. The app listens on every interface of the machine unless `AEGIS_LISTEN_HOST` is set. Should loopback be the default, with every interface asked for by name? It would change what an existing installation does on upgrade, so it is not done.
 25. The governance proxy answers a request from any website with `access-control-allow-origin: *`; the app gives that header only to the origins in `CORS_ORIGINS`. Should the proxy follow the app's rule? It would change what the proxy answers to browsers, so it is not done.
 26. The governance proxy's `GET /ready` answers `ready: true` when it cannot reach its policy engine and has no policy bundles, and it then denies everything. Should it answer not ready (503) so that a load balancer takes it out? It would change what a deployment's health checks see, so it is not done.
+27. The governance proxy has a setting, `FAIL_CLOSED=false`, with which an error it does not know is answered "allowing (fail-open)". It is off unless set. Should the setting be removed, or refused in production? Removing it changes a documented option, so it is not done.
