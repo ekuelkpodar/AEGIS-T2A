@@ -54,7 +54,8 @@ differs by route: every one says `error` as text, and some add a
 `code`, the `details` of what did not fit (a list in some routes, one
 sentence in others), the `requestId` or `success: false`. The
 reference shows that much and no more, and the same test sends each
-route an input its schema refuses and parses the 400.
+route an input its schema refuses and parses the 400. The console's
+reference page shows the three bodies once, under the routes.
 
 What it does not hold: the answer of any route that has not said what
 it answers (all but a hundred and eight so far, see "A described answer" below), and

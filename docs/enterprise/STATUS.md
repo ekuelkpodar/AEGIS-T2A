@@ -14,7 +14,8 @@ compliance.
 
 ## Exactly one next action
 
-**M8, the API reference: what a refusal answers.** Of 112 operations, 110 say what they take; `GET
+**M5, read whether a tenant's registry events reach its evidence.**
+The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
@@ -437,13 +438,25 @@ its 51 operations with a 400, a body that says at least `error` and
 names the other fields as optional; the test parses every measured
 400 with it and pins the counts.
 
-Next: show a refusal's body on the console's reference page
-(`frontend/js/reference.js`, `/reference.html`). The page shows what
-a route takes and what it answers; it does not yet show the 400, 401
-and 403 bodies the document now holds. Show them once, in a section
-of their own, since they are the same on every route, with the
-loading, empty and unavailable states the page already has, add a pin
-to `tests/api/ui-assets.test.ts`, and run the console check.
+The console's reference page (`/reference.html`) shows what a
+refusal answers, in a section of its own under the routes: for the
+400, the 401 and the 403, the body the document describes, on how
+many routes, and whether other fields may be sent. It is drawn from
+the server's own document, says in words when the document describes
+none, and would say so if some routes showed a different body. The
+console check opens the three and fails unless each names its code
+and its number of routes; `CONSOLE_SHOT_DIR=<folder> npm run
+check:console` keeps a full-page picture of each page at the narrow
+width, and is off unless set. Looked at on 2026-12-31 at 390 px.
+
+Next: read whether a tenant's registry events are part of what
+`GET /tenant/compliance/evidence` and `GET /audit/export` hand out.
+"Limitations" below says they are not yet part of an exportable
+evidence package (M5). Read where registry changes are recorded
+(`src/release/registry.ts`) and what the two exports select; pin
+today's answer in a test, and write down the smallest additive slice
+that would put a tenant's own registry events into its evidence, with
+the migration it needs if any. No behaviour changes in that slice.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -884,6 +897,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After every request body had an example (M8) | 153 | 1635 | 0 | 2 |
 | After the 401 and 403 bodies were described (M8); two runs of three, see the note on `tests/e2e/governed-release.test.ts` | 153 | 1636 | 0 | 2 |
 | After the 400 body was described (M8) | 153 | 1637 | 0 | 2 |
+| After the reference page showed what a refusal answers (M8) | 153 | 1637 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
