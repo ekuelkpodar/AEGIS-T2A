@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M0, the demonstration's command stops its children when it is told to end.**
+**M0, find what starts the second server in `src/governance/server.ts`, which listens on every interface, and what it serves.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -564,14 +564,28 @@ again; all seven now start it through `tests/helpers/real-opa.ts`, on
 same way. Measured: the seven files together, five runs, 7 files and
 149 tests passed each time; the whole suite, three runs, all passed.
 
-Next: a demonstration that is killed from outside leaves its children
-running (seen five times on 2026-12-31, the policy engine and an app
-process each time, stopped by hand). Make the demonstration's command
-stop what it started when it is told to end (SIGINT, SIGTERM) and
-when its own process exits, and test it by starting the command,
-ending it mid-run and finding none of its children afterwards. A kill
-that cannot be caught (SIGKILL) stays out of reach of the command
-itself; say so where the command is described.
+The demonstration's command now stops what it started when it is
+told to end (2026-12-31). On SIGINT or SIGTERM it starts nothing
+further, tells its children to end, lets the usual clean-up run, says
+"Ended early ... This is not a result" and exits 130 or 143; its
+process's own exit also ends any child still running. A run that is
+ended is never reported as passed. `tests/e2e/demo-ended-early.test.ts`
+starts the command, waits until the policy engine and an app are
+running mid-scenario, ends it, and finds no child alive and no file
+of the run left. Measured: on the code before the change the test
+failed both ways, with both children still alive; after it, three
+runs, both ways passed each time. A kill that cannot be caught
+(SIGKILL) is out of the command's reach, and
+`docs/enterprise/governed-release.md` says so. The option is new and
+additive: `runGovernedReleaseDemo({ signal })`.
+
+Next: `src/governance/server.ts` also listens with the port only, so
+on every interface, and does not read `AEGIS_LISTEN_HOST`. Read what
+starts it today (no script in `package.json` names it) and what it
+serves without a sign-in; if it is still started by anything, have it
+honour the setting with a test, and if nothing starts it, write that
+down with the evidence and leave the file alone (decision D6: nothing
+is deleted without asking).
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1017,6 +1031,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the demonstration started its children again on a new port when one was taken (M0) | 154 | 1644 | 0 | 2 |
 | After the app could be told which address to listen on (M0) | 155 | 1648 | 0 | 2 |
 | After seven test files started the policy engine through one helper (M0) | 155 | 1648 | 0 | 2 |
+| After the demonstration's command stopped its children when told to end (M0) | 156 | 1650 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

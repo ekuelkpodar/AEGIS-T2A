@@ -30,7 +30,10 @@ interface of the machine), seeds two
 synthetic people (`riley.requester`, `sam.reviewer`), an agent and a target,
 drives the release over the HTTP API as those two identities, checks the
 fixture's own state and write counts, verifies the evidence offline, then
-stops what it started and deletes its temporary files. In scripted mode the
+stops what it started and deletes its temporary files. Told to end while it
+runs (Ctrl-C or SIGTERM), it does the same, exits 130 or 143 and says that
+this is not a result; a kill that cannot be caught (SIGKILL) leaves its
+children, which then have to be stopped by hand. In scripted mode the
 review is given by the separate reviewer identity through the same decision
 route a person uses; there is no auto-approval path.
 
