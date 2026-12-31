@@ -1097,6 +1097,10 @@ neither was changed:
   (`/api/settings` with a body) be. The Settings panel therefore
   loads nothing from the server and what it "saves" is not kept by
   it.
+  Read in the source, not run: the save is a `PUT /api/settings`
+  with no token, and its body would carry the API key typed into the
+  panel. On the 404 the panel says "Failed to save settings", so it
+  does not claim a save that did not happen.
 
 Next: read the Settings panel and the setup wizard of `index.html`
 request by request (what each asks, of whom, and what answers), fix
