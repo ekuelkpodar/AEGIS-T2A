@@ -40,7 +40,7 @@ at most 366 days is checked by the route and not shown. A query
 parameter a route does not name is ignored and decides nothing.
 
 What it does not hold: the answer of any route that has not said what
-it answers (all but a hundred so far, see "A described answer" below), and
+it answers (all but a hundred and five so far, see "A described answer" below), and
 the request body or query of any route that has not named its schema. A route that
 shows no request body may still take one. The document's own
 description says so. For those, the route's behaviour is in the
@@ -105,7 +105,7 @@ response, and the page shows it in the Answer column. The marker
 checks nothing by itself: `tests/api/openapi-responses.test.ts` calls
 every route that carries one on a running server and parses the real
 answer with the same schema, and it fails when a route carries a
-schema and the test has no call for it. So far a hundred routes are
+schema and the test has no call for it. So far a hundred and five routes are
 described (`GET /health`, `GET /tenant/agents`, the four graph reads
 under `/tenant/graph`, `GET /tenant/compliance/evidence`, `GET
 /compliance/controls`, `GET /compliance/gaps`, the release reads `GET
@@ -134,13 +134,15 @@ its `/:ropaId`, `GET /audit/events`, and `GET /metrics` (the one answer that is
 text and not JSON, shown under `text/plain`), `GET /registry/adapters` with its
 `/:adapterId`, `GET /integrations/tools`, its `/:toolId` and `GET
 /integrations/search`, `GET /openapi.json` (this reference itself)
-`GET /settings/models` and `GET /settings/model-usage`, those are
-sixty-three reads. Thirty-seven
+`GET /settings/models`, `GET /settings/model-usage` and the three
+`/settings/ollama` reads, those are
+sixty-six reads. Thirty-nine
 writes are
 described too: `POST /workflows/:workflowId/approve` (checked by a
 rejection, which starts nothing, and by an approval whose one step
 runs on a stand-in executor that sends nothing) and `/resume`,
-`POST /settings/test-llm` (checked against a local stand-in server), `POST /channels/test` (which
+`POST /settings/test-llm` and the `/settings/ollama` pull and delete
+(checked against a local stand-in server), `POST /channels/test` (which
 contacts no channel and never answers a success), `POST /intents` (201) and `POST
 /intents/:intentId/plan` (201), checked through a model provider
 that stands in and reaches nothing, `POST /plans/:planId/execute`

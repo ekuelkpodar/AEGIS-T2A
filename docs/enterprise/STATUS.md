@@ -17,9 +17,10 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). A hundred answers are described, each parsed from
+(open question 8). A hundred and five answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Sixty-three are reads: `GET /health`, the five graph
+Sixty-six are reads: `GET /health`, the three `/settings/ollama`
+reads, the five graph
 reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
 /compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the
@@ -42,10 +43,12 @@ and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/proposals`, `/tenant/audit/checkpoint`,
 `/tenant/audit/export`, `/tenant/policy`, `/tenant/policy/changes`, `/tenant/operations`,
 `/tenant/model-usage`, `/tenant/model-usage/cost` and
-`/tenant/model-calls`. Thirty-seven are writes made through the API in
+`/tenant/model-calls`. Thirty-nine are writes made through the API in
 the test's setup, the release ones against the local fixture service only:
 `POST /workflows/:workflowId/approve` (a rejection and an approval),
 `POST /workflows/:workflowId/resume`, `POST /settings/test-llm`,
+`POST /settings/ollama/pull`, `DELETE
+/settings/ollama/models/:modelName`,
 `POST
 /channels/test`, `POST /intents` (201) and `POST
 /intents/:intentId/plan` (201), both
@@ -299,9 +302,8 @@ can, the second write runs on the stand-in and the workflow
 completes; a third resume is refused with 409 `not_resumable`.
 
 Not described, and why.
-`GET /cloud/status`, `POST /cloud/test` and the five
-`/settings/ollama` routes depend on the machine or reach out of the
-process. The four `/build` routes
+`GET /cloud/status` and `POST /cloud/test` depend on the machine or
+reach out of the process. The four `/build` routes
 answer that the app builder is disabled. `GET /integrations/health`
 answered an empty list: its entries are kept in the process and only
 a real adapter call makes one.
@@ -311,7 +313,7 @@ tenant, in the shape a tenant's own usage has, and reuses that
 schema. The test records one such row and reads back that one and
 none of a tenant's.
 
-The twelve undescribed routes are a written list in that test,
+The seven undescribed routes are a written list in that test,
 `NOT_DESCRIBED`, each with its reason, and the test fails for a route
 that neither says what it answers nor is on the list. Writing the
 list corrected one reason: `POST /channels/test` contacts no channel
@@ -326,13 +328,29 @@ true` while that server listens, 200 with `success: false` once it
 has closed, the server asked `GET /api/tags` once, and the active
 provider unchanged. A provider that needs a key is not tried.
 
-Next: the five `/settings/ollama` routes, the same way. Read where
-they take the server's address from (they refuse a `url` from the
-caller); if a test can point that at its own local server without
-changing the application, stand in for the list, one model, pull and
-delete, describe each answer from its handler and let the test show
-whether it fits; if it cannot, say so and leave them on the written
-list. Twelve operations still say "Not described" for their answer.
+The five `/settings/ollama` routes are answered there by a server the
+test starts on this machine, standing in for an Ollama server with
+one made-up model. They take the address from the configuration the
+process holds and from nowhere else, so the test points that one
+value at its server and puts it back when it ends; no change to the
+application was needed. Measured on 2026-12-31: the list, the
+discovery and one model answer 200 as described; a pull and a delete
+answer 200; a delete of a model the server does not have is a 500
+"Failed to delete model"; a read of one is a 404; a pull that names
+no model and a `url` from the caller are each a 400; and the stand-in
+was asked only what those calls need. Not measured: the discovery of
+a server that does not answer (`available: false` with an `error`),
+which is described from the provider's code alone.
+
+Next: `GET /integrations/health`. Read its handler and what each
+adapter's health check does (the registry is in-process in tests, but
+a default adapter may ask a host); if every check stays inside the
+process or can be pointed at a local stand-in as above, describe the
+answer and let the test show whether it fits; otherwise say which
+adapter reaches out and leave the route on the written list. Seven
+operations still say "Not described" for their answer: this one, two
+`/cloud` routes (the container holds cloud credentials, so they are
+not called here) and four `/build` routes, which are off by default.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -765,6 +783,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After an approval was given through the API with a stand-in step executor (M8) | 153 | 1635 | 0 | 2 |
 | After the resume answer was described (M8) | 153 | 1635 | 0 | 2 |
 | After the model connection test answer was described (M8) | 153 | 1635 | 0 | 2 |
+| After the five Ollama answers were described (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -824,6 +843,7 @@ change it; the governed release path does not use it.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `answers(schema, statuses, mediaType)` takes an optional third argument, the media type of an answer that is not JSON; a route fact carries `responseMediaType`. The reference shows a 200 `text/plain` response for `GET /metrics`.
+- The reference shows a 200 response for each of the five `/settings/ollama` routes.
 - The reference shows a 200 response for `POST /settings/test-llm`.
 - The reference shows a 200 response for `POST /workflows/:workflowId/resume`.
 - The reference shows a 200 response for `POST /workflows/:workflowId/approve`.
