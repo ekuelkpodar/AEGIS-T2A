@@ -155,6 +155,14 @@ Tested in `tests/api/routes-auth.test.ts` and
 | The request names another tenant | 403 | `tenant_mismatch` |
 | An installation setting, asked for by a tenant's administrator | 403 | `installation_operator_required` |
 
+## A change that is recorded before it is made
+
+Not a refusal, but found in the same sweep: `POST /feature-flags`
+left no record until 2026-12-31. It now writes `feature_flag_set`
+first, with who and which flag, and makes no change when that record
+cannot be written (503 `audit_unavailable`). Tested in
+`tests/api/routes-auth.test.ts`.
+
 ## Refusals that leave no record
 
 - A body or query the route cannot read (400). Nothing was attempted.

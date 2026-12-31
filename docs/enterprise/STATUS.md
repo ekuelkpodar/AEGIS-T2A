@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M2, a record of every refused change to an installation setting, checked request by request.**
+**M2, a record of every change to an installation setting, made or refused, for the remaining routes, checked request by request.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -987,11 +987,28 @@ they hold, to themselves, back up the chain, or past the limit of the
 chain. The answers to the caller are unchanged. The table is in
 `docs/enterprise/refusal-records.md`.
 
-Next: the installation's own routes: `POST /feature-flags`, the
-settings routes and the cloud and channel connections. For each
-refusal made once the caller is known (a tenant's administrator
-asking for an installation setting is already counted at the door),
-one request and whether a record names who tried.
+The installation's own routes, first one (2026-12-31).
+`POST /feature-flags` changed a flag and left no audit record at
+all, refused or not. A flag can turn on a part of the installation
+that is off by default (the app builder is one), so this was a
+change with no trail. It now records `feature_flag_set` first: who,
+which flag, and whether it was turned on or off; what it was before
+is in the hashed part of the event. With no record there is no
+change: when the ledger cannot be written the route answers 503
+`audit_unavailable` and the flag stays as it was. A flag name that is
+not a plain identifier is recorded by its hash, and the description
+is not recorded. `feature_flag_set` is a new event type.
+
+Read and not changed: a flag set this way is kept in memory, so it
+is gone when the app restarts, and each instance of the API has its
+own. The record says it was set; nothing says it was lost (open
+question 30).
+
+Next: the rest of the installation's routes:
+`POST /settings/ollama/pull`, `DELETE /settings/ollama/models/:name`,
+`POST /cloud/test`, `POST /channels/test` and the build routes. For
+each, one request that succeeds and one that is refused once the
+caller is known, and whether a record names who asked.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1457,6 +1474,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the page of refusal records and its test (M3) | 159 | 1696 | 0 | 2 |
 | After separation-of-duties refusals in the tenant registry were recorded (M2) | 159 | 1698 | 0 | 2 |
 | After refused policy approvals and delegations were recorded (M2) | 159 | 1698 | 0 | 2 |
+| After a feature flag change was recorded before it is made (M2) | 159 | 1702 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -1691,3 +1709,4 @@ change it; the governed release path does not use it.
 27. The governance proxy has a setting, `FAIL_CLOSED=false`, with which an error it does not know is answered "allowing (fail-open)". It is off unless set. Should the setting be removed, or refused in production? Removing it changes a documented option, so it is not done.
 28. A plan that is made is recorded in the audit ledger with actor `system`; who asked for it is not in the event. Should the person who asked be the actor (as for refused plans since 2026-12-31)? And an intent the policy engine could not decide on is answered 403 "Intent denied by policy", the same words as a real denial; should it be 503 `policy_unavailable`, as for the model call policy?
 29. A request turned away at the door (no valid token, 401; a valid token without the role, 403) leaves no record in the audit ledger. Should a 403 for the role be recorded there, with who asked? A 401 has nobody to record, and anyone can cause one.
+30. A feature flag set through `POST /feature-flags` is kept in memory: it is lost when the app restarts and each instance of the API has its own. Should flags set this way be stored, or should the route be removed in favour of `FEATURE_FLAGS_JSON` alone?
