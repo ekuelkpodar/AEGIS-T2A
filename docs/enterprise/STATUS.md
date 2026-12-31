@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M2, what the governance proxy's routes do with a body that is not what they expect.**
+**M2, what the governance proxy's read routes do with query values that are not what they expect.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -635,17 +635,42 @@ needless escapes in a pattern). After: 0 errors, 46 warnings. No
 assertion was changed. The whole lint is now 0 errors and 128
 warnings (82 in `src`, as before, and the 46).
 
-Seen while fixing the types: the governance proxy's route that makes
-a budget hands the request body to the budget service as it came
-(`createBudget(body as any)`, `src/governance/api/routes.ts`).
+What the governance proxy's twelve write routes do with a body that
+is not what they expect, measured on 2026-12-31 as an installation
+operator, with stand-in services that record each call (four bodies
+each: a list, an empty object, every field of the wrong kind, and a
+good body with one field too many). A note here first said the budget
+route passed its body on unchecked; that was wrong: it validates it,
+and the `as any` beside it only hid a type that did not fit.
 
-Next: read that route and the others of the proxy that take a body,
-measure what each answers to a body that is not what it expects (a
-period that does not exist, a limit that is text, fields that are
-not its own), and give those that pass it on unchecked a schema that
-refuses it with a 400, with a test per route. The route already asks
-for an installation operator; this is about what an operator's
-mistaken or malformed body does.
+- Seven routes refused the list and the wrong kinds with a 400 before
+  any service was called (`/tokens`, `/evaluate`, the approval vote,
+  `/budgets`, `/rate-limits`), or answer the same whatever is sent
+  because they read no body (revoke, cancel, reload), or refuse
+  everything (the Slack webhook, 403 since it cannot be verified).
+- Three handed what they were given to a service. `/tokens/validate`
+  and `/tokens/refresh` passed on a token that was an object or a
+  number; the real token service answered "jwt must be a string" to
+  the one and threw to the other. `/budgets/estimate` passed on
+  anything, a list included; the real budget service answered its
+  lowest estimate (1 unit, confidence low), which reads as an
+  estimate of something.
+
+Changed, for those three only and for malformed bodies only: a token
+that is not text gets the 400 a missing token already got ("Token
+required", "Refresh token required") and is not looked up; an
+estimate needs `tool` and `action` as text, and `parameters`, when
+sent, as an object, or it is a 400 "Validation error". A body that
+was right before is answered as before. `tests/governance/proxy-access.test.ts`
+pins it: no write route hands a list or values of the wrong kind to a
+service. The body of an empty `{}` estimate changes from a 200 to a
+400; that is a change in a public answer and is listed in the report.
+
+Next: the proxy's read routes take their values from the query string
+(`tenant_id`, times, limits, and names in the path). Measure what each
+does with a value given twice (a list), a time that is not a time and
+a limit that is not a number, and refuse those that reach a service
+as they came, with the 400 the route already uses, and a test.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1096,6 +1121,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the two servers' answer to an unlisted origin was pinned (M0) | 156 | 1653 | 0 | 2 |
 | After the tests and scripts were type-checked, 38 errors to none (M0) | 156 | 1653 | 0 | 2 |
 | After the lint covered tests and scripts, 27 errors to none (M0) | 156 | 1653 | 0 | 2 |
+| After the proxy refused non-text tokens and unnamed estimates (M2) | 156 | 1658 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
