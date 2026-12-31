@@ -202,6 +202,20 @@ describe('an approval is bound to one plan', () => {
     expect(await code(h.service.execute({ sub: 'dave', roles: ['operator'] }, operation.operationId))).toBe('forbidden');
     expect(await code(h.service.execute({ sub: 'bob', roles: ['approver'] }, operation.operationId))).toBe('forbidden');
     expect(provider(h).writeRequests).toBe(0);
+    // dave holds no role in the registry, so he is turned away for the role, before the operation is looked at:
+    // that never tested the rule in this test's name. bob holds the operator role and is not the requester.
+    const bobAsOperator = { sub: 'bob', roles: ['operator'] };
+    await expect(h.service.execute(bobAsOperator, operation.operationId)).rejects.toMatchObject({ code: 'forbidden', message: 'Only the requester may execute this operation' });
+    await expect(h.service.reconcile(bobAsOperator, operation.operationId)).rejects.toMatchObject({ code: 'forbidden', message: 'Only the requester or an administrator may reconcile this operation' });
+    expect(provider(h).writeRequests).toBe(0);
+    // Each refusal made once the operation is looked at is written on it with who asked; the role door leaves nothing.
+    expect(listEvents('tenant-a', operation.operationId).filter((e) => e.type.endsWith('_refused')).map((e) => [e.type, e.actor, e.payload])).toEqual([
+      ['execution_refused', { id: ALICE.sub, type: 'user' }, { reasonCode: 'approval_required', state: 'pending_review', providerWrites: 0 }],
+      ['execution_refused', { id: 'bob', type: 'user' }, { reasonCode: 'not_requester', state: 'approved', providerWrites: 0 }],
+      ['reconcile_refused', { id: 'bob', type: 'user' }, { reasonCode: 'not_requester_or_admin', state: 'approved' }],
+    ]);
+    // The operation is as it was: approved, and still the requester's to execute.
+    expect(h.service.get(ALICE, operation.operationId).state).toBe('approved');
   });
 });
 

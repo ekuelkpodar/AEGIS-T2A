@@ -185,6 +185,7 @@ describe('M1 acceptance scenarios', () => {
     await expect(approve(h, operation.operationId, operation.planDigest)).rejects.toMatchObject({ code: 'simulation_only' });
     expect(types(h, operation.operationId).filter((t) => t === 'approval_refused')).toHaveLength(1);
     await expect(h.service.execute(ALICE, operation.operationId)).rejects.toMatchObject({ code: 'simulation_only' });
+    expect(types(h, operation.operationId).filter((t) => t === 'execution_refused')).toHaveLength(1);
     expect(provider(h)).toMatchObject({ appliedChanges: 0, writeRequests: 0, version: '1.4.2', revision: 1 });
     expect(h.service.outcomes(ALICE)).toMatchObject({ simulatedOperations: 1, liveOperations: 0, verifiedLiveOutcomes: 0, countedOutcomes: 0 });
   });

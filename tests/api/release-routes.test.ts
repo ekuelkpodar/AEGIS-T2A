@@ -1067,12 +1067,12 @@ describe('aegis release CLI, as a client of the API', () => {
 
       const file = join(dir, 'evidence.json');
       const keys = join(dir, 'keys.json');
-      // 10 records for the release itself, plus the two refused approval attempts above.
-      expect(await cli('bob', ['approver'], 'evidence', id, '--out', file)).toMatch(/Wrote 12 record\(s\)/);
+      // 10 records for the release itself, plus the execution refused before approval and the two refused approval attempts above.
+      expect(await cli('bob', ['approver'], 'evidence', id, '--out', file)).toMatch(/Wrote 13 record\(s\)/);
       writeFileSync(keys, JSON.stringify({ keys: getKeystore().verificationKeys() }));
       const verified = await cli('bob', ['approver'], 'verify-evidence', file, '--keys', keys);
       expect(verified).toMatch(/Integrity:\s+ok/);
-      expect(verified).toMatch(/Signatures:\s+verified_with_trusted_keys \(13 verified/);
+      expect(verified).toMatch(/Signatures:\s+verified_with_trusted_keys \(14 verified/);
       expect(verified).toMatch(/Completeness: not established/);
       expect(verified).toMatch(/Result: verified\./);
 

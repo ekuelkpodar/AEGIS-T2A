@@ -583,11 +583,22 @@ export class GovernedReleaseService {
   async execute(caller: Caller, operationId: string): Promise<OperationView> {
     const operator = this.user(caller, 'operator');
     let op = this.operationFor(operator.tenantId, operationId);
+    // An execution that is asked for and refused is written on the operation with who asked.
+    const refusedTo = (reasonCode: string) => store.appendEvents(op.operationId, op.tenantId, [{
+      type: 'execution_refused', actor: { id: operator.principalId, type: 'user' as const }, payload: { reasonCode, state: op.state, providerWrites: 0 },
+    }], this.now().toISOString());
     if (operator.principalId !== op.requesterId) {
+      refusedTo('not_requester');
       throw new ReleaseError('forbidden', 403, 'Only the requester may execute this operation');
     }
-    if (op.state === 'simulated') throw new ReleaseError('simulation_only', 409, 'A simulation cannot be executed; nothing was sent');
-    if (op.state === 'pending_review') throw new ReleaseError('approval_required', 409, 'The plan has not been approved');
+    if (op.state === 'simulated') {
+      refusedTo('simulation_only');
+      throw new ReleaseError('simulation_only', 409, 'A simulation cannot be executed; nothing was sent');
+    }
+    if (op.state === 'pending_review') {
+      refusedTo('approval_required');
+      throw new ReleaseError('approval_required', 409, 'The plan has not been approved');
+    }
     if (TERMINAL_STATES.includes(op.state)) return this.view(op); // the same logical operation: no second effect
     if (op.state === 'uncertain') return this.reconcileInternal(op); // ask the provider; never dispatch again blindly
     if (op.state !== 'approved') return this.view(op); // in flight: another attempt of this operation is working on it
@@ -1003,6 +1014,9 @@ export class GovernedReleaseService {
     const user = this.user(caller, 'operator');
     const op = this.operationFor(user.tenantId, operationId);
     if (user.principalId !== op.requesterId && !has(caller, user, 'admin')) {
+      store.appendEvents(op.operationId, op.tenantId, [{
+        type: 'reconcile_refused', actor: { id: user.principalId, type: 'user' as const }, payload: { reasonCode: 'not_requester_or_admin', state: op.state },
+      }], this.now().toISOString());
       throw new ReleaseError('forbidden', 403, 'Only the requester or an administrator may reconcile this operation');
     }
     if (TERMINAL_STATES.includes(op.state) || op.state === 'pending_review' || op.state === 'approved') return this.view(op);

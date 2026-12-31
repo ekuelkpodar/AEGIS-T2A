@@ -28,7 +28,7 @@
   var EVENT_TONE = {
     approval_granted: 'ok', pre_dispatch_checks_passed: 'ok', provider_accepted: 'ok', reconciled_applied: 'ok',
     verification_passed: 'ok', recovery_verified: 'ok', recovery_accepted: 'ok',
-    request_denied: 'bad', approval_rejected: 'bad', approval_refused: 'bad', plan_expired: 'bad', dispatch_blocked: 'bad',
+    request_denied: 'bad', approval_rejected: 'bad', approval_refused: 'bad', execution_refused: 'bad', reconcile_refused: 'bad', plan_expired: 'bad', dispatch_blocked: 'bad',
     provider_refused: 'bad', verification_failed: 'bad', release_failed: 'bad', escalated_to_manual_review: 'bad',
     outcome_unknown: 'warn', reconciliation_unavailable: 'warn', verification_unavailable: 'warn', dispatch_deferred: 'warn',
     dispatch_not_sent: 'warn', reconciled_not_applied: 'warn', recovery_intent: 'warn'
@@ -44,7 +44,7 @@
   var EVENT = {
     release_requested: 'Release requested', plan_built: 'Plan built', policy_evaluated: 'Policy evaluated',
     simulation_completed: 'Simulation completed (no writes)', review_requested: 'Review requested', request_denied: 'Request denied',
-    simulation_only: 'Simulation only', approval_granted: 'Approved', approval_rejected: 'Rejected', approval_refused: 'Decision refused',
+    simulation_only: 'Simulation only', approval_granted: 'Approved', approval_rejected: 'Rejected', approval_refused: 'Decision refused', execution_refused: 'Execution refused', reconcile_refused: 'Reconcile refused',
     plan_expired: 'Plan expired', pre_dispatch_checks_passed: 'Pre-dispatch checks passed', dispatch_blocked: 'Stopped before dispatch',
     dispatch_deferred: 'Dispatch deferred', dispatch_intent: 'Intent to write recorded', dispatch_not_sent: 'Not sent',
     provider_accepted: 'Provider accepted the write', provider_refused: 'Provider refused the write', outcome_unknown: 'Outcome unknown',
