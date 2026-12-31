@@ -12,7 +12,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createServer } from '../../src/api/server.js';
 import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from '../../src/api/auth.js';
-import { buildOpenApi, routeFacts } from '../../src/api/openapi.js';
+import { buildOpenApi, ForbiddenAnswerSchema, RoleRefusalSchema, routeFacts, TenancyRefusalSchema, UnauthorizedAnswerSchema } from '../../src/api/openapi.js';
 import { createRouter } from '../../src/api/routes.js';
 import { getConfig, resetConfig } from '../../src/core/config.js';
 import { getIntegrationHealth } from '../../src/integrations/health.js';
@@ -1180,6 +1180,43 @@ describe('a described response is the response the server gives', () => {
     expect([...new Set(governance.nodes.map((n) => n.kind))].sort()).toEqual(['evidence', 'policy', 'service']);
     expect([...new Set(governance.edges.map((e) => e.kind))].sort()).toEqual(['EVIDENCES', 'GOVERNED_BY']);
     expect(governance.nodes.flatMap((n) => (n.mode ? [n.mode] : [])).sort()).toEqual(['live', 'live', 'live', 'live', 'live', 'simulated']);
+  });
+
+  it('every guarded route refuses with the 401 and the 403 body the reference shows', async () => {
+    const facts = routeFacts(createRouter(auth));
+    const call = async (f: (typeof facts)[number], headers: Record<string, string>) => {
+      const res = await fetch(`${base}/api/v1${f.path.replace(/:[A-Za-z]+/g, 'x')}`, { method: f.method, headers: { 'content-type': 'application/json', ...headers }, ...(f.method === 'GET' ? {} : { body: '{}' }) });
+      return { status: res.status, json: (await res.json()) as Record<string, unknown> };
+    };
+    const everyRole = ['operator', 'approver', 'assessor', 'admin', 'policy_author'];
+    const unregistered: Record<number, string[]> = {};
+    let guarded = 0;
+    for (const f of facts) {
+      const route = `${f.method} ${f.path}`;
+      if (!f.needsToken) { expect(route).toBe('GET /health'); continue; }
+      guarded += 1;
+      // No token, and a token that is not one: 401, the same body.
+      for (const headers of [{}, { authorization: 'Bearer not-a-token' }]) {
+        const refused = await call(f, headers);
+        expect([refused.status, UnauthorizedAnswerSchema.safeParse(refused.json).success], route).toEqual([401, true]);
+      }
+      // A registered person whose token carries no role: 403, naming the route's roles and then admin.
+      const noRole = await call(f, { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'alice', roles: [] })}` });
+      expect([noRole.status, RoleRefusalSchema.safeParse(noRole.json).success, ForbiddenAnswerSchema.safeParse(noRole.json).success], route).toEqual([403, true, true]);
+      expect(noRole.json['requiredRoles'], route).toEqual([...(f.roles ?? []), 'admin']);
+      // Every role, and registered in no tenant: refused by the tenancy check wherever the route reaches it.
+      const nobody = await call(f, { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'nobody.at.all', roles: everyRole })}` });
+      (unregistered[nobody.status] ??= []).push(route);
+      if (nobody.status === 403) expect([TenancyRefusalSchema.safeParse(nobody.json).success, nobody.json['code']], route).toEqual([true, 'unknown_principal']);
+    }
+    expect(guarded).toBe(111);
+    // Two routes refuse the empty body first, and one finds no such operation; the rest refuse the caller.
+    expect([unregistered[403]!.length, unregistered[400], unregistered[404]]).toEqual([108, ['POST /operations/releases', 'POST /operations/:operationId/decision'], ['GET /operations/:operationId/evidence']]);
+    // The reference shows those bodies on every guarded operation.
+    const doc = buildOpenApi(createRouter(auth), '0.0.0') as { paths: Record<string, Record<string, { responses: Record<string, { content?: Record<string, { schema: { anyOf?: unknown[]; required?: string[] } }> }> }>> };
+    const shown = Object.values(doc.paths).flatMap((byMethod) => Object.values(byMethod));
+    expect(shown.filter((op) => op.responses['401']?.content?.['application/json']?.schema.required?.join() === 'error,reason')).toHaveLength(111);
+    expect(shown.filter((op) => op.responses['403']?.content?.['application/json']?.schema.anyOf?.length === 3)).toHaveLength(111);
   });
 
   it('the reference shows that schema as the 200 answer, and shows no 200 for a route that says nothing', () => {
