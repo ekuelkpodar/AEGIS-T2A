@@ -754,6 +754,15 @@ check, with one request each against the running app, that an audit
 event exists for each refusal made once the caller is known; write
 the table, and add the event where one is missing.
 
+The first row, measured on 2026-12-31 with a line added to
+`tests/api/routes-auth.test.ts` and taken out again: `POST /intents`
+with a policy engine that gives no decision answers 503
+`policy_unavailable`, the model is not asked, and one audit event is
+kept for the caller (`model_called`, action `model_call:intent`, not
+successful). Its `error_message` column is empty; whether the reason
+is in the event's details was not read. The other rows are not
+measured.
+
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
 object) was answered 500 and is now answered 400 `validation_error`
