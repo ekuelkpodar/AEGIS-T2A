@@ -2635,6 +2635,110 @@
         ],
         "x-request": "none",
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "providers": {
+                      "type": "object",
+                      "properties": {
+                        "aws": {
+                          "type": "object",
+                          "properties": {
+                            "configured": {
+                              "type": "boolean"
+                            },
+                            "connected": {
+                              "type": "boolean"
+                            },
+                            "error": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "configured"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "azure": {
+                          "type": "object",
+                          "properties": {
+                            "configured": {
+                              "type": "boolean"
+                            },
+                            "connected": {
+                              "type": "boolean"
+                            },
+                            "error": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "configured"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "gcp": {
+                          "type": "object",
+                          "properties": {
+                            "configured": {
+                              "type": "boolean"
+                            },
+                            "connected": {
+                              "type": "boolean"
+                            },
+                            "error": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "configured"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "onprem": {
+                          "type": "object",
+                          "properties": {
+                            "configured": {
+                              "type": "boolean"
+                            },
+                            "connected": {
+                              "type": "boolean"
+                            },
+                            "error": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "configured"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "aws",
+                        "azure",
+                        "gcp",
+                        "onprem"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "timestamp": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "providers",
+                    "timestamp"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "401": {
             "description": "No bearer token, or one that was not accepted."
           },
@@ -2642,7 +2746,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }
@@ -2687,6 +2791,33 @@
           "admin"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -2697,7 +2828,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

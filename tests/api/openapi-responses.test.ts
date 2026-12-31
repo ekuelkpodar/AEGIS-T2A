@@ -57,6 +57,8 @@ const cancelled: string[] = [];
 const PROMPT_CANARY = 'CANARY-prompt-5c2e91';
 const IMPORTED_BY = 'local:synthetic-importer-7f3a';
 const saved: Record<string, string | undefined> = {};
+/** Every environment variable `GET /cloud/status` reads. */
+const CLOUD_VARIABLES = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_REGION', 'AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'GCP_PROJECT_ID', 'GOOGLE_APPLICATION_CREDENTIALS'];
 let server: Server;
 let base: string;
 let auth: AuthSettings;
@@ -70,6 +72,8 @@ const resumes: unknown[][] = [];
 let standInOllama: Server | undefined;
 let configuredOllama: string | undefined;
 const ollamaAsked: string[] = [];
+/** How the cloud test refused a provider that is not one: status, then error. */
+const cloudRefused: unknown[] = [];
 /** How the Ollama routes refused: a delete and a read of a model the server does not have, a pull that names none, a url from the caller. */
 const ollamaRefused: number[] = [];
 /** What the test's own local server, standing in for a model server, was asked. */
@@ -143,6 +147,8 @@ const CALLS: Record<string, { sub?: string; roles?: Role[]; path: string; also?:
   // Always with a provider named: without one the route reads the machine's own LLM_PROVIDER.
   'GET /settings/models': { sub: 'root.operator', roles: ['admin'], path: '/settings/models?provider=anthropic', also: ['/settings/models?provider=gemini', '/settings/models?provider=openai', '/settings/models?provider=openrouter', '/settings/models?provider=ollama', '/settings/models?provider=no-such-provider'] },
   'GET /settings/model-usage': { sub: 'root.operator', roles: ['admin'], path: '/settings/model-usage' },
+  // Read with no cloud variable set, so no provider is tried.
+  'GET /cloud/status': { sub: 'root.operator', roles: ['admin'], path: '/cloud/status' },
   // Read twice: by one tenant's operator and by the other's.
   'GET /integrations/health': { sub: 'alice', roles: ['operator'], path: '/integrations/health' },
   // Asked of the test's own local server, which stands in for an Ollama server.
@@ -190,6 +196,7 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /workflows/:workflowId/approve': [],
   'POST /workflows/:workflowId/resume': [],
   'POST /settings/test-llm': [],
+  'POST /cloud/test': [],
   'POST /settings/ollama/pull': [],
   'DELETE /settings/ollama/models/:modelName': [],
   'POST /compliance/ropa': [],
@@ -226,6 +233,12 @@ beforeAll(async () => {
   for (const [name, value] of Object.entries({ JWT_SECRET: SECRET, RATE_LIMIT_MAX_REQUESTS: '100000', GOVERNED_RELEASE_ENABLED: 'true', AEGIS_HOST_OPERATORS: 'root.operator', RELEASE_VERIFY_WINDOW_MS: '500', RELEASE_WRITE_TIMEOUT_MS: '300', RELEASE_SERVICE_URL: undefined, RELEASE_SERVICE_TOKEN: undefined })) {
     saved[name] = process.env[name];
     if (value !== undefined) process.env[name] = value;
+  }
+  // The cloud routes read these, and with one set they would try the provider it names. None is set while this
+  // test runs, whatever the machine holds; each is put back when it ends.
+  for (const name of CLOUD_VARIABLES) {
+    saved[name] = process.env[name];
+    delete process.env[name];
   }
   // The release harness makes the database, seeds the synthetic registry and runs a local fixture service.
   harness = await startHarness();
@@ -547,6 +560,17 @@ beforeAll(async () => {
     WRITTEN['DELETE /settings/ollama/models/:modelName']!.push(await ask('DELETE', '/settings/ollama/models/synthetic-model:1b'));
     ollamaRefused.push((await ask('DELETE', '/settings/ollama/models/absent')).status, (await ask('GET', '/settings/ollama/models/absent')).status, (await ask('POST', '/settings/ollama/pull', {})).status, (await ask('GET', '/settings/ollama/models?url=http://127.0.0.1:9')).status);
   }
+  // The cloud test, for what names nothing to try: no credentials, no kind of on-premises system, a kind that is
+  // not one. Each only says what is missing; nothing is contacted. That no cloud variable is set is checked first.
+  {
+    expect(CLOUD_VARIABLES.filter((name) => process.env[name] !== undefined)).toEqual([]);
+    for (const body of [{ provider: 'aws' }, { provider: 'aws', config: {} }, { provider: 'onprem', config: {} }, { provider: 'onprem', config: { type: 'other' } }, { provider: 'none' }]) {
+      const res = await fetch(`${base}/api/v1/cloud/test`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'root.operator', roles: ['admin'] })}` }, body: JSON.stringify(body) });
+      const json: unknown = await res.json();
+      if (res.status === 200) WRITTEN['POST /cloud/test']!.push({ status: res.status, json });
+      else cloudRefused.push(res.status, (json as { error: string }).error);
+    }
+  }
   // Integration health is kept in memory and written only when an adapter is called. No adapter is called here:
   // two made-up states are put where a call would put them, one with an error and one without.
   getIntegrationHealth().update('synthetic:down', 'down', 'Synthetic failure');
@@ -703,12 +727,10 @@ afterAll(async () => {
  * fails the test below, so a new route says what it answers or is left out on purpose, in writing.
  */
 const NOT_DESCRIBED: Record<string, string> = {
-  'GET /cloud/status': 'reads cloud credentials from the environment of the machine it runs on',
-  'POST /cloud/test': 'tries a connection to a cloud provider',
-  'POST /build': 'the app builder is off by default and starts containers',
-  'GET /build/:buildId': 'the app builder is off by default',
-  'POST /build/:buildId/stop': 'the app builder is off by default',
-  'GET /builds': 'the app builder is off by default',
+  'POST /build': 'a build asks a model, writes files under the working directory and runs Docker',
+  'GET /build/:buildId': 'a build exists only once one has been started',
+  'POST /build/:buildId/stop': 'a build exists only once one has been started',
+  'GET /builds': 'a build exists only once one has been started, so only an empty list could be checked',
 };
 
 describe('a described response is the response the server gives', () => {
@@ -959,6 +981,18 @@ describe('a described response is the response the server gives', () => {
     expect(resumedSteps).toEqual(['http']);
     const resumed = WRITTEN['POST /workflows/:workflowId/resume']! as { json: { workflow: { status: string; error?: string; completedSteps: string[] } } }[];
     expect(resumed.map((r) => [r.json.workflow.status, r.json.workflow.completedSteps.length, r.json.workflow.error?.split(':')[0] ?? null])).toEqual([['paused', 1, 'evidence_not_recorded'], ['completed', 2, null]]);
+    // With no cloud variable set, no provider is configured and none is tried. The local Docker check depends on
+    // the machine: it either finds nothing or says it is connected.
+    expect(CLOUD_VARIABLES.filter((name) => process.env[name] !== undefined)).toEqual([]);
+    const cloud = answered['GET /cloud/status'] as { providers: Record<string, { configured: boolean; connected?: boolean }> };
+    expect([cloud.providers['aws'], cloud.providers['azure'], cloud.providers['gcp']]).toEqual([{ configured: false }, { configured: false }, { configured: false }]);
+    expect([{ configured: false }, { configured: true, connected: true }]).toContainEqual(cloud.providers['onprem']);
+    // The cloud test only said what was missing, each with a 200, and refused a provider that is not one.
+    expect((WRITTEN['POST /cloud/test'] as { json: { success: boolean; message: string } }[]).map((r) => [r.json.success, r.json.message])).toEqual([
+      [false, 'Missing AWS credentials (accessKeyId, secretAccessKey)'], [false, 'Missing AWS credentials (accessKeyId, secretAccessKey)'],
+      [false, 'Missing on-premises type (ssh, docker, kubernetes)'], [false, 'Unknown on-premises type: other'],
+    ]);
+    expect(cloudRefused).toEqual([400, 'Invalid cloud provider']);
     // Integration health as it was put there, in adapter order, the error only where there was one. It is one list
     // for the installation: the other tenant's operator reads the same.
     const health = answered['GET /integrations/health'] as { health: Record<string, unknown>[]; count: number };

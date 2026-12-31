@@ -429,6 +429,22 @@ const OllamaModelAnswerSchema = z.object({ model: ollamaModelAnswer }).strict();
 /** What a pull and a delete answer once the Ollama server has done it. */
 const OllamaDoneAnswerSchema = z.object({ success: z.literal(true), message: z.string() }).strict();
 
+/**
+ * What `POST /cloud/test` answers once a test was made, or when nothing to test was named: whether it worked and
+ * the provider test's own message. A test that did not work is a 200 with `success: false`. `details` is what
+ * a test that worked found; it can quote part of the configuration it was given.
+ */
+const CloudTestAnswerSchema = z.object({ success: z.boolean(), message: z.string(), details: z.record(z.string(), z.unknown()).optional() }).strict();
+const cloudProviderStatus = z.object({ configured: z.boolean(), connected: z.boolean().optional(), error: z.string().optional() }).strict();
+/**
+ * What `GET /cloud/status` answers: for each provider, whether the installation's environment configures it and,
+ * if it does, whether a test of it worked. A provider that is not configured is not tried.
+ */
+const CloudStatusAnswerSchema = z.object({
+  providers: z.object({ aws: cloudProviderStatus, azure: cloudProviderStatus, gcp: cloudProviderStatus, onprem: cloudProviderStatus }).strict(),
+  timestamp: z.string(),
+}).strict();
+
 const LLM_TEST_PROVIDERS = ['gemini', 'anthropic', 'openai', 'openrouter', 'ollama'] as const;
 /**
  * A provider to try, for this test only. Without a provider it is anthropic, as before. The key, the model and
@@ -1978,7 +1994,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Cloud Provider Testing & Validation
   // ==========================================================================
 
-  router.post('/cloud/test', requireRole('admin'), installationOnly, refuseWhenOffline, accepts({ body: CloudTestSchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/cloud/test', requireRole('admin'), installationOnly, refuseWhenOffline, accepts({ body: CloudTestSchema }), answers(CloudTestAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = CloudTestSchema.safeParse(req.body);
       if (!body.success) {
@@ -2011,7 +2027,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Get cloud provider status - checks all configured providers
-  router.get('/cloud/status', requireRole('admin'), installationOnly, readsNothing(), async (_req: Request, res: Response, next: NextFunction) => {
+  router.get('/cloud/status', requireRole('admin'), installationOnly, readsNothing(), answers(CloudStatusAnswerSchema), async (_req: Request, res: Response, next: NextFunction) => {
     try {
       // Each configured provider is tested through the same gate as POST /cloud/test, with the installation's own configuration.
       const check = async (provider: string, config: Record<string, unknown>): Promise<TestResult> => {
