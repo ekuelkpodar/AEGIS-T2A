@@ -48,15 +48,15 @@ function environment(name: string, port: number, listenHost: string | undefined)
   };
 }
 
-async function startApp(name: string, listenHost: string | undefined): Promise<number> {
+async function startApp(name: string, listenHost: string | undefined, entry = 'src/index.ts', health = '/api/v1/health'): Promise<number> {
   const started = await startOnFreePort<ChildProcess>({
     attempts: 4,
     start: (port) => {
-      const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], { stdio: 'ignore', env: environment(name, port, listenHost) });
+      const child = spawn(process.execPath, ['--import', 'tsx', entry], { stdio: 'ignore', env: environment(name, port, listenHost) });
       children.push(child);
       return child;
     },
-    ready: (port, child) => waitFor(async () => (await fetchSoon(`http://127.0.0.1:${port}/api/v1/health`)).ok, () => 'The app', 60_000, () => child.exitCode !== null),
+    ready: (port, child) => waitFor(async () => (await fetchSoon(`http://127.0.0.1:${port}${health}`)).ok, () => 'The app', 60_000, () => child.exitCode !== null),
     stop: async (child) => { if (child.exitCode === null) child.kill('SIGKILL'); },
   });
   return started.port;
@@ -113,4 +113,24 @@ describe('the address the app listens on', () => {
       resetConfig();
     }
   });
+});
+
+/** The second server, the governance proxy that deploy/docker/Dockerfile.proxy runs, reads the same setting. */
+describe('the address the governance proxy listens on', () => {
+  const PROXY = 'src/governance/server.ts';
+
+  it('with nothing set, it is reached on more than one address of the machine, as before', async (ctx) => {
+    if (!(await otherAddressWorks())) return ctx.skip(`This system does not route ${OTHER}, so a second address could not be tried.`);
+    const port = await startApp('proxy-default', undefined, PROXY, '/health');
+    expect([await accepts('127.0.0.1', port), await accepts(OTHER, port)]).toEqual([true, true]);
+  }, 90_000);
+
+  it('set to one address, it is reached there and refused on another', async (ctx) => {
+    const port = await startApp('proxy-loopback', '127.0.0.1', PROXY, '/health');
+    expect((await fetchSoon(`http://127.0.0.1:${port}/health`)).status).toBe(200);
+    // Its management routes still ask for an operator's token; the address changes nothing about that.
+    expect((await fetchSoon(`http://127.0.0.1:${port}/api/v1/governance/policies`)).status).toBe(401);
+    if (!(await otherAddressWorks())) return ctx.skip(`This system does not route ${OTHER}, so a refusal could not be tried.`);
+    expect(await accepts(OTHER, port)).toBe(false);
+  }, 90_000);
 });

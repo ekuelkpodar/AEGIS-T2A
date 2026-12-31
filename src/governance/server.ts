@@ -207,10 +207,14 @@ async function startServer(): Promise<void> {
   });
 
   // Start server
-  app.listen(config.port, () => {
-    console.log(`[Governance] Server running on port ${config.port}`);
+  // AEGIS_LISTEN_HOST, when set, is the one address to listen on. Unset, every interface, as before: that is what
+  // a container needs, and it is how deploy/docker/Dockerfile.proxy runs this server.
+  const listenHost = getConfig().listenHost;
+  const running = (): void => {
+    console.log(`[Governance] Server running on port ${config.port}${listenHost ? `, address ${listenHost}` : ', every interface'}`);
     console.log(`[Governance] API available at http://localhost:${config.port}/api/v1/governance`);
-  });
+  };
+  if (listenHost) app.listen(config.port, listenHost, running); else app.listen(config.port, running);
 
   // Event handlers
   policyEngine.on('policies_loaded', (data) => {
