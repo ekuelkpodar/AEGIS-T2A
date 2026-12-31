@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M3, an audit event for every step the step executor refuses, checked refusal by refusal.**
+**M3, an audit event for every refused approval, checked request by request.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -816,11 +816,39 @@ Read and not changed:
   cancels the second workflow, which leaves its own
   `workflow_cancelled`.
 
-Next: the step executor, the same question: every way
-`authorizedStepExecutor` refuses a step (policy denies, policy gives
-no decision, tenant not active, plan mismatch, invalid parameters,
-capability unavailable), one test each, and the `step_failed` event
-each leaves or does not.
+The step gate would have refused the steps of a denied intent's plan
+in any case (`policy_denied`, tested before this); what the plan
+route's refusal adds is that the model is not asked and no plan is
+stored.
+
+The step gate (`authorizedStepExecutor`), through the workflow
+engine, measured on 2026-12-31: nothing was missing. Each refusal
+fails the workflow, runs nothing, and leaves a `step_failed` event
+with its code and, where the policy was asked, its decision. One test
+each in `tests/executor/authorized-step.test.ts`.
+
+| The gate refuses because | Code on the event | Policy decision on the event |
+| --- | --- | --- |
+| The intent was denied by policy | `policy_denied` | none: the policy is not asked |
+| The step policy denies the step | `policy_denied` | the rule, DENY |
+| The policy engine gives no decision | `policy_unavailable` | `none/pdp-failure/DENY` |
+| The policy allows only under a condition the gate cannot meet | `obligation_unsupported` | the rule, ALLOW |
+| The stored plan was edited after the workflow was made | `plan_mismatch` | none |
+| The tenant was suspended | `tenant_not_active` | none |
+| An approval is needed and not on record | `approval_required`, as `approval_requested` (tested before this) | the rule, AWAIT_APPROVAL |
+
+One wording difference, not changed: when the policy engine gives no
+decision the step's event says `.../DENY` with the code
+`policy_unavailable`, where the build route's event says
+`.../UNAVAILABLE`. The code tells them apart in both.
+
+Next: the approval routes, the same question:
+`POST /workflows/:workflowId/approve` and
+`POST /operations/:operationId/decision`. For each refusal (the
+requester approving their own request, a plan digest that does not
+match, an expired or already decided request, a workflow that is not
+waiting), one request against the app, and whether an audit event
+records who tried.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1278,6 +1306,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the proxy kept an audit event for every outcome (M2) | 158 | 1671 | 0 | 2 |
 | After a refused intent left an audit event (M3) | 158 | 1681 | 0 | 2 |
 | After a denied intent could not be planned, and refused plans and runs left events (M3) | 158 | 1683 | 0 | 2 |
+| After each refused step was checked for its event (M3) | 158 | 1689 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
