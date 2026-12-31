@@ -106,7 +106,9 @@ async function main(): Promise<number> {
             await page.goto(`${base}/${name}.html`);
             await page.fill('#token-input', token);
             await page.click('#token-form button[type=submit]');
-            await page.waitForFunction("document.getElementById('view-token').hidden");
+            // A function, not a string: the pages' content security policy allows no evaluation of text, and a
+            // string was at times refused for that (seen on 2026-12-31 as one failed visit in some runs).
+            await page.waitForFunction((id) => document.getElementById(id)!.hidden, 'view-token');
             if (name === 'impact') {
               const ask = async (service: string, shown: string): Promise<void> => {
                 await page.fill('#impact-service', service);
