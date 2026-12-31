@@ -225,6 +225,14 @@ describe('UI assets', () => {
     expect(js).toContain("else if (op.answerType !== 'application/json') ans.appendChild(el('span', 'Described: text (' + op.answerType + '), not JSON', 'muted'));");
     // An answer that comes with 201 and no 200 is still shown.
     expect(js).toContain("status.charAt(0) === '2' && op.responses[status].content");
+    // What a refusal answers is shown once, from the document: how many routes describe it, in words when some
+    // differ, and in words when the document describes none.
+    expect(js).toContain("var REFUSALS = { '400': 'The request does not fit', '401': 'No token, or one that was not accepted', '403': 'Not allowed' };");
+    expect(js).toContain("'. Described on ' + found[code].routes + ' routes'");
+    expect(js).toContain("' of those routes show a different body, which is not shown here.'");
+    expect(js).toContain("$('refusals-empty').hidden = codes.length > 0;");
+    expect(html).toContain('When a request is refused');
+    expect(html).toContain("This server's reference does not describe what a refusal answers.");
     expect(js).toContain('The server could not be reached');
     expect(html).toContain('Generated, and incomplete on purpose.');
     expect(html).toContain('No route matches these filters.');

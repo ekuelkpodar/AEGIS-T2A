@@ -38,6 +38,7 @@ interface BrowserPage {
   waitForFunction(fn: string | ((id: string) => boolean), arg?: string): Promise<unknown>;
   waitForLoadState(state: string): Promise<void>;
   evaluate<T>(fn: string): Promise<T>;
+  screenshot(options: { path: string; fullPage: boolean }): Promise<unknown>;
 }
 
 async function main(): Promise<number> {
@@ -121,6 +122,13 @@ async function main(): Promise<number> {
               await ask(tenant.service, 'impact-body');
             }
             await page.waitForLoadState('networkidle');
+            if (name === 'reference') {
+              // What a refusal answers is shown once, for the three codes the server's document describes, and each
+              // says on how many routes. The three are opened so that their fields count toward the width check.
+              const refusals = await page.evaluate<string[]>(`Array.from(document.querySelectorAll('#refusals details')).map((d) => { d.open = true; return d.querySelector('summary').textContent; })`);
+              if (refusals.length !== 3 || !refusals.every((line, i) => line.startsWith(['400', '401', '403'][i]!) && /Described on \d+ routes$/.test(line))) fail(`refusals are shown as ${JSON.stringify(refusals)}`);
+            }
+            if (process.env['CONSOLE_SHOT_DIR'] && index === 0 && width === WIDTHS[WIDTHS.length - 1]![0]) await page.screenshot({ path: `${process.env['CONSOLE_SHOT_DIR']}/${name}.png`, fullPage: true });
             const seen = await page.evaluate<{ text: string; overflow: boolean; signIn: boolean }>(`({
               text: document.body.innerText,
               overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,

@@ -222,6 +222,38 @@
     $('shown').textContent = 'Showing ' + shown.length + ' of ' + operations.length + ' routes';
   }
 
+  // What a 400, a 401 and a 403 answer, where the document describes them. Each is shown once: the body the
+  // most routes show, how many routes show it, and in words when some routes show another.
+  var REFUSALS = { '400': 'The request does not fit', '401': 'No token, or one that was not accepted', '403': 'Not allowed' };
+  function refusals(doc) {
+    var box = clear($('refusals')), found = {};
+    Object.keys(doc.paths || {}).forEach(function (path) {
+      Object.keys(doc.paths[path]).forEach(function (method) {
+        Object.keys(REFUSALS).forEach(function (code) {
+          var answer = (doc.paths[path][method].responses || {})[code], body = answer && answer.content && answer.content['application/json'];
+          if (!body || !body.schema) return;
+          var key = JSON.stringify(body.schema), seen = found[code] || (found[code] = { routes: 0, byBody: {} });
+          seen.routes += 1;
+          (seen.byBody[key] || (seen.byBody[key] = { schema: body.schema, routes: 0 })).routes += 1;
+        });
+      });
+    });
+    var codes = Object.keys(found).sort();
+    $('refusals-empty').hidden = codes.length > 0;
+    codes.forEach(function (code) {
+      var bodies = Object.keys(found[code].byBody).map(function (key) { return found[code].byBody[key]; }).sort(function (a, b) { return b.routes - a.routes; });
+      var shapes = bodies[0].schema.anyOf || [bodies[0].schema], part = el('details');
+      part.appendChild(el('summary', code + ': ' + REFUSALS[code] + '. Described on ' + found[code].routes + ' routes'));
+      if (bodies.length > 1) part.appendChild(el('p', (found[code].routes - bodies[0].routes) + ' of those routes show a different body, which is not shown here.', 'note'));
+      shapes.forEach(function (shape, index) {
+        var props = shape.properties || {}, required = shape.required || [];
+        part.appendChild(fields((shapes.length > 1 ? 'Body ' + (index + 1) + ' of ' + shapes.length : 'Body') + (shape.additionalProperties === false ? ' (no other field is sent)' : ' (other fields may be sent)'),
+          Object.keys(props), function (n) { return props[n]; }, function (n) { return required.indexOf(n) !== -1; }));
+      });
+      box.appendChild(part);
+    });
+  }
+
   function load() {
     status('Loading\u2026');
     return api('/openapi.json').then(function (doc) {
@@ -230,11 +262,12 @@
       $('reference-error').hidden = true; $('reference-body').hidden = false;
       $('reference-note').textContent = (doc.info && doc.info.description ? doc.info.description : '') + ' Version ' + (doc.info && doc.info.version ? doc.info.version : 'not stated') + '.';
       draw();
+      refusals(doc);
       status('');
     }, function (err) {
       show('reference');
       status('');
-      operations = []; clear($('areas')); $('shown').textContent = '';
+      operations = []; clear($('areas')); clear($('refusals')); $('shown').textContent = '';
       $('reference-body').hidden = true;
       $('reference-error').textContent = explain(err); $('reference-error').hidden = false;
       if (err.status === 401) {
