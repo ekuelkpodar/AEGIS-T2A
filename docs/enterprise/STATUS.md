@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M2, a record of every change to an installation setting, made or refused, for the remaining routes, checked request by request.**
+**M2, confirm that the cloud test, channel test and build routes record who asked, made or refused; then the sweep is closed.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -1004,11 +1004,23 @@ is gone when the app restarts, and each instance of the API has its
 own. The record says it was set; nothing says it was lost (open
 question 30).
 
-Next: the rest of the installation's routes:
-`POST /settings/ollama/pull`, `DELETE /settings/ollama/models/:name`,
-`POST /cloud/test`, `POST /channels/test` and the build routes. For
-each, one request that succeeds and one that is refused once the
-caller is known, and whether a record names who asked.
+Second and third (2026-12-31): `POST /settings/ollama/pull` and
+`DELETE /settings/ollama/models/:modelName` asked the installation's
+Ollama to download a model, or to delete one, and left no audit
+record. Both now record `local_model_changed` first (who, pull or
+delete, which model), and do not ask Ollama when that record cannot
+be written (503 `audit_unavailable`). When Ollama then does not do
+it, a second event says so (`model_pull_failed`,
+`model_delete_failed`). A name that is not a plain model name is
+recorded by its hash. A request refused before Ollama is asked (no
+model named, a `url` given) leaves no event, as before.
+`local_model_changed` is a new event type.
+
+Next: the last of the installation's routes: `POST /cloud/test`,
+`POST /channels/test` and the build routes, which earlier slices gave
+audit events. For each, one request that is made and one that is
+refused once the caller is known, to confirm a record names who
+asked; then this sweep is closed.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1475,6 +1487,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After separation-of-duties refusals in the tenant registry were recorded (M2) | 159 | 1698 | 0 | 2 |
 | After refused policy approvals and delegations were recorded (M2) | 159 | 1698 | 0 | 2 |
 | After a feature flag change was recorded before it is made (M2) | 159 | 1702 | 0 | 2 |
+| After pulling and deleting a local model was recorded before Ollama is asked (M2) | 159 | 1706 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped

@@ -163,6 +163,13 @@ first, with who and which flag, and makes no change when that record
 cannot be written (503 `audit_unavailable`). Tested in
 `tests/api/routes-auth.test.ts`.
 
+The same for the installation's Ollama: a model pulled or deleted
+through `POST /settings/ollama/pull` or
+`DELETE /settings/ollama/models/:modelName` left no record until
+2026-12-31. Each now writes `local_model_changed` first, and Ollama
+is not asked when that record cannot be written. Tested in
+`tests/api/f10-routes.test.ts`.
+
 ## Refusals that leave no record
 
 - A body or query the route cannot read (400). Nothing was attempted.
