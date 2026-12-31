@@ -1070,8 +1070,9 @@ count over the whole record. An operator, who is the page's main
 user, sees no figure, because reading the audit record needs the
 assessor role (open question 31). `frontend/js/app.js` and
 `frontend/js/dashboard.js` are still in the repository and still
-loaded by no page; nothing was deleted. The new test file added 10 lint
-warnings (137, was 127; 0 errors).
+loaded by no page; nothing was deleted. The new test file at first added
+10 lint warnings; it was then typed, and lint is back at 127
+warnings and 0 errors.
 
 The Dashboard in the console check (M8, 2026-12-31).
 `npm run check:console` now opens `index.html` in each of the four

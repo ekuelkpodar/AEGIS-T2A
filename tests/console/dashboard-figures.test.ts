@@ -16,26 +16,32 @@ const source = readFileSync(join(FRONTEND, 'js', 'overview.js'), 'utf8');
 interface Summary { state: string; message: string; intents: number | null; completed: number | null; items: Array<{ ok: boolean; what: string; who: string; when: string }> }
 interface Overview { summarize(status: number, body: unknown): Summary; show(doc: unknown, summary: Summary): void; load(): Promise<void>; LATEST: number }
 
+interface FakeElement {
+  textContent: string; className: string; attrs: Record<string, string>; children: FakeElement[]; firstChild: FakeElement | null;
+  setAttribute(k: string, v: string): void; appendChild(c: FakeElement): void; removeChild(c: FakeElement): void;
+}
+type Fetch = (url: string, init: { headers: Record<string, string> }) => Promise<unknown>;
+
 /** A document with just enough to hold what the script writes: text, never HTML. */
 function fakeDocument() {
-  const make = (): any => {
-    const el: any = { textContent: '', className: '', attrs: {} as Record<string, string>, children: [] as any[] };
-    el.setAttribute = (k: string, v: string) => { el.attrs[k] = v; };
-    el.appendChild = (c: any) => { el.children.push(c); };
-    el.removeChild = (c: any) => { el.children.splice(el.children.indexOf(c), 1); };
+  const make = (): FakeElement => {
+    const el = { textContent: '', className: '', attrs: {}, children: [] } as unknown as FakeElement;
+    el.setAttribute = (k, v) => { el.attrs[k] = v; };
+    el.appendChild = (c) => { el.children.push(c); };
+    el.removeChild = (c) => { el.children.splice(el.children.indexOf(c), 1); };
     Object.defineProperty(el, 'firstChild', { get: () => el.children[0] ?? null });
     Object.defineProperty(el, 'innerHTML', { set: () => { throw new Error('the script must not write HTML'); } });
     return el;
   };
-  const byId: Record<string, any> = { 'stat-intents': make(), 'stat-completed': make(), 'overview-state': make(), 'recent-activity': make() };
+  const byId: Record<string, FakeElement> = { 'stat-intents': make(), 'stat-completed': make(), 'overview-state': make(), 'recent-activity': make() };
   return { byId, getElementById: (id: string) => byId[id] ?? null, createElement: make };
 }
 
-function loadScript(fetchImpl?: (url: string, init: { headers: Record<string, string> }) => Promise<unknown>, token = 'a-token') {
+function loadScript(fetchImpl?: Fetch, token = 'a-token') {
   const doc = fakeDocument();
-  const root: any = { document: doc, fetch: fetchImpl, setTimeout };
+  const root: { document: unknown; fetch: Fetch | undefined; setTimeout: typeof setTimeout; AegisOverview?: Overview } = { document: doc, fetch: fetchImpl, setTimeout };
   new Function('window', 'AegisAPI', source)(root, { getStoredToken: () => token, baseUrl: '' });
-  return { doc, overview: root.AegisOverview as Overview };
+  return { doc, overview: root.AegisOverview! };
 }
 
 const event = (eventType: string, success = true, extra: Record<string, unknown> = {}) => ({ eventType, success, action: eventType, actorId: 'olivia', timestamp: '2026-12-31T10:00:00.000Z', ...extra });
@@ -84,24 +90,24 @@ describe('what the Dashboard shows on the page', () => {
     });
     await overview.load();
     expect(asked).toEqual([[`/api/v1/audit/events?limit=${overview.LATEST}`, 'Bearer a-token']]);
-    expect([doc.byId['stat-intents'].textContent, doc.byId['stat-completed'].textContent]).toEqual(['1', '1']);
-    expect([doc.byId['overview-state'].textContent, doc.byId['overview-state'].attrs['data-state']]).toEqual(['Counted in the latest 3 recorded events.', 'loaded']);
-    const rows = doc.byId['recent-activity'].children;
-    expect(rows.map((r: any) => r.children[0].textContent)).toEqual([`Done: ${MARK}`, 'Done: workflow_completed', 'Refused or failed: approval_denied']);
-    expect(rows[0].children[1].textContent).toBe('by olivia, 2026-12-31T10:00:00.000Z');
+    expect([doc.byId['stat-intents']!.textContent, doc.byId['stat-completed']!.textContent]).toEqual(['1', '1']);
+    expect([doc.byId['overview-state']!.textContent, doc.byId['overview-state']!.attrs['data-state']]).toEqual(['Counted in the latest 3 recorded events.', 'loaded']);
+    const rows = doc.byId['recent-activity']!.children;
+    expect(rows.map((r) => r.children[0]!.textContent)).toEqual([`Done: ${MARK}`, 'Done: workflow_completed', 'Refused or failed: approval_denied']);
+    expect(rows[0]!.children[1]!.textContent).toBe('by olivia, 2026-12-31T10:00:00.000Z');
   });
 
-  it.each([
+  it.each<[string, Fetch | undefined, string, string]>([
     ['no token', undefined, '', 'signed-out'],
     ['a token without the role', async () => ({ status: 403, json: async () => ({}) }), 'a-token', 'denied'],
     ['an API that does not answer', async () => { throw new Error('offline'); }, 'a-token', 'unavailable'],
   ])('with %s it shows a dash for each figure and no activity, never a number', async (_name, fetchImpl, token, state) => {
     let calls = 0;
-    const { doc, overview } = loadScript(fetchImpl ? (async (...args: [string, never]) => { calls += 1; return (fetchImpl as any)(...args); }) : undefined, token);
+    const { doc, overview } = loadScript(fetchImpl ? (async (url, init) => { calls += 1; return fetchImpl(url, init); }) : undefined, token);
     await overview.load();
-    expect([doc.byId['stat-intents'].textContent, doc.byId['stat-completed'].textContent]).toEqual(['\u2014', '\u2014']);
-    expect(doc.byId['overview-state'].attrs['data-state']).toBe(state);
-    expect(doc.byId['recent-activity'].children.map((c: any) => c.textContent)).toEqual(['Recorded activity is not shown.']);
+    expect([doc.byId['stat-intents']!.textContent, doc.byId['stat-completed']!.textContent]).toEqual(['\u2014', '\u2014']);
+    expect(doc.byId['overview-state']!.attrs['data-state']).toBe(state);
+    expect(doc.byId['recent-activity']!.children.map((c) => c.textContent)).toEqual(['Recorded activity is not shown.']);
     expect(calls).toBe(token ? 1 : 0);
   });
 });
