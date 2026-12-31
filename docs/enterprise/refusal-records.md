@@ -10,7 +10,7 @@ no claim about any control being met.
 code in the tables below is one the source still uses. The behaviour
 itself is tested where each section says.
 
-## Three places a record can be
+## Four places a record can be
 
 - **Audit ledger.** A signed, chained event (`GET /api/v1/audit/events`
   for an assessor; the tenant's own export for its administrator).
@@ -19,6 +19,9 @@ itself is tested where each section says.
 - **The operation's events.** A governed release keeps its own
   timeline. It is in the operation's evidence package and on its page
   in the console.
+- **The tenant registry's events.** The registry of a tenant's people
+  and agents keeps its own signed, chained record
+  (`GET /api/v1/tenant/registry-events` for its administrator).
 - **A counter.** `aegis_requests_turned_away_total`, on the metrics
   page, by reason. No record of who.
 
@@ -100,6 +103,30 @@ Tested in `tests/release/controls.test.ts` and
 | Execute | It is a simulation | 409 | `execution_refused` | `simulation_only` |
 | Execute | Stopped by the checks before dispatch | 200, state denied | `dispatch_blocked` | (the check's own code) |
 | Reconcile | Neither the requester nor an administrator | 403 | `reconcile_refused` | `not_requester_or_admin` |
+
+## Refusals kept on the tenant registry's record
+
+A change to the registry that would put one person on both sides of
+it. Tested in `tests/release/registry-two-person.test.ts`,
+`tests/release/agent-records.test.ts` and
+`tests/api/release-routes.test.ts`. The record names who tried, what
+about, the action and the code. The reason the caller typed is not
+kept.
+
+| Request | Refused because | Status | Event | Code |
+| --- | --- | --- | --- | --- |
+| Approve an agent | The caller owns the agent | 403 | `change_refused` | `owner_approval` |
+| Suspend or reactivate a person | It is the caller | 403 | `change_refused` | `self_status_change` |
+| Change a person's roles | It is the caller | 403 | `change_refused` | `self_role_change` |
+| Retire a person | It is the caller | 403 | `change_refused` | `self_retirement` |
+| Confirm a proposed change | The caller proposed it | 403 | `change_refused` | `confirmation_by_proposer` |
+| Confirm a proposed change | The change is to the caller | 403 | `change_refused` | `confirmation_of_own_change` |
+| Reject a proposed change | The change is to the caller | 403 | `change_refused` | `rejection_of_own_change` |
+
+Not yet recorded on the registry's record: a refused approval of a
+change to the tenant's own policy by the person who proposed it, a
+refused delegation, and the registry's refusals for a state that does
+not allow the change (409) or a request it cannot read (400).
 
 ## Refusals that are counted only
 

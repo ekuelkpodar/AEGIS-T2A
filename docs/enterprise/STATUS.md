@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M2, a record of every refused change to the installation or a tenant's registry, checked request by request.**
+**M2, a record of every refused change to a tenant's policy, a delegation or an installation setting, checked request by request.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -963,11 +963,28 @@ names an event type, a code or a test file the source no longer has.
 It does not check the "refused because" and status columns: those
 are tested where the page says.
 
-Next: the same sweep for the routes that change the installation or
-a tenant's registry (`POST /feature-flags`, the settings routes, the
-registry's people and agents, the tenant's policy, delegations): for
-each refusal made once the caller is known, one request and whether
-a record names who tried.
+The tenant registry, first part (2026-12-31). A change that would
+put one person on both sides was refused and left nothing: the
+refusal is thrown inside the change's transaction, which rolls back.
+Seven such refusals are now written to the registry's own events as
+`change_refused`, once the transaction has rolled back, with who
+tried, what about, the action and a code: an owner approving their
+own agent; an administrator suspending, retiring or changing the
+roles of themselves; the proposer confirming their own proposal; and
+the person a proposal is about confirming or rejecting it. The
+answers to the caller are unchanged, the registry's chain still
+checks, and the reason the caller typed is not kept. A refusal for
+the role or for another tenant's person leaves nothing, as elsewhere.
+The page `docs/enterprise/refusal-records.md` has the table.
+
+Next: the rest of that sweep. The tenant's own policy
+(`src/release/tenant-policy.ts`: an approval by the proposer, a
+turning-down by someone who may not) and delegations
+(`src/release/delegation.ts`: a grant of what the grantor does not
+hold, a grant to oneself, a grant that loops back), then
+`POST /feature-flags` and the settings routes. For each refusal made
+once the caller is known, one request and whether a record names who
+tried.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1431,6 +1448,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After refused executions and reconciles of a governed release were recorded (M3) | 158 | 1691 | 0 | 2 |
 | After requests turned away at the door were counted by reason (M3) | 158 | 1692 | 0 | 2 |
 | After the page of refusal records and its test (M3) | 159 | 1696 | 0 | 2 |
+| After separation-of-duties refusals in the tenant registry were recorded (M2) | 159 | 1698 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
