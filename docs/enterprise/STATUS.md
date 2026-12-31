@@ -17,10 +17,10 @@ compliance.
 **M8, describe the answers of the tenant registry's remaining reads
 and its writes.** Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
-(open question 8). A hundred and five answers are described, each parsed from
+(open question 8). A hundred and six answers are described, each parsed from
 the running server by `tests/api/openapi-responses.test.ts`.
-Sixty-six are reads: `GET /health`, the three `/settings/ollama`
-reads, the five graph
+Sixty-seven are reads: `GET /health`, `GET /integrations/health`,
+the three `/settings/ollama` reads, the five graph
 reads under `/tenant/graph`,
 `GET /tenant/compliance/evidence`, `GET /compliance/controls`, `GET
 /compliance/gaps`, `GET /delegations`, `GET /approvals/inbox`, the
@@ -313,7 +313,7 @@ tenant, in the shape a tenant's own usage has, and reuses that
 schema. The test records one such row and reads back that one and
 none of a tenant's.
 
-The seven undescribed routes are a written list in that test,
+The six undescribed routes are a written list in that test,
 `NOT_DESCRIBED`, each with its reason, and the test fails for a route
 that neither says what it answers nor is on the list. Writing the
 list corrected one reason: `POST /channels/test` contacts no channel
@@ -342,15 +342,22 @@ was asked only what those calls need. Not measured: the discovery of
 a server that does not answer (`available: false` with an `error`),
 which is described from the provider's code alone.
 
-Next: `GET /integrations/health`. Read its handler and what each
-adapter's health check does (the registry is in-process in tests, but
-a default adapter may ask a host); if every check stays inside the
-process or can be pointed at a local stand-in as above, describe the
-answer and let the test show whether it fits; otherwise say which
-adapter reaches out and leave the route on the written list. Seven
-operations still say "Not described" for their answer: this one, two
-`/cloud` routes (the container holds cloud credentials, so they are
-not called here) and four `/build` routes, which are off by default.
+`GET /integrations/health` answers what an adapter call last
+recorded, kept in memory for the process. Read on 2026-12-31: only
+the Zapier client writes it, so the test calls no adapter and puts
+two made-up states where a call would put them. Measured: both are
+answered in adapter order, the error only where there was one, and
+the other tenant's operator reads the same list (open question 21).
+
+Next: the four `/build` routes. Read the flag that turns them on and
+each handler; say what a call does outside the process (the builder
+starts containers). Whatever can be answered with the builder off or
+with nothing started (a list, a read of one build, a refusal) is
+described and checked; a route that can only be answered by starting
+a build stays on the written list with that reason. Six operations
+still say "Not described" for their answer: these four and two
+`/cloud` routes, which are not called here because the container
+holds cloud credentials.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -784,6 +791,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the resume answer was described (M8) | 153 | 1635 | 0 | 2 |
 | After the model connection test answer was described (M8) | 153 | 1635 | 0 | 2 |
 | After the five Ollama answers were described (M8) | 153 | 1635 | 0 | 2 |
+| After the integration health answer was described (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -843,6 +851,7 @@ change it; the governed release path does not use it.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `answers(schema, statuses, mediaType)` takes an optional third argument, the media type of an answer that is not JSON; a route fact carries `responseMediaType`. The reference shows a 200 `text/plain` response for `GET /metrics`.
+- The reference shows a 200 response for `GET /integrations/health`.
 - The reference shows a 200 response for each of the five `/settings/ollama` routes.
 - The reference shows a 200 response for `POST /settings/test-llm`.
 - The reference shows a 200 response for `POST /workflows/:workflowId/resume`.
@@ -1005,3 +1014,4 @@ change it; the governed release path does not use it.
 18. `GET /settings/models` answers a list of model ids written into the code, with no date and no check against a provider, so it goes out of date without anyone noticing. Should the list carry the date it was last checked, be read from configuration, or be removed in favour of the approved list (`AEGIS_APPROVED_MODELS`)? Unchanged until decided.
 19. Every workflow read from the store answers `approvalRequired: false`, also one whose status is `awaiting_approval`: the flag is not stored. Should the answer be derived from the status, should the flag be stored (an additive migration), or should the field be dropped from workflow answers? It changes the value of a public answer, so unchanged until decided.
 20. A 403 from a route that is for installation operators names its required role twice (`requiredRoles: ["admin", "admin"]`), seen on 2026-12-30 while measuring. Cosmetic, but it is in a public answer, so unchanged until decided: should the list be made distinct?
+21. `GET /integrations/health` answers one list for the installation to any tenant's operator or approver (measured on 2026-12-31: the other tenant's operator reads the same entries). An entry's `lastError` can be the message of whatever failed when an adapter was called. Should the route be for installation operators only, or the list be kept per tenant? Unchanged until decided.
