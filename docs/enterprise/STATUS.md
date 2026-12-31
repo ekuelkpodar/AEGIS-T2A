@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M3, one page for an assessor listing every refusal record, checked against the source by a test.**
+**M2, a record of every refused change to the installation or a tenant's registry, checked request by request.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -954,11 +954,20 @@ in the token, the subject and the path and finds it nowhere on the
 metrics page. Nothing is written to the audit ledger for these, as
 before (open question 29).
 
-Next: one page for an assessor, `docs/enterprise/refusal-records.md`:
-every refusal the tables above name, where its record is kept (audit
-ledger, the operation's events, or the counter), and what the record
-holds and leaves out; with a test that each code the page names is
-one the source still uses.
+The page is written: `docs/enterprise/refusal-records.md`, linked
+from the README. It lists 32 refusals kept in the audit ledger, 11
+kept on a governed operation and 8 that are counted only, says what
+a record holds and leaves out, and names the two kinds that leave no
+record. `tests/docs/refusal-records.test.ts` fails when the page
+names an event type, a code or a test file the source no longer has.
+It does not check the "refused because" and status columns: those
+are tested where the page says.
+
+Next: the same sweep for the routes that change the installation or
+a tenant's registry (`POST /feature-flags`, the settings routes, the
+registry's people and agents, the tenant's policy, delegations): for
+each refusal made once the caller is known, one request and whether
+a record names who tried.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1421,6 +1430,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After refused resolve, resume and cancel requests were recorded (M3) | 158 | 1691 | 0 | 2 |
 | After refused executions and reconciles of a governed release were recorded (M3) | 158 | 1691 | 0 | 2 |
 | After requests turned away at the door were counted by reason (M3) | 158 | 1692 | 0 | 2 |
+| After the page of refusal records and its test (M3) | 159 | 1696 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
