@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M0, one shared way for the tests to start the policy engine on a free port, trying again when the port is taken.**
+**M0, the demonstration's command stops its children when it is told to end.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -557,16 +557,21 @@ the default is the owner's (open question 24).
 Still open from above: a demonstration that is killed from outside
 does not stop its children.
 
-Next: the same gap in seven test files, which pick a port and then
-start the policy engine on it without trying again
-(`tests/e2e/offline-flow.test.ts`, `tests/api/cloud-routes.test.ts`,
-`tests/api/builder-audit.test.ts`,
-`tests/executor/authorized-step.test.ts`,
-`tests/executor/named-operations.test.ts`,
-`tests/providers/governed-model-calls.test.ts`,
-`tests/release/registry-policy-opa.test.ts`). Give the tests one
-shared way to start the policy engine, on `startOnFreePort`, use it
-in all seven, and run each file five times and the whole suite three.
+The same gap in seven test files is closed too (2026-12-31). They
+picked a port and then started the policy engine on it without trying
+again; all seven now start it through `tests/helpers/real-opa.ts`, on
+`startOnFreePort`, and the offline end-to-end test starts its app the
+same way. Measured: the seven files together, five runs, 7 files and
+149 tests passed each time; the whole suite, three runs, all passed.
+
+Next: a demonstration that is killed from outside leaves its children
+running (seen five times on 2026-12-31, the policy engine and an app
+process each time, stopped by hand). Make the demonstration's command
+stop what it started when it is told to end (SIGINT, SIGTERM) and
+when its own process exits, and test it by starting the command,
+ending it mid-run and finding none of its children afterwards. A kill
+that cannot be caught (SIGKILL) stays out of reach of the command
+itself; say so where the command is described.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1011,6 +1016,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After where a tenant's registry records are handed out was pinned (M5) | 153 | 1637 | 0 | 2 |
 | After the demonstration started its children again on a new port when one was taken (M0) | 154 | 1644 | 0 | 2 |
 | After the app could be told which address to listen on (M0) | 155 | 1648 | 0 | 2 |
+| After seven test files started the policy engine through one helper (M0) | 155 | 1648 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
