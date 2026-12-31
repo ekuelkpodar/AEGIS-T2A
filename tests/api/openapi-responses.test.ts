@@ -5,7 +5,8 @@
  * names. A route that names a response schema and has no call here fails
  * this test, so a description cannot be added without being checked.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { getExecutor } from '../../src/executor/index.js';
 import { spawnSync } from 'node:child_process';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -61,6 +62,10 @@ let auth: AuthSettings;
 
 /** The only model provider this test may ask. */
 const model = standInModel();
+/** What the requester's own approval was answered with, and how many steps had been asked for by then. */
+const ownApproval: number[] = [];
+/** The tool of each step the stand-in step executor was asked to run. */
+const stepsAsked: string[] = [];
 /** How many times the stand-in was asked for the one intent submitted and planned through the API. */
 const modelAsked: number[] = [];
 /** The intent of the workflow that runs below, with an id as the application makes them. One model call is recorded for it. */
@@ -419,6 +424,22 @@ beforeAll(async () => {
     const res = await fetch(`${base}/api/v1/workflows/${waiting.workflow?.workflowId}/approve`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'mallory', roles: ['approver'] })}` }, body: JSON.stringify({ decision: 'rejected', rationale: 'Synthetic rejection' }) });
     WRITTEN['POST /workflows/:workflowId/approve']!.push({ status: res.status, json: await res.json() });
     expect(getLLMProvider().name).toBe(STAND_IN_MODEL);
+    // The same plan again, and this time approved, by a second synthetic person of that tenant: nobody approves
+    // their own request. An approval starts the plan, so the one step executor of this process is replaced first
+    // by a stand-in that sends nothing and keeps what it was asked; that it is in place is checked before the call.
+    upsertPrincipal({ principalId: 'trent', tenantId: 'tenant-b', kind: 'user', status: 'active', displayName: 'trent (synthetic)', scopes: [], delegators: [], roles: ['approver'], synthetic: true }, at);
+    const standInStep = vi.spyOn(getExecutor(), 'executeStep').mockImplementation(async (step) => {
+      stepsAsked.push(step.toolAdapter);
+      return { stepId: step.stepId, status: 'completed', outputs: { standIn: true }, durationMs: 1, costIncurred: 0 };
+    });
+    expect(vi.isMockFunction(getExecutor().executeStep)).toBe(true);
+    const again = (await post('POST /plans/:planId/execute', `/plans/${planned.plan!.planId}/execute`, {})) as { workflow?: { workflowId: string } };
+    const own = await fetch(`${base}/api/v1/workflows/${again.workflow?.workflowId}/approve`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'mallory', roles: ['approver'] })}` }, body: JSON.stringify({ decision: 'approved' }) });
+    ownApproval.push(own.status, stepsAsked.length);
+    const approval = await fetch(`${base}/api/v1/workflows/${again.workflow?.workflowId}/approve`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'trent', roles: ['approver'] })}` }, body: JSON.stringify({ decision: 'approved', rationale: 'Synthetic approval' }) });
+    WRITTEN['POST /workflows/:workflowId/approve']!.push({ status: approval.status, json: await approval.json() });
+    expect(vi.isMockFunction(getExecutor().executeStep)).toBe(true);
+    standInStep.mockRestore();
   }
   // The channel test, which contacts no channel: once with nothing configured, and once for each channel with
   // made-up values in the fields it looks for. The values are words, not credentials.
@@ -798,7 +819,7 @@ describe('a described response is the response the server gives', () => {
     const intentMade = WRITTEN['POST /intents']![0] as { status: number; json: { intent: Record<string, unknown>; policyResult: Record<string, unknown> } };
     expect([intentMade.status, intentMade.json.intent['userId'], intentMade.json.intent['nlText'], intentMade.json.intent['sideEffect'], intentMade.json.intent['policyStatus'], intentMade.json.policyResult['allowed'], intentMade.json.policyResult['ruleId']])
       .toEqual([201, 'mallory', 'Read the synthetic status', false, 'approved', true, 'release-allow-read']);
-    const planMade = WRITTEN['POST /intents/:intentId/plan']![0] as { status: number; json: { plan: { intentId: string; steps: { toolAdapter: string; sideEffect: boolean }[]; signature?: string; approvalRequired: boolean }; warnings: string[] } };
+    const planMade = WRITTEN['POST /intents/:intentId/plan']![0] as { status: number; json: { plan: { intentId: string; checksum: string; steps: { toolAdapter: string; sideEffect: boolean }[]; signature?: string; approvalRequired: boolean }; warnings: string[] } };
     expect([planMade.status, planMade.json.plan.intentId, planMade.json.plan.steps.map((step) => [step.toolAdapter, step.sideEffect]), typeof planMade.json.plan.signature, planMade.json.plan.approvalRequired])
       .toEqual([201, intentMade.json.intent['intentId'], [['http:request', false]], 'string', true]);
     expect(planMade.json.warnings).toEqual(['Plan appears weakly aligned with the original intent', 'Plan does not cover required capabilities from the intent']);
@@ -819,6 +840,14 @@ describe('a described response is the response the server gives', () => {
     const decided = WRITTEN['POST /workflows/:workflowId/approve']![0] as { status: number; json: { workflow: Record<string, unknown>; approval?: unknown } };
     expect([decided.status, decided.json.workflow['workflowId'], decided.json.workflow['status'], decided.json.workflow['error'], 'approval' in decided.json, decided.json.workflow['completedSteps'], 'startedAt' in decided.json.workflow])
       .toEqual([200, executed.json.workflow['workflowId'], 'cancelled', 'Rejected by mallory: Synthetic rejection', false, [], false]);
+    // The approval was refused to the requester herself, with nothing run. Given by a second person it ran the plan:
+    // the stand-in step executor was asked for the one read and nothing else, and the answer carries the approval,
+    // which names the plan it covers and stops counting a day later.
+    const approved = WRITTEN['POST /workflows/:workflowId/approve']![1] as { status: number; json: { workflow: Record<string, unknown>; approval: { approverId: string; planChecksum: string; expiresAt: string } } };
+    expect([ownApproval, stepsAsked]).toEqual([[403, 0], ['http:request']]);
+    expect([approved.status, approved.json.workflow['status'], (approved.json.workflow['completedSteps'] as unknown[]).length, approved.json.approval.approverId, approved.json.approval.planChecksum])
+      .toEqual([200, 'completed', 1, 'trent', planMade.json.plan.checksum]);
+    expect(Math.round((Date.parse(approved.json.approval.expiresAt) - Date.parse(approved.json.workflow['startedAt'] as string)) / 3_600_000)).toBe(24);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });
