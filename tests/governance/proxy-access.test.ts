@@ -160,3 +160,55 @@ describe('governance proxy: how an operator\'s token is verified', () => {
     expect([fromMain.algorithm, fromMain.key]).toEqual(['HS256', SECRET]);
   });
 });
+
+describe('governance proxy: a body that is not what a route expects', () => {
+  /** [status, the service calls made] for a body, sent by an installation operator. */
+  const sent = async (method: string, path: string, body: unknown) => {
+    calls = [];
+    const res = await call(method, path, body, token('root', ['admin']));
+    return [res.status, calls.map((c) => `${c.service}.${c.method}`).join(',')];
+  };
+  const wrongTypes = (good: unknown) => Object.fromEntries(Object.keys((good ?? {}) as object).map((k) => [k, { not: 'expected' }]));
+
+  it('no route hands a list, or values of the wrong kind, to a service', async () => {
+    const reached: string[] = [];
+    for (const [method, path, good] of ROUTES.filter(([m, , body]) => m === 'POST' && Object.keys((body ?? {}) as object).length > 0)) {
+      for (const body of [[], wrongTypes(good)]) {
+        const [status, made] = await sent(method, path, body);
+        if (made) reached.push(`${key(method, path)} ${status} ${made}`);
+      }
+    }
+    expect(reached).toEqual([]);
+  });
+
+  it('a token that is not text is refused with the answer a missing one gets, and is not looked up', async () => {
+    for (const [path, field, error] of [['/tokens/validate', 'token', 'Token required'], ['/tokens/refresh', 'refresh_token', 'Refresh token required']] as const) {
+      for (const value of [{ not: 'expected' }, 5, ['x'], true, '', null]) {
+        calls = [];
+        const res = await call('POST', path, { [field]: value }, token('root', ['admin']));
+        expect([res.status, res.json, calls], `${path} ${JSON.stringify(value)}`).toEqual([400, { error }, []]);
+      }
+      expect((await sent('POST', path, { [field]: 'some-text' }))[1]).not.toBe('');
+    }
+  });
+
+  it('an estimate needs a tool and an action by name', async () => {
+    for (const body of [[], {}, { tool: 't' }, { action: 'a' }, { tool: '', action: 'a' }, { tool: { a: 1 }, action: [1] }, { tool: 't', action: 'a', parameters: [1, 2] }, { tool: 't', action: 'a', parameters: 'x' }]) {
+      expect(await sent('POST', '/budgets/estimate', body), JSON.stringify(body)).toEqual([400, '']);
+    }
+    expect(await sent('POST', '/budgets/estimate', { tool: 't', action: 'a' })).toEqual([200, 'budget.estimateCost']);
+    expect(await sent('POST', '/budgets/estimate', { tool: 't', action: 'a', parameters: { size: 3 } })).toEqual([200, 'budget.estimateCost']);
+  });
+
+  it('the routes that read no body answer the same whatever is sent', async () => {
+    for (const [path, made] of [['/tokens/j1/revoke', 'token.revokeToken'], ['/approvals/r1/cancel', 'approval.cancelRequest'], ['/policies/reload', 'policy.loadPolicies,policy.getVersion,policy.getStats']] as const) {
+      for (const body of [[], {}, { anything: { at: 'all' } }]) expect(await sent('POST', path, body), path).toEqual([200, made]);
+    }
+  });
+
+  it('a budget is passed on as validated, with the defaults filled in and nothing else', async () => {
+    calls = [];
+    await call('POST', '/budgets', { id: 'b1', tenant_id: 'tenant-b', period: 'daily', limit_units: 1, not_a_field: 'x' }, token('root', ['admin']));
+    expect(calls.map((c) => c.args[0])).toEqual([{ id: 'b1', tenant_id: 'tenant-b', period: 'daily', limit_units: 1, warning_threshold: 80, hard_limit: true }]);
+  });
+});

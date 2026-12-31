@@ -121,8 +121,9 @@ export function createGovernanceRoutes(
 
   router.post('/tokens/validate', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { token } = req.body;
-      if (!token) {
+      // A token is text. Anything else is refused here and not handed to the token service.
+      const token: unknown = (req.body as { token?: unknown } | null)?.token;
+      if (typeof token !== 'string' || !token) {
         res.status(400).json({ error: 'Token required' });
         return;
       }
@@ -140,8 +141,8 @@ export function createGovernanceRoutes(
 
   router.post('/tokens/refresh', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { refresh_token } = req.body;
-      if (!refresh_token) {
+      const refresh_token: unknown = (req.body as { refresh_token?: unknown } | null)?.refresh_token;
+      if (typeof refresh_token !== 'string' || !refresh_token) {
         res.status(400).json({ error: 'Refresh token required' });
         return;
       }
@@ -499,7 +500,8 @@ export function createGovernanceRoutes(
   router.post('/budgets', async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = BudgetCreateSchema.parse(req.body);
-      const budget = budgetService.createBudget(body as any);
+      // Passed on as validated. A budget with no agent is the tenant's, whether the field is null or left out.
+      const budget = budgetService.createBudget(body as typeof body & { agent_id: string | null });
       res.status(201).json(budget);
     } catch (error) {
       next(error);
@@ -555,10 +557,18 @@ export function createGovernanceRoutes(
     }
   );
 
+  // An estimate is for a named tool and action. Without them the service answered its lowest estimate for
+  // anything at all, an array included, which read as an estimate of something.
+  const BudgetEstimateSchema = z.object({
+    tool: z.string().min(1),
+    action: z.string().min(1),
+    parameters: z.record(z.string(), z.unknown()).optional(),
+  });
+
   router.post('/budgets/estimate', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { tool, action, parameters } = req.body;
-      const estimate = budgetService.estimateCost(tool, action, parameters || {});
+      const { tool, action, parameters } = BudgetEstimateSchema.parse(req.body);
+      const estimate = budgetService.estimateCost(tool, action, parameters ?? {});
       res.json(estimate);
     } catch (error) {
       next(error);
