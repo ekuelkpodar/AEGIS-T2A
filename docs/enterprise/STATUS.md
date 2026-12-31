@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M5, read whether a tenant's registry events reach its evidence.**
+**M5, decide with the owner which controls a tenant's registry records are evidence for (open question 23).**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -449,14 +449,26 @@ and its number of routes; `CONSOLE_SHOT_DIR=<folder> npm run
 check:console` keeps a full-page picture of each page at the narrow
 width, and is off unless set. Looked at on 2026-12-31 at 390 px.
 
-Next: read whether a tenant's registry events are part of what
-`GET /tenant/compliance/evidence` and `GET /audit/export` hand out.
-"Limitations" below says they are not yet part of an exportable
-evidence package (M5). Read where registry changes are recorded
-(`src/release/registry.ts`) and what the two exports select; pin
-today's answer in a test, and write down the smallest additive slice
-that would put a tenant's own registry events into its evidence, with
-the migration it needs if any. No behaviour changes in that slice.
+Where a tenant's registry records are handed out, read and measured
+on 2026-12-31 and pinned in the answer test: in the evidence package
+of each of its releases, whole, with their chain; in `GET
+/tenant/registry-events` for its administrator; not in the export of
+the audit ledger; and not counted by the tenant's view of evidence by
+control, `src/compliance/tenant-evidence.ts`, which reads the audit
+ledger only. "Limitations" said they were in no exportable package;
+that line was out of date and is corrected.
+
+Next, and it needs the owner first: should the tenant's view of
+evidence by control count registry records, and for which controls?
+A user created, a role changed, a person suspended and an agent
+approved are what account-management and access-review controls ask
+for, and today that view shows no evidence for them from the
+registry. The mapping decides what a tenant is told it has evidence
+for, so it is the owner's under decision D5 (mappings say implements,
+supports or partial, never met). Once the controls are named, the
+slice is additive: a list of registry record types per control in the
+catalog's rules, read by `tenant-evidence.ts` beside the audit
+events, with a test per framework. Nothing is built before that.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -898,6 +910,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the 401 and 403 bodies were described (M8); two runs of three, see the note on `tests/e2e/governed-release.test.ts` | 153 | 1636 | 0 | 2 |
 | After the 400 body was described (M8) | 153 | 1637 | 0 | 2 |
 | After the reference page showed what a refusal answers (M8) | 153 | 1637 | 0 | 2 |
+| After where a tenant's registry records are handed out was pinned (M5) | 153 | 1637 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -1095,13 +1108,13 @@ change it; the governed release path does not use it.
 - The only provider is a local fixture. Nothing has been run against a sandbox or production system, and no result here counts as live success.
 - Release execution is synchronous inside the API request, with no durable worker; a crash leaves a visible in-flight operation that must be reconciled by a person (M4).
 - The registry cannot retire or delete a principal, has no 2-person rule, and a tenant with no second administrator cannot suspend its only one (by design; a host operator can suspend the tenant).
-- Registry events are per tenant and are not yet part of an exportable evidence package (M5).
+- A tenant's registry records are in the evidence package of each of its releases, with their chain (`tests/release/evidence-registry.test.ts`), and are read by its administrator at `GET /tenant/registry-events`. They are not in `GET /audit/export`, which is the audit ledger, a chain of its own, and the tenant's view of evidence by control (`GET /tenant/compliance/evidence`) does not count them (measured on 2026-12-31: 32 records, all 32 in a release's evidence, none in the other two). This line said until then that they were in no exportable package, which was out of date.
 - Roles (`operator`, `approver`, `admin`) come from the token; the registry does not yet hold them.
 - Evidence completeness (truncation at the end) is not established (M5).
 - The console (redesigned 2026-12-23) was checked by driving it in headless Chromium at 390 px and 1440 px: no console errors, no horizontal overflow. There is no automated browser test and no formal accessibility audit. The main console (`index.html`) had three layout bugs fixed but was not redesigned; `frontend/js/app.js` is not loaded by any page.
 - The legacy execution path and its weaknesses listed above remain.
 
-## Open questions (none block the next action)
+## Open questions (23 is the next action; the others block nothing)
 
 1. ESLint 10 upgrade (Dependabot PR #22) needs a new `@eslint/js` dev dependency.
 2. Remove the unused `openai` dependency?
@@ -1125,3 +1138,4 @@ change it; the governed release path does not use it.
 20. A 403 from a route that is for installation operators names its required role twice (`requiredRoles: ["admin", "admin"]`), seen on 2026-12-30 while measuring. Cosmetic, but it is in a public answer, so unchanged until decided: should the list be made distinct?
 21. `GET /integrations/health` answers one list for the installation to any tenant's operator or approver (measured on 2026-12-31: the other tenant's operator reads the same entries). An entry's `lastError` can be the message of whatever failed when an adapter was called. Should the route be for installation operators only, or the list be kept per tenant? Unchanged until decided.
 22. A 400 has five sets of fields across the routes, and `details` is a list in some and one sentence in others (measured on 2026-12-31: 39 refusals; counts under "What a 400 answers"). Every one says `error` as text, which is all the reference claims. Should the routes be brought to one body, `{error, code, details, requestId}`? It would change public answers, so nothing is changed until decided.
+23. Should a tenant's view of evidence by control (`GET /tenant/compliance/evidence`) count its registry records (user created, roles changed, suspended, retired, agent approved, credential issued or revoked, delegation granted or revoked), and for which controls of which catalogs? Today it reads the audit ledger only. This is the next action and waits on the answer.
