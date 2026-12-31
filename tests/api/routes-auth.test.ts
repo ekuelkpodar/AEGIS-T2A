@@ -498,6 +498,8 @@ describe('resolving a write whose outcome is not known', () => {
 
     const rerun = await call('POST', `/plans/${planId}/execute`, { bearer: token('alice', ['operator']), body: {} });
     expect([rerun.status, rerun.json.code, rerun.json.workflowId]).toEqual([409, 'plan_in_progress', first]);
+    // The refusal is on record, with who asked and the workflow that stood in the way.
+    expect(queryAll('SELECT actor_id, error_code, workflow_id, success FROM audit_events WHERE plan_id = ? AND event_type = ? AND success = 0', [planId, 'workflow_started'])).toEqual([{ actor_id: 'alice', error_code: 'plan_in_progress', workflow_id: first, success: 0 }]);
     expect(queryOne<{ n: number }>('SELECT COUNT(*) AS n FROM workflows WHERE plan_id = ?', [planId])!.n).toBe(2);
 
     const approve = await call('POST', `/workflows/${second}/approve`, { bearer: token('bob', ['approver']), body: { decision: 'approved', rationale: 'ok' } });
@@ -644,6 +646,7 @@ describe('resolving a write whose outcome is not known', () => {
     const rerun = await call('POST', `/plans/${held.planId}/execute`, { bearer: token('alice', ['operator']), body: {} });
     expect(rerun.status).toBe(409);
     expect(rerun.json).toMatchObject({ code: 'plan_held', workflowId });
+    expect(queryAll('SELECT actor_id, error_code, workflow_id, success FROM audit_events WHERE plan_id = ? AND event_type = ? AND success = 0', [held.planId, 'workflow_started'])).toContainEqual({ actor_id: 'alice', error_code: 'plan_held', workflow_id: workflowId, success: 0 });
     expect(queryAll('SELECT 1 FROM workflows WHERE plan_id = ?', [held.planId])).toHaveLength(workflowsBefore);
 
     // Approving does not move it on either: an approval is not a finding about what happened.
@@ -876,5 +879,57 @@ describe('POST /intents: every refusal once the caller is known leaves an audit 
 
   it('the ledger still verifies with the refusals in it', async () => {
     expect((await getAuditLedger().verifyChain()).valid).toBe(true);
+  });
+});
+
+describe('POST /intents/:intentId/plan: a plan that is not made leaves an audit event', () => {
+  const CANARY = 'CANARY-plan-2c9e';
+  const intentJson = JSON.stringify({ actionType: 'http_request', description: 'Refresh the inventory report', targetResources: ['inventory-service'], requiredCapabilities: ['http:request'], parameters: {}, hasSideEffects: false, estimatedRisk: 'low', estimatedCost: 0, confidence: 0.95 });
+  const allow = { outcome: 'ALLOW' as const, policyId: 'aegis.model' };
+  const notMade = (intentId: string) => queryAll<{ actor_id: string; actor_type: string; action: string; error_code: string; error_message: string }>(
+    'SELECT actor_id, actor_type, action, error_code, error_message FROM audit_events WHERE intent_id = ? AND event_type = ? AND success = 0', [intentId, 'plan_generated']);
+
+  /** Makes an intent as `sub`, with the intent policy answering as given; the model then answers `afterwards` to anything else. */
+  async function intentOf(sub: string, intentAllowed: boolean, afterwards: string) {
+    let asked = 0;
+    setActiveProvider({ name: 'stub', complete: async () => { asked += 1; return { content: asked === 1 ? intentJson : afterwards, usage: { inputTokens: 1, outputTokens: 1 }, model: 'stub', finishReason: 'stop' }; }, testConnection: async () => true } as never);
+    setPolicyDecisionPoint(stubPdp((path) => (path.includes('model') || intentAllowed ? allow : { outcome: 'DENY', policyId: 'aegis.authz' })));
+    const made = await call('POST', '/intents', { bearer: token(sub, ['operator']), body: { text: 'Refresh the inventory report' } });
+    // From here on policy allows everything: what is tested is what the route itself refuses.
+    setPolicyDecisionPoint(stubPdp(() => allow));
+    const row = queryOne<{ intent_id: string; policy_status: string }>('SELECT intent_id, policy_status FROM intents WHERE user_id = ?', [sub])!;
+    return { made, row, modelCalls: () => asked };
+  }
+
+  it('an intent that policy denied cannot be planned: 403, the model is not asked, and the refusal is recorded', async () => {
+    const original = getLLMProvider();
+    try {
+      const { made, row, modelCalls } = await intentOf('plan.denied', false, CANARY);
+      expect([made.status, made.json.intent, row.policy_status, modelCalls()]).toEqual([403, undefined, 'denied', 1]);
+      const res = await call('POST', `/intents/${row.intent_id}/plan`, { bearer: token('plan.denied', ['operator']) });
+      expect([res.status, res.json.code, modelCalls()]).toEqual([403, 'intent_denied', 1]);
+      expect(notMade(row.intent_id)).toEqual([{ actor_id: 'plan.denied', actor_type: 'user', action: 'generate_plan', error_code: 'intent_denied', error_message: 'The intent was denied by policy, so no plan was made for it' }]);
+      expect(queryAll('SELECT 1 FROM plans WHERE intent_id = ?', [row.intent_id])).toEqual([]);
+    } finally {
+      resetPolicyDecisionPoint();
+      setActiveProvider(original);
+    }
+  });
+
+  it('a plan the model does not produce: 400 as before, and the refusal is recorded without the model\'s words', async () => {
+    const original = getLLMProvider();
+    try {
+      const { made, row, modelCalls } = await intentOf('plan.unreadable', true, `this is not a plan ${CANARY}`);
+      expect([made.status, row.policy_status]).toEqual([201, 'approved']);
+      const res = await call('POST', `/intents/${row.intent_id}/plan`, { bearer: token('plan.unreadable', ['operator']) });
+      expect(res.status).toBe(400);
+      expect(modelCalls()).toBeGreaterThan(1);
+      const events = notMade(row.intent_id);
+      expect(events).toEqual([{ actor_id: 'plan.unreadable', actor_type: 'user', action: 'generate_plan', error_code: 'plan_not_generated', error_message: 'No plan could be made for the intent' }]);
+      expect(JSON.stringify(events)).not.toContain(CANARY);
+    } finally {
+      resetPolicyDecisionPoint();
+      setActiveProvider(original);
+    }
   });
 });

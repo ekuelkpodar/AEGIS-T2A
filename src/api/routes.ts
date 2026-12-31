@@ -758,10 +758,33 @@ export function createRouter(auth: AuthSettings): Router {
         return;
       }
 
+      /** A plan that was asked for and not made is recorded, as a plan that was made is. The reason is a fixed sentence. */
+      const notPlanned = (errorCode: string, errorMessage: string) => getAuditLedger().record({
+        eventType: EventType.PLAN_GENERATED,
+        intentId: intent.intentId,
+        actorId: principalOf(res).sub,
+        actorType: ActorType.USER,
+        action: 'generate_plan',
+        inputs: { intentId: intent.intentId },
+        success: false,
+        errorCode,
+        errorMessage,
+      });
+
+      // An intent that policy denied is kept, marked denied, and nothing read that mark: with its id, a plan
+      // could be asked for and the model was called. The creating request does not answer with the id, so
+      // this is a second lock on the door, not the first.
+      if (intent.policyStatus === 'denied') {
+        await notPlanned('intent_denied', 'The intent was denied by policy, so no plan was made for it');
+        res.status(403).json({ error: 'This intent was denied by policy, so no plan can be made for it', code: 'intent_denied' });
+        return;
+      }
+
       const planner = getPlanner();
       const result = await planner.generatePlan(intent);
 
       if (!result.success) {
+        await notPlanned('plan_not_generated', 'No plan could be made for the intent');
         res.status(400).json({ error: result.error });
         return;
       }
@@ -871,8 +894,23 @@ export function createRouter(auth: AuthSettings): Router {
         return;
       }
 
+      /** A run that was asked for and refused is recorded, as a run that was started is. */
+      const notStarted = (errorCode: string, errorMessage: string, workflowId?: string) => getAuditLedger().record({
+        eventType: EventType.WORKFLOW_STARTED,
+        planId: plan.planId,
+        ...(workflowId ? { workflowId } : {}),
+        actorId: principalOf(res).sub,
+        actorType: ActorType.USER,
+        action: 'create_workflow',
+        inputs: { planId: plan.planId },
+        success: false,
+        errorCode,
+        errorMessage,
+      });
+
       // A governed release has one way to run: its own approval-bound path.
       if (isGovernedPlan(plan.planId)) {
+        await notStarted('governed_plan', 'The plan belongs to a governed release, which is run through its own operation');
         res.status(409).json({
           error: 'This plan belongs to a governed release and cannot be executed here. Use POST /api/v1/operations/{operationId}/execute after an independent approval.',
           code: 'governed_plan',
@@ -884,6 +922,7 @@ export function createRouter(auth: AuthSettings): Router {
       // could do that write a second time. The held one is resolved first.
       const heldId = heldWorkflowOfPlan(plan.planId);
       if (heldId) {
+        await notStarted('plan_held', 'A workflow of this plan is held for a write whose outcome is not known', heldId);
         res.status(409).json({
           error: `Workflow ${heldId} of this plan is held: a write was sent and how it ended is not known. Resolve it before running the plan again.`,
           code: 'plan_held',
@@ -896,6 +935,7 @@ export function createRouter(auth: AuthSettings): Router {
       // plan's writes again. This look is for a clear answer; the rule itself is kept where the run is claimed.
       const runningId = runningWorkflowOfPlan(plan.planId);
       if (runningId) {
+        await notStarted(PLAN_IN_PROGRESS, 'A workflow of this plan is running', runningId);
         res.status(409).json({ error: `Workflow ${runningId} of this plan is running. Wait for it to end before running the plan again.`, code: PLAN_IN_PROGRESS, workflowId: runningId });
         return;
       }

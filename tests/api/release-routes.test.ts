@@ -19,7 +19,7 @@ import { createRouter } from '../../src/api/routes.js';
 import { routeFacts } from '../../src/api/openapi.js';
 import { issueDevToken, resolveAuthSettings, type AuthSettings, type Role } from '../../src/api/auth.js';
 import { resetConfig } from '../../src/core/config.js';
-import { closeDatabase, execute, runMigrations } from '../../src/core/database.js';
+import { closeDatabase, execute, queryAll, runMigrations } from '../../src/core/database.js';
 import { generateIntentId, generatePlanId } from '../../src/core/ids.js';
 import type { PlanManifest } from '../../src/core/types.js';
 import { getWorkflowEngine } from '../../src/workflow/index.js';
@@ -569,6 +569,9 @@ describe('governed release API, enabled', () => {
     await call('bob', ['approver'], 'POST', `/operations/${op.operationId}/decision`, { decision: 'approved', planDigest: op.planDigest });
     const after = await call('bob', ['admin'], 'POST', `/plans/${op.planId}/execute`, {});
     expect([after.status, after.json.code]).toEqual([409, 'governed_plan']);
+    // Both refusals are on record, each with who asked.
+    expect(queryAll<{ actor_id: string; error_code: string }>('SELECT actor_id, error_code FROM audit_events WHERE plan_id = ? AND event_type = ? AND success = 0 ORDER BY rowid', [op.planId, 'workflow_started']))
+      .toEqual([{ actor_id: 'alice', error_code: 'governed_plan' }, { actor_id: 'bob', error_code: 'governed_plan' }]);
     expect(running.fixture.stats().writeRequests).toBe(0);
   });
 });
