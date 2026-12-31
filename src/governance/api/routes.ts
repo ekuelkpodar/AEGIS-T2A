@@ -295,16 +295,25 @@ export function createGovernanceRoutes(
   // Approval Workflows
   // ===========================================================================
 
+  // Query values. Express gives a list for a name given twice and an object for `name[x]=`; a handler that
+  // casts those to text hands a service something that is not text. Each value is text given once, a count is
+  // digits only and a time is one a date can be read from, or the request is a 400 before a service is called.
+  const once = z.string().optional();
+  // A count or a time given as nothing (`limit=`) is one that was not given, as it always was.
+  const given = (v: unknown): unknown => (v === '' ? undefined : v);
+  const count = z.preprocess(given, z.string().regex(/^\d{1,9}$/, 'must be a whole number, digits only').transform(Number).optional());
+  const time = z.preprocess(given, z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'must be a date and time').transform((v) => new Date(v)).optional());
+
   router.get('/approvals', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { status, agent_id, tenant_id, limit, offset } = req.query;
+      const { status, agent_id, tenant_id, limit, offset } = z.object({ status: once, agent_id: once, tenant_id: once, limit: count, offset: count }).parse(req.query);
 
       const result = approvalService.listRequests({
         status: status as any,
         agent_id: agent_id as string,
         tenant_id: tenant_id as string,
-        limit: limit ? parseInt(limit as string) : undefined,
-        offset: offset ? parseInt(offset as string) : undefined,
+        limit,
+        offset,
       });
 
       res.json(result);
@@ -398,11 +407,14 @@ export function createGovernanceRoutes(
         correlation_id,
         limit,
         offset,
-      } = req.query;
+      } = z.object({
+        start_time: time, end_time: time, agent_id: once, tenant_id: once, event_type: once, decision: once,
+        tool: once, action: once, correlation_id: once, limit: count, offset: count,
+      }).parse(req.query);
 
       const result = await auditService.query({
-        start_time: start_time ? new Date(start_time as string) : undefined,
-        end_time: end_time ? new Date(end_time as string) : undefined,
+        start_time,
+        end_time,
         agent_id: agent_id as string,
         tenant_id: tenant_id as string,
         event_type: event_type as any,
@@ -410,8 +422,8 @@ export function createGovernanceRoutes(
         tool: tool as string,
         action: action as string,
         correlation_id: correlation_id as string,
-        limit: limit ? parseInt(limit as string) : 100,
-        offset: offset ? parseInt(offset as string) : 0,
+        limit: limit ?? 100,
+        offset: offset ?? 0,
       });
 
       res.json(result);
@@ -434,18 +446,14 @@ export function createGovernanceRoutes(
 
   router.get('/audit/stats', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { tenant_id, start_time, end_time } = req.query;
+      const { tenant_id, start_time, end_time } = z.object({ tenant_id: once, start_time: time, end_time: time }).parse(req.query);
 
       if (!tenant_id || !start_time || !end_time) {
         res.status(400).json({ error: 'tenant_id, start_time, and end_time required' });
         return;
       }
 
-      const stats = await auditService.getDecisionStats(
-        tenant_id as string,
-        new Date(start_time as string),
-        new Date(end_time as string)
-      );
+      const stats = await auditService.getDecisionStats(tenant_id, start_time, end_time);
 
       res.json(stats);
     } catch (error) {
@@ -455,15 +463,12 @@ export function createGovernanceRoutes(
 
   router.get('/audit/export', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const format = req.query.format || 'jsonl';
+      const asked = z.object({ format: once, start_time: time, end_time: time, tenant_id: once }).parse(req.query);
+      const format = asked.format || 'jsonl';
       const query = {
-        start_time: req.query.start_time
-          ? new Date(req.query.start_time as string)
-          : undefined,
-        end_time: req.query.end_time
-          ? new Date(req.query.end_time as string)
-          : undefined,
-        tenant_id: req.query.tenant_id as string,
+        start_time: asked.start_time,
+        end_time: asked.end_time,
+        tenant_id: asked.tenant_id as string,
         limit: 10000,
       };
 
@@ -510,13 +515,13 @@ export function createGovernanceRoutes(
 
   router.get('/budgets', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { tenant_id } = req.query;
+      const { tenant_id } = z.object({ tenant_id: once }).parse(req.query);
       if (!tenant_id) {
         res.status(400).json({ error: 'tenant_id required' });
         return;
       }
 
-      const budgets = budgetService.listBudgets(tenant_id as string);
+      const budgets = budgetService.listBudgets(tenant_id);
       res.json({ budgets });
     } catch (error) {
       next(error);
@@ -547,7 +552,7 @@ export function createGovernanceRoutes(
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const { tenantId, agentId } = req.params;
-        const limit = req.query.limit ? parseInt(req.query.limit as string) : 100;
+        const limit = z.object({ limit: count }).parse(req.query).limit ?? 100;
 
         const history = budgetService.getUsageHistory(tenantId!, agentId!, limit);
         res.json({ history });
@@ -603,7 +608,7 @@ export function createGovernanceRoutes(
 
   router.get('/rate-limits', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { tenant_id } = req.query;
+      const { tenant_id } = z.object({ tenant_id: once }).parse(req.query);
       const limits = budgetService.listRateLimits(tenant_id as string);
       res.json({ rate_limits: limits });
     } catch (error) {

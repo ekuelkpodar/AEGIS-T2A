@@ -212,3 +212,42 @@ describe('governance proxy: a body that is not what a route expects', () => {
     expect(calls.map((c) => c.args[0])).toEqual([{ id: 'b1', tenant_id: 'tenant-b', period: 'daily', limit_units: 1, warning_threshold: 80, hard_limit: true }]);
   });
 });
+
+describe('governance proxy: query values that are not what a read route expects', () => {
+  const asked = async (path: string) => {
+    calls = [];
+    const res = await call('GET', path, undefined, token('root', ['admin']));
+    return { status: res.status, made: calls.map((c) => `${c.service}.${c.method}`).join(','), args: calls[0]?.args };
+  };
+
+  it('a name given twice, a count that is not digits and a time that is not a time are refused before any service is called', async () => {
+    const refused = [
+      '/approvals?tenant_id=a&tenant_id=b', '/approvals?status[x]=pending', '/approvals?limit=ten', '/approvals?limit=-1', '/approvals?offset=1.5', '/approvals?limit=10abc',
+      '/audit/events?tenant_id=a&tenant_id=b', '/audit/events?start_time=yesterday', '/audit/events?end_time=1&end_time=2', '/audit/events?limit=many', '/audit/events?tool[a]=b',
+      '/audit/stats?tenant_id=a&tenant_id=b&start_time=2026-01-01&end_time=2026-01-02', '/audit/stats?tenant_id=a&start_time=soon&end_time=2026-01-02',
+      '/audit/export?tenant_id=a&tenant_id=b', '/audit/export?start_time=never', '/audit/export?format=cef&format=jsonl',
+      '/budgets?tenant_id=a&tenant_id=b', '/budgets/tenant-b/a1/history?limit=all', '/budgets/tenant-b/a1/history?limit=5&limit=6',
+      '/rate-limits?tenant_id=a&tenant_id=b',
+    ];
+    const got: Record<string, string> = {};
+    for (const path of refused) { const r = await asked(path); if (r.status !== 400 || r.made) got[path] = `${r.status} ${r.made}`; }
+    expect(got).toEqual({});
+  });
+
+  it('values that are what the route expects reach the service as they did', async () => {
+    expect((await asked('/approvals?tenant_id=tenant-b&status=pending&limit=5&offset=0')).args).toEqual([{ status: 'pending', agent_id: undefined, tenant_id: 'tenant-b', limit: 5, offset: 0 }]);
+    expect((await asked('/approvals')).args).toEqual([{ status: undefined, agent_id: undefined, tenant_id: undefined, limit: undefined, offset: undefined }]);
+    expect((await asked('/audit/events?tenant_id=tenant-b&start_time=2026-01-01T00:00:00Z&limit=')).args).toEqual([{
+      start_time: new Date('2026-01-01T00:00:00Z'), end_time: undefined, agent_id: undefined, tenant_id: 'tenant-b', event_type: undefined, decision: undefined,
+      tool: undefined, action: undefined, correlation_id: undefined, limit: 100, offset: 0,
+    }]);
+    expect((await asked('/audit/stats?tenant_id=tenant-b&start_time=2026-01-01&end_time=2026-01-02')).args).toEqual(['tenant-b', new Date('2026-01-01'), new Date('2026-01-02')]);
+    expect((await asked('/audit/stats?tenant_id=tenant-b')).status).toBe(400);
+    expect((await asked('/audit/export?tenant_id=tenant-b&format=cef')).made).toBe('audit.exportCEF');
+    expect((await asked('/budgets?tenant_id=tenant-b')).args).toEqual(['tenant-b']);
+    expect((await asked('/budgets')).status).toBe(400);
+    expect((await asked('/budgets/tenant-b/a1/history')).args).toEqual(['tenant-b', 'a1', 100]);
+    expect((await asked('/budgets/tenant-b/a1/history?limit=0')).args).toEqual(['tenant-b', 'a1', 0]);
+    expect((await asked('/rate-limits?tenant_id=tenant-b')).args).toEqual(['tenant-b']);
+  });
+});
