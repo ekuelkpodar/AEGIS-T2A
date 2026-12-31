@@ -481,12 +481,25 @@ afterwards. Between the two, another test of the parallel suite can
 be given the same port; the child then cannot listen, or the health
 check is answered by someone else's server.
 
+Tried on 2026-12-31 without changing the repository: that file was
+run while a scratch script opened and closed about 2,300 local ports
+a second, far more than a test suite does. The first run went past
+300 seconds and was cut off; the second failed with the signature of
+the original failure, 3 failed and 1 passed: the first test timed
+out at 240 seconds and the two that read its report found none. Run
+again afterwards with nothing else running, the file passed. This
+fits a child that never becomes ready. It does not tell a taken port
+from a machine made slow by the script, so the cause stays likely and
+not proven. The run that was cut off left the policy engine and one
+app process running without a parent; they were stopped by hand. A
+demonstration that is killed does not stop its children.
+
 Next: close that gap. Give the demonstration one helper that picks a
 port, starts the child and waits for it, and on a child that exits
 or is not ready tries once more on a new port, with the reason
 written to the report; use it for the policy engine and the app.
 Test the helper with stand-ins (first start fails, second works;
-both fail and the error says so), run the end-to-end file ten times
+both fail and the error says so; a child that exits is not waited for), run the end-to-end file ten times
 and the whole suite five, and report the counts. If the failure is
 seen again before that, read the kept output
 (`vitest-raw.log` of the local suite script) first: it decides
