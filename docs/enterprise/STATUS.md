@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M5, decide with the owner which controls a tenant's registry records are evidence for (open question 23).**
+**M0, close the gap between picking a port and using it in the demonstration, the likely cause of one failed run in eleven.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -458,17 +458,39 @@ control, `src/compliance/tenant-evidence.ts`, which reads the audit
 ledger only. "Limitations" said they were in no exportable package;
 that line was out of date and is corrected.
 
-Next, and it needs the owner first: should the tenant's view of
+Waiting on the owner (open question 23): should the tenant's view of
 evidence by control count registry records, and for which controls?
 A user created, a role changed, a person suspended and an agent
 approved are what account-management and access-review controls ask
 for, and today that view shows no evidence for them from the
 registry. The mapping decides what a tenant is told it has evidence
-for, so it is the owner's under decision D5 (mappings say implements,
-supports or partial, never met). Once the controls are named, the
-slice is additive: a list of registry record types per control in the
-catalog's rules, read by `tenant-evidence.ts` beside the audit
-events, with a test per framework. Nothing is built before that.
+for, so it is the owner's under decision D5. Once the controls are
+named, the slice is additive: a list of registry record types per
+control in the catalog's rules, read by `tenant-evidence.ts` beside
+the audit events, with a test per framework.
+
+The failed run of `tests/e2e/governed-release.test.ts`, followed up
+on 2026-12-31: eleven full runs in all, one failed, and that file
+passed alone. Its three failed tests share one report, so one failed
+run of the demonstration explains all three. A likely cause, read
+from `src/demo/governed-release.ts` and not proven, because the
+failed run's output was not kept: `freePort()` listens on a free
+port, closes it, and returns the number, and the policy engine and
+each of the six app processes are started on such a number
+afterwards. Between the two, another test of the parallel suite can
+be given the same port; the child then cannot listen, or the health
+check is answered by someone else's server.
+
+Next: close that gap. Give the demonstration one helper that picks a
+port, starts the child and waits for it, and on a child that exits
+or is not ready tries once more on a new port, with the reason
+written to the report; use it for the policy engine and the app.
+Test the helper with stand-ins (first start fails, second works;
+both fail and the error says so), run the end-to-end file ten times
+and the whole suite five, and report the counts. If the failure is
+seen again before that, read the kept output
+(`vitest-raw.log` of the local suite script) first: it decides
+whether this is the cause.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1114,7 +1136,7 @@ change it; the governed release path does not use it.
 - The console (redesigned 2026-12-23) was checked by driving it in headless Chromium at 390 px and 1440 px: no console errors, no horizontal overflow. There is no automated browser test and no formal accessibility audit. The main console (`index.html`) had three layout bugs fixed but was not redesigned; `frontend/js/app.js` is not loaded by any page.
 - The legacy execution path and its weaknesses listed above remain.
 
-## Open questions (23 is the next action; the others block nothing)
+## Open questions (none block the next action)
 
 1. ESLint 10 upgrade (Dependabot PR #22) needs a new `@eslint/js` dev dependency.
 2. Remove the unused `openai` dependency?
@@ -1138,4 +1160,4 @@ change it; the governed release path does not use it.
 20. A 403 from a route that is for installation operators names its required role twice (`requiredRoles: ["admin", "admin"]`), seen on 2026-12-30 while measuring. Cosmetic, but it is in a public answer, so unchanged until decided: should the list be made distinct?
 21. `GET /integrations/health` answers one list for the installation to any tenant's operator or approver (measured on 2026-12-31: the other tenant's operator reads the same entries). An entry's `lastError` can be the message of whatever failed when an adapter was called. Should the route be for installation operators only, or the list be kept per tenant? Unchanged until decided.
 22. A 400 has five sets of fields across the routes, and `details` is a list in some and one sentence in others (measured on 2026-12-31: 39 refusals; counts under "What a 400 answers"). Every one says `error` as text, which is all the reference claims. Should the routes be brought to one body, `{error, code, details, requestId}`? It would change public answers, so nothing is changed until decided.
-23. Should a tenant's view of evidence by control (`GET /tenant/compliance/evidence`) count its registry records (user created, roles changed, suspended, retired, agent approved, credential issued or revoked, delegation granted or revoked), and for which controls of which catalogs? Today it reads the audit ledger only. This is the next action and waits on the answer.
+23. Should a tenant's view of evidence by control (`GET /tenant/compliance/evidence`) count its registry records (user created, roles changed, suspended, retired, agent approved, credential issued or revoked, delegation granted or revoked), and for which controls of which catalogs? Today it reads the audit ledger only. The M5 slice that follows waits on the answer.
