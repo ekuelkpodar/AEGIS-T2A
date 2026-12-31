@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M0, a setting for the address the app listens on, so that the demonstration's app is on loopback only as its text says.**
+**M0, one shared way for the tests to start the policy engine on a free port, trying again when the port is taken.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -535,14 +535,38 @@ Two things this showed that are not changed here:
   children. The runs cut off above left the policy engine and an app
   process behind each time; they were stopped by hand.
 
-Next: give the app a setting for the address it listens on, unset
-meaning what it does today, and have the demonstration and the
-offline end-to-end test set it to loopback, so that "loopback only"
-is true. Test that the default is unchanged, that the setting is
-honoured (reachable on loopback; refused on another address of the
-machine where there is one, skipped with the reason where there is
-none), and that a value that is not an address is refused at start.
-It is a new setting, additive, and is reported as such.
+The first of the two is closed (2026-12-31): `AEGIS_LISTEN_HOST`, an
+IP address the app listens on. Unset, it listens on every interface
+as before; a value that is not an IP address stops the app at start
+and names the setting; a name such as `localhost` is refused, because
+what a name resolves to can change. The demonstration and the offline
+end-to-end test set it to `127.0.0.1`. Measured while the
+demonstration ran all six scenarios: every listening socket of the
+app, the policy engine and the fixture that was sampled (64 samples)
+was on `127.0.0.1`. `tests/e2e/listen-address.test.ts` starts the real
+app three times: unset, it accepts on `127.0.0.1` and on `127.0.0.2`;
+set to `127.0.0.1`, it accepts there and refuses `127.0.0.2`; set to
+`localhost`, it exits. The second address is a loopback one because
+the repository's network guard, rightly, lets a test reach loopback
+only; a refusal on the machine's network address was therefore not
+tried in a test. The setting is new and additive. The default is not
+changed: an installation that wants loopback only, behind a reverse
+proxy for instance, has to set it, and whether loopback should become
+the default is the owner's (open question 24).
+
+Still open from above: a demonstration that is killed from outside
+does not stop its children.
+
+Next: the same gap in seven test files, which pick a port and then
+start the policy engine on it without trying again
+(`tests/e2e/offline-flow.test.ts`, `tests/api/cloud-routes.test.ts`,
+`tests/api/builder-audit.test.ts`,
+`tests/executor/authorized-step.test.ts`,
+`tests/executor/named-operations.test.ts`,
+`tests/providers/governed-model-calls.test.ts`,
+`tests/release/registry-policy-opa.test.ts`). Give the tests one
+shared way to start the policy engine, on `startOnFreePort`, use it
+in all seven, and run each file five times and the whole suite three.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -986,6 +1010,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the reference page showed what a refusal answers (M8) | 153 | 1637 | 0 | 2 |
 | After where a tenant's registry records are handed out was pinned (M5) | 153 | 1637 | 0 | 2 |
 | After the demonstration started its children again on a new port when one was taken (M0) | 154 | 1644 | 0 | 2 |
+| After the app could be told which address to listen on (M0) | 155 | 1648 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -1214,3 +1239,4 @@ change it; the governed release path does not use it.
 21. `GET /integrations/health` answers one list for the installation to any tenant's operator or approver (measured on 2026-12-31: the other tenant's operator reads the same entries). An entry's `lastError` can be the message of whatever failed when an adapter was called. Should the route be for installation operators only, or the list be kept per tenant? Unchanged until decided.
 22. A 400 has five sets of fields across the routes, and `details` is a list in some and one sentence in others (measured on 2026-12-31: 39 refusals; counts under "What a 400 answers"). Every one says `error` as text, which is all the reference claims. Should the routes be brought to one body, `{error, code, details, requestId}`? It would change public answers, so nothing is changed until decided.
 23. Should a tenant's view of evidence by control (`GET /tenant/compliance/evidence`) count its registry records (user created, roles changed, suspended, retired, agent approved, credential issued or revoked, delegation granted or revoked), and for which controls of which catalogs? Today it reads the audit ledger only. The M5 slice that follows waits on the answer.
+24. The app listens on every interface of the machine unless `AEGIS_LISTEN_HOST` is set. Should loopback be the default, with every interface asked for by name? It would change what an existing installation does on upgrade, so it is not done.

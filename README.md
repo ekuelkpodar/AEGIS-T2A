@@ -928,6 +928,7 @@ aegis-t2a/
 ```bash
 # Server
 PORT=3000
+# AEGIS_LISTEN_HOST=127.0.0.1    # an IP address to listen on; unset: every interface of the machine
 NODE_ENV=production
 
 # LLM Provider (choose one)

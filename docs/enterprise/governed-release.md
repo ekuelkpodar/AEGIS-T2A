@@ -24,7 +24,9 @@ npm run demo:governed-release -- --interactive      # you decide as the reviewer
 npm run demo:governed-release -- --scenario all --out ./demo-out   # also save report + evidence
 ```
 
-The command starts OPA, the fixture and the real app on loopback, seeds two
+The command starts OPA, the fixture and the real app on loopback (the app
+with `AEGIS_LISTEN_HOST=127.0.0.1`; without that setting it listens on every
+interface of the machine), seeds two
 synthetic people (`riley.requester`, `sam.reviewer`), an agent and a target,
 drives the release over the HTTP API as those two identities, checks the
 fixture's own state and write counts, verifies the evidence offline, then
