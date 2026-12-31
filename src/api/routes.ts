@@ -92,6 +92,27 @@ interface ModelInfo {
 // Request Schemas
 // =============================================================================
 
+/**
+ * One example request for each body below, shown in the reference beside its schema. Synthetic values only; a
+ * test parses each with its schema. The connection tests take keys: their examples name what to test and leave
+ * every key out.
+ */
+const BODY_EXAMPLES = {
+  intent: { text: 'List the open pull requests of the billing service', environment: 'development' },
+  checkpointCheck: { checkpoint: { version: 1, eventCount: 42, lastEventId: 'evt_example', headHash: 'a'.repeat(64), takenAt: '2030-01-01T00:00:00.000Z', signature: 'as-answered-by-the-checkpoint-read' } },
+  hold: { reason: 'Keep the records of the annual assessment' },
+  ropa: {
+    systemName: 'Release console', purpose: 'Approving and recording software releases', dataCategories: ['work contact details'], dataSubjects: ['employees'],
+    recipients: ['platform team'], retentionPeriod: '6 years', processingBasis: 'legitimate interest', crossBorderTransfers: false, securityMeasures: 'Role-based access and a signed audit trail',
+  },
+  featureFlag: { name: 'builder', enabled: false, description: 'The app builder stays off' },
+  llmTest: { provider: 'ollama', ollamaUrl: 'http://localhost:11434' },
+  ollamaPull: { model: 'example-model:1b' },
+  cloudTest: { provider: 'onprem', config: { type: 'docker', host: 'localhost' } },
+  channelTest: { channel: 'slack' },
+  build: { type: 'crud', name: 'parts-list', description: 'A small app that lists parts and their counts', options: { database: 'sqlite', framework: 'express', styling: 'none' } },
+} as const;
+
 const IntentRequestSchema = z.object({
   text: z.string().min(1),
   context: z.record(z.string(), z.unknown()).optional(),
@@ -609,7 +630,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Intents
   // ==========================================================================
 
-  router.post('/intents', requireRole('operator'), accepts({ body: IntentRequestSchema }), answers(IntentSubmittedAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/intents', requireRole('operator'), accepts({ body: IntentRequestSchema, example: BODY_EXAMPLES.intent }), answers(IntentSubmittedAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = IntentRequestSchema.parse(req.body);
       const userId = principalOf(res).sub;
@@ -1257,7 +1278,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/audit/checkpoint/check', requireRole('admin'), installationOnly, accepts({ body: CheckpointCheckSchema }), answers(CheckpointCheckAnswerSchema), (req: Request, res: Response, next: NextFunction) => {
+  router.post('/audit/checkpoint/check', requireRole('admin'), installationOnly, accepts({ body: CheckpointCheckSchema, example: BODY_EXAMPLES.checkpointCheck }), answers(CheckpointCheckAnswerSchema), (req: Request, res: Response, next: NextFunction) => {
     try {
       // Whatever is sent is answered: what is not a checkpoint does not hold. The ledger's own check judges its shape.
       const body = CheckpointCheckSchema.safeParse(req.body);
@@ -1302,7 +1323,7 @@ export function createRouter(auth: AuthSettings): Router {
     res.status(error.code === 'not_found' ? 404 : error.code === 'invalid' ? 400 : 409).json({ error: error.message, code: error.code });
     return true;
   };
-  router.post('/audit/holds', requireRole('admin'), installationOnly, accepts({ body: AuditHoldSchema }), answers(OneLegalHoldAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/audit/holds', requireRole('admin'), installationOnly, accepts({ body: AuditHoldSchema, example: BODY_EXAMPLES.hold }), answers(OneLegalHoldAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = AuditHoldSchema.safeParse(req.body);
       if (!body.success) {
@@ -1478,7 +1499,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/feature-flags', requireRole('admin'), installationOnly, accepts({ body: FeatureFlagSchema }), answers(FeatureFlagSetAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/feature-flags', requireRole('admin'), installationOnly, accepts({ body: FeatureFlagSchema, example: BODY_EXAMPLES.featureFlag }), answers(FeatureFlagSetAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = FeatureFlagSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -1668,7 +1689,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/compliance/ropa', requireRole('admin'), accepts({ body: RopaRequestSchema }), answers(RopaRecordAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/compliance/ropa', requireRole('admin'), accepts({ body: RopaRequestSchema, example: BODY_EXAMPLES.ropa }), answers(RopaRecordAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = RopaRequestSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -1807,7 +1828,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/settings/test-llm', requireRole('admin'), installationOnly, accepts({ body: LlmTestSchema }), answers(LlmTestAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/settings/test-llm', requireRole('admin'), installationOnly, accepts({ body: LlmTestSchema, example: BODY_EXAMPLES.llmTest }), answers(LlmTestAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       // A body that is not an object names nothing, as before.
       const body = LlmTestSchema.safeParse(req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
@@ -1896,7 +1917,7 @@ export function createRouter(auth: AuthSettings): Router {
   });
 
   // Pull an Ollama model
-  router.post('/settings/ollama/pull', requireRole('admin'), installationOnly, refuseUrlOverride, accepts({ body: OllamaPullSchema, refuses: ['url'] }), answers(OllamaDoneAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/settings/ollama/pull', requireRole('admin'), installationOnly, refuseUrlOverride, accepts({ body: OllamaPullSchema, example: BODY_EXAMPLES.ollamaPull, refuses: ['url'] }), answers(OllamaDoneAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = OllamaPullSchema.safeParse(req.body);
       const model = body.success ? body.data.model : undefined;
@@ -1994,7 +2015,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Cloud Provider Testing & Validation
   // ==========================================================================
 
-  router.post('/cloud/test', requireRole('admin'), installationOnly, refuseWhenOffline, accepts({ body: CloudTestSchema }), answers(CloudTestAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/cloud/test', requireRole('admin'), installationOnly, refuseWhenOffline, accepts({ body: CloudTestSchema, example: BODY_EXAMPLES.cloudTest }), answers(CloudTestAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = CloudTestSchema.safeParse(req.body);
       if (!body.success) {
@@ -2522,7 +2543,7 @@ export function createRouter(auth: AuthSettings): Router {
   // Channel Testing
   // ==========================================================================
 
-  router.post('/channels/test', requireRole('admin'), installationOnly, refuseWhenOffline, accepts({ body: ChannelTestSchema }), answers(ChannelTestAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/channels/test', requireRole('admin'), installationOnly, refuseWhenOffline, accepts({ body: ChannelTestSchema, example: BODY_EXAMPLES.channelTest }), answers(ChannelTestAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = ChannelTestSchema.safeParse(req.body);
       if (!body.success) {
@@ -2661,7 +2682,7 @@ export function createRouter(auth: AuthSettings): Router {
     return result;
   }
 
-  router.post('/build', requireRole('admin'), installationOnly, requireBuilderEnabled, accepts({ body: BuildRequestSchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/build', requireRole('admin'), installationOnly, requireBuilderEnabled, accepts({ body: BuildRequestSchema, example: BODY_EXAMPLES.build }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = BuildRequestSchema.parse(req.body);
       const buildId = `build-${Date.now()}-${randomBytes(6).toString('hex')}`;

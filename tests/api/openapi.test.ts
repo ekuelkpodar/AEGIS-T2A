@@ -140,20 +140,9 @@ describe('the generated API reference', () => {
 
   it('every example in the reference fits the schema of its own route, and holds no credential', () => {
     const withExample = routeFacts(router).filter((f) => f.schemas?.example !== undefined);
-    expect(withExample.map((f) => `${f.method} ${f.path}`).sort()).toEqual([
-      'POST /delegations', 'POST /delegations/:grantId/revoke', 'POST /operations/:operationId/decision', 'POST /operations/:operationId/execute',
-      'POST /operations/:operationId/reconcile', 'POST /operations/releases',
-      'POST /tenant/agents/:agentId/activate', 'POST /tenant/agents/:agentId/approve', 'POST /tenant/agents/:agentId/credentials',
-      'POST /tenant/agents/:agentId/credentials/:credentialId/revoke', 'POST /tenant/policy/changes', 'POST /tenant/policy/changes/:changeId/reject',
-      'POST /tenant/principals/:principalId/reactivate', 'POST /tenant/principals/:principalId/retire', 'POST /tenant/principals/:principalId/suspend',
-      'POST /tenant/proposals/:proposalId/reject', 'POST /tenant/users', 'POST /workflows/:workflowId/approve', 'POST /workflows/:workflowId/resolve-step',
-      'PUT /tenant/agents', 'PUT /tenant/principals/:principalId/roles', 'PUT /tenant/targets',
-    ]);
-    // The bodies that still show no example, by name, so that a new one cannot be added without one unnoticed.
-    expect(routeFacts(router).filter((f) => f.schemas?.body && f.schemas.example === undefined).map((f) => `${f.method} ${f.path}`).sort()).toEqual([
-      'POST /audit/checkpoint/check', 'POST /audit/holds', 'POST /build', 'POST /channels/test', 'POST /cloud/test', 'POST /compliance/ropa',
-      'POST /feature-flags', 'POST /intents', 'POST /settings/ollama/pull', 'POST /settings/test-llm',
-    ]);
+    // Every route that names a body shows an example of one: thirty-two of them.
+    expect(routeFacts(router).filter((f) => f.schemas?.body && f.schemas.example === undefined).map((f) => `${f.method} ${f.path}`)).toEqual([]);
+    expect(withExample).toHaveLength(32);
     for (const f of withExample) {
       const parsed = f.schemas!.body!.safeParse(f.schemas!.example);
       expect(parsed.success, `${f.method} ${f.path}: ${parsed.success ? '' : JSON.stringify(parsed.error.issues)}`).toBe(true);
@@ -161,9 +150,13 @@ describe('the generated API reference', () => {
     }
     const doc = buildOpenApi(router, version) as { paths: Record<string, Record<string, { requestBody?: { content: { 'application/json': { example?: Record<string, unknown> } } } }>> };
     expect(doc.paths['/operations/releases']!['post']!.requestBody!.content['application/json'].example).toMatchObject({ service: 'billing-api', environment: 'staging', agentId: 'release-agent' });
-    // A route that takes an empty object says so, and a route with a schema and no example shows none.
+    // A route that takes an empty object says so.
     expect(doc.paths['/operations/{operationId}/execute']!['post']!.requestBody!.content['application/json'].example).toEqual({});
-    expect(doc.paths['/intents']!['post']!.requestBody!.content['application/json'].example).toBeUndefined();
+    expect(doc.paths['/intents']!['post']!.requestBody!.content['application/json'].example).toEqual({ text: 'List the open pull requests of the billing service', environment: 'development' });
+    // The connection tests' examples leave every key out.
+    for (const path of ['/cloud/test', '/channels/test', '/settings/test-llm']) {
+      expect(Object.keys(doc.paths[path]!['post']!.requestBody!.content['application/json'].example!).some((key) => /key/i.test(key)), path).toBe(false);
+    }
   });
 
   it('is a well-formed OpenAPI 3 document that claims no answer it does not show', () => {

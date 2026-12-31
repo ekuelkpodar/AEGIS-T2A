@@ -1449,6 +1449,16 @@
                 "properties": {
                   "checkpoint": {}
                 }
+              },
+              "example": {
+                "checkpoint": {
+                  "version": 1,
+                  "eventCount": 42,
+                  "lastEventId": "evt_example",
+                  "headHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "takenAt": "2030-01-01T00:00:00.000Z",
+                  "signature": "as-answered-by-the-checkpoint-read"
+                }
               }
             }
           }
@@ -1918,6 +1928,9 @@
                   "reason"
                 ],
                 "additionalProperties": false
+              },
+              "example": {
+                "reason": "Keep the records of the annual assessment"
               }
             }
           }
@@ -2272,6 +2285,16 @@
                   "name",
                   "description"
                 ]
+              },
+              "example": {
+                "type": "crud",
+                "name": "parts-list",
+                "description": "A small app that lists parts and their counts",
+                "options": {
+                  "database": "sqlite",
+                  "framework": "express",
+                  "styling": "none"
+                }
               }
             }
           }
@@ -2550,6 +2573,9 @@
                 "required": [
                   "channel"
                 ]
+              },
+              "example": {
+                "channel": "slack"
               }
             }
           }
@@ -2778,6 +2804,13 @@
                 "required": [
                   "provider"
                 ]
+              },
+              "example": {
+                "provider": "onprem",
+                "config": {
+                  "type": "docker",
+                  "host": "localhost"
+                }
               }
             }
           }
@@ -3667,6 +3700,23 @@
                   "dataSubjects",
                   "recipients"
                 ]
+              },
+              "example": {
+                "systemName": "Release console",
+                "purpose": "Approving and recording software releases",
+                "dataCategories": [
+                  "work contact details"
+                ],
+                "dataSubjects": [
+                  "employees"
+                ],
+                "recipients": [
+                  "platform team"
+                ],
+                "retentionPeriod": "6 years",
+                "processingBasis": "legitimate interest",
+                "crossBorderTransfers": false,
+                "securityMeasures": "Role-based access and a signed audit trail"
               }
             }
           }
@@ -4436,6 +4486,11 @@
                   "name",
                   "enabled"
                 ]
+              },
+              "example": {
+                "name": "builder",
+                "enabled": false,
+                "description": "The app builder stays off"
               }
             }
           }
@@ -5257,6 +5312,10 @@
                 "required": [
                   "text"
                 ]
+              },
+              "example": {
+                "text": "List the open pull requests of the billing service",
+                "environment": "development"
               }
             }
           }
@@ -19697,6 +19756,9 @@
                 "required": [
                   "model"
                 ]
+              },
+              "example": {
+                "model": "example-model:1b"
               }
             }
           }
@@ -19782,6 +19844,10 @@
                   "ollamaUrl": {},
                   "geminiUrl": {}
                 }
+              },
+              "example": {
+                "provider": "ollama",
+                "ollamaUrl": "http://localhost:11434"
               }
             }
           }
