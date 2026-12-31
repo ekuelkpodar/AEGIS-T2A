@@ -4,7 +4,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'crypto';
-import { spawn, spawnSync, type ChildProcess } from 'child_process';
+import { spawnSync } from 'child_process';
 import { existsSync, readdirSync, readFileSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -19,6 +19,7 @@ import { getLLMGuardrails } from '../../src/security/llm-guardrails.js';
 import { MODEL_POLICY_PATH, ModelCallRefusedError, governedComplete } from '../../src/providers/llm/governed.js';
 import { closedPort } from '../helpers/fake-opa.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
+import { startRealOpa, type RealOpa } from '../helpers/real-opa.js';
 
 const dbPath = join(tmpdir(), `aegis-model-calls-${randomUUID()}.db`);
 const KEYS = ['DATABASE_PATH', 'AEGIS_APPROVED_MODELS', 'PROMPT_CACHE_ENABLED', 'LLM_GUARDRAILS_ENABLED'];
@@ -335,19 +336,13 @@ const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
 const haveOpa = spawnSync(opaBin, ['version'], { stdio: 'ignore' }).status === 0;
 
 describe.skipIf(!haveOpa)('with the repository\'s aegis.model policy in a real OPA', () => {
-  let opa: ChildProcess;
+  let opa: RealOpa;
   let pdp: OpaPdp;
   beforeAll(async () => {
-    const port = await closedPort();
-    opa = spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${port}`, 'src/governance/policy/opa'], { stdio: 'ignore' });
-    pdp = new OpaPdp({ url: `http://127.0.0.1:${port}`, timeoutMs: 2000 });
-    for (let i = 0; i < 100; i++) {
-      if ((await fetch(`http://127.0.0.1:${port}/health`).catch(() => null))?.ok) return;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    throw new Error('OPA did not start');
-  });
-  afterAll(() => { opa.kill(); });
+    opa = await startRealOpa(opaBin);
+    pdp = new OpaPdp({ url: opa.url, timeoutMs: 2000 });
+  }, 60_000);
+  afterAll(() => { opa?.stop(); });
 
   it('with no approved list the configured provider is used', async () => {
     const p = provider();

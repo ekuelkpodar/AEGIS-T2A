@@ -3,7 +3,7 @@
  * Nothing here leaves the machine: outbound tests go to a listener on loopback or are refused first.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { spawn, spawnSync, type ChildProcess } from 'child_process';
+import { spawnSync } from 'child_process';
 import { randomUUID } from 'crypto';
 import { createServer as createTcpServer, type Server as TcpServer } from 'net';
 import { createServer as createHttpServer, type Server, type Server as HttpServer } from 'http';
@@ -18,6 +18,7 @@ import { closeDatabase, queryAll, runMigrations } from '../../src/core/database.
 import { OpaPdp, resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
 import { closedPort } from '../helpers/fake-opa.js';
 import { stubPdp, type StubDecision } from '../helpers/stub-pdp.js';
+import { startRealOpa, type RealOpa } from '../helpers/real-opa.js';
 
 const SECRET = 'cloud-routes-secret-at-least-32-characters';
 const CANARY = 'synthetic-connection-secret-91c4';
@@ -388,19 +389,13 @@ describe('GET /cloud/status', () => {
 const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
 const haveOpa = spawnSync(opaBin, ['version'], { encoding: 'utf8' }).status === 0;
 describe.skipIf(!haveOpa)('with a real OPA and the shipped policy', () => {
-  let opa: ChildProcess;
+  let opa: RealOpa;
   let pdp: OpaPdp;
   beforeAll(async () => {
-    const port = await closedPort();
-    opa = spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${port}`, 'src/governance/policy/opa'], { stdio: 'ignore' });
-    pdp = new OpaPdp({ url: `http://127.0.0.1:${port}`, timeoutMs: 2000 });
-    const deadline = Date.now() + 10_000;
-    while (!(await pdp.checkHealth()).ok) {
-      if (Date.now() > deadline) throw new Error('OPA did not become healthy');
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }, 15_000);
-  afterAll(() => { opa?.kill(); });
+    opa = await startRealOpa(opaBin);
+    pdp = new OpaPdp({ url: opa.url, timeoutMs: 2000 });
+  }, 60_000);
+  afterAll(() => { opa?.stop(); });
   beforeEach(() => { setPolicyDecisionPoint(pdp); });
 
   it('a host the request names is reached only when the installation\'s allowlist has it', async () => {

@@ -19,7 +19,8 @@ import { getFeatureFlags, initializeFeatureFlags } from '../../src/deployment/fe
 import { closedPort } from '../helpers/fake-opa.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
 import { OpaPdp, resetPolicyDecisionPoint, setPolicyDecisionPoint } from '../../src/core/pdp.js';
-import { spawn, spawnSync, type ChildProcess } from 'child_process';
+import { spawnSync } from 'child_process';
+import { startRealOpa, type RealOpa } from '../helpers/real-opa.js';
 
 const KEYS = ['DATABASE_PATH', 'AEGIS_OFFLINE', 'LLM_PROVIDER', 'OLLAMA_BASE_URL', 'RATE_LIMIT_MAX_REQUESTS'];
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -226,19 +227,13 @@ const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
 const haveOpa = spawnSync(opaBin, ['version'], { stdio: 'ignore' }).status === 0;
 
 describe.skipIf(!haveOpa)('with the repository\'s aegis.build policy in a real OPA', () => {
-  let opa: ChildProcess;
+  let opa: RealOpa;
   beforeAll(async () => {
-    const port = await closedPort();
-    opa = spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${port}`, 'src/governance/policy/opa'], { stdio: 'ignore' });
-    setPolicyDecisionPoint(new OpaPdp({ url: `http://127.0.0.1:${port}`, timeoutMs: 2000 }));
-    for (let i = 0; i < 100; i++) {
-      if ((await fetch(`http://127.0.0.1:${port}/health`).catch(() => null))?.ok) return;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    throw new Error('OPA did not start');
-  });
+    opa = await startRealOpa(opaBin);
+    setPolicyDecisionPoint(new OpaPdp({ url: opa.url, timeoutMs: 2000 }));
+  }, 60_000);
   afterAll(() => {
-    opa.kill();
+    opa?.stop();
     for (const k of ['NODE_ENV', 'AEGIS_BUILDER_ALLOW_PRODUCTION']) delete process.env[k];
     process.env['NODE_ENV'] = 'test';
     resetConfig();

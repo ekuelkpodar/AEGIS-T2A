@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'crypto';
-import { spawn, spawnSync, type ChildProcess } from 'child_process';
+import { spawnSync } from 'child_process';
 import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, relative, sep } from 'path';
@@ -21,6 +21,7 @@ import { WORKFLOW_APPROVAL_TTL_MS, recordWorkflowApproval, usableWorkflowApprova
 import { type ExecutionContext, WorkflowEngine } from '../../src/workflow/index.js';
 import { closedPort } from '../helpers/fake-opa.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
+import { startRealOpa, type RealOpa } from '../helpers/real-opa.js';
 
 const dbPath = join(tmpdir(), `aegis-authorized-step-${randomUUID()}.db`);
 beforeAll(() => { process.env['DATABASE_PATH'] = dbPath; resetConfig(); runMigrations(); });
@@ -342,19 +343,13 @@ describe('the policy decision on the step', () => {
   const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
   const haveOpa = spawnSync(opaBin, ['version'], { encoding: 'utf8' }).status === 0;
   describe.skipIf(!haveOpa)('with a real OPA and the shipped policy', () => {
-    let server: ChildProcess;
+    let server: RealOpa;
     let pdp: OpaPdp;
     beforeAll(async () => {
-      const port = await closedPort();
-      server = spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${port}`, 'src/governance/policy/opa'], { stdio: 'ignore' });
-      pdp = new OpaPdp({ url: `http://127.0.0.1:${port}`, timeoutMs: 2000 });
-      const deadline = Date.now() + 10_000;
-      while (!(await pdp.checkHealth()).ok) {
-        if (Date.now() > deadline) throw new Error('OPA did not become healthy');
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }, 15_000);
-    afterAll(() => { server?.kill(); });
+      server = await startRealOpa(opaBin);
+      pdp = new OpaPdp({ url: server.url, timeoutMs: 2000 });
+    }, 60_000);
+    afterAll(() => { server?.stop(); });
 
     it('a low-risk step runs; a high-risk one waits for a recorded approval, then runs', async () => {
       const low = store();

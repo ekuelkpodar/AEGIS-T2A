@@ -23,6 +23,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { issueDevToken, resolveAuthSettings } from '../../src/api/auth.js';
 import { closedPort } from '../helpers/fake-opa.js';
+import { startRealOpa, type RealOpa } from '../helpers/real-opa.js';
+import { fetchSoon, startOnFreePort, waitFor as waitForChild } from '../../src/demo/start-on-port.js';
 
 const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
 const haveOpa = spawnSync(opaBin, ['version'], { encoding: 'utf8' }).status === 0;
@@ -52,7 +54,7 @@ async function waitFor(check: () => Promise<boolean>, what: string | (() => stri
 }
 
 describe.skipIf(!haveOpa)('offline intent -> execution flow (real app, AEGIS_OFFLINE=true)', () => {
-  let opa: ChildProcess;
+  let opa: RealOpa;
   let app: ChildProcess;
   let llm: Server;
   let internal: Server;
@@ -125,13 +127,10 @@ describe.skipIf(!haveOpa)('offline intent -> execution flow (real app, AEGIS_OFF
     });
     const llmUrl = await listen(llm);
 
-    const opaPort = await closedPort();
-    opa = spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${opaPort}`, 'src/governance/policy/opa'], { stdio: 'ignore' });
-    await waitFor(async () => (await fetch(`http://127.0.0.1:${opaPort}/health`)).ok, 'OPA');
+    opa = await startRealOpa(opaBin);
+    const opaPort = opa.port;
 
-    const port = await closedPort();
-    base = `http://127.0.0.1:${port}`;
-    const env: NodeJS.ProcessEnv = {
+    const environment = (port: number): NodeJS.ProcessEnv => ({
       PATH: process.env['PATH'],
       HOME: process.env['HOME'],
       NODE_ENV: 'development',
@@ -148,19 +147,30 @@ describe.skipIf(!haveOpa)('offline intent -> execution flow (real app, AEGIS_OFF
       SANDBOX_ALLOW_LOCALHOST: 'true',
       RATE_LIMIT_MAX_REQUESTS: '100000',
       PROMPT_CACHE_ENABLED: 'false',
-    };
-    app = spawn(
-      process.execPath,
-      ['--import', 'tsx', '--import', './tests/setup/network-guard-preload.mjs', 'src/index.ts'],
-      { env, stdio: ['ignore', 'ignore', 'pipe'] },
-    );
-    app.stderr?.on('data', (c) => (stderr += String(c)));
-    await waitFor(async () => (await fetch(`${base}/api/v1/health`)).ok, () => `the app (stderr: ${stderr.slice(-2000)})`, 60_000);
+    });
+    // A picked port can be taken before the app listens on it, so a start that does not become ready is made again.
+    const started = await startOnFreePort<ChildProcess>({
+      attempts: 4,
+      start: (port) => {
+        stderr = '';
+        const child = spawn(
+          process.execPath,
+          ['--import', 'tsx', '--import', './tests/setup/network-guard-preload.mjs', 'src/index.ts'],
+          { env: environment(port), stdio: ['ignore', 'ignore', 'pipe'] },
+        );
+        child.stderr?.on('data', (c) => (stderr += String(c)));
+        return child;
+      },
+      ready: (port, child) => waitForChild(async () => (await fetchSoon(`http://127.0.0.1:${port}/api/v1/health`)).ok, () => `the app (stderr: ${stderr.slice(-2000)})`, 60_000, () => child.exitCode !== null),
+      stop: async (child) => { if (child.exitCode === null) child.kill('SIGKILL'); },
+    });
+    app = started.child;
+    base = `http://127.0.0.1:${started.port}`;
   }, 90_000);
 
   afterAll(async () => {
     app?.kill();
-    opa?.kill();
+    opa?.stop();
     await Promise.all([llm, internal].filter(Boolean).map((s) => new Promise<void>((r) => s.close(() => r()))));
     rmSync(dir, { recursive: true, force: true });
   });

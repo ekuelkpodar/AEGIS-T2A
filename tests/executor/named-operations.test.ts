@@ -23,9 +23,9 @@ import { logger as rootLogger } from '../../src/core/logger.js';
 import pino from 'pino';
 import { adapterWarning, namedOperationsPrompt } from '../../src/planner/index.js';
 import { stubPdp } from '../helpers/stub-pdp.js';
-import { closedPort } from '../helpers/fake-opa.js';
 import { OpaPdp } from '../../src/core/pdp.js';
-import { spawn, spawnSync, type ChildProcess } from 'child_process';
+import { spawnSync } from 'child_process';
+import { startRealOpa, type RealOpa } from '../helpers/real-opa.js';
 
 const dbPath = join(tmpdir(), `aegis-named-ops-${randomUUID()}.db`);
 const opsPath = join(tmpdir(), `aegis-named-ops-${randomUUID()}.json`);
@@ -565,19 +565,13 @@ describe('an operation that authenticates (ADR 0002)', () => {
     const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
     const haveOpa = spawnSync(opaBin, ['version'], { encoding: 'utf8' }).status === 0;
     describe.skipIf(!haveOpa)('with a real OPA and the shipped policy', () => {
-      let opa: ChildProcess;
+      let opa: RealOpa;
       let pdp: OpaPdp;
       beforeAll(async () => {
-        const opaPort = await closedPort();
-        opa = spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${opaPort}`, 'src/governance/policy/opa'], { stdio: 'ignore' });
-        pdp = new OpaPdp({ url: `http://127.0.0.1:${opaPort}`, timeoutMs: 2000 });
-        const deadline = Date.now() + 10_000;
-        while (!(await pdp.checkHealth()).ok) {
-          if (Date.now() > deadline) throw new Error('OPA did not become healthy');
-          await new Promise((r) => setTimeout(r, 100));
-        }
-      }, 15_000);
-      afterAll(() => { opa?.kill(); });
+        opa = await startRealOpa(opaBin);
+        pdp = new OpaPdp({ url: opa.url, timeoutMs: 2000 });
+      }, 60_000);
+      afterAll(() => { opa?.stop(); });
 
       it('a credentialed write is held for approval and nothing is sent; once the tenant trusts the operation it runs; another tenant\'s is still held', async () => {
         const executor = await start();

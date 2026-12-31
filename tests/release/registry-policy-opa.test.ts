@@ -5,7 +5,7 @@
  * Needs an `opa` binary (AEGIS_OPA_BIN or PATH); skipped without one.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,31 +16,25 @@ import { OpaPdp, PdpError } from '../../src/core/pdp.js';
 import {
   RELEASE_POLICY_PATH, RegistryBoundPolicy, TenantPolicyService, TenantRegistry, registrySnapshot, setPrincipalStatus,
 } from '../../src/release/index.js';
-import { closedPort } from '../helpers/fake-opa.js';
 import { ARTIFACTS } from '../helpers/release-fixture.js';
 import { seedRegistry } from '../helpers/release-harness.js';
+import { startRealOpa, type RealOpa } from '../helpers/real-opa.js';
 
 const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
 const haveOpa = spawnSync(opaBin, ['version'], { encoding: 'utf8' }).status === 0;
 const NOW = '2026-12-22T10:00:00.000Z';
 
 describe.skipIf(!haveOpa)('release policy on the published registry, with a real OPA', () => {
-  let server: ChildProcess;
+  let server: RealOpa;
   let pdp: OpaPdp;
   let policy: RegistryBoundPolicy;
   let dbPath: string;
 
   beforeAll(async () => {
-    const port = await closedPort();
-    server = spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${port}`, 'src/governance/policy/opa'], { stdio: 'ignore' });
-    pdp = new OpaPdp({ url: `http://127.0.0.1:${port}`, timeoutMs: 2000 });
-    const deadline = Date.now() + 10_000;
-    while (!(await pdp.checkHealth()).ok) {
-      if (Date.now() > deadline) throw new Error('OPA did not become healthy');
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }, 15_000);
-  afterAll(() => { server?.kill(); });
+    server = await startRealOpa(opaBin);
+    pdp = new OpaPdp({ url: server.url, timeoutMs: 2000 });
+  }, 60_000);
+  afterAll(() => { server?.stop(); });
 
   beforeEach(async () => {
     dbPath = join(tmpdir(), `aegis-registry-opa-${randomUUID()}.db`);
