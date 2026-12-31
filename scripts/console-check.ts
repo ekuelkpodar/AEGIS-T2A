@@ -89,6 +89,7 @@ async function main(): Promise<number> {
   const failures: string[] = [];
   let visits = 0;
   let dashboardVisits = 0;
+  let settingsVisits = 0;
   const noted = new Map<string, number>();
 
   try {
@@ -236,6 +237,35 @@ async function main(): Promise<number> {
     await dashboard('as an assessor with three events recorded', ['assessor'], 'loaded', /^1$/);
     await dashboard('with no token on a phone', null, 'signed-out', DASH, undefined, WIDTHS[1]);
     await dashboard('as an assessor on a phone', ['assessor'], 'loaded', /^1$/, undefined, WIDTHS[1]);
+
+    // The Settings page of index.html: each of its tabs must fit the screen at both widths. Only its fit is
+    // checked here; what its controls ask and whether the server keeps it is not (see STATUS.md).
+    for (const size of WIDTHS) {
+      visits += 1;
+      settingsVisits += 1;
+      const context = await browser.newContext({ viewport: { width: size[0], height: size[1] } });
+      const page = await context.newPage();
+      page.on('pageerror', ((e: Error) => failures.push(`index.html#settings at ${size[0]}: page error: ${e.message}`)) as never);
+      try {
+        await page.goto(`${base}/index.html#settings`);
+        await page.waitForFunction((id) => document.getElementById(id)!.classList.contains('active'), 'page-settings');
+        const tabs = await page.evaluate<number>(`document.querySelectorAll('#page-settings .settings-tab').length`);
+        if (tabs !== 4) failures.push(`index.html#settings at ${size[0]}: has ${tabs} tabs, not 4`);
+        for (let i = 0; i < tabs; i++) {
+          const wide = await page.evaluate<string[]>(`(() => {
+            const tab = document.querySelectorAll('#page-settings .settings-tab')[${i}];
+            tab.click();
+            return Array.from(document.querySelectorAll('#app *'))
+              .filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 0.5 && getComputedStyle(e).position !== 'fixed' && !e.closest('.settings-tabs'))
+              .slice(0, 3).map((e) => tab.textContent.trim() + ': ' + e.tagName.toLowerCase() + '.' + e.className);
+          })()`);
+          for (const what of wide) failures.push(`index.html#settings at ${size[0]}: wider than the screen on ${what}`);
+        }
+      } catch (error) {
+        failures.push(`index.html#settings at ${size[0]}: the check could not finish: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
+      }
+      await context.close();
+    }
   } finally {
     await browser.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -245,7 +275,7 @@ async function main(): Promise<number> {
 
   for (const failure of failures) console.log(`FAIL ${failure}`);
   for (const [what, times] of noted) console.log(`NOTED, not checked here: index.html ${what} (${times} of ${dashboardVisits} visits)`);
-  console.log(`${failures.length === 0 ? 'PASSED' : 'FAILED'}: ${visits} page visits (${PAGES.length} pages, ${WIDTHS.length} widths, ${TENANTS.length} tenants; and the Dashboard in ${dashboardVisits} visits), ${failures.length} failures.`);
+  console.log(`${failures.length === 0 ? 'PASSED' : 'FAILED'}: ${visits} page visits (${PAGES.length} pages, ${WIDTHS.length} widths, ${TENANTS.length} tenants; the Dashboard in ${dashboardVisits} visits and Settings in ${settingsVisits}), ${failures.length} failures.`);
   return failures.length === 0 ? 0 : 1;
 }
 
