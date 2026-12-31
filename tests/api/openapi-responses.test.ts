@@ -16,7 +16,7 @@ import { buildOpenApi, routeFacts } from '../../src/api/openapi.js';
 import { createRouter } from '../../src/api/routes.js';
 import { getConfig, resetConfig } from '../../src/core/config.js';
 import { getIntegrationHealth } from '../../src/integrations/health.js';
-import { execute } from '../../src/core/database.js';
+import { execute, queryAll } from '../../src/core/database.js';
 import { computePlanChecksum } from '../../src/core/crypto.js';
 import { generateIntentId, generatePlanId, generateStepId } from '../../src/core/ids.js';
 import { TypedIntentSchema } from '../../src/core/types.js';
@@ -993,6 +993,22 @@ describe('a described response is the response the server gives', () => {
       [false, 'Missing on-premises type (ssh, docker, kubernetes)'], [false, 'Unknown on-premises type: other'],
     ]);
     expect(cloudRefused).toEqual([400, 'Invalid cloud provider']);
+    // Each connection test that reached the gate is on record, three in all: the two for AWS and the local Docker
+    // check of the status read. The record names who asked and belongs to no tenant, so no tenant's assessor
+    // reads it, and an operator of the installation, who belongs to no tenant, is refused the events read
+    // altogether: the installation's own records are read through the whole export only.
+    expect(queryAll<Record<string, unknown>>("SELECT tenant_id, tenant_seq, actor_id, action, success FROM audit_events WHERE event_type = 'connection_tested' ORDER BY rowid"))
+      .toEqual(Array.from({ length: 3 }, () => ({ tenant_id: null, tenant_seq: null, actor_id: 'root.operator', action: 'connection_test', success: 0 })));
+    const eventsRead = async (sub: string, roles: string[]) => {
+      const res = await fetch(`${base}/api/v1/audit/events?limit=1000`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles })}` } });
+      const json = (await res.json()) as { events?: { eventType: string }[] };
+      return [res.status, json.events?.filter((e) => e.eventType === 'connection_tested').length ?? null];
+    };
+    expect([await eventsRead('bob', ['assessor']), await eventsRead('mallory', ['assessor']), await eventsRead('root.operator', ['assessor']), await eventsRead('root.operator', ['admin'])])
+      .toEqual([[200, 0], [200, 0], [403, null], [403, null]]);
+    const exportedTests = (answered['GET /audit/export'] as { events: { eventType: string; actorId: string; tenantId?: string | null }[] }).events.filter((e) => e.eventType === 'connection_tested');
+    expect(exportedTests.length).toBeGreaterThanOrEqual(2);
+    expect(exportedTests.every((e) => e.actorId === 'root.operator' && (e.tenantId ?? null) === null)).toBe(true);
     // Integration health as it was put there, in adapter order, the error only where there was one. It is one list
     // for the installation: the other tenant's operator reads the same.
     const health = answered['GET /integrations/health'] as { health: Record<string, unknown>[]; count: number };
