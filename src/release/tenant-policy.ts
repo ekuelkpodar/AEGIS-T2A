@@ -16,7 +16,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { execute, queryAll, queryOne, transaction } from '../core/database.js';
-import { recordRegistryEvent, tenantIsActive } from './registry.js';
+import { RecordedRefusal, recordRegistryEvent, recordingRefusals, tenantIsActive } from './registry.js';
 import { getPrincipal, holdsRole, type GovernedPrincipal } from './store.js';
 import { ReleaseError } from './types.js';
 import { declaredOperationDigests } from '../executor/named-operations.js';
@@ -271,11 +271,11 @@ export class TenantPolicyService {
   approve(caller: PolicyCaller, changeId: string): { policy: TenantPolicy; change: PolicyChange } {
     const me = this.withRole(caller, 'admin');
     const at = this.now().toISOString();
-    return transaction(() => {
+    return recordingRefusals(me, 'approve_policy_change', changeId, () => this.now(), () => transaction(() => {
       this.settle(me.tenantId, at);
       const change = this.find(me.tenantId, changeId);
       if (change.status !== 'pending') throw new ReleaseError('conflict', 409, `This change is ${change.status}`);
-      if (change.proposedBy === me.principalId) throw new ReleaseError('forbidden', 403, 'A policy change cannot be approved by the person who proposed it');
+      if (change.proposedBy === me.principalId) throw new RecordedRefusal('approval_by_proposer', 'A policy change cannot be approved by the person who proposed it');
       const before = getTenantPolicy(me.tenantId);
       if (change.changes.enabledOperations) {
         // The approver approves the declarations the author saw. If one has changed since, it is proposed again.
@@ -308,7 +308,7 @@ export class TenantPolicyService {
       }, at);
       this.settle(me.tenantId, at); // other pending changes were made against the old version
       return { policy: next, change: this.find(me.tenantId, changeId) };
-    });
+    }));
   }
 
   /** By an administrator, or withdrawn by its author. */
@@ -316,16 +316,16 @@ export class TenantPolicyService {
     const me = this.member(caller);
     const { reason } = ReasonSchema.parse(input);
     const at = this.now().toISOString();
-    return transaction(() => {
+    return recordingRefusals(me, 'reject_policy_change', changeId, () => this.now(), () => transaction(() => {
       this.settle(me.tenantId, at);
       const change = this.find(me.tenantId, changeId);
       const isAdmin = caller.roles.includes('admin') && holdsRole(me, 'admin');
-      if (!isAdmin && change.proposedBy !== me.principalId) throw new ReleaseError('forbidden', 403, 'Only an administrator or the author can turn a policy change down');
+      if (!isAdmin && change.proposedBy !== me.principalId) throw new RecordedRefusal('not_admin_or_author', 'Only an administrator or the author can turn a policy change down');
       if (change.status !== 'pending') throw new ReleaseError('conflict', 409, `This change is ${change.status}`);
       execute("UPDATE policy_changes SET status = 'rejected', decided_by = ?, decided_at = ? WHERE change_id = ?", [me.principalId, at, changeId]);
       recordRegistryEvent(me.tenantId, 'policy_change_rejected', { id: me.principalId, type: 'user' }, changeId, { reason }, at);
       return this.find(me.tenantId, changeId);
-    });
+    }));
   }
 
   private find(tenantId: string, changeId: string): PolicyChange {

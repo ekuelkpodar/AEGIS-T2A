@@ -311,10 +311,32 @@ export function recordRegistryEvent(tenantId: string, type: string, actor: Regis
 }
 
 /** Must run inside a transaction with the change it records. */
-/** A change refused because the same person would be on both sides of it. Answered as any other 403. */
-class SeparationRefusal extends ReleaseError {
-  constructor(readonly reasonCode: string, message: string) {
-    super('forbidden', 403, message);
+/**
+ * A refusal that is written to the registry's events: the same person would be on both sides of a change, or
+ * someone tried to pass on more than they hold. Answered to the caller as any other refusal of its code.
+ */
+export class RecordedRefusal extends ReleaseError {
+  constructor(readonly reasonCode: string, message: string, code: 'forbidden' | 'invalid_request' = 'forbidden', httpStatus: number = 403) {
+    super(code, httpStatus, message);
+  }
+}
+
+/**
+ * Runs a change. A RecordedRefusal thrown inside it is written to the registry's events, with who tried, once the
+ * change's own transaction has rolled back; then it is thrown on as it was. The refusal stands if that record
+ * cannot be written. Only the action and the code are kept: nothing the caller typed.
+ */
+export function recordingRefusals<T>(me: { tenantId: string; principalId: string }, action: string, subject: string, now: () => Date, run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof RecordedRefusal) {
+      const reasonCode = error.reasonCode;
+      try {
+        transaction(() => record(me.tenantId, 'change_refused', { id: me.principalId, type: 'user' }, subject, { action, reasonCode }, now().toISOString()));
+      } catch { /* the refusal stands */ }
+    }
+    throw error;
   }
 }
 
@@ -549,22 +571,8 @@ export class TenantRegistry {
    * A registered agent becomes approved; an active one stays active with a
    * new review date.
    */
-  /**
-   * Runs a change to the registry. A refusal for separation of duties thrown inside it is written to the
-   * registry's events, with who tried, once the change's own transaction has rolled back; then it is thrown on
-   * as it was. The refusal stands if that record cannot be written.
-   */
   private refusable<T>(me: GovernedPrincipal, action: string, subject: string, run: () => T): T {
-    try {
-      return run();
-    } catch (error) {
-      if (error instanceof SeparationRefusal) {
-        try {
-          transaction(() => record(me.tenantId, 'change_refused', { id: me.principalId, type: 'user' }, subject, { action, reasonCode: error.reasonCode }, this.now().toISOString()));
-        } catch { /* the refusal stands */ }
-      }
-      throw error;
-    }
+    return recordingRefusals(me, action, subject, () => this.now(), run);
   }
 
   approveAgent(caller: RegistryCaller, agentId: string, input: unknown): AgentRecord {
@@ -579,7 +587,7 @@ export class TenantRegistry {
     return this.refusable(me, 'approve_agent', agentId, () => transaction(() => {
       const agent = this.agent(me.tenantId, agentId);
       if (agent.retiredAt) throw new ReleaseError('conflict', 409, 'This agent is retired');
-      if (agent.ownerId === me.principalId) throw new SeparationRefusal('owner_approval', 'An agent\'s owner cannot approve it; another administrator must');
+      if (agent.ownerId === me.principalId) throw new RecordedRefusal('owner_approval', 'An agent\'s owner cannot approve it; another administrator must');
       const current = getAgentRecord(me.tenantId, agent.principalId);
       if (!current) throw new ReleaseError('conflict', 409, 'This agent has no record yet; register it through the registry first');
       if (current.governance !== 'governed') throw new ReleaseError('conflict', 409, 'An inventory-only agent cannot be approved to act');
@@ -619,7 +627,7 @@ export class TenantRegistry {
     return this.refusable(me, 'set_status', principalId, () => transaction(() => {
       const target = this.inTenant(me.tenantId, principalId);
       if (target.principalId === me.principalId) {
-        throw new SeparationRefusal('self_status_change', 'You cannot suspend or reactivate yourself; another administrator must');
+        throw new RecordedRefusal('self_status_change', 'You cannot suspend or reactivate yourself; another administrator must');
       }
       if (target.retiredAt) throw new ReleaseError('conflict', 409, 'This principal is retired; retirement cannot be undone');
       if (target.status === status) return target;
@@ -644,7 +652,7 @@ export class TenantRegistry {
       if (target.kind !== 'user') throw new ReleaseError('invalid_request', 400, 'Only users hold roles; an agent has scopes');
       if (target.retiredAt) throw new ReleaseError('conflict', 409, 'This principal is retired');
       if (target.principalId === me.principalId) {
-        throw new SeparationRefusal('self_role_change', 'You cannot change your own roles; another administrator must');
+        throw new RecordedRefusal('self_role_change', 'You cannot change your own roles; another administrator must');
       }
       const next = [...new Set(roles)].sort();
       if ((target.roles ?? []).includes('admin') && !next.includes('admin')) {
@@ -665,7 +673,7 @@ export class TenantRegistry {
     const at = this.now().toISOString();
     return this.refusable(me, 'retire', principalId, () => transaction(() => {
       const target = this.inTenant(me.tenantId, principalId);
-      if (target.principalId === me.principalId) throw new SeparationRefusal('self_retirement', 'You cannot retire yourself; another administrator must');
+      if (target.principalId === me.principalId) throw new RecordedRefusal('self_retirement', 'You cannot retire yourself; another administrator must');
       if (target.retiredAt) return { principal: target, proposal: null };
       if (target.kind === 'user') {
         return { principal: target, proposal: this.propose(me, 'retire_user', target.principalId, {}, reason, at) };
@@ -727,8 +735,8 @@ export class TenantRegistry {
     return this.refusable(me, 'confirm_proposal', proposalId, () => transaction(() => {
       const p = this.proposal(me.tenantId, proposalId);
       if (p.status !== 'pending') throw new ReleaseError('conflict', 409, `This proposal is ${p.status}; it cannot be confirmed`);
-      if (p.proposedBy === me.principalId) throw new SeparationRefusal('confirmation_by_proposer', 'A different administrator must confirm what you proposed');
-      if (p.subject === me.principalId) throw new SeparationRefusal('confirmation_of_own_change', 'You cannot confirm a change to yourself');
+      if (p.proposedBy === me.principalId) throw new RecordedRefusal('confirmation_by_proposer', 'A different administrator must confirm what you proposed');
+      if (p.subject === me.principalId) throw new RecordedRefusal('confirmation_of_own_change', 'You cannot confirm a change to yourself');
       const target = this.inTenant(me.tenantId, p.subject);
       const who = { proposalId: p.proposalId, proposedBy: p.proposedBy, confirmedBy: me.principalId };
       let principal: GovernedPrincipal;
@@ -755,7 +763,7 @@ export class TenantRegistry {
     return this.refusable(me, 'reject_proposal', proposalId, () => transaction(() => {
       const p = this.proposal(me.tenantId, proposalId);
       if (p.status !== 'pending') throw new ReleaseError('conflict', 409, `This proposal is ${p.status}`);
-      if (p.subject === me.principalId) throw new SeparationRefusal('rejection_of_own_change', 'You cannot reject a change to yourself');
+      if (p.subject === me.principalId) throw new RecordedRefusal('rejection_of_own_change', 'You cannot reject a change to yourself');
       execute("UPDATE registry_proposals SET status = 'rejected', decided_by = ?, decided_at = ? WHERE proposal_id = ?", [me.principalId, at, p.proposalId]);
       record(me.tenantId, 'change_rejected', { id: me.principalId, type: 'user' }, p.subject, { proposalId: p.proposalId, change: p.type, reason }, at);
       return this.proposal(me.tenantId, p.proposalId);

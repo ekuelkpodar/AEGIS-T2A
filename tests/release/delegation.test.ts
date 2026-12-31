@@ -123,12 +123,27 @@ describe('chains', () => {
     expect(await code(() => grant('dan', 'carol', { parentGrantId: child.grantId, scopes: [READ] }))).toBe('invalid_request'); // back up the chain
     expect(await code(() => grant('dan', 'erin', { parentGrantId: child.grantId, scopes: [READ] }))).toBe('invalid_request'); // a third hop
     expect(await code(() => grant('alice', 'alice'))).toBe('invalid_request');
+    // Each try to pass a right back up, past the limit, or to oneself is on the registry's record with who tried.
+    expect(listRegistryEvents('tenant-a').filter((e) => e.type === 'change_refused').map((e) => [e.actor.id, e.subject, e.payload])).toEqual([
+      // The two tries earlier in this test to grant more than was held.
+      ['carol', 'release-agent', { action: 'grant_delegation', reasonCode: 'grant_beyond_held' }],
+      ['carol', 'release-agent', { action: 'grant_delegation', reasonCode: 'grant_beyond_held' }],
+      ['carol', 'release-agent', { action: 'grant_delegation', reasonCode: 'grant_loops_back' }],
+      // dan's grant is already at the limit, which is looked at before the loop is.
+      ['dan', 'release-agent', { action: 'grant_delegation', reasonCode: 'grant_too_deep' }],
+      ['dan', 'release-agent', { action: 'grant_delegation', reasonCode: 'grant_too_deep' }],
+      ['alice', 'release-agent', { action: 'grant_delegation', reasonCode: 'grant_to_self' }],
+    ]);
   });
 
   it('refuses a grant from someone who does not hold the right', async () => {
     expect(await code(() => grant('carol', 'dan'))).toBe('forbidden'); // not a delegator, names no grant
     const parent = grant('alice', 'carol');
     expect(await code(() => grant('dan', 'erin', { parentGrantId: parent.grantId }))).toBe('forbidden'); // someone else's grant
+    expect(listRegistryEvents('tenant-a').filter((e) => e.type === 'change_refused').map((e) => [e.actor.id, e.subject, e.payload])).toEqual([
+      ['carol', 'release-agent', { action: 'grant_delegation', reasonCode: 'not_a_delegator' }],
+      ['dan', 'release-agent', { action: 'grant_delegation', reasonCode: 'grant_not_held' }],
+    ]);
     expect(await code(() => delegation.grant({ sub: 'carol', roles: ['approver'] }, { agentId: 'release-agent', granteeId: 'dan', scopes: [DEPLOY], parentGrantId: parent.grantId, reason: 'no operator role' }))).toBe('forbidden');
     expect(await code(() => grant('alice', 'mallory'))).toBe('invalid_request'); // another tenant's user
     expect(await code(() => delegation.grant(op('mallory'), { agentId: 'release-agent', granteeId: 'carol', scopes: [DEPLOY], reason: 'other tenant' }))).toBe('not_found');

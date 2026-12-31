@@ -36,7 +36,7 @@ describe('docs/enterprise/refusal-records.md', () => {
   const counted = rows('Refusals that are counted only');
 
   it('has the rows it is meant to have', () => {
-    expect([ledger.length, operation.length, counted.length]).toEqual([32, 11 + 7, 8]);
+    expect([ledger.length, operation.length, counted.length]).toEqual([32, 11 + 15, 8]);
     for (const row of [...ledger, ...operation]) expect(row, row.join(' | ')).toHaveLength(5);
     for (const row of counted) expect(row, row.join(' | ')).toHaveLength(3);
   });

@@ -17,7 +17,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { execute, queryAll, queryOne, transaction } from '../core/database.js';
-import { recordRegistryEvent, tenantIsActive } from './registry.js';
+import { RecordedRefusal, recordRegistryEvent, recordingRefusals, tenantIsActive } from './registry.js';
 import { getPrincipal, holdsRole, type GovernedPrincipal } from './store.js';
 import { ReleaseError } from './types.js';
 
@@ -182,12 +182,12 @@ export class DelegationService {
     const req = GrantSchema.parse(input);
     const now = this.now();
     const at = now.toISOString();
-    return transaction(() => {
+    return recordingRefusals(me, 'grant_delegation', req.agentId, () => this.now(), () => transaction(() => {
       const agent = getPrincipal(req.agentId);
       if (!agent || agent.tenantId !== me.tenantId || agent.kind !== 'agent') throw new ReleaseError('not_found', 404, 'No such agent in your tenant');
       if (agent.status !== 'active') throw new ReleaseError('conflict', 409, 'The agent is suspended or retired');
       if (!activeUser(me.tenantId, req.granteeId)) throw new ReleaseError('invalid_request', 400, 'The grantee is not an active user of your tenant');
-      if (req.granteeId === me.principalId) throw new ReleaseError('invalid_request', 400, 'You cannot grant to yourself');
+      if (req.granteeId === me.principalId) throw new RecordedRefusal('grant_to_self', 'You cannot grant to yourself', 'invalid_request', 400);
 
       // What the grantor holds: the agent's scopes as a delegator, or what a grant of their own gives now.
       let held: string[];
@@ -196,25 +196,25 @@ export class DelegationService {
       if (req.parentGrantId) {
         parent = getGrant(me.tenantId, req.parentGrantId);
         const scopes = parent && parent.granteeId === me.principalId && parent.agentId === agent.principalId ? effectiveGrantScopes(agent, parent, now) : null;
-        if (!parent || !scopes) throw new ReleaseError('forbidden', 403, 'You do not hold a valid grant with that id for this agent');
-        if (parent.depth >= MAX_DELEGATION_DEPTH) throw new ReleaseError('invalid_request', 400, `A grant can be passed on at most ${MAX_DELEGATION_DEPTH} times`);
+        if (!parent || !scopes) throw new RecordedRefusal('grant_not_held', 'You do not hold a valid grant with that id for this agent');
+        if (parent.depth >= MAX_DELEGATION_DEPTH) throw new RecordedRefusal('grant_too_deep', `A grant can be passed on at most ${MAX_DELEGATION_DEPTH} times`, 'invalid_request', 400);
         held = scopes;
         limit = Math.min(limit, Date.parse(parent.expiresAt));
       } else {
         if (!agent.delegators.includes(me.principalId)) {
-          throw new ReleaseError('forbidden', 403, 'You are not one of this agent\'s delegators; name the grant you hold as parentGrantId');
+          throw new RecordedRefusal('not_a_delegator', 'You are not one of this agent\'s delegators; name the grant you hold as parentGrantId');
         }
         held = agent.scopes;
       }
       const scopes = [...new Set(req.scopes)].sort();
       const beyond = scopes.filter((s) => !held.includes(s));
-      if (beyond.length > 0) throw new ReleaseError('invalid_request', 400, `You cannot grant what you do not hold: ${beyond.join(', ')}`);
+      if (beyond.length > 0) throw new RecordedRefusal('grant_beyond_held', `You cannot grant what you do not hold: ${beyond.join(', ')}`, 'invalid_request', 400);
 
       // No loops: the grantee must not already be above this grant, or hold the agent directly.
       const above = new Set<string>([me.principalId]);
       for (let g: DelegationGrant | null = parent; g; g = g.parentGrantId ? getGrant(me.tenantId, g.parentGrantId) : null) above.add(g.grantorId);
       if (above.has(req.granteeId) || agent.delegators.includes(req.granteeId)) {
-        throw new ReleaseError('invalid_request', 400, 'The grantee already holds this right above you; a grant cannot loop back');
+        throw new RecordedRefusal('grant_loops_back', 'The grantee already holds this right above you; a grant cannot loop back', 'invalid_request', 400);
       }
 
       const expires = req.expiresAt ? Date.parse(req.expiresAt) : Math.min(now.getTime() + DEFAULT_DELEGATION_TTL_MS, limit);
@@ -237,7 +237,7 @@ export class DelegationService {
         grantId: grant.grantId, granteeId: grant.granteeId, scopes, parentGrantId: grant.parentGrantId, depth: grant.depth, expiresAt: grant.expiresAt, reason: req.reason,
       }, at);
       return grant;
-    });
+    }));
   }
 
   /** By the grantor, anyone above them in the chain, or an administrator. Ends every grant made under it. */

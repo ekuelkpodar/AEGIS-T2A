@@ -57,6 +57,9 @@ describe('who may change the policy', () => {
     expect(await code(() => policy.approve({ sub: 'ada', roles: ['admin'] }, mine.changeId))).toBe('forbidden');
     expect(await code(() => policy.approve(PAT, mine.changeId))).toBe('forbidden'); // an author is not an approver
     expect(await code(() => policy.approve({ sub: 'omar', roles: ['admin'] }, mine.changeId))).toBe('forbidden'); // a token alone is not enough
+    // The author's own try is on the registry's record. The two turned away for the role are not.
+    expect(listRegistryEvents('tenant-a').filter((e) => e.type === 'change_refused').map((e) => [e.actor.id, e.subject, e.payload]))
+      .toEqual([['ada', mine.changeId, { action: 'approve_policy_change', reasonCode: 'approval_by_proposer' }]]);
     expect(getTenantPolicy('tenant-a').releaseFreeze).toBe(false);
 
     const before = registrySnapshot('tenant-a').digest;
@@ -111,6 +114,9 @@ describe('changes are made against one version of the policy', () => {
 
     const withdrawn = policy.propose(PAT, FREEZE);
     expect(await code(() => policy.reject({ sub: 'omar', roles: ['operator'] }, withdrawn.changeId, { reason: 'not mine' }))).toBe('forbidden');
+    expect(listRegistryEvents('tenant-a').at(-1)).toMatchObject({
+      type: 'change_refused', actor: { id: 'omar', type: 'user' }, subject: withdrawn.changeId, payload: { action: 'reject_policy_change', reasonCode: 'not_admin_or_author' },
+    });
     expect(policy.reject(PAT, withdrawn.changeId, { reason: 'changed my mind' }).status).toBe('rejected');
     const rejected = policy.propose(PAT, FREEZE);
     expect(policy.reject(ADMIN, rejected.changeId, { reason: 'not this week' })).toMatchObject({ status: 'rejected', decidedBy: 'bob' });
