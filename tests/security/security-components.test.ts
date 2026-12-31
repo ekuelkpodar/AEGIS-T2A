@@ -90,6 +90,7 @@ const createTestPlan = (overrides: Partial<PlanManifest> = {}): PlanManifest => 
   version: 1,
   createdAt: new Date().toISOString(),
   updatedAt: new Date().toISOString(),
+  // Not a field of a plan; kept as the fixture has always had it, which is why the whole is cast below.
   status: 'pending',
   steps: [
     createTestStep({ stepId: 'step-1', sequenceNumber: 1 }),
@@ -113,7 +114,7 @@ const createTestPlan = (overrides: Partial<PlanManifest> = {}): PlanManifest => 
   approvalRequired: true,
   riskLevel: 'high',
   ...overrides,
-});
+} as PlanManifest);
 
 const createSandboxContext = (overrides: Partial<SandboxContext> = {}): SandboxContext => ({
   user_id: 'user-1',

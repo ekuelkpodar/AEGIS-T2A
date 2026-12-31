@@ -235,8 +235,8 @@ describe('a registry change after approval stops the release', () => {
     });
 
     it('a request cannot supply it', async () => {
-      await expect(h.request({ artifact: { ...ARTIFACTS.next, commit: COMMIT } })).rejects.toThrow();
-      await expect(h.request({ sourceCommit: COMMIT })).rejects.toThrow();
+      await expect(h.request({ artifact: { ...ARTIFACTS.next, commit: COMMIT } as never })).rejects.toThrow();
+      await expect(h.request({ sourceCommit: COMMIT } as never)).rejects.toThrow();
     });
 
     it.each([
@@ -272,7 +272,7 @@ describe('a registry change after approval stops the release', () => {
       expect(operation.plan.sourceRepository).toEqual(REPO);
       expect(describePlan(operation.plan)).toContain('Source repository recorded for the target: github acme/billing-api');
       expect(operation.planDigest).toBe(planDigest(operation.plan));
-      await expect(h.request({ sourceRepository: REPO })).rejects.toThrow();
+      await expect(h.request({ sourceRepository: REPO } as never)).rejects.toThrow();
       await h.service.decide(BOB, operation.operationId, { decision: 'approved', planDigest: operation.planDigest });
       expect(await h.service.execute(ALICE, operation.operationId)).toMatchObject({ state: 'verified' });
     });

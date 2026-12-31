@@ -129,7 +129,7 @@ export class BudgetService extends EventEmitter {
   /**
    * Create or update a budget configuration
    */
-  createBudget(config: Omit<BudgetConfig, 'current_usage' | 'created_at' | 'updated_at'>): BudgetConfig {
+  createBudget(config: Omit<BudgetConfig, 'current_usage' | 'created_at' | 'updated_at' | 'period_start' | 'period_end'>): BudgetConfig {
     const now = new Date();
     const { periodStart, periodEnd } = this.calculatePeriodBounds(config.period, now);
 

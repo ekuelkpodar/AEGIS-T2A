@@ -881,7 +881,7 @@ describe('tenant registry API (Enterprise M2)', () => {
       expect((await call('ada.admin', ['operator'], 'GET', `/tenant/model-calls?${query}`)).json.code, query).toBe('validation_error');
     }
     expect((await call('nobody.known', ['admin'], 'GET', '/tenant/model-calls')).status).toBe(403);
-    expect((await call('ada.admin', ['viewer'], 'GET', '/tenant/model-calls')).status).toBe(403);
+    expect((await call('ada.admin', ['viewer' as never], 'GET', '/tenant/model-calls')).status).toBe(403);
   });
 
   it('a tenant reads what its own usage costs under the recorded rate cards; with no price the cost is unknown, never zero', async () => {
@@ -911,7 +911,7 @@ describe('tenant registry API (Enterprise M2)', () => {
     expect(theirs.json).toMatchObject({ totals: [{ currency: 'XTS', amount: '3.00', rows: 1 }], complete: true });
     expect(JSON.stringify(theirs.json)).not.toContain('not-on-the-card');
     expect((await call('nobody.known', ['admin'], 'GET', '/tenant/model-usage/cost')).status).toBe(403);
-    expect((await call('ada.admin', ['viewer'], 'GET', '/tenant/model-usage/cost')).status).toBe(403);
+    expect((await call('ada.admin', ['viewer' as never], 'GET', '/tenant/model-usage/cost')).status).toBe(403);
     execute('DELETE FROM rate_cards');
   });
 

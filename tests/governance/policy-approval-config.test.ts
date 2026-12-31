@@ -9,7 +9,7 @@ function makeRequest(): PolicyRequest {
       tenant_id: 'tenant-a',
       role: 'operator',
       scopes: [],
-    },
+    } as unknown as PolicyRequest['agent'],
     tool: 'aws',
     action: 'delete-instance',
     parameters: {},

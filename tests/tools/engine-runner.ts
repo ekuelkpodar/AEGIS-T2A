@@ -63,3 +63,6 @@ main().then(() => process.exit(0), (error: unknown) => {
   console.error(error instanceof Error ? error.message : 'the runner failed');
   process.exit(1);
 });
+
+// A module of its own, so that its names are not shared with the other tools when they are type-checked together.
+export {};

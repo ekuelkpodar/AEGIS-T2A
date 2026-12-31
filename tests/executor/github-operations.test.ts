@@ -32,7 +32,7 @@ const set = (env: Record<string, string>) => { for (const [k, v] of Object.entri
 beforeAll(async () => {
   // A fixture with the two answers in the shape GitHub's REST API documents for them, cut to the fields used here.
   server = createServer((req, res) => {
-    seen.push({ method: req.method ?? '', url: req.url ?? '', authorization: req.headers['authorization'], fixed: [req.headers['accept'], req.headers['x-github-api-version'], req.headers['user-agent']] });
+    seen.push({ method: req.method ?? '', url: req.url ?? '', authorization: req.headers['authorization'], fixed: [req.headers['accept'], req.headers['x-github-api-version'] as string | undefined, req.headers['user-agent']] });
     const json = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(body)); };
     if (req.headers['authorization'] !== `Bearer ${TOKEN}`) return json(401, { message: 'Bad credentials' });
     if (req.url === '/repos/acme/billing-api/deployments/42') return json(200, { id: 42, sha: SHA, ref: 'v1.4.2', task: 'deploy', environment: 'staging', created_at: '2026-12-01T10:00:00Z' });

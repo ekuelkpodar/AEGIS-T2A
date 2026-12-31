@@ -10,14 +10,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
-import { issueDevToken, resolveAuthSettings } from '../../src/api/auth.js';
+import { issueDevToken, resolveAuthSettings, type Role } from '../../src/api/auth.js';
 import { createGovernanceRoutes } from '../../src/governance/api/routes';
 import { OPEN_ROUTES, operatorAccess, operatorAuthSettings } from '../../src/governance/api/access';
 import { getConfig, resetConfig } from '../../src/core/config.js';
 
 const SECRET = 'governance-proxy-secret-at-least-32-chars';
 const auth = resolveAuthSettings({ nodeEnv: 'test', jwtSecret: SECRET, jwtAlgorithm: 'HS256', jwtPublicKeyFile: undefined, jwtIssuer: undefined, jwtAudience: undefined });
-const token = (sub: string, roles: string[]) => issueDevToken(auth, 'test', { sub, roles });
+const token = (sub: string, roles: Role[]) => issueDevToken(auth, 'test', { sub, roles });
 
 /** Every route the proxy has, with a body that passes its validation. */
 const ROUTES: Array<[method: 'GET' | 'POST', path: string, body?: unknown]> = [

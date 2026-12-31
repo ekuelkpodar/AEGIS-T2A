@@ -21,6 +21,7 @@ const fakeProvider: LLMProvider = {
       finishReason: 'stop',
     };
   },
+  testConnection: async () => true,
 };
 
 const leakingProvider: LLMProvider = {
@@ -33,6 +34,7 @@ const leakingProvider: LLMProvider = {
       finishReason: 'stop',
     };
   },
+  testConnection: async () => true,
 };
 
 describe('LLM provider facade: usage reporting + guardrails', () => {

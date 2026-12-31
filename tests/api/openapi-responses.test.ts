@@ -999,7 +999,7 @@ describe('a described response is the response the server gives', () => {
     // altogether: the installation's own records are read through the whole export only.
     expect(queryAll<Record<string, unknown>>("SELECT tenant_id, tenant_seq, actor_id, action, success FROM audit_events WHERE event_type = 'connection_tested' ORDER BY rowid"))
       .toEqual(Array.from({ length: 3 }, () => ({ tenant_id: null, tenant_seq: null, actor_id: 'root.operator', action: 'connection_test', success: 0 })));
-    const eventsRead = async (sub: string, roles: string[]) => {
+    const eventsRead = async (sub: string, roles: Role[]) => {
       const res = await fetch(`${base}/api/v1/audit/events?limit=1000`, { headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles })}` } });
       const json = (await res.json()) as { events?: { eventType: string }[] };
       return [res.status, json.events?.filter((e) => e.eventType === 'connection_tested').length ?? null];
@@ -1193,7 +1193,7 @@ describe('a described response is the response the server gives', () => {
       const res = await fetch(`${base}/api/v1${f.path.replace(/:[A-Za-z]+/g, 'x')}`, { method: f.method, headers: { 'content-type': 'application/json', ...headers }, ...(f.method === 'GET' ? {} : { body: '{}' }) });
       return { status: res.status, json: (await res.json()) as Record<string, unknown> };
     };
-    const everyRole = ['operator', 'approver', 'assessor', 'admin', 'policy_author'];
+    const everyRole: Role[] = ['operator', 'approver', 'assessor', 'admin', 'policy_author'];
     const unregistered: Record<number, string[]> = {};
     let guarded = 0;
     for (const f of facts) {
@@ -1251,7 +1251,7 @@ describe('a described response is the response the server gives', () => {
         let json: Record<string, unknown> = {};
         // A tenant's administrator, then a person with every role, then an operator of the installation: the first the route lets in.
         for (const who of [{ sub: 'dana.admin', roles: ['admin'] }, { sub: 'alice', roles: ['operator', 'approver', 'assessor', 'admin', 'policy_author'] }, { sub: 'root.operator', roles: ['admin'] }]) {
-          const res = await fetch(`${base}/api/v1${f.path.replace(/:[A-Za-z]+/g, 'x')}${t.query}`, { method: f.method, headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', who)}` }, ...(f.method === 'GET' ? {} : { body: JSON.stringify(t.body ?? {}) }) });
+          const res = await fetch(`${base}/api/v1${f.path.replace(/:[A-Za-z]+/g, 'x')}${t.query}`, { method: f.method, headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', who as { sub: string; roles: Role[] })}` }, ...(f.method === 'GET' ? {} : { body: JSON.stringify(t.body ?? {}) }) });
           status = res.status;
           json = (await res.json()) as Record<string, unknown>;
           if (status !== 403) break;

@@ -21,6 +21,7 @@ import { resetConfig } from '../../src/core/config.js';
 import { closeDatabase, execute, queryAll, queryOne, runMigrations } from '../../src/core/database.js';
 import { generateIntentId, generatePlanId } from '../../src/core/ids.js';
 import { getWorkflowEngine } from '../../src/workflow/index.js';
+import { usableWorkflowApproval } from '../../src/workflow/approval-records.js';
 import type { PlanManifest } from '../../src/core/types.js';
 import { getLLMProvider, setActiveProvider } from '../../src/providers/llm/index.js';
 
@@ -304,8 +305,8 @@ describe('approval separation of duties', () => {
       [workflowId]
     );
     expect(rows).toContainEqual({ actor_id: 'alice', action: 'self_approval_refused', success: 0 });
-    const state = await getWorkflowEngine().getWorkflow(workflowId);
-    expect(state?.approvedBy).toBeUndefined();
+    // No approval is on record for it. (This read a field the workflow has never had, and so asserted nothing.)
+    expect(usableWorkflowApproval(workflowId)).toBeNull();
   });
 
   it('refuses admin self-approval too', async () => {
@@ -716,7 +717,7 @@ describe('POST /intents when the model fails (F16)', () => {
     const original = getLLMProvider();
     let asked = 0;
     setActiveProvider({ name: 'stub', complete: async () => { asked += 1; throw new Error('not reached'); }, testConnection: async () => false });
-    setPolicyDecisionPoint(stubPdp(() => ({ outcome: 'DENY', failure: { kind: 'unreachable', message: 'no answer' } })));
+    setPolicyDecisionPoint(stubPdp(() => ({ outcome: 'DENY', failure: { kind: 'unreachable', detail: 'no answer' } })));
     try {
       const res = await call('POST', '/intents', { bearer: token('olivia', ['operator']), body: { text: 'list all S3 buckets' } });
       expect(res.status).toBe(503);

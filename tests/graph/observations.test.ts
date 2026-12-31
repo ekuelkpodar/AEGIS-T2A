@@ -79,7 +79,7 @@ describe('importing graph observations', () => {
 
   it('writes an audit event for the tenant with the source and the counts, and none of the observations', async () => {
     await run('tenant-a');
-    const events = (await getAuditLedger().query({ eventTypes: ['graph_observations_imported'] as never })).filter((e) => e.eventType === 'graph_observations_imported');
+    const events = (await getAuditLedger().query({ eventType: 'graph_observations_imported' })).filter((e) => e.eventType === 'graph_observations_imported');
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ tenantId: 'tenant-a', actorId: 'host:test', action: 'import_graph_observations' });
     expect(JSON.stringify(events[0])).not.toMatch(/checkout|legacy-batch|observed in traces/);

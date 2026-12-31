@@ -75,7 +75,7 @@ function accepts(host: string, port: number): Promise<boolean> {
 
 describe('the address the app listens on', () => {
   it('with nothing set, it is reached on more than one address of the machine, as before', async (ctx) => {
-    if (!(await otherAddressWorks())) return ctx.skip(`This system does not route ${OTHER}, so a second address could not be tried.`);
+    if (!(await otherAddressWorks())) { ctx.skip(`This system does not route ${OTHER}, so a second address could not be tried.`); return; }
     const port = await startApp('default', undefined);
     expect([await accepts('127.0.0.1', port), await accepts(OTHER, port)]).toEqual([true, true]);
   }, 90_000);
@@ -83,7 +83,7 @@ describe('the address the app listens on', () => {
   it('set to one address, it is reached there and refused on another', async (ctx) => {
     const port = await startApp('loopback', '127.0.0.1');
     expect((await fetchSoon(`http://127.0.0.1:${port}/api/v1/health`)).status).toBe(200);
-    if (!(await otherAddressWorks())) return ctx.skip(`This system does not route ${OTHER}, so a refusal could not be tried.`);
+    if (!(await otherAddressWorks())) { ctx.skip(`This system does not route ${OTHER}, so a refusal could not be tried.`); return; }
     expect(await accepts(OTHER, port)).toBe(false);
   }, 90_000);
 
@@ -120,7 +120,7 @@ describe('the address the governance proxy listens on', () => {
   const PROXY = 'src/governance/server.ts';
 
   it('with nothing set, it is reached on more than one address of the machine, as before', async (ctx) => {
-    if (!(await otherAddressWorks())) return ctx.skip(`This system does not route ${OTHER}, so a second address could not be tried.`);
+    if (!(await otherAddressWorks())) { ctx.skip(`This system does not route ${OTHER}, so a second address could not be tried.`); return; }
     const port = await startApp('proxy-default', undefined, PROXY, '/health');
     expect([await accepts('127.0.0.1', port), await accepts(OTHER, port)]).toEqual([true, true]);
   }, 90_000);
@@ -130,7 +130,7 @@ describe('the address the governance proxy listens on', () => {
     expect((await fetchSoon(`http://127.0.0.1:${port}/health`)).status).toBe(200);
     // Its management routes still ask for an operator's token; the address changes nothing about that.
     expect((await fetchSoon(`http://127.0.0.1:${port}/api/v1/governance/policies`)).status).toBe(401);
-    if (!(await otherAddressWorks())) return ctx.skip(`This system does not route ${OTHER}, so a refusal could not be tried.`);
+    if (!(await otherAddressWorks())) { ctx.skip(`This system does not route ${OTHER}, so a refusal could not be tried.`); return; }
     expect(await accepts(OTHER, port)).toBe(false);
   }, 90_000);
 

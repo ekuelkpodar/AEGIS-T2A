@@ -29,7 +29,7 @@ describe('risk factor weight normalization', () => {
   it('rejects weights that cannot be normalized', () => {
     const zero = Object.fromEntries(
       Object.keys(defaultRiskScorerConfig.factor_weights).map((k) => [k, 0])
-    ) as typeof defaultRiskScorerConfig.factor_weights;
+    ) as unknown as typeof defaultRiskScorerConfig.factor_weights;
     expect(() => normalizeFactorWeights(zero)).toThrow(/factor weight/i);
     expect(() =>
       normalizeFactorWeights({ ...defaultRiskScorerConfig.factor_weights, temporal: -1 })
