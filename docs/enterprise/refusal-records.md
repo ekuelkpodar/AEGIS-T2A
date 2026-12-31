@@ -106,9 +106,12 @@ Tested in `tests/release/controls.test.ts` and
 
 ## Refusals kept on the tenant registry's record
 
-A change to the registry that would put one person on both sides of
-it. Tested in `tests/release/registry-two-person.test.ts`,
-`tests/release/agent-records.test.ts` and
+A change that would put one person on both sides of it, or pass on
+more than the person holds. Tested in
+`tests/release/registry-two-person.test.ts`,
+`tests/release/agent-records.test.ts`,
+`tests/release/tenant-policy.test.ts`,
+`tests/release/delegation.test.ts` and
 `tests/api/release-routes.test.ts`. The record names who tried, what
 about, the action and the code. The reason the caller typed is not
 kept.
@@ -122,11 +125,19 @@ kept.
 | Confirm a proposed change | The caller proposed it | 403 | `change_refused` | `confirmation_by_proposer` |
 | Confirm a proposed change | The change is to the caller | 403 | `change_refused` | `confirmation_of_own_change` |
 | Reject a proposed change | The change is to the caller | 403 | `change_refused` | `rejection_of_own_change` |
+| Approve a change to the tenant's policy | The caller proposed it | 403 | `change_refused` | `approval_by_proposer` |
+| Turn down a change to the tenant's policy | Neither an administrator nor its author | 403 | `change_refused` | `not_admin_or_author` |
+| Grant a delegation | The caller is not one of the agent's delegators | 403 | `change_refused` | `not_a_delegator` |
+| Grant a delegation | The caller does not hold the grant they name | 403 | `change_refused` | `grant_not_held` |
+| Grant a delegation | It is wider than what the caller holds | 400 | `change_refused` | `grant_beyond_held` |
+| Grant a delegation | It is to the caller | 400 | `change_refused` | `grant_to_self` |
+| Grant a delegation | The grantee already holds the right above the caller | 400 | `change_refused` | `grant_loops_back` |
+| Grant a delegation | The chain would be too long | 400 | `change_refused` | `grant_too_deep` |
 
-Not yet recorded on the registry's record: a refused approval of a
-change to the tenant's own policy by the person who proposed it, a
-refused delegation, and the registry's refusals for a state that does
-not allow the change (409) or a request it cannot read (400).
+Not recorded on the registry's record: its refusals for a state that
+does not allow the change (409), for a person or agent that is not in
+the caller's tenant (404), and for a request it cannot read (400,
+which includes a grant that would last too long).
 
 ## Refusals that are counted only
 

@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M2, a record of every refused change to a tenant's policy, a delegation or an installation setting, checked request by request.**
+**M2, a record of every refused change to an installation setting, checked request by request.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -977,14 +977,21 @@ checks, and the reason the caller typed is not kept. A refusal for
 the role or for another tenant's person leaves nothing, as elsewhere.
 The page `docs/enterprise/refusal-records.md` has the table.
 
-Next: the rest of that sweep. The tenant's own policy
-(`src/release/tenant-policy.ts`: an approval by the proposer, a
-turning-down by someone who may not) and delegations
-(`src/release/delegation.ts`: a grant of what the grantor does not
-hold, a grant to oneself, a grant that loops back), then
-`POST /feature-flags` and the settings routes. For each refusal made
-once the caller is known, one request and whether a record names who
-tried.
+Second part (2026-12-31): the tenant's own policy and delegations
+use the same recorder. Eight more refusals are written to the
+registry's events as `change_refused`: a policy change approved by
+its proposer, or turned down by someone who is neither an
+administrator nor its author; and a delegation granted by someone who
+is not a delegator, under a grant they do not hold, wider than what
+they hold, to themselves, back up the chain, or past the limit of the
+chain. The answers to the caller are unchanged. The table is in
+`docs/enterprise/refusal-records.md`.
+
+Next: the installation's own routes: `POST /feature-flags`, the
+settings routes and the cloud and channel connections. For each
+refusal made once the caller is known (a tenant's administrator
+asking for an installation setting is already counted at the door),
+one request and whether a record names who tried.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1449,6 +1456,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After requests turned away at the door were counted by reason (M3) | 158 | 1692 | 0 | 2 |
 | After the page of refusal records and its test (M3) | 159 | 1696 | 0 | 2 |
 | After separation-of-duties refusals in the tenant registry were recorded (M2) | 159 | 1698 | 0 | 2 |
+| After refused policy approvals and delegations were recorded (M2) | 159 | 1698 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
