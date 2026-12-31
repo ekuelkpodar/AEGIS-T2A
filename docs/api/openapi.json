@@ -19340,6 +19340,37 @@
           "admin"
         ],
         "responses": {
+          "200": {
+            "description": "The answer when the request succeeds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "provider": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string",
+                      "enum": [
+                        "Connection successful",
+                        "Connection failed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "provider",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "The request does not fit the schema shown."
           },
@@ -19350,7 +19381,7 @@
             "description": "The token carries none of the roles this route names, or the caller is registered in no tenant."
           },
           "default": {
-            "description": "Not described yet."
+            "description": "Any other answer: not described yet."
           }
         }
       }

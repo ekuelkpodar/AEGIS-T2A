@@ -386,6 +386,16 @@ const AuditRangeQuerySchema = z.object({ from: auditEventId.optional(), to: audi
 /** The provider whose models to list; without one, the configured provider. */
 const SettingsModelsQuerySchema = z.object({ provider: z.string().optional() });
 
+/**
+ * What `POST /settings/test-llm` answers: whether the provider that was tried answered, and its name. A failed
+ * connection is a 200 with `success: false`, not an error; why it failed is not said.
+ */
+const LlmTestAnswerSchema = z.object({
+  success: z.boolean(),
+  provider: z.string(),
+  message: z.enum(['Connection successful', 'Connection failed']),
+}).strict();
+
 const LLM_TEST_PROVIDERS = ['gemini', 'anthropic', 'openai', 'openrouter', 'ollama'] as const;
 /**
  * A provider to try, for this test only. Without a provider it is anthropic, as before. The key, the model and
@@ -1748,7 +1758,7 @@ export function createRouter(auth: AuthSettings): Router {
     }
   });
 
-  router.post('/settings/test-llm', requireRole('admin'), installationOnly, accepts({ body: LlmTestSchema }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/settings/test-llm', requireRole('admin'), installationOnly, accepts({ body: LlmTestSchema }), answers(LlmTestAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       // A body that is not an object names nothing, as before.
       const body = LlmTestSchema.safeParse(req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});

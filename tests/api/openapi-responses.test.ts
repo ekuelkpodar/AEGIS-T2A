@@ -65,6 +65,8 @@ const model = standInModel();
 /** The tool of each step the stand-in was asked to run on a resume, and how each resume was answered: status, code, steps asked so far. */
 const resumedSteps: string[] = [];
 const resumes: unknown[][] = [];
+/** What the test's own local server, standing in for a model server, was asked. */
+const localAsked: string[] = [];
 /** What the requester's own approval was answered with, and how many steps had been asked for by then. */
 const ownApproval: number[] = [];
 /** The tool of each step the stand-in step executor was asked to run. */
@@ -174,6 +176,7 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /plans/:planId/execute': [],
   'POST /workflows/:workflowId/approve': [],
   'POST /workflows/:workflowId/resume': [],
+  'POST /settings/test-llm': [],
   'POST /compliance/ropa': [],
   'POST /plans/:planId/simulate': [],
   'POST /operations/releases': [],
@@ -476,6 +479,27 @@ beforeAll(async () => {
     expect(vi.isMockFunction(getExecutor().executeStep)).toBe(true);
     standIn.mockRestore();
   }
+  // The model connection test, with the one provider that needs no key, pointed at a server of this test's own on
+  // this machine that stands in for it: once while it listens and once after it has closed. Nothing leaves the
+  // machine, and the active provider is the stand-in before and after.
+  {
+    const http = await import('node:http');
+    const local = http.createServer((req, res) => {
+      localAsked.push(`${req.method} ${req.url}`);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"models":[]}');
+    });
+    await new Promise<void>((done) => local.listen(0, '127.0.0.1', () => done()));
+    const ollamaUrl = `http://127.0.0.1:${(local.address() as AddressInfo).port}`;
+    const tryIt = async () => {
+      const res = await fetch(`${base}/api/v1/settings/test-llm`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'root.operator', roles: ['admin'] })}` }, body: JSON.stringify({ provider: 'ollama', ollamaUrl }) });
+      WRITTEN['POST /settings/test-llm']!.push({ status: res.status, json: await res.json() });
+    };
+    await tryIt();
+    await new Promise<void>((done) => local.close(() => done()));
+    await tryIt();
+    expect(getLLMProvider().name).toBe(STAND_IN_MODEL);
+  }
   // The channel test, which contacts no channel: once with nothing configured, and once for each channel with
   // made-up values in the fields it looks for. The values are words, not credentials.
   for (const body of [
@@ -628,7 +652,6 @@ afterAll(async () => {
 const NOT_DESCRIBED: Record<string, string> = {
   'GET /cloud/status': 'reads cloud credentials from the environment of the machine it runs on',
   'POST /cloud/test': 'tries a connection to a cloud provider',
-  'POST /settings/test-llm': 'tries a connection to a model provider',
   'GET /settings/ollama/discover': 'asks the configured Ollama server',
   'GET /settings/ollama/models': 'asks an Ollama server',
   'GET /settings/ollama/models/:modelName': 'asks an Ollama server',
@@ -889,6 +912,13 @@ describe('a described response is the response the server gives', () => {
     expect(resumedSteps).toEqual(['http']);
     const resumed = WRITTEN['POST /workflows/:workflowId/resume']! as { json: { workflow: { status: string; error?: string; completedSteps: string[] } } }[];
     expect(resumed.map((r) => [r.json.workflow.status, r.json.workflow.completedSteps.length, r.json.workflow.error?.split(':')[0] ?? null])).toEqual([['paused', 1, 'evidence_not_recorded'], ['completed', 2, null]]);
+    // The connection test said the local server answered while it listened and did not once it had closed, each
+    // with a 200; the server was asked one thing, once.
+    expect(WRITTEN['POST /settings/test-llm']).toEqual([
+      { status: 200, json: { success: true, provider: 'ollama', message: 'Connection successful' } },
+      { status: 200, json: { success: false, provider: 'ollama', message: 'Connection failed' } },
+    ]);
+    expect(localAsked).toEqual(['GET /api/tags']);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });
