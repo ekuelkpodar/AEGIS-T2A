@@ -9,7 +9,10 @@
  * two tenants. The run fails on a page error, a console error, a request to
  * another origin, a request that is not a read, sideways overflow, a page
  * that still shows the sign-in form, or one tenant's names on the other's
- * screen. It needs a Playwright with Chromium on this machine and is not a
+ * screen. The Dashboard of index.html is then opened in each of its four
+ * states (no token, a token without the role, nothing recorded, three events
+ * recorded): a figure must be the number the API answered, or a dash with a
+ * reason. It needs a Playwright with Chromium on this machine and is not a
  * dependency of the project: where there is none the script says the check
  * did not run and exits 2. Not run is not passed.
  */
@@ -33,6 +36,7 @@ const SHOWS_OWN: Partial<Record<(typeof PAGES)[number], 'service' | 'agent'>> = 
 interface BrowserPage {
   on(event: string, handler: (arg: never) => void): void;
   goto(url: string): Promise<unknown>;
+  addInitScript(script: string): Promise<void>;
   fill(selector: string, value: string): Promise<void>;
   click(selector: string): Promise<void>;
   waitForFunction(fn: string | ((id: string) => boolean), arg?: string): Promise<unknown>;
@@ -82,6 +86,8 @@ async function main(): Promise<number> {
   const browser = await chromium.launch();
   const failures: string[] = [];
   let visits = 0;
+  let dashboardVisits = 0;
+  const noted = new Map<string, number>();
 
   try {
     for (const [index, tenant] of TENANTS.entries()) {
@@ -146,6 +152,66 @@ async function main(): Promise<number> {
         }
       }
     }
+
+    // The Dashboard of index.html, which takes its token from the session and not from a form. Each state it can
+    // be in is opened once: a figure may only be a number the API answered, and otherwise a dash with a reason.
+    const { getAuditLedger } = await import('../src/audit/index.js');
+    const member = TENANTS[0].member;
+    const dashboard = async (label: string, roles: Array<'operator' | 'approver' | 'assessor' | 'admin'> | null, expectState: string, expectFigures: RegExp, refusedStatus?: string): Promise<void> => {
+      visits += 1;
+      dashboardVisits += 1;
+      const fail = (what: string): void => { failures.push(`index.html, ${label}: ${what}`); };
+      const token = roles ? issueDevToken(auth, 'test', { sub: member, roles }) : null;
+      const context = await browser.newContext({ viewport: { width: WIDTHS[0][0], height: WIDTHS[0][1] } });
+      const page = await context.newPage();
+      page.on('pageerror', ((e: Error) => fail(`page error: ${e.message}`)) as never);
+      // The rest of index.html (the setup wizard and settings) is not what this visit checks, and it does things
+      // the other pages may not: what it asks for outside this origin, and what this origin refuses it, is noted
+      // and printed, not passed over and not counted as the Dashboard's failure. A write is a failure.
+      const note = (what: string): void => { noted.set(what, (noted.get(what) ?? 0) + 1); };
+      page.on('request', ((r: { url(): string; method(): string }) => {
+        if (!r.url().startsWith(base)) note(`asks ${r.method()} ${new URL(r.url()).origin}${new URL(r.url()).pathname} from the browser`);
+        else if (r.method() !== 'GET') fail(`a request that is not a read: ${r.method()} ${new URL(r.url()).pathname}`);
+      }) as never);
+      page.on('response', ((r: { url(): string; status(): number }) => {
+        const path = new URL(r.url()).pathname;
+        if (r.status() >= 400 && !(path === '/api/v1/audit/events' && String(r.status()) === refusedStatus)) note(`is answered ${r.status()} for ${path}`);
+      }) as never);
+      try {
+        if (token) await page.addInitScript(`window.sessionStorage.setItem('aegis.apiToken', ${JSON.stringify(token)})`);
+        await page.goto(`${base}/index.html`);
+        await page.waitForFunction((id) => !['loading', 'not-loaded'].includes(document.getElementById(id)!.getAttribute('data-state')!), 'overview-state');
+        const seen = await page.evaluate<{ state: string; line: string; intents: string; completed: string; activity: number }>(`({
+          state: document.getElementById('overview-state').getAttribute('data-state'),
+          line: document.getElementById('overview-state').textContent,
+          intents: document.getElementById('stat-intents').textContent,
+          completed: document.getElementById('stat-completed').textContent,
+          activity: document.querySelectorAll('#recent-activity .activity-item').length,
+        })`);
+        if (seen.state !== expectState) fail(`is in the state ${seen.state}, not ${expectState}`);
+        if (!seen.line.trim()) fail('does not say in words what state it is in');
+        if (!expectFigures.test(seen.intents) || !expectFigures.test(seen.completed)) fail(`shows the figures ${JSON.stringify([seen.intents, seen.completed])}`);
+        if (token && expectState === 'loaded') {
+          // Counted here from the API's own answer, apart from the page's script.
+          const answered = await (await fetch(`${base}/api/v1/audit/events?limit=100`, { headers: { Authorization: `Bearer ${token}` } })).json() as { events: Array<{ eventType: string; success: boolean }> };
+          const count = (type: string): string => String(answered.events.filter((e) => e.eventType === type && e.success).length);
+          if (seen.intents !== count('intent_created') || seen.completed !== count('workflow_completed')) fail(`shows ${seen.intents} and ${seen.completed}; the API answered ${count('intent_created')} and ${count('workflow_completed')}`);
+          if (seen.activity !== Math.min(5, answered.events.length)) fail(`lists ${seen.activity} events of the ${answered.events.length} answered`);
+        } else if (seen.activity !== 0) fail(`lists ${seen.activity} events with nothing answered`);
+      } catch (error) {
+        fail(`the check could not finish: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
+      }
+      await context.close();
+    };
+    const DASH = /^\u2014$/;
+    await dashboard('with no token', null, 'signed-out', DASH);
+    await dashboard('as an operator', ['operator'], 'denied', DASH, '403');
+    await dashboard('as an assessor with nothing recorded', ['assessor'], 'empty', /^0$/);
+    const synthetic = { actorId: member, actorType: 'user' as const, targetResource: 'intent:console-check', inputs: {}, tenantId: TENANTS[0].tenantId };
+    await getAuditLedger().record({ ...synthetic, eventType: 'intent_created', action: 'create_intent', success: true });
+    await getAuditLedger().record({ ...synthetic, eventType: 'intent_rejected', action: 'create_intent', success: false, errorCode: 'clarification_needed', errorMessage: 'Synthetic refusal for the console check' });
+    await getAuditLedger().record({ ...synthetic, eventType: 'workflow_completed', action: 'complete_workflow', success: true });
+    await dashboard('as an assessor with three events recorded', ['assessor'], 'loaded', /^1$/);
   } finally {
     await browser.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -154,7 +220,8 @@ async function main(): Promise<number> {
   }
 
   for (const failure of failures) console.log(`FAIL ${failure}`);
-  console.log(`${failures.length === 0 ? 'PASSED' : 'FAILED'}: ${visits} page visits (${PAGES.length} pages, ${WIDTHS.length} widths, ${TENANTS.length} tenants), ${failures.length} failures.`);
+  for (const [what, times] of noted) console.log(`NOTED, not checked here: index.html ${what} (${times} of ${dashboardVisits} visits)`);
+  console.log(`${failures.length === 0 ? 'PASSED' : 'FAILED'}: ${visits} page visits (${PAGES.length} pages, ${WIDTHS.length} widths, ${TENANTS.length} tenants; and the Dashboard in ${dashboardVisits} states), ${failures.length} failures.`);
   return failures.length === 0 ? 0 : 1;
 }
 
