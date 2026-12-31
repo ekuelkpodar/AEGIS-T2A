@@ -72,6 +72,8 @@ export interface DemoOptions {
   log?: (line: string) => void;
   /** Decide as the reviewer in interactive mode (injected for tests). */
   ask?: (question: string) => Promise<string>;
+  /** Ends the run early: no further scenario or child is started, and what is running is stopped and cleaned up. */
+  signal?: AbortSignal;
 }
 
 interface Expectation {
@@ -94,6 +96,23 @@ const EXPECT: Record<Scenario, Expectation> = {
 const opaBin = process.env['AEGIS_OPA_BIN'] ?? 'opa';
 /** How many times a child is started, each on a new port, before the run gives up: a picked port can be taken before the child listens on it. */
 const START_ATTEMPTS = 4;
+
+/**
+ * The children this process has started and that have not exited. A run that is told to end stops them, and so
+ * does the process's own exit, so that a run cut short does not leave a policy engine or an app behind.
+ */
+const live = new Set<ChildProcess>();
+function track(child: ChildProcess): ChildProcess {
+  live.add(child);
+  child.once('exit', () => live.delete(child));
+  return child;
+}
+/** Tells every child still running to end. Used when the run is told to end; the usual clean-up follows. */
+export function stopStartedChildren(signal: NodeJS.Signals = 'SIGTERM'): number {
+  for (const child of live) child.kill(signal);
+  return live.size;
+}
+process.on('exit', () => { stopStartedChildren('SIGKILL'); });
 
 function stop(child: ChildProcess | undefined): Promise<void> {
   if (!child || child.exitCode !== null) return Promise.resolve();
@@ -155,8 +174,9 @@ async function runScenario(scenario: Scenario, opaUrl: string, options: DemoOpti
     // The port is picked and then used, and another program can be given it in between: see start-on-port.ts.
     const started = await startOnFreePort<ChildProcess>({
       start: (port) => {
+        if (options.signal?.aborted) throw new Error('The run was told to end');
         stderr = '';
-        const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+        const child = track(spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
           stdio: ['ignore', 'ignore', 'pipe'],
           env: {
             PATH: process.env['PATH'], HOME: process.env['HOME'],
@@ -169,7 +189,7 @@ async function runScenario(scenario: Scenario, opaUrl: string, options: DemoOpti
             RELEASE_APPROVAL_TTL_SECONDS: scenario === 'expired' ? '1' : '900',
             RELEASE_WRITE_TIMEOUT_MS: '600', RELEASE_VERIFY_WINDOW_MS: '1000',
           },
-        });
+        }));
         child.stderr?.on('data', (c) => { stderr = (stderr + String(c)).slice(-4000); });
         return child;
       },
@@ -321,7 +341,10 @@ export async function runGovernedReleaseDemo(options: DemoOptions): Promise<Demo
     throw new Error(`This demonstration needs an OPA binary and "${opaBin}" did not run. Install OPA or set AEGIS_OPA_BIN to its path.`);
   }
   const startedOpa = await startOnFreePort<ChildProcess>({
-    start: (port) => spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${port}`, 'src/governance/policy/opa'], { stdio: 'ignore' }),
+    start: (port) => {
+      if (options.signal?.aborted) throw new Error('The run was told to end');
+      return track(spawn(opaBin, ['run', '--server', '--addr', `127.0.0.1:${port}`, 'src/governance/policy/opa'], { stdio: 'ignore' }));
+    },
     ready: async (port, child) => {
       const at = `http://127.0.0.1:${port}`;
       await waitFor(async () => (await fetchSoon(`${at}/health`)).ok, () => 'OPA', 30_000, () => child.exitCode !== null);
@@ -338,6 +361,7 @@ export async function runGovernedReleaseDemo(options: DemoOptions): Promise<Demo
   const scenarios: ScenarioReport[] = [];
   try {
     for (const scenario of options.scenarios) {
+      if (options.signal?.aborted) break;
       log(`\n  Scenario: ${scenario}`);
       scenarios.push(await runScenario(scenario, opaUrl, options));
     }
@@ -348,7 +372,7 @@ export async function runGovernedReleaseDemo(options: DemoOptions): Promise<Demo
     schema: 'aegis.demo.governed-release/v1',
     maturity: 'local_integration_tested',
     note: 'Synthetic principals and a local release-service fixture on loopback. Not evidence of sandbox or production behaviour.',
-    ok: scenarios.length > 0 && scenarios.every((s) => s.ok),
+    ok: !options.signal?.aborted && scenarios.length === options.scenarios.length && scenarios.length > 0 && scenarios.every((s) => s.ok),
     scenarios,
   };
 }
@@ -368,10 +392,30 @@ export async function main(argv: string[]): Promise<number> {
   const interactive = argv.includes('--interactive');
   const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout }) : null;
   console.log('AEGIS governed release demonstration (local integration; synthetic data; loopback only)');
+  // Told to end (Ctrl-C, or a supervisor's SIGTERM): stop what was started and let the usual clean-up run. A
+  // kill that cannot be caught (SIGKILL) is beyond this: the children it leaves have to be stopped by hand.
+  const ending = new AbortController();
+  let endedBy: NodeJS.Signals | null = null;
+  const end = (signal: NodeJS.Signals): void => {
+    if (endedBy) return;
+    endedBy = signal;
+    console.log(`\n  Told to end (${signal}). Stopping what this run started.`);
+    ending.abort();
+    stopStartedChildren();
+    rl?.close();
+  };
+  const onInt = (): void => end('SIGINT');
+  const onTerm = (): void => end('SIGTERM');
+  process.on('SIGINT', onInt);
+  process.on('SIGTERM', onTerm);
   try {
     const report = await runGovernedReleaseDemo({
-      scenarios, interactive, log: (line) => console.log(line), ask: rl ? (q) => rl.question(q) : undefined,
+      scenarios, interactive, log: (line) => console.log(line), ask: rl ? (q) => rl.question(q) : undefined, signal: ending.signal,
     });
+    if (endedBy) {
+      console.log('\n  Ended early. Everything this run started has been stopped and its temporary files removed. This is not a result.');
+      return endedBy === 'SIGINT' ? 130 : 143;
+    }
     console.log('\n  Summary');
     for (const s of report.scenarios) {
       const passed = s.checks.filter((c) => c.ok).length;
@@ -389,7 +433,13 @@ export async function main(argv: string[]): Promise<number> {
     }
     console.log(`\n  ${report.ok ? 'All checks passed.' : 'Some checks FAILED.'} Everything this run started has been stopped and its temporary files removed.`);
     return report.ok ? 0 : 1;
+  } catch (error) {
+    if (!endedBy) throw error;
+    console.log('\n  Ended early. Everything this run started has been stopped and its temporary files removed. This is not a result.');
+    return endedBy === 'SIGINT' ? 130 : 143;
   } finally {
+    process.off('SIGINT', onInt);
+    process.off('SIGTERM', onTerm);
     rl?.close();
   }
 }
