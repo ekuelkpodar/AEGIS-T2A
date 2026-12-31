@@ -6,6 +6,7 @@
 
 import { z } from 'zod';
 import dotenv from 'dotenv';
+import { isIP } from 'node:net';
 
 // Load environment variables
 dotenv.config();
@@ -45,6 +46,9 @@ export function envBool(defaultValue: boolean) {
 const ConfigSchema = z.object({
   // Server
   port: z.coerce.number().int().positive().default(3000),
+  // The address the server listens on, AEGIS_LISTEN_HOST. Unset: every interface of the machine, as before the
+  // setting existed. An IP address only: a name would be looked up, and what it resolves to can change.
+  listenHost: z.string().refine((v) => isIP(v) !== 0, 'AEGIS_LISTEN_HOST must be an IP address, such as 127.0.0.1 or ::1').optional(),
   nodeEnv: z.enum(['development', 'production', 'test']).default('development'),
   logLevel: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
 
@@ -204,6 +208,7 @@ export type Config = z.infer<typeof ConfigSchema>;
 function loadConfig(): Config {
   const rawConfig = {
     port: process.env['PORT'],
+    listenHost: process.env['AEGIS_LISTEN_HOST']?.trim() || undefined,
     nodeEnv: process.env['NODE_ENV'],
     logLevel: process.env['LOG_LEVEL'],
     databasePath: process.env['DATABASE_PATH'],

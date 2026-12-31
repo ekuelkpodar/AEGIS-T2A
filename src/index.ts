@@ -142,11 +142,13 @@ async function main(): Promise<void> {
     const config = getConfig();
     const server = createServer(authSettings);
 
-    const httpServer = server.listen(config.port, () => {
-      logger.info({ port: config.port }, `AEGIS-T2A server started on port ${config.port}`);
-      logger.info(`  Health check: http://localhost:${config.port}/api/v1/health`);
+    const started = (): void => {
+      logger.info({ port: config.port, listenHost: config.listenHost ?? 'every interface' }, `AEGIS-T2A server started on port ${config.port}`);
+      logger.info(`  Health check: http://${config.listenHost?.includes(':') ? `[${config.listenHost}]` : config.listenHost ?? 'localhost'}:${config.port}/api/v1/health`);
       logger.info(`  Environment: ${config.nodeEnv}`);
-    });
+    };
+    // With no address set the server listens on every interface, as it always has.
+    const httpServer = config.listenHost ? server.listen(config.port, config.listenHost, started) : server.listen(config.port, started);
 
     // Counts workflow status changes made by any process onto the metrics page. Nothing leaves the process.
     const { startOutboxMetricsConsumer } = await import('./workflow/outbox-metrics.js');

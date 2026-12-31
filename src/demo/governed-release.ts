@@ -160,7 +160,7 @@ async function runScenario(scenario: Scenario, opaUrl: string, options: DemoOpti
           stdio: ['ignore', 'ignore', 'pipe'],
           env: {
             PATH: process.env['PATH'], HOME: process.env['HOME'],
-            NODE_ENV: 'development', LOG_LEVEL: 'warn', PORT: String(port),
+            NODE_ENV: 'development', LOG_LEVEL: 'warn', PORT: String(port), AEGIS_LISTEN_HOST: '127.0.0.1',
             DATABASE_PATH: join(dir, 'aegis.db'), AEGIS_KEYSTORE_DIR: join(dir, 'keys'), AEGIS_KEK: kek.toString('hex'),
             JWT_SECRET: jwtSecret, OPA_URL: opaUrl,
             AEGIS_OFFLINE: 'true', LLM_PROVIDER: 'ollama', OLLAMA_BASE_URL: 'http://127.0.0.1:9',

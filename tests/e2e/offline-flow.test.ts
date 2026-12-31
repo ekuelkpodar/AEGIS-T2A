@@ -137,6 +137,7 @@ describe.skipIf(!haveOpa)('offline intent -> execution flow (real app, AEGIS_OFF
       NODE_ENV: 'development',
       LOG_LEVEL: 'warn',
       PORT: String(port),
+      AEGIS_LISTEN_HOST: '127.0.0.1',
       DATABASE_PATH: join(dir, 'aegis.db'),
       AEGIS_KEYSTORE_DIR: join(dir, 'keys'),
       JWT_SECRET: SECRET,
