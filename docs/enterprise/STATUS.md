@@ -746,22 +746,42 @@ Read and not changed: with `FAIL_CLOSED=false` the same path answers
 is off unless set. Whether that setting should exist is the owner's
 (open question 27).
 
-Next: the application's own decision path, the same question. List
-every way `POST /intents`, `POST /plans/:planId/execute` and the step
-executor can refuse before or without a policy decision (policy
-engine unreachable, rate limit, budget, tenancy, an invalid body) and
-check, with one request each against the running app, that an audit
-event exists for each refusal made once the caller is known; write
-the table, and add the event where one is missing.
+The application's own decision path, the same question, route by
+route.
 
-The first row, measured on 2026-12-31 with a line added to
-`tests/api/routes-auth.test.ts` and taken out again: `POST /intents`
-with a policy engine that gives no decision answers 503
-`policy_unavailable`, the model is not asked, and one audit event is
-kept for the caller (`model_called`, action `model_call:intent`, not
-successful). Its `error_message` column is empty; whether the reason
-is in the event's details was not read. The other rows are not
-measured.
+`POST /intents`, measured on 2026-12-31 with one request per row
+against the app (`tests/api/routes-auth.test.ts`). "Before" is the
+record of the outcome that was kept; the `model_called` event for the
+model call itself was kept in every row where the model call policy
+was asked, and still is.
+
+| How the request ends | Status | Before | Now (`intent_rejected`, reason) |
+| --- | --- | --- | --- |
+| Created | 201 | `intent_created` | unchanged |
+| Blocked by the prompt injection check | 403 | none, and no `model_called` either | `prompt_injection_blocked` |
+| The model fails | 503 | none | `intent_parser_unavailable` |
+| The model's answer cannot be read as an intent | 503 | none | `intent_parser_unavailable` |
+| The model call policy gives no decision | 503 | none | `policy_unavailable` |
+| The model call policy refuses | 403 | none | `policy_denied` |
+| The intent is denied by policy | 403 | none; the intent is stored as denied | `intent_denied_by_policy`, with the intent and the policy decision |
+| The policy engine gives no decision on the intent | 403 | none; the intent is stored as denied | `intent_policy_unavailable`, with the intent and the decision marked UNAVAILABLE |
+| The body cannot be read | 400 | none | none: refused before anything is attempted |
+
+The reason kept is one of a fixed list of sentences. The text of the
+request, the model's answer and the model's error are not kept in
+the event: the test puts a marker in each and finds it in none. The
+ledger verifies with the refusals in it. The answers to the caller
+are unchanged.
+
+Not changed, and worth the owner's eye: a request that needs
+clarification would answer 400 by the route's code, but no model
+answer reached that branch in the test; an answer the parser cannot
+read is 503. And an intent the policy engine could not decide on is
+answered 403 "Intent denied by policy", the same words as a real
+denial, where the model call policy's failure is 503.
+
+Next: the same table for `POST /intents/:intentId/plan`,
+`POST /plans/:planId/execute` and the step executor.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1217,6 +1237,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the application's declared query values were swept, 67 requests (M8) | 156 | 1661 | 0 | 2 |
 | After the governance proxy was run whole in a test (M2) | 157 | 1664 | 0 | 2 |
 | After the proxy kept an audit event for every outcome (M2) | 158 | 1671 | 0 | 2 |
+| After a refused intent left an audit event (M3) | 158 | 1681 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
