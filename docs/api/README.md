@@ -138,7 +138,8 @@ text and not JSON, shown under `text/plain`), `GET /registry/adapters` with its
 sixty-three reads. Thirty-five
 writes are
 described too: `POST /workflows/:workflowId/approve` (checked by a
-rejection, which starts nothing), `POST /channels/test` (which
+rejection, which starts nothing, and by an approval whose one step
+runs on a stand-in executor that sends nothing), `POST /channels/test` (which
 contacts no channel and never answers a success), `POST /intents` (201) and `POST
 /intents/:intentId/plan` (201), checked through a model provider
 that stands in and reaches nothing, `POST /plans/:planId/execute`

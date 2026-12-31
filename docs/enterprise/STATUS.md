@@ -44,7 +44,8 @@ and `/evidence`), and the tenant reads `GET /tenant/agents`,
 `/tenant/model-usage`, `/tenant/model-usage/cost` and
 `/tenant/model-calls`. Thirty-five are writes made through the API in
 the test's setup, the release ones against the local fixture service only:
-`POST /workflows/:workflowId/approve` (by a rejection only), `POST
+`POST /workflows/:workflowId/approve` (a rejection and an approval),
+`POST
 /channels/test`, `POST /intents` (201) and `POST
 /intents/:intentId/plan` (201), both
 through a stand-in model provider, `POST /plans/:planId/execute`
@@ -274,16 +275,21 @@ read says false, whatever its status. The route's own decision uses
 the value from creation, which is right, and nothing else reads the
 stored one (searched on 2026-12-30). Open question 19.
 
-`POST /workflows/:workflowId/approve` is answered there by a
-rejection of that waiting workflow, which starts nothing: 200, the
-workflow cancelled with "Rejected by ..." as its error, and no
-`approval`. An approval, which starts the plan with the real step
-executor and adds `approval` to the answer, is described from the
-handler alone and is not given in that test.
+`POST /workflows/:workflowId/approve` is answered there both ways.
+A rejection of the waiting workflow starts nothing: 200, the workflow
+cancelled with "Rejected by ..." as its error, and no `approval`. For
+an approval the test first replaces `executeStep` on the one step
+executor of the process (`getExecutor()`) with a stand-in that sends
+nothing and keeps what it was asked, and checks it is in place before
+and after; no change to the application was needed. Measured on
+2026-12-31: the requester's own approval is refused with 403 and
+nothing runs; a second synthetic person's approval runs the plan
+through the real step gate, the stand-in is asked for the one read
+and nothing else, the workflow completes, and the answer carries the
+approval with the plan's checksum and an expiry 24 hours later.
 
 Not described, and why. `POST /workflows/:workflowId/resume`
-continues a plan with the real step executor, and so do an approval
-and `POST /plans/:planId/execute` for a plan that needs no approval.
+continues a plan with the real step executor.
 `GET /cloud/status`, `POST /cloud/test`, `POST /settings/test-llm`
 and the five `/settings/ollama` routes depend on the machine or
 reach out of the process. The four `/build` routes
@@ -304,20 +310,13 @@ list corrected one reason: `POST /channels/test` contacts no channel
 values; it answered `missing_configuration` once and `not_verified`
 for each channel, never a success.
 
-Next: a step executor that stands in, for tests only, so that an
-approval (and not only a rejection) can be given through `POST
-/workflows/:workflowId/approve`. The route takes its
-executor from `getExecutor()`; read whether the executor module
-already lets a test replace it (as `setActiveProvider` does for the
-model) and, if it does, approve the waiting workflow the answer test
-already makes, with a stand-in that sends nothing and counts its
-calls, checked to be in place before the call. Read on 2026-12-30:
-the module has no setter, only `getExecutor()`, which returns one
-object for the process, so a test can replace that object's
-`executeStep` (a spy) without any change to the application. The
-approval also needs a second synthetic person in the workflow's
-tenant, because the approver must not be the requester. Open question 19 (a waiting workflow reads back
-`approvalRequired: false`) is for the owner and does not block this.
+Next: `POST /workflows/:workflowId/resume`, the same way. Read
+`tests/workflow/evidence-before-send.test.ts` for how a workflow comes
+to be held because the audit record of a completed write is missing;
+make one such synthetic workflow in the answer test, replace the step
+executor with the stand-in as for the approval, resume it through the
+API, describe the answer and let the test show whether it fits.
+Fourteen operations still say "Not described" for their answer.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -747,6 +746,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the installation's model usage answer was described (M8) | 153 | 1635 | 0 | 2 |
 | After the channel test answer was described and the undescribed routes were listed with reasons (M8) | 153 | 1635 | 0 | 2 |
 | After the approval route's answer was described by a rejection (M8) | 153 | 1635 | 0 | 2 |
+| After an approval was given through the API with a stand-in step executor (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
