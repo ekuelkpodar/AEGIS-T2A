@@ -630,6 +630,19 @@ export function createRouter(auth: AuthSettings): Router {
   // Intents
   // ==========================================================================
 
+  /** What the audit record of a refused intent says, by reason. Fixed sentences: nothing a model or a request wrote. */
+  const INTENT_REFUSALS: Record<string, string> = {
+    prompt_injection_blocked: 'The request was blocked by the prompt injection check',
+    clarification_needed: 'The request was not clear enough to act on',
+    intent_not_parsed: 'No intent could be read from the request',
+    intent_parser_unavailable: 'The model that reads requests failed, and no fallback is allowed',
+    policy_denied: 'The model call policy refused the call, so no request was sent to the model',
+    policy_unavailable: 'The policy engine gave no decision on the model call, so no request was sent to the model',
+    intent_denied_by_policy: 'The intent was denied by policy',
+    intent_policy_unavailable: 'The policy engine gave no decision on the intent, so it was denied',
+    processing_failed: 'The request could not be processed',
+  };
+
   router.post('/intents', requireRole('operator'), accepts({ body: IntentRequestSchema, example: BODY_EXAMPLES.intent }), answers(IntentSubmittedAnswerSchema, [201]), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = IntentRequestSchema.parse(req.body);
@@ -650,6 +663,23 @@ export function createRouter(auth: AuthSettings): Router {
         const status = result.errorCode === 'intent_parser_unavailable' || result.errorCode === 'policy_unavailable'
           ? 503
           : result.clarificationNeeded ? 400 : 403;
+        // A refusal is recorded as the creation is. The words of the request are not kept (the ledger keeps a
+        // hash of the inputs), and the reason is one of a fixed list, not the model's or the detector's text.
+        const refusal = result.errorCode ?? result.refusal ?? 'processing_failed';
+        const decided = result.policyResult;
+        await getAuditLedger().record({
+          eventType: EventType.INTENT_REJECTED,
+          intentId: result.intent?.intentId,
+          actorId: userId,
+          actorType: ActorType.USER,
+          action: 'create_intent',
+          inputs: { text: body.text },
+          outputs: { status },
+          success: false,
+          errorCode: refusal,
+          errorMessage: INTENT_REFUSALS[refusal] ?? INTENT_REFUSALS['processing_failed'],
+          ...(decided ? { policyDecision: `${decided.policyId ?? 'none'}/${decided.ruleId}/${decided.pdpFailure ? 'UNAVAILABLE' : 'DENY'}` } : {}),
+        });
         res.status(status).json({
           success: false,
           error: result.error,

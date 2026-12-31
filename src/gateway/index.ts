@@ -49,6 +49,11 @@ export interface GatewayResponse {
   /** 'intent_parser_unavailable' when the model failed and no fallback is allowed (F16). */
   /** `policy_denied` and `policy_unavailable`: the model call policy refused, or gave no answer, so no request was sent to the model. */
   errorCode?: 'intent_parser_unavailable' | 'policy_denied' | 'policy_unavailable';
+  /**
+   * Why a request that was not a success was refused, for the audit record. Not sent to the caller. The two
+   * about the model call come with `errorCode` and are told apart by it.
+   */
+  refusal?: 'prompt_injection_blocked' | 'clarification_needed' | 'intent_not_parsed' | 'intent_denied_by_policy' | 'intent_policy_unavailable' | 'processing_failed';
 }
 
 // =============================================================================
@@ -117,6 +122,7 @@ export class IntentGateway {
         return {
           success: false,
           error: injectionResult.reason || 'Request blocked due to security concerns',
+          refusal: 'prompt_injection_blocked' as const,
         };
       }
 
@@ -149,6 +155,7 @@ export class IntentGateway {
           error: parseResult.error,
           clarificationNeeded: parseResult.clarificationNeeded,
           clarificationQuestions: parseResult.clarificationQuestions,
+          refusal: parseResult.clarificationNeeded ? 'clarification_needed' as const : 'intent_not_parsed' as const,
         };
       }
 
@@ -208,6 +215,7 @@ export class IntentGateway {
         intent,
         policyResult,
         error: policyResult.allowed ? undefined : 'Intent denied by policy',
+        ...(policyResult.allowed ? {} : { refusal: policyResult.pdpFailure ? 'intent_policy_unavailable' as const : 'intent_denied_by_policy' as const }),
       };
     }).catch((error) => {
       metrics.inc('aegis_intents_failed_total', 1);
@@ -216,6 +224,7 @@ export class IntentGateway {
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error processing request',
+        refusal: 'processing_failed' as const,
       };
     });
   }
@@ -299,6 +308,7 @@ export class IntentGateway {
           error: parseResult.error,
           clarificationNeeded: parseResult.clarificationNeeded,
           clarificationQuestions: parseResult.clarificationQuestions,
+          refusal: parseResult.clarificationNeeded ? 'clarification_needed' as const : 'intent_not_parsed' as const,
         };
       }
 
