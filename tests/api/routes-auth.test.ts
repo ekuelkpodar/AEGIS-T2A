@@ -701,6 +701,55 @@ describe('resolving a write whose outcome is not known', () => {
     expect(again.status).toBe(409);
     expect(again.json.code).toBe('not_held');
   });
+
+  it('a resolve, resume or cancel that is refused leaves an audit event with who asked, and the note is not kept', async () => {
+    const refusals = (workflowId: string) => queryAll<{ event_type: string; actor_id: string; action: string; error_code: string }>(
+      'SELECT event_type, actor_id, action, error_code FROM audit_events WHERE workflow_id = ? AND success = 0 AND error_code IS NOT NULL ORDER BY rowid', [workflowId]);
+    const NOTE = 'CANARY-note-51d8';
+    const resolve = (workflowId: string, who: string) => call('POST', `/workflows/${workflowId}/resolve-step`, { bearer: token(who, ['approver']), body: { happened: true, note: NOTE } });
+    const operator = { bearer: token('alice', ['operator']), body: {} };
+
+    // Held for a write with an unknown outcome: the requester may not settle it, it is not resumable, and it is not cancelled.
+    const held = await seedHeld('alice');
+    expect([(await resolve(held.workflowId, 'alice')).status, (await call('POST', `/workflows/${held.workflowId}/resume`, operator)).status, (await call('POST', `/workflows/${held.workflowId}/cancel`, operator)).status])
+      .toEqual([403, 409, 409]);
+    expect(refusals(held.workflowId)).toEqual([
+      { event_type: 'resolution_refused', actor_id: 'alice', action: 'resolve_step', error_code: 'self_resolution' },
+      { event_type: 'workflow_resumed', actor_id: 'alice', action: 'resume_workflow', error_code: 'not_resumable' },
+      { event_type: 'workflow_cancelled', actor_id: 'alice', action: 'cancel_workflow', error_code: 'held' },
+    ]);
+
+    // Held for a missing audit record: there is no outcome to settle.
+    const unrecorded = await seedHeld('alice');
+    execute("UPDATE workflows SET error = 'evidence_not_recorded: no audit record' WHERE workflow_id = ?", [unrecorded.workflowId]);
+    expect((await resolve(unrecorded.workflowId, 'bob')).json.code).toBe('resume_instead');
+    expect(refusals(unrecorded.workflowId)).toEqual([{ event_type: 'resolution_refused', actor_id: 'bob', action: 'resolve_step', error_code: 'resume_instead' }]);
+
+    // Nobody is on record as the requester.
+    const nameless = await seedHeld('alice');
+    execute("UPDATE intents SET typed_intent = '{}' WHERE intent_id = (SELECT intent_id FROM workflows WHERE workflow_id = ?)", [nameless.workflowId]);
+    expect((await resolve(nameless.workflowId, 'bob')).status).toBe(409);
+    expect(refusals(nameless.workflowId)).toEqual([{ event_type: 'resolution_refused', actor_id: 'bob', action: 'resolve_step', error_code: 'requester_unknown' }]);
+
+    // Ended: not held, and not cancellable.
+    const ended = await seedHeld('alice');
+    execute("UPDATE workflows SET status = 'failed' WHERE workflow_id = ?", [ended.workflowId]);
+    execute("UPDATE step_attempts SET state = 'failed' WHERE workflow_id = ?", [ended.workflowId]);
+    expect([(await resolve(ended.workflowId, 'bob')).json.code, (await call('POST', `/workflows/${ended.workflowId}/cancel`, operator)).json.code]).toEqual(['not_held', 'not_cancellable']);
+    expect(refusals(ended.workflowId)).toEqual([
+      { event_type: 'resolution_refused', actor_id: 'bob', action: 'resolve_step', error_code: 'not_held' },
+      { event_type: 'workflow_cancelled', actor_id: 'alice', action: 'cancel_workflow', error_code: 'not_cancellable' },
+    ]);
+
+    // None of it changed a workflow, and the note is in no event.
+    expect(queryAll<{ status: string }>('SELECT status FROM workflows WHERE workflow_id IN (?, ?, ?, ?) ORDER BY status', [held.workflowId, unrecorded.workflowId, nameless.workflowId, ended.workflowId]).map((w) => w.status))
+      .toEqual(['failed', 'paused', 'paused', 'paused']);
+    expect(JSON.stringify(queryAll('SELECT * FROM audit_events WHERE workflow_id IN (?, ?, ?, ?)', [held.workflowId, unrecorded.workflowId, nameless.workflowId, ended.workflowId]))).not.toContain(NOTE);
+    // A workflow that is not the caller's to see leaves nothing.
+    expect((await call('POST', '/workflows/wfl_nothing/cancel', operator)).status).toBe(404);
+    expect(queryAll("SELECT 1 FROM audit_events WHERE workflow_id = 'wfl_nothing'")).toEqual([]);
+    expect((await getAuditLedger().verifyChain()).valid).toBe(true);
+  });
 });
 
 describe('CORS', () => {
@@ -948,5 +997,22 @@ describe('POST /intents/:intentId/plan: a plan that is not made leaves an audit 
       resetPolicyDecisionPoint();
       setActiveProvider(original);
     }
+  });
+});
+
+describe('a refusal stands when its audit record cannot be written', () => {
+  it('the answer is the same refusal, and the failure is counted', async () => {
+    const { getMetricsRegistry } = await import('../../src/observability/metrics.js');
+    const failures = () => Number(/^aegis_audit_record_failures_total (\d+)$/m.exec(getMetricsRegistry().renderPrometheus())?.[1] ?? 0);
+    const before = failures();
+    const spy = vi.spyOn(getAuditLedger(), 'record').mockRejectedValue(new Error('disk full'));
+    try {
+      const res = await call('POST', '/workflows/wfl_any/approve', { bearer: token('bob', ['approver']), body: { decision: 'approved', approverId: 'carol' } });
+      expect([res.status, res.json.error]).toEqual([400, 'approverId is taken from the bearer token, not the request body']);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(failures()).toBe(before + 1);
   });
 });

@@ -117,6 +117,8 @@ export const EventType = {
   WORKFLOW_FAILED: 'workflow_failed',
   /** A person cancelled a workflow: nothing further is sent, and nothing is undone. */
   WORKFLOW_CANCELLED: 'workflow_cancelled',
+  /** A finding about a held write (did it happen or not) was offered and not taken. */
+  RESOLUTION_REFUSED: 'resolution_refused',
   STEP_STARTED: 'step_started',
   STEP_COMPLETED: 'step_completed',
   STEP_FAILED: 'step_failed',

@@ -16,7 +16,7 @@ import { checkAgainstCheckpoint, takeAuditCheckpoint, takeTenantCheckpoint, Tena
 import { LegalHoldError, listLegalHolds, placeLegalHold, releaseLegalHold, LegalHoldsAnswerSchema, OneLegalHoldAnswerSchema } from '../audit/legal-hold.js';
 import { buildAuditExport, TenantAuditExportAnswerSchema, AuditExportAnswerSchema } from '../audit/export.js';
 import { attemptsOfWorkflow, heldWorkflowOfPlan, heldWorkflowStats, listHeldWorkflows, runningWorkflowOfPlan } from '../workflow/held.js';
-import { getAuditLedger } from '../audit/index.js';
+import { getAuditLedger, type AuditEventInput } from '../audit/index.js';
 import { getRegistry } from '../registry/index.js';
 import { getExecutor } from '../executor/index.js';
 import { STEP_CATALOG_PATH, authorizedStepExecutor } from '../executor/authorized-step.js';
@@ -575,6 +575,29 @@ function reachRefusal(messages: string[]): string {
 // Router Setup
 // =============================================================================
 
+/**
+ * The audit record of a request that was refused. The refusal stands whether or not the record can be written:
+ * a ledger that fails is counted and does not turn the refusal into another answer.
+ */
+async function recordRefusal(input: AuditEventInput & { success: false; errorCode: string }): Promise<void> {
+  try {
+    await getAuditLedger().record(input);
+  } catch {
+    getMetricsRegistry().inc('aegis_audit_record_failures_total', 1);
+  }
+}
+
+/** The same, for a request about a workflow the caller may see. */
+function refusedOnWorkflow(
+  res: Response, workflow: { workflowId: string; intentId: string; planId: string },
+  eventType: EventType, action: string, errorCode: string, errorMessage: string, inputs: Record<string, unknown> = {},
+): Promise<void> {
+  return recordRefusal({
+    eventType, workflowId: workflow.workflowId, intentId: workflow.intentId, planId: workflow.planId,
+    actorId: principalOf(res).sub, actorType: ActorType.USER, action, inputs, success: false, errorCode, errorMessage,
+  });
+}
+
 export function createRouter(auth: AuthSettings): Router {
   const router = Router();
 
@@ -667,7 +690,7 @@ export function createRouter(auth: AuthSettings): Router {
         // hash of the inputs), and the reason is one of a fixed list, not the model's or the detector's text.
         const refusal = result.errorCode ?? result.refusal ?? 'processing_failed';
         const decided = result.policyResult;
-        await getAuditLedger().record({
+        await recordRefusal({
           eventType: EventType.INTENT_REJECTED,
           intentId: result.intent?.intentId,
           actorId: userId,
@@ -759,7 +782,7 @@ export function createRouter(auth: AuthSettings): Router {
       }
 
       /** A plan that was asked for and not made is recorded, as a plan that was made is. The reason is a fixed sentence. */
-      const notPlanned = (errorCode: string, errorMessage: string) => getAuditLedger().record({
+      const notPlanned = (errorCode: string, errorMessage: string) => recordRefusal({
         eventType: EventType.PLAN_GENERATED,
         intentId: intent.intentId,
         actorId: principalOf(res).sub,
@@ -895,7 +918,7 @@ export function createRouter(auth: AuthSettings): Router {
       }
 
       /** A run that was asked for and refused is recorded, as a run that was started is. */
-      const notStarted = (errorCode: string, errorMessage: string, workflowId?: string) => getAuditLedger().record({
+      const notStarted = (errorCode: string, errorMessage: string, workflowId?: string) => recordRefusal({
         eventType: EventType.WORKFLOW_STARTED,
         planId: plan.planId,
         ...(workflowId ? { workflowId } : {}),
@@ -1038,7 +1061,7 @@ export function createRouter(auth: AuthSettings): Router {
        * A decision that was tried and not taken is recorded with who tried, as the refused self-approval
        * below always was. The workflow is named only once the caller is known to be allowed to see it.
        */
-      const notTaken = (decision: unknown, errorCode: string, errorMessage: string, workflowId?: string) => getAuditLedger().record({
+      const notTaken = (decision: unknown, errorCode: string, errorMessage: string, workflowId?: string) => recordRefusal({
         eventType: EventType.APPROVAL_DENIED,
         ...(workflowId ? { workflowId } : {}),
         actorId: approverId,
@@ -1185,24 +1208,33 @@ export function createRouter(auth: AuthSettings): Router {
       }
       const intent = await getGateway().getIntent(workflow.intentId);
       // A stored intent that does not say who asked is not a known requester either.
+      // A finding that is offered and not taken is recorded with who offered it. Only the finding itself
+      // (happened or not) is kept, not the note.
+      const notResolved = (errorCode: string, errorMessage: string) =>
+        refusedOnWorkflow(res, workflow, EventType.RESOLUTION_REFUSED, 'resolve_step', errorCode, errorMessage, { happened: body.happened });
       if (!intent || typeof intent.userId !== 'string' || intent.userId === '') {
+        await notResolved('requester_unknown', 'Who requested the workflow cannot be determined');
         res.status(409).json({ error: 'Cannot determine who requested this workflow; resolution refused' });
         return;
       }
       if (intent.userId === resolvedBy) {
+        await notResolved('self_resolution', 'The resolver is the requester');
         res.status(403).json({ error: 'The resolver must not be the requester' });
         return;
       }
       const plan = await getPlanner().getPlan(workflow.planId);
       if (!plan) {
+        await notResolved('plan_not_found', 'The plan of the workflow was not found');
         res.status(409).json({ error: 'The plan of this workflow was not found; resolution refused' });
         return;
       }
       if (workflow.status === 'paused' && workflow.error?.startsWith(`${EVIDENCE_NOT_RECORDED}:`)) {
+        await notResolved('resume_instead', 'The workflow is held for a missing audit record, not for an unknown outcome');
         res.status(409).json({ error: 'This workflow is held because the audit record of a completed write is missing, not because an outcome is unknown; resume it instead', code: 'resume_instead' });
         return;
       }
       if (!workflowEngine.resolveUncertainStep) {
+        await notResolved('not_supported', 'This workflow engine does not hold workflows for a resolution');
         res.status(409).json({ error: 'This workflow engine does not hold workflows for a resolution', code: 'not_supported' });
         return;
       }
@@ -1213,6 +1245,7 @@ export function createRouter(auth: AuthSettings): Router {
         res.json({ workflow: resolved });
       } catch (error) {
         if (error instanceof Error && error.message === NOT_HELD_UNCERTAIN) {
+          await notResolved('not_held', 'The workflow is not held for a write with an unknown outcome');
           res.status(409).json({ error: NOT_HELD_UNCERTAIN, code: 'not_held' });
           return;
         }
@@ -1234,11 +1267,13 @@ export function createRouter(auth: AuthSettings): Router {
         return;
       }
       if (workflow.status !== 'paused' || !workflow.error?.startsWith(`${EVIDENCE_NOT_RECORDED}:`)) {
+        await refusedOnWorkflow(res, workflow, EventType.WORKFLOW_RESUMED, 'resume_workflow', 'not_resumable', 'The workflow is not held for a missing audit record', { status: workflow.status });
         res.status(409).json({ error: 'Only a workflow held for a missing audit record can be resumed', code: 'not_resumable' });
         return;
       }
       const plan = await getPlanner().getPlan(workflow.planId);
       if (!plan || !workflowEngine.resumeWorkflow) {
+        await refusedOnWorkflow(res, workflow, EventType.WORKFLOW_RESUMED, 'resume_workflow', 'not_supported', 'The workflow cannot be resumed here');
         res.status(409).json({ error: 'This workflow cannot be resumed here', code: 'not_supported' });
         return;
       }
@@ -1271,10 +1306,12 @@ export function createRouter(auth: AuthSettings): Router {
       }
       // A held workflow is settled or resumed, not dismissed; one that has ended stays as it ended.
       if (existing.status === 'paused') {
+        await refusedOnWorkflow(res, existing, EventType.WORKFLOW_CANCELLED, 'cancel_workflow', 'held', 'A held workflow cannot be cancelled', { status: existing.status });
         res.status(409).json({ error: 'A held workflow cannot be cancelled: settle what holds it (resolve-step), or resume it', code: 'held' });
         return;
       }
       if (existing.status !== 'running' && existing.status !== 'pending' && existing.status !== 'awaiting_approval') {
+        await refusedOnWorkflow(res, existing, EventType.WORKFLOW_CANCELLED, 'cancel_workflow', 'not_cancellable', 'A workflow that has ended cannot be cancelled', { status: existing.status });
         res.status(409).json({ error: `A workflow that is ${existing.status} cannot be cancelled`, code: 'not_cancellable' });
         return;
       }
