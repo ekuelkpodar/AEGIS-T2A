@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M0, type-check the tests and the scripts, which nothing does today (38 errors measured).**
+**M0, lint the tests and the scripts, which `npm run lint` does not cover.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -608,11 +608,32 @@ typecheck`. Measured with a scratch configuration that adds `tests`
 and `scripts`: 38 type errors, in about a dozen files (the most in
 one file is 4).
 
-Next: bring those 38 to none without changing what any test asserts,
-add `tsconfig.tests.json` and a `typecheck:tests` script, have `npm
-run check` run it, and report the count before and after and the full
-suite's counts. If an error turns out to hide a test that asserts
-nothing, say which.
+Done on 2026-12-31: `tsconfig.tests.json` and `npm run
+typecheck:tests` type-check `src`, `tests` and `scripts` together,
+and CI runs it after the type check of `src`. Errors: 38 before, 0
+after. Eleven went with the configuration (the tests are run as
+modules, and the build's configuration read them as CommonJS); four
+were helper scripts sharing global names; the rest were fixed in the
+tests, with one line of `src` (the budget service's `createBudget`
+asked, in its type only, for the period's start and end, which it
+computes itself).
+
+One of them hid a test that asserted nothing:
+`tests/api/routes-auth.test.ts`, "refuses self-approval", ended with
+`expect(state?.approvedBy).toBeUndefined()`, and a workflow has never
+had that field, so the line could not fail. It now asserts that no
+approval is on record for the workflow, and passes. Two more were
+loose and not empty: a stand-in policy failure named its text
+`message` where the field is `detail` (the test asserts the 503, not
+the text), and a query passed `eventTypes`, which the ledger ignores,
+and then filtered the result itself; it now passes `eventType`.
+
+Not done: `npm run lint` covers `src` only as well.
+
+Next: measure what ESLint reports on `tests` and `scripts` with the
+repository's own configuration, fix the errors without changing what
+any test asserts, and have `npm run lint` cover them once the count
+of errors is none; report the counts before and after.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1061,6 +1082,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the demonstration's command stopped its children when told to end (M0) | 156 | 1650 | 0 | 2 |
 | After the governance proxy read the listen address too (M0) | 156 | 1652 | 0 | 2 |
 | After the two servers' answer to an unlisted origin was pinned (M0) | 156 | 1653 | 0 | 2 |
+| After the tests and scripts were type-checked, 38 errors to none (M0) | 156 | 1653 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
