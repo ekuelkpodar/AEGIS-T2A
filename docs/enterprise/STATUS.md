@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M2, what the governance proxy's read routes do with query values that are not what they expect.**
+**M8, what the application's read routes do with query values that are not what they expect.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -666,11 +666,29 @@ pins it: no write route hands a list or values of the wrong kind to a
 service. The body of an empty `{}` estimate changes from a 200 to a
 400; that is a change in a public answer and is listed in the report.
 
-Next: the proxy's read routes take their values from the query string
-(`tenant_id`, times, limits, and names in the path). Measure what each
-does with a value given twice (a list), a time that is not a time and
-a limit that is not a number, and refuse those that reach a service
-as they came, with the 400 the route already uses, and a test.
+The proxy's read routes, measured the same way on 2026-12-31 with
+twenty requests whose query values are not what the route expects: a
+name given twice (Express then gives a list), `name[x]=` (an object),
+a count that is not digits (`ten`, `-1`, `1.5`, `10abc`) and a time
+that is not a time. Before: all twenty were answered 200 and reached
+a service, with the list or object cast to text, the count as
+not-a-number or a number cut from the front of the text, and the time
+as an invalid date. After: all twenty are a 400 "Validation error"
+and no service is called. The seven read routes that take query
+values now read them through a schema (`/approvals`, `/audit/events`,
+`/audit/stats`, `/audit/export`, `/budgets`, the budget history and
+`/rate-limits`). Values that were right reach the service as they
+did, which the test pins argument by argument; an empty count or time
+(`limit=`) still means it was not given. A negative count was taken
+before and is refused now; that, like the rest, changes the answer
+to a malformed request only.
+
+Next: the same three kinds of query value against the main
+application's read routes (68 in the reference). The answer test
+already sweeps bodies for the 400; extend the sweep to each query
+value a route declares, list the routes that answer 200 to a name
+given twice, a count that is not digits or a time that is not a
+time, and refuse there with the route's own 400.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1122,6 +1140,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the tests and scripts were type-checked, 38 errors to none (M0) | 156 | 1653 | 0 | 2 |
 | After the lint covered tests and scripts, 27 errors to none (M0) | 156 | 1653 | 0 | 2 |
 | After the proxy refused non-text tokens and unnamed estimates (M2) | 156 | 1658 | 0 | 2 |
+| After the proxy's read routes refused malformed query values (M2) | 156 | 1660 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
