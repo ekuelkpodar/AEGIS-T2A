@@ -62,6 +62,9 @@ let auth: AuthSettings;
 
 /** The only model provider this test may ask. */
 const model = standInModel();
+/** The tool of each step the stand-in was asked to run on a resume, and how each resume was answered: status, code, steps asked so far. */
+const resumedSteps: string[] = [];
+const resumes: unknown[][] = [];
 /** What the requester's own approval was answered with, and how many steps had been asked for by then. */
 const ownApproval: number[] = [];
 /** The tool of each step the stand-in step executor was asked to run. */
@@ -170,6 +173,7 @@ const WRITTEN: Record<string, { status: number; json: unknown }[]> = {
   'POST /intents/:intentId/plan': [],
   'POST /plans/:planId/execute': [],
   'POST /workflows/:workflowId/approve': [],
+  'POST /workflows/:workflowId/resume': [],
   'POST /compliance/ropa': [],
   'POST /plans/:planId/simulate': [],
   'POST /operations/releases': [],
@@ -345,7 +349,7 @@ beforeAll(async () => {
   // Two workflows that have really run, each with a stand-in executor that touches nothing. The first is two
   // read-only steps that complete, for the intent a model call above was recorded for. The second is one write
   // whose answer the executor reports as lost, which leaves the workflow held for a person.
-  const runPlan = async (intentId: string, sideEffect: boolean, stepCount: number, executor: (step: PlanStep) => StepExecutionResult, start = true) => {
+  const runPlan = async (intentId: string, sideEffect: boolean, stepCount: number, executor: (step: PlanStep) => StepExecutionResult, start = true, owner: [string, string] = ['alice', 'tenant-a']) => {
     const planId = generatePlanId();
     const steps: PlanStep[] = Array.from({ length: stepCount }, (_, i) => ({
       stepId: generateStepId(), planId, sequenceNumber: i, action: sideEffect ? 'write' : 'read', description: `Synthetic step ${i}`, toolAdapter: 'http',
@@ -356,13 +360,13 @@ beforeAll(async () => {
     plan.checksum = computePlanChecksum(plan);
     // The intent as the gateway stores one, so that who asked can be read from it.
     const intent = TypedIntentSchema.parse({
-      intentId, userId: 'alice', timestamp: at, nlText: 'Synthetic request', actionType: sideEffect ? 'write' : 'read', riskLevel: 'low', sensitivity: 'internal',
+      intentId, userId: owner[0], timestamp: at, nlText: 'Synthetic request', actionType: sideEffect ? 'write' : 'read', riskLevel: 'low', sensitivity: 'internal',
       budget: { currency: 'USD', limit: 1, spent: 0 }, requiredCapabilities: [], sideEffect, idempotencyKey: `idem-${intentId}`, policyStatus: 'approved', approvalRequired: false, confidence: 0.9,
     });
     execute(`INSERT INTO intents (intent_id, user_id, nl_text, typed_intent, risk_level, sensitivity, budget, policy_status, confidence, created_at, updated_at, tenant_id)
-             VALUES (?, 'alice', 'Synthetic request', ?, 'low', 'internal', ?, 'approved', 0.9, ?, ?, 'tenant-a')`, [intentId, JSON.stringify(intent), JSON.stringify(intent.budget), at, at]);
+             VALUES (?, ?, 'Synthetic request', ?, 'low', 'internal', ?, 'approved', 0.9, ?, ?, ?)`, [intentId, owner[0], JSON.stringify(intent), JSON.stringify(intent.budget), at, at, owner[1]]);
     execute(`INSERT INTO plans (plan_id, intent_id, version, steps, total_estimated_cost, total_estimated_duration, risk_level, approval_required, checksum, created_at, updated_at, tenant_id)
-             VALUES (?, ?, 1, ?, 0, 1, 'low', 0, ?, ?, ?, 'tenant-a')`, [planId, intentId, JSON.stringify(steps), plan.checksum, at, at]);
+             VALUES (?, ?, 1, ?, 0, 1, 'low', 0, ?, ?, ?, ?)`, [planId, intentId, JSON.stringify(steps), plan.checksum, at, at, owner[1]]);
     const engine = new WorkflowEngine();
     await engine.initialize();
     engine.setStepExecutor(async (step) => executor(step));
@@ -440,6 +444,37 @@ beforeAll(async () => {
     WRITTEN['POST /workflows/:workflowId/approve']!.push({ status: approval.status, json: await approval.json() });
     expect(vi.isMockFunction(getExecutor().executeStep)).toBe(true);
     standInStep.mockRestore();
+  }
+  // A workflow of the other tenant held because the audit record of a completed write could not be written: the
+  // ledger is made to fail for that one kind of event while the first of two writes runs. It is resumed through
+  // the API twice, once while the ledger still fails and once after, and a third time when nothing holds it. The
+  // step executor is the stand-in for all three, checked to be in place.
+  {
+    const ledger = getAuditLedger();
+    const record = ledger.record.bind(ledger);
+    const failing = vi.spyOn(ledger, 'record').mockImplementation(async (input) => {
+      if (input.eventType === 'step_completed') throw new Error('database or disk is full');
+      return record(input);
+    });
+    const one = await runPlan(generateIntentId(), true, 2, (step) => ({ stepId: step.stepId, status: 'completed', outputs: { ok: true }, durationMs: 1, costIncurred: 0 }), true, ['mallory', 'tenant-b']);
+    const standIn = vi.spyOn(getExecutor(), 'executeStep').mockImplementation(async (step) => {
+      resumedSteps.push(step.toolAdapter);
+      return { stepId: step.stepId, status: 'completed', outputs: { standIn: true }, durationMs: 1, costIncurred: 0 };
+    });
+    expect(vi.isMockFunction(getExecutor().executeStep)).toBe(true);
+    const resume = async () => {
+      const res = await fetch(`${base}/api/v1/workflows/${one.workflowId}/resume`, { method: 'POST', headers: { authorization: `Bearer ${issueDevToken(auth, 'test', { sub: 'mallory', roles: ['operator'] })}` } });
+      const json: unknown = await res.json();
+      if (res.status === 200) WRITTEN['POST /workflows/:workflowId/resume']!.push({ status: res.status, json });
+      resumes.push([res.status, (json as { code?: string }).code ?? null, resumedSteps.length]);
+    };
+    resumes.push([0, one.status, 0]);
+    await resume();
+    failing.mockRestore();
+    await resume();
+    await resume();
+    expect(vi.isMockFunction(getExecutor().executeStep)).toBe(true);
+    standIn.mockRestore();
   }
   // The channel test, which contacts no channel: once with nothing configured, and once for each channel with
   // made-up values in the fields it looks for. The values are words, not credentials.
@@ -591,7 +626,6 @@ afterAll(async () => {
  * fails the test below, so a new route says what it answers or is left out on purpose, in writing.
  */
 const NOT_DESCRIBED: Record<string, string> = {
-  'POST /workflows/:workflowId/resume': 'continues a plan with the real step executor',
   'GET /cloud/status': 'reads cloud credentials from the environment of the machine it runs on',
   'POST /cloud/test': 'tries a connection to a cloud provider',
   'POST /settings/test-llm': 'tries a connection to a model provider',
@@ -848,6 +882,13 @@ describe('a described response is the response the server gives', () => {
     expect([approved.status, approved.json.workflow['status'], (approved.json.workflow['completedSteps'] as unknown[]).length, approved.json.approval.approverId, approved.json.approval.planChecksum])
       .toEqual([200, 'completed', 1, 'trent', planMade.json.plan.checksum]);
     expect(Math.round((Date.parse(approved.json.approval.expiresAt) - Date.parse(approved.json.workflow['startedAt'] as string)) / 3_600_000)).toBe(24);
+    // The workflow was held after its first write. Resumed while the record still could not be written it was
+    // answered still held, with nothing run; resumed once it could, the second write ran on the stand-in and the
+    // workflow completed; a third resume found nothing held.
+    expect(resumes).toEqual([[0, 'paused', 0], [200, null, 0], [200, null, 1], [409, 'not_resumable', 1]]);
+    expect(resumedSteps).toEqual(['http']);
+    const resumed = WRITTEN['POST /workflows/:workflowId/resume']! as { json: { workflow: { status: string; error?: string; completedSteps: string[] } } }[];
+    expect(resumed.map((r) => [r.json.workflow.status, r.json.workflow.completedSteps.length, r.json.workflow.error?.split(':')[0] ?? null])).toEqual([['paused', 1, 'evidence_not_recorded'], ['completed', 2, null]]);
     // The requester's own finding is refused, and so is a second finding on a workflow that is no longer held. Neither changes anything.
     const find = async (sub: string, workflowId: string | undefined) => {
       const res = await fetch(`${base}/api/v1/workflows/${workflowId}/resolve-step`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${issueDevToken(auth, 'test', { sub, roles: ['approver'] })}` }, body: JSON.stringify({ happened: true, note: 'Synthetic finding' }) });

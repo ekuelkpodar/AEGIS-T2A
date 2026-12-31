@@ -357,6 +357,13 @@ const WorkflowDecidedAnswerSchema = z.object({
   approval: z.object({ approvalId: z.string(), approverId: z.string(), planChecksum: z.string(), expiresAt: z.string() }).strict().optional(),
 }).strict();
 
+/**
+ * What `POST /workflows/:workflowId/resume` answers: the workflow after the resume. If the missing audit record
+ * could be written, the plan has gone on from there; while it cannot, the workflow is answered still held
+ * (`paused`, with the same `evidence_not_recorded` error) and nothing further has been sent.
+ */
+const WorkflowResumedAnswerSchema = z.object({ workflow: WorkflowStateSchema.strict() }).strict();
+
 /** What `GET /plans/:planId` answers: the plan as stored, every step with its parameters. */
 const PlanAnswerSchema = z.object({ plan: PlanManifestSchema.extend({ steps: z.array(PlanStepSchema.strict()) }).strict() }).strict();
 
@@ -1048,7 +1055,7 @@ export function createRouter(auth: AuthSettings): Router {
 
   // Resume a workflow held because a completed write has no audit record yet. The engine writes that
   // record first; while it cannot, the workflow stays held and nothing further is sent.
-  router.post('/workflows/:workflowId/resume', requireRole('operator'), readsNothing(), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/workflows/:workflowId/resume', requireRole('operator'), readsNothing(), answers(WorkflowResumedAnswerSchema), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const workflowEngine = getWorkflowEngine();
       const workflow = await workflowEngine.getWorkflow(req.params['workflowId']!);
