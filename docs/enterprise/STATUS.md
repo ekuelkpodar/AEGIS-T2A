@@ -397,15 +397,34 @@ browser refusing to evaluate a string the check itself passed in (the
 pages' content security policy allows none). The check now passes a
 function; six of six runs then passed. No page changed.
 
-Next: describe what a refusal answers. Measured on 2026-12-31 from
-`docs/api/openapi.json`: the reference shows 401 and 403 on 111
-operations and 400 on 51, each with a sentence and no body. Call
-every guarded route with no token and with a token that carries no
-role, collect the bodies, and if they are of one shape each (they
-come from two pieces of middleware), describe the 401 and the 403
-body in the reference and check, for every route, that the real
-refusal fits. The 400s differ by route and are left for a later
-slice.
+What a refusal answers, measured on 2026-12-31 on all 111 guarded
+operations (`GET /health` is the one open route) and now shown in the
+reference as the body of each 401 and 403. With no token, or one that
+is not a token: 401 `{error: "Unauthorized", reason}`. With a
+registered person's token that carries no role: 403 `{error:
+"Forbidden", requiredRoles}`, the route's roles and then `admin`
+(open question 20). With every role and a caller registered in no
+tenant: 403 `{error, code: "unknown_principal", requestId}` on 108
+operations; two refuse the empty body first (400) and one finds no
+such operation (404). The 403 in the reference is one of those two
+bodies or a route's own refusal, which says at least `error`.
+`tests/api/openapi-responses.test.ts` makes those calls on every
+route and parses each refusal.
+
+One full run of three on 2026-12-31 failed three tests, all in
+`tests/e2e/governed-release.test.ts` (the real app with the real
+OPA); the other two runs, and that file run alone, passed. The run
+that failed kept only the names of the failed tests, so the cause is
+not known. Nothing in that file or in what it runs was changed in
+this slice. If it fails again the raw output is now kept, and the
+cause is to be read from it before anything else is done.
+
+Next: the 400s. The reference shows a 400 on 51 operations, each
+with a sentence and no body. Send each of those routes a body or a
+query its schema refuses, collect the bodies, and group them by
+shape; describe the shapes that cover most routes and name the routes
+that answer differently. Measure first: nothing is described until
+the shapes are known.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -844,6 +863,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After who reads a connection test's record was pinned (M8) | 153 | 1635 | 0 | 2 |
 | After fourteen more request examples (M8) | 153 | 1635 | 0 | 2 |
 | After every request body had an example (M8) | 153 | 1635 | 0 | 2 |
+| After the 401 and 403 bodies were described (M8); two runs of three, see the note on `tests/e2e/governed-release.test.ts` | 153 | 1636 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -903,6 +923,7 @@ change it; the governed release path does not use it.
 - Every route whose refusal is the central `Validation error` answer: the answer gained `code: validation_error` beside `error`, `details` and `requestId`.
 - Every route: a request body the server cannot read is answered 400 `validation_error`, 413 `body_too_large` or 415 `unsupported_body` where it was answered 500; these answers now carry a `requestId`.
 - `answers(schema, statuses, mediaType)` takes an optional third argument, the media type of an answer that is not JSON; a route fact carries `responseMediaType`. The reference shows a 200 `text/plain` response for `GET /metrics`.
+- The reference shows a body for the 401 and the 403 of every guarded operation; `src/api/openapi.ts` exports `UnauthorizedAnswerSchema`, `RoleRefusalSchema`, `TenancyRefusalSchema` and `ForbiddenAnswerSchema`.
 - The reference shows a 200 response for `GET /cloud/status` and `POST /cloud/test`.
 - The reference shows a 200 response for `GET /integrations/health`.
 - The reference shows a 200 response for each of the five `/settings/ollama` routes.

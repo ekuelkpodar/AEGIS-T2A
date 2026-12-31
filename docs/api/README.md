@@ -42,6 +42,16 @@ document shows only that `reason` is required. A period's `from` and
 at most 366 days is checked by the route and not shown. A query
 parameter a route does not name is ignored and decides nothing.
 
+A refusal's body is shown for the 401 and the 403 of every guarded
+route. A 401 is `{error: "Unauthorized", reason}`. A 403 is one of
+three: `{error: "Forbidden", requiredRoles}` when the token carries
+none of the route's roles; `{error, code, requestId}` when the
+tenancy check refuses the caller (`unknown_principal` for a caller
+registered in no tenant); or a route's own refusal, which says at
+least `error`. A test makes the first two refusals happen on every
+route and parses them (`tests/api/openapi-responses.test.ts`). A 400
+is shown with a sentence and no body; its shape differs by route.
+
 What it does not hold: the answer of any route that has not said what
 it answers (all but a hundred and eight so far, see "A described answer" below), and
 the request body or query of any route that has not named its schema. A route that
