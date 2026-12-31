@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M0, compare what the governance proxy and the app answer to a cross-origin request, and bring the proxy to the app's rule.**
+**M0, type-check the tests and the scripts, which nothing does today (38 errors measured).**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -591,13 +591,28 @@ as before, which is what its container needs; set, that address only.
 `tests/e2e/listen-address.test.ts` starts it both ways. No test had
 started this server before.
 
-Next: the governance proxy answers any website's cross-origin request
-(`app.use(cors())` with no list of origins), where the app has a
-rule of its own. Read the app's rule, measure what each server sends
-for a request from an origin that is not listed, and, where they
-differ, bring the proxy to the app's rule behind the same setting,
-with a test. If the proxy's answer is found to be relied on, write
-that down and ask instead.
+What the two servers answer to a request from a website that is not
+listed, measured on 2026-12-31 and pinned in
+`tests/e2e/listen-address.test.ts`: the governance proxy sends
+`access-control-allow-origin: *` (its `cors()` has no list); the app
+sends no such header, because only the origins in `CORS_ORIGINS` get
+one (F9). Both ask for a token on their management routes. Nothing in
+`frontend/` calls the proxy. It is not changed: what the proxy
+answers to browsers is its public behaviour, and bringing it to the
+app's rule is the owner's (open question 25).
+
+Found while doing the above: the tests and the scripts are not
+type-checked by anything. `tsconfig.json` includes `src` only, and a
+test that called a method its value does not have passed `npm run
+typecheck`. Measured with a scratch configuration that adds `tests`
+and `scripts`: 38 type errors, in about a dozen files (the most in
+one file is 4).
+
+Next: bring those 38 to none without changing what any test asserts,
+add `tsconfig.tests.json` and a `typecheck:tests` script, have `npm
+run check` run it, and report the count before and after and the full
+suite's counts. If an error turns out to hide a test that asserts
+nothing, say which.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1045,6 +1060,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After seven test files started the policy engine through one helper (M0) | 155 | 1648 | 0 | 2 |
 | After the demonstration's command stopped its children when told to end (M0) | 156 | 1650 | 0 | 2 |
 | After the governance proxy read the listen address too (M0) | 156 | 1652 | 0 | 2 |
+| After the two servers' answer to an unlisted origin was pinned (M0) | 156 | 1653 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -1274,3 +1290,4 @@ change it; the governed release path does not use it.
 22. A 400 has five sets of fields across the routes, and `details` is a list in some and one sentence in others (measured on 2026-12-31: 39 refusals; counts under "What a 400 answers"). Every one says `error` as text, which is all the reference claims. Should the routes be brought to one body, `{error, code, details, requestId}`? It would change public answers, so nothing is changed until decided.
 23. Should a tenant's view of evidence by control (`GET /tenant/compliance/evidence`) count its registry records (user created, roles changed, suspended, retired, agent approved, credential issued or revoked, delegation granted or revoked), and for which controls of which catalogs? Today it reads the audit ledger only. The M5 slice that follows waits on the answer.
 24. The app listens on every interface of the machine unless `AEGIS_LISTEN_HOST` is set. Should loopback be the default, with every interface asked for by name? It would change what an existing installation does on upgrade, so it is not done.
+25. The governance proxy answers a request from any website with `access-control-allow-origin: *`; the app gives that header only to the origins in `CORS_ORIGINS`. Should the proxy follow the app's rule? It would change what the proxy answers to browsers, so it is not done.
