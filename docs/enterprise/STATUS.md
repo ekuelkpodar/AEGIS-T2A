@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M8, the Settings page of the console's first page: read it request by request, bring its look in line with the other pages, and fix or mark each control that states a result the server did not give.**
+**M8, trace each control of the Settings page and Settings panel to what it asks and what answers, and fix or mark each one that reads as a server setting and is not.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -1142,11 +1142,24 @@ Not changed: the Settings page and the setup wizard keep their older
 look and their two findings above (the browser asking a local
 Ollama, and `/api/settings`, which is not a route).
 
-Next: the Settings page of `index.html`, in the same way: read it
-request by request (what each control asks, of whom, and what
-answers), bring its look in line with the other pages, and fix or
-mark as not connected each control that states a result the server
-did not give (open question 32 is the owner's part of it).
+The Settings page's look (M8, 2026-12-31), styles only, in
+`frontend/css/home.css`: the same tabs, panels, fields and buttons
+as the other pages, provider cards that take one row, and less empty
+space. On a phone two of its four tabs (Cloud Services, Channels)
+pushed the page wider than the screen; they now fit.
+`npm run check:console` opens each Settings tab at both widths and
+fails on anything wider than the screen (it fails with the fix taken
+out). Measured: 48 page visits (the ten pages at two widths for two
+tenants, the Dashboard in 6 visits and Settings in 2), 0 failures.
+No control of the Settings page was changed.
+
+Next: what the Settings page and the Settings panel (the cog button)
+do, request by request: what each control asks, of whom, and what
+answers. Then fix or mark as kept in this browser only each control
+that reads as a server setting, starting with "Require Approval for
+High-Risk Actions", which looks like a security control and has not
+yet been traced to anything the server reads (open question 32 is
+the owner's part of it).
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1617,6 +1630,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the Dashboard was filled from the audit record, with a dash when nothing is counted (M8) | 160 | 1719 | 0 | 2 |
 | After the Dashboard's four states joined the console check (M8; console check 44 visits, 0 failures) | 160 | 1719 | 0 | 2 |
 | After the first page took the shared menu, sign-in and a reworked Dashboard (M8; console check 46 visits, 0 failures) | 160 | 1727 | 0 | 2 |
+| After the Settings page took the shared look and fits a phone (M8; console check 48 visits, 0 failures) | 160 | 1727 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
