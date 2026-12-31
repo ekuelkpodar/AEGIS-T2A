@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M2, run the governance proxy whole, as a process with its real services, for the first time in a test.**
+**M2, an audit event for every outcome of the governance proxy's decision path, not only for decisions the policy engine made.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -695,16 +695,38 @@ cannot name another tenant this way), and the model list answers for
 the configured provider. Nothing was changed in the application; it
 had been brought to this in earlier slices, and the proxy had not.
 
-Next: the governance proxy has no test that runs it whole. Its
-routes are tested with stand-in services and its services by
-themselves, and until 2026-12-31 nothing had started
-`src/governance/server.ts` at all. Start it as a process on loopback
-with its real services and no policy engine behind it, issue an agent
-token as an installation operator, ask it to evaluate one action, and
-read the audit event for that decision; pin what it answers when the
-policy engine is unreachable (it must not allow), and record anything
-that differs from what `docs/enterprise/execution-paths.md` says of
-the proxy.
+The governance proxy run whole for the first time in a test
+(2026-12-31, `tests/e2e/governance-proxy.test.ts`): started as a
+process on loopback with its real services, an installation operator
+issues an agent token, the agent asks for decisions, the operator
+reads the audit events.
+
+- With the repository's policies in a real OPA: reading is allowed
+  (200), a destructive action waits for approval (202, with an
+  approval request), each decision has an audit event with its
+  correlation id, agent and tenant, another tenant's read finds none
+  of them, and the agent's own token cannot read the audit log (401).
+- With no policy engine to reach: nothing is allowed. Each decision
+  is a 403 DENY that says the policy decision is unavailable. This is
+  what it should do.
+- Two things it does that it should not, pinned as they are and not
+  changed yet. A denial made because the policy engine could not be
+  reached leaves no audit event, and neither does a request with no
+  token: only a decision the policy engine made is recorded
+  (`EnforcementProxy.processAction` writes the event at its last
+  step, and every earlier refusal leaves through the error path; so
+  does an action let through by an override token, which returns
+  before that step and was read, not run). And `GET /ready` answers
+  `ready: true` with `opa_available: false` and no policy bundles,
+  while the proxy can decide nothing.
+
+Next: have the proxy keep an audit event for every outcome of
+`processAction` once the agent is known: a denial for an unreachable
+policy engine, a rate limit, a spent budget, and an action let
+through by an override token (read the last two paths first; they
+were not run here). Change the pinned test from "keeps no audit
+event" to the event it then keeps, and leave `/ready` for the owner
+(open question 26).
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1158,6 +1180,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the proxy refused non-text tokens and unnamed estimates (M2) | 156 | 1658 | 0 | 2 |
 | After the proxy's read routes refused malformed query values (M2) | 156 | 1660 | 0 | 2 |
 | After the application's declared query values were swept, 67 requests (M8) | 156 | 1661 | 0 | 2 |
+| After the governance proxy was run whole in a test (M2) | 157 | 1664 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -1388,3 +1411,4 @@ change it; the governed release path does not use it.
 23. Should a tenant's view of evidence by control (`GET /tenant/compliance/evidence`) count its registry records (user created, roles changed, suspended, retired, agent approved, credential issued or revoked, delegation granted or revoked), and for which controls of which catalogs? Today it reads the audit ledger only. The M5 slice that follows waits on the answer.
 24. The app listens on every interface of the machine unless `AEGIS_LISTEN_HOST` is set. Should loopback be the default, with every interface asked for by name? It would change what an existing installation does on upgrade, so it is not done.
 25. The governance proxy answers a request from any website with `access-control-allow-origin: *`; the app gives that header only to the origins in `CORS_ORIGINS`. Should the proxy follow the app's rule? It would change what the proxy answers to browsers, so it is not done.
+26. The governance proxy's `GET /ready` answers `ready: true` when it cannot reach its policy engine and has no policy bundles, and it then denies everything. Should it answer not ready (503) so that a load balancer takes it out? It would change what a deployment's health checks see, so it is not done.
