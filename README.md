@@ -49,6 +49,12 @@ npm run demo:governed-release -- --scenario all
 
 It is off by default in the app and is local integration tested only. See [docs/enterprise/governed-release.md](./docs/enterprise/governed-release.md) and [docs/enterprise/STATUS.md](./docs/enterprise/STATUS.md).
 
+### Console
+
+The console opens on the **Dashboard** (`/`). Paste an API token there once and every page of the console is signed in for that browser tab. The Dashboard shows who is signed in, whether the API answered just now, counts taken from the audit record (a dash and a reason in words when nothing is counted), the latest recorded activity, and where each page leads. Every page has the same menu. The setup wizard no longer stands in front of a first visit; it opens from Settings. The screenshot uses synthetic data.
+
+![Dashboard with the shared menu, counts from the audit record, recent activity and links to each page](./docs/images/console-dashboard.png)
+
 ### Releases console
 
 With `GOVERNED_RELEASE_ENABLED=true`, the web console at `/releases.html` (linked as *Releases* in the sidebar) shows every release requested in your tenant, lets a reviewer approve or reject the exact plan, and lets the requester run it. The screenshots below were taken from the running app with synthetic data and the local fixture.
@@ -91,7 +97,7 @@ Below the usage it lists the period's single model calls, one line per request s
 
 ### Checking the console in a browser
 
-`npm run check:console` starts the server on the loopback address with a temporary database and two synthetic tenants, opens each of the ten console pages that sign in with a token at 1280 and 390 wide as a member of each tenant, and fails on a page error, a console error, a request to another origin, a request that is not a read, sideways overflow, or one tenant's names on the other's screen. It then opens the Dashboard of `index.html` in four states (no token, a token without the assessor role, nothing recorded, three events recorded) and fails unless each figure is the number the API answered or a dash with a reason in words; what the rest of that page asks of other origins is printed as `NOTED`, not checked. It uses a Playwright with Chromium already on the machine and is not a dependency of the project; without one it prints `NOT RUN` and exits 2. It is not part of `npm test` or CI.
+`npm run check:console` starts the server on the loopback address with a temporary database and two synthetic tenants, opens each of the ten console pages that sign in with a token at 1280 and 390 wide as a member of each tenant, and fails on a page error, a console error, a request to another origin, a request that is not a read, sideways overflow, or one tenant's names on the other's screen. It then opens the Dashboard of `index.html` in four states (no token, a token without the assessor role, nothing recorded, three events recorded) and twice more at phone width, and fails unless each figure is the number the API answered or a dash with a reason in words, the page opens on the Dashboard, fits the screen, says who is signed in and styles every menu link; what the rest of that page asks of other origins is printed as `NOTED`, not checked. It uses a Playwright with Chromium already on the machine and is not a dependency of the project; without one it prints `NOT RUN` and exits 2. It is not part of `npm test` or CI.
 
 ### Service impact page
 

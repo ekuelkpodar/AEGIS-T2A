@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M8, read the Settings panel and setup wizard of the console's first page request by request: it asks for a route that does not exist and asks a local Ollama from the browser.**
+**M8, the Settings page of the console's first page: read it request by request, bring its look in line with the other pages, and fix or mark each control that states a result the server did not give.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -1103,11 +1103,50 @@ neither was changed:
   panel. On the 404 the panel says "Failed to save settings", so it
   does not claim a save that did not happen.
 
-Next: read the Settings panel and the setup wizard of `index.html`
-request by request (what each asks, of whom, and what answers), fix
-or mark as not connected each control that states a result the
-server did not give, and decide with the owner whether the browser
-may ask a local Ollama directly (open question 32).
+The first page reworked (M8, 2026-12-31), at the owner's request to
+make the console professional and easy to use. Screenshots of every
+page showed the ten newer pages already share one design and the
+first page did not: seven of its menu links were written inside
+other links and showed as unstyled text, it had no menu on a phone,
+its footer said "Connected" as fixed text, and a five-step setup
+wizard stood in front of every first visit. What changed, in
+`frontend/index.html`, `frontend/css/home.css` (new),
+`frontend/js/home.js` (new) and `frontend/js/overview.js`:
+
+- The same menu as every other page: the same groups, order and
+  look, a chip that says who is signed in, and a sign-out button.
+- Sign-in on the Dashboard. A token pasted there is the one every
+  page uses for the tab, so signing in once is enough. The card is
+  shown only while no token is held or the server did not accept it.
+- "Connected" is gone. The page asks `GET /api/v1/health` and says
+  what was answered just now, in words as well as colour.
+- The Dashboard: three tiles (intents accepted, workflows completed,
+  API), the line that says what was counted, recent activity with
+  the outcome in words and action names made readable, and a list of
+  where each page leads, described in the page's own words.
+- The console opens on the Dashboard. The setup wizard is still
+  there and opens from Settings ("Run Setup Wizard") or
+  `index.html#setup`; nothing was deleted. This changes what a first
+  visit shows (open question 33). A made-up half-second wait before
+  the page showed was removed.
+- On a phone: a menu button, a sidebar that slides in and closes on
+  Escape or a tap outside, and nothing wider than the screen.
+
+Measured: `npm run check:console`, 46 page visits (the ten pages at
+two widths for two tenants, and the Dashboard in 6 visits, two of
+them at 390 wide), 0 failures. A test found one bug while this was
+written: a token whose payload is not an object was shown with a
+function's text as its name; fixed.
+
+Not changed: the Settings page and the setup wizard keep their older
+look and their two findings above (the browser asking a local
+Ollama, and `/api/settings`, which is not a route).
+
+Next: the Settings page of `index.html`, in the same way: read it
+request by request (what each control asks, of whom, and what
+answers), bring its look in line with the other pages, and fix or
+mark as not connected each control that states a result the server
+did not give (open question 32 is the owner's part of it).
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1577,6 +1616,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After pulling and deleting a local model was recorded before Ollama is asked (M2) | 159 | 1706 | 0 | 2 |
 | After the Dashboard was filled from the audit record, with a dash when nothing is counted (M8) | 160 | 1719 | 0 | 2 |
 | After the Dashboard's four states joined the console check (M8; console check 44 visits, 0 failures) | 160 | 1719 | 0 | 2 |
+| After the first page took the shared menu, sign-in and a reworked Dashboard (M8; console check 46 visits, 0 failures) | 160 | 1727 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -1814,3 +1854,4 @@ change it; the governed release path does not use it.
 30. A feature flag set through `POST /feature-flags` is kept in memory: it is lost when the app restarts and each instance of the API has its own. Should flags set this way be stored, or should the route be removed in favour of `FEATURE_FLAGS_JSON` alone?
 31. The Dashboard counts from the audit record, which only an assessor or an administrator may read, so an operator sees dashes. Should there be a count an operator may read (their own intents and workflows), and should `frontend/js/app.js` and `frontend/js/dashboard.js`, which no page loads, be deleted?
 32. `index.html` asks a local Ollama (`http://localhost:11434/api/tags`) from the operator's browser on every load, and the content security policy allows any `http://localhost:*`. Should the browser ask only this server, which asks the configured Ollama, and the policy be narrowed to the page's own origin?
+33. The console now opens on the Dashboard, and the setup wizard opens from Settings or `index.html#setup`. Should a first visit show the wizard again, or should the wizard go behind a default-off flag as decision D6 says?
