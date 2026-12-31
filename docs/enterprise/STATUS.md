@@ -384,14 +384,23 @@ no new question arises. In that test the policy decision point is the
 harness's stand-in, so the connect policy itself is not what allowed
 these tests there; the policy has its own Rego tests.
 
-Next: an example for each request body in the reference. Measured on
-2026-12-31 from `docs/api/openapi.json`: 32 operations take a body
-and 8 show an example. For the 24 without, give `accepts()` an
-example made of synthetic values (no value shaped like a credential),
-and add to `tests/api/openapi.test.ts` a check that every example
-parses with the schema it sits beside and that every body has one.
-Start with the eleven tenant and workflow routes, whose schemas are
-smallest.
+Examples of request bodies, measured on 2026-12-31 from
+`docs/api/openapi.json`: 32 operations take a body and 22 show an
+example, up from 8. The fourteen added are for the tenant registry,
+agent, proposal and policy-change writes, the two workflow decisions,
+and the two release routes that take an empty object. Each is
+synthetic, parses with the schema beside it and holds no word shaped
+like a credential (`tests/api/openapi.test.ts`), and that test now
+names the ten bodies still without one.
+
+Next: an example for each of those ten: `POST /audit/checkpoint/check`,
+`POST /audit/holds`, `POST /build`, `POST /channels/test`, `POST
+/cloud/test`, `POST /compliance/ropa`, `POST /feature-flags`, `POST
+/intents`, `POST /settings/ollama/pull` and `POST /settings/test-llm`.
+The three connection tests take keys: their examples name a provider
+and leave every key out, which their schemas allow. When all ten are
+in, the test's list of bodies without an example becomes empty and
+stays so.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -828,6 +837,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the integration health answer was described (M8) | 153 | 1635 | 0 | 2 |
 | After the two cloud answers were described (M8) | 153 | 1635 | 0 | 2 |
 | After who reads a connection test's record was pinned (M8) | 153 | 1635 | 0 | 2 |
+| After fourteen more request examples (M8) | 153 | 1635 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
