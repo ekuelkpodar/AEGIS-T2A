@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M8, what the application's read routes do with query values that are not what they expect.**
+**M2, run the governance proxy whole, as a process with its real services, for the first time in a test.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -683,12 +683,28 @@ did, which the test pins argument by argument; an empty count or time
 before and is refused now; that, like the rest, changes the answer
 to a malformed request only.
 
-Next: the same three kinds of query value against the main
-application's read routes (68 in the reference). The answer test
-already sweeps bodies for the 400; extend the sweep to each query
-value a route declares, list the routes that answer 200 to a name
-given twice, a count that is not digits or a time that is not a
-time, and refuse there with the route's own 400.
+The same against the application's read routes, measured on
+2026-12-31 and pinned in the answer test. Each of the 26 query names
+its read routes declare was sent twice and as an object, and the 15
+whose schema refuses the text "x" (counts, times, fixed lists) were
+sent that: 67 requests. 63 were a 400. The other four are two routes
+that read a value that is not one name as no name, on purpose and
+written down before: the list of records of processing answers for
+the caller's own tenant, as with no name (`scopedTenant`, so a member
+cannot name another tenant this way), and the model list answers for
+the configured provider. Nothing was changed in the application; it
+had been brought to this in earlier slices, and the proxy had not.
+
+Next: the governance proxy has no test that runs it whole. Its
+routes are tested with stand-in services and its services by
+themselves, and until 2026-12-31 nothing had started
+`src/governance/server.ts` at all. Start it as a process on loopback
+with its real services and no policy engine behind it, issue an agent
+token as an installation operator, ask it to evaluate one action, and
+read the audit event for that decision; pin what it answers when the
+policy engine is unreachable (it must not allow), and record anything
+that differs from what `docs/enterprise/execution-paths.md` says of
+the proxy.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1141,6 +1157,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the lint covered tests and scripts, 27 errors to none (M0) | 156 | 1653 | 0 | 2 |
 | After the proxy refused non-text tokens and unnamed estimates (M2) | 156 | 1658 | 0 | 2 |
 | After the proxy's read routes refused malformed query values (M2) | 156 | 1660 | 0 | 2 |
+| After the application's declared query values were swept, 67 requests (M8) | 156 | 1661 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
