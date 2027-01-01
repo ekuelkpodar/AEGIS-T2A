@@ -462,7 +462,7 @@
                     <button class="btn btn-secondary" data-action="open-sandbox" title="Sandbox Builder" aria-label="Sandbox Builder">
                         <i class="fas fa-cube"></i>
                     </button>
-                    <button class="btn btn-secondary" data-action="open-settings" title="Settings" aria-label="Settings">
+                    <button class="btn btn-secondary" data-action="open-settings" title="Open Settings" aria-label="Open Settings">
                         <i class="fas fa-cog"></i>
                     </button>
                 </div>
@@ -961,7 +961,7 @@
     <script src="js/toast.js"></script>
     <script src="js/config.js"></script>
     <script src="js/api.js"></script>
-    <script src="js/settings-panel.js"></script>
+    <!-- js/settings-panel.js is no longer loaded: the cog opens the Settings page (js/home.js). The file is kept. -->
     <script src="js/sandbox-builder.js"></script>
     <script src="js/overview.js"></script>
     <script src="js/home.js"></script>
@@ -1237,6 +1237,15 @@
                     if (wizardState.config.llm && wizardState.config.llm.apiKey !== undefined) {
                         delete wizardState.config.llm.apiKey;
                         localStorage.setItem('aegis-config', JSON.stringify(wizardState.config));
+                    }
+                }
+                // The same for what the Settings panel kept, when that panel was still loaded.
+                var panelKept = localStorage.getItem('aegis-settings');
+                if (panelKept) {
+                    var panelSettings = JSON.parse(panelKept);
+                    if (panelSettings && panelSettings.llm && panelSettings.llm.apiKey !== undefined) {
+                        delete panelSettings.llm.apiKey;
+                        localStorage.setItem('aegis-settings', JSON.stringify(panelSettings));
                     }
                 }
                 if (typeof AegisConfig !== 'undefined') {

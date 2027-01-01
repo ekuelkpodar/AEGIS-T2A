@@ -145,7 +145,7 @@ describe('frontend/index.html', () => {
 
   it('loads the script that fills them, after the API client', () => {
     const loaded = [...page.matchAll(/<script src="(js\/[a-z-]+\.js)"><\/script>/g)].map((m) => m[1]);
-    expect(loaded).toEqual(['js/toast.js', 'js/config.js', 'js/api.js', 'js/settings-panel.js', 'js/sandbox-builder.js', 'js/overview.js', 'js/home.js', 'js/server-settings.js']);
+    expect(loaded).toEqual(['js/toast.js', 'js/config.js', 'js/api.js', 'js/sandbox-builder.js', 'js/overview.js', 'js/home.js', 'js/server-settings.js']);
     expect(source).not.toContain('innerHTML');
     expect(readFileSync(join(FRONTEND, 'js', 'home.js'), 'utf8')).not.toContain('innerHTML');
   });

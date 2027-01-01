@@ -89,6 +89,11 @@
       if (button) button.addEventListener('click', function () { root.setTimeout(function () { showWho(); showSignIn(''); }, 0); });
     });
 
+    // The cog in the top bar opens the Settings page, the one place for settings.
+    var cog = doc.querySelector('[data-action="open-settings"]');
+    var settingsLink = doc.querySelector('[data-page="settings"]');
+    if (cog && settingsLink) cog.addEventListener('click', function () { settingsLink.click(); });
+
     $('menu').addEventListener('click', function () { menu(!$('side').classList.contains('open')); });
     $('side-backdrop').addEventListener('click', function () { menu(false); });
     $('side').addEventListener('click', function (event) { if (event.target.closest && event.target.closest('a')) menu(false); });

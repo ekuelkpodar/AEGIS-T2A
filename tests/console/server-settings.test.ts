@@ -148,6 +148,17 @@ describe('frontend/index.html, Settings', () => {
     expect(page).toMatch(/nothing here can switch it off/);
   });
 
+  it('has one place for settings: the cog opens the Settings page, and the old panel is kept but not loaded', () => {
+    expect(page).not.toContain('<script src="js/settings-panel.js">');
+    expect(() => readFileSync(join(FRONTEND, 'js', 'settings-panel.js'))).not.toThrow();
+    expect(page).toContain('data-action="open-settings" title="Open Settings" aria-label="Open Settings"');
+    const home = readFileSync(join(FRONTEND, 'js', 'home.js'), 'utf8');
+    expect(home).toMatch(/cog\.addEventListener\('click', function \(\) \{ settingsLink\.click\(\); \}\)/);
+    // A key the panel kept in the browser is taken out on load.
+    expect(page).toContain("localStorage.getItem('aegis-settings')");
+    expect(page).toContain('delete panelSettings.llm.apiKey;');
+  });
+
   it('starts by saying the server\'s configuration has not been read, and loads the script that reads it', () => {
     expect(page).toContain('<p id="server-config-state" role="status" data-state="not-loaded">Not shown: ');
     expect(page).toContain('<dl id="server-config-rows"></dl>');

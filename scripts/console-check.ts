@@ -168,9 +168,8 @@ async function main(): Promise<number> {
       const context = await browser.newContext({ viewport: { width: size[0], height: size[1] } });
       const page = await context.newPage();
       page.on('pageerror', ((e: Error) => fail(`page error: ${e.message}`)) as never);
-      // The rest of index.html (the setup wizard and settings) is not what this visit checks, and it does things
-      // the other pages may not: what it asks for outside this origin, and what this origin refuses it, is noted
-      // and printed, not passed over and not counted as the Dashboard's failure. A write is a failure.
+      // What the page asks outside this origin, and what this origin refuses it, is collected and fails the run
+      // at the end. A write is a failure.
       const note = (what: string): void => { noted.set(what, (noted.get(what) ?? 0) + 1); };
       page.on('request', ((r: { url(): string; method(): string }) => {
         if (!r.url().startsWith(base)) note(`asks ${r.method()} ${new URL(r.url()).origin}${new URL(r.url()).pathname} from the browser`);
@@ -178,7 +177,10 @@ async function main(): Promise<number> {
       }) as never);
       page.on('response', ((r: { url(): string; status(): number }) => {
         const path = new URL(r.url()).pathname;
-        if (r.status() >= 400 && !(path === '/api/v1/audit/events' && String(r.status()) === refusedStatus)) note(`is answered ${r.status()} for ${path}`);
+        // Two refusals are the page's to report in words: the audit record, and (once the cog is clicked) the
+        // server's configuration, which only an administrator of the installation may read.
+        const reported = (path === '/api/v1/audit/events' && String(r.status()) === refusedStatus) || (path === '/api/v1/settings' && r.status() === 403);
+        if (r.status() >= 400 && !reported) note(`is answered ${r.status()} for ${path}`);
       }) as never);
       try {
         if (token) await page.addInitScript(`window.sessionStorage.setItem('aegis.apiToken', ${JSON.stringify(token)})`);
@@ -221,6 +223,12 @@ async function main(): Promise<number> {
           if (seen.intents !== count('intent_created') || seen.completed !== count('workflow_completed')) fail(`shows ${seen.intents} and ${seen.completed}; the API answered ${count('intent_created')} and ${count('workflow_completed')}`);
           if (seen.activity !== Math.min(5, answered.events.length)) fail(`lists ${seen.activity} events of the ${answered.events.length} answered`);
         } else if (seen.activity !== 0) fail(`lists ${seen.activity} events with nothing answered`);
+        // The cog in the top bar opens the Settings page (it is hidden at phone width, where the menu has Settings).
+        if (size[0] >= 640) {
+          await page.click('[data-action="open-settings"]');
+          const opened = await page.evaluate<boolean>(`document.getElementById('page-settings').classList.contains('active') && !document.querySelector('.settings-panel-overlay.active, #settings-panel.open')`);
+          if (!opened) fail('the cog does not open the Settings page');
+        }
       } catch (error) {
         fail(`the check could not finish: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
       }
@@ -291,8 +299,10 @@ async function main(): Promise<number> {
     for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) if (existsSync(file)) unlinkSync(file);
   }
 
+  // Since the Settings panel stopped being loaded, index.html asks nothing outside this origin and nothing this
+  // origin refuses it, apart from the audit record a token may not read. Either is a failure.
+  for (const [what, times] of noted) failures.push(`index.html ${what} (${times} of ${dashboardVisits} visits)`);
   for (const failure of failures) console.log(`FAIL ${failure}`);
-  for (const [what, times] of noted) console.log(`NOTED, not checked here: index.html ${what} (${times} of ${dashboardVisits} visits)`);
   console.log(`${failures.length === 0 ? 'PASSED' : 'FAILED'}: ${visits} page visits (${PAGES.length} pages, ${WIDTHS.length} widths, ${TENANTS.length} tenants; the Dashboard in ${dashboardVisits} visits and Settings in ${settingsVisits}), ${failures.length} failures.`);
   return failures.length === 0 ? 0 : 1;
 }
