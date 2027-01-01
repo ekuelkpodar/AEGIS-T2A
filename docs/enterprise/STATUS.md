@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M8, the Settings panel behind the cog button: its requests go to routes that do not exist and it keeps a typed provider key in the browser.**
+**M8, the setup wizard: trace its five steps, make its validation say what the server answered, and give it the shared look.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -1192,12 +1192,32 @@ asks a local Ollama from the browser on every load, and writes what
 is typed into it, a provider key included, to the browser's storage
 when its save fails.
 
-Next: the Settings panel behind the cog button, which repeats the
-Settings page with requests that go nowhere. Point the cog at the
-Settings page and stop loading the panel (nothing deleted), or wire
-the panel to the server's real routes; either way no provider key is
-kept by the browser and the page asks no Ollama itself. The owner's
-answer to open question 32 decides the second half.
+One place for settings (M8, 2026-12-31; the owner chose this over
+wiring the panel to the server). The cog in the top bar opens the
+Settings page. `frontend/js/settings-panel.js` is no longer loaded
+by `index.html`; the file is kept. A provider key the panel kept in
+the browser (`aegis-settings`) is taken out on load.
+
+With the panel not loaded, the two findings of the console check are
+gone, measured in all 6 Dashboard visits: the page no longer asks
+`http://localhost:11434/api/tags` from the browser on load, and no
+longer asks `/api/settings`. The check no longer prints such
+requests as noted: a request outside the page's own origin, or one
+this origin refuses other than the two the page reports in words
+(the audit record, the server's configuration), now fails the run.
+48 page visits, 0 failures.
+
+Still as found: the setup wizard, when it is opened, asks the typed
+Ollama address from the browser in its validation step (open
+question 32), and keeps its older look; the model list on the
+Settings page is written in the page; the Cloud and Channel fields
+are kept in the browser and used by nothing.
+
+Next: the setup wizard of `index.html`, now opened only on request:
+trace its five steps the same way (what each asks, of whom, what
+answers, what it keeps), make its validation step say what the
+server answered and not what the browser guessed, and give it the
+shared look.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1670,6 +1690,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the first page took the shared menu, sign-in and a reworked Dashboard (M8; console check 46 visits, 0 failures) | 160 | 1727 | 0 | 2 |
 | After the Settings page took the shared look and fits a phone (M8; console check 48 visits, 0 failures) | 160 | 1727 | 0 | 2 |
 | After the Settings page was traced: the server's configuration shown, a real test, no key kept (M8) | 161 | 1743 | 0 | 2 |
+| After the cog opened the Settings page and the old panel stopped being loaded (M8; console check 48 visits, 0 failures) | 161 | 1744 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -1906,5 +1927,5 @@ change it; the governed release path does not use it.
 29. A request turned away at the door (no valid token, 401; a valid token without the role, 403) leaves no record in the audit ledger. Should a 403 for the role be recorded there, with who asked? A 401 has nobody to record, and anyone can cause one.
 30. A feature flag set through `POST /feature-flags` is kept in memory: it is lost when the app restarts and each instance of the API has its own. Should flags set this way be stored, or should the route be removed in favour of `FEATURE_FLAGS_JSON` alone?
 31. The Dashboard counts from the audit record, which only an assessor or an administrator may read, so an operator sees dashes. Should there be a count an operator may read (their own intents and workflows), and should `frontend/js/app.js` and `frontend/js/dashboard.js`, which no page loads, be deleted?
-32. `index.html` asks a local Ollama (`http://localhost:11434/api/tags`) from the operator's browser on every load, and the content security policy allows any `http://localhost:*`. Should the browser ask only this server, which asks the configured Ollama, and the policy be narrowed to the page's own origin?
+32. (Narrowed on 2026-12-31: only the setup wizard's validation step still does this, when the wizard is opened.) `index.html` asked a local Ollama (`http://localhost:11434/api/tags`) from the operator's browser on every load, and the content security policy allows any `http://localhost:*`. Should the browser ask only this server, which asks the configured Ollama, and the policy be narrowed to the page's own origin?
 33. The console now opens on the Dashboard, and the setup wizard opens from Settings or `index.html#setup`. Should a first visit show the wizard again, or should the wizard go behind a default-off flag as decision D6 says?
