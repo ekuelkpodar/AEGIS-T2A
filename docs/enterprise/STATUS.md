@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M8, trace each control of the Settings page and Settings panel to what it asks and what answers, and fix or mark each one that reads as a server setting and is not.**
+**M8, the Settings panel behind the cog button: its requests go to routes that do not exist and it keeps a typed provider key in the browser.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -1153,13 +1153,51 @@ out). Measured: 48 page visits (the ten pages at two widths for two
 tenants, the Dashboard in 6 visits and Settings in 2), 0 failures.
 No control of the Settings page was changed.
 
-Next: what the Settings page and the Settings panel (the cog button)
-do, request by request: what each control asks, of whom, and what
-answers. Then fix or mark as kept in this browser only each control
-that reads as a server setting, starting with "Require Approval for
-High-Risk Actions", which looks like a security control and has not
-yet been traced to anything the server reads (open question 32 is
-the owner's part of it).
+The Settings page traced, control by control (M8, 2026-12-31). Read
+in `frontend/index.html`; nothing on the page reached the server.
+
+| Control | What it did | What it does now |
+|---|---|---|
+| Save LLM, Cloud and Channel settings | Wrote to the browser's own storage and said "settings saved!" | The same write; the button and the message say it is kept in this browser and the server is not changed |
+| Test Connection, a provider with a key | Called any key of more than ten characters "valid" without testing it | Asks the server (`POST /settings/test-llm`) and says what it answered |
+| Test Connection, Ollama | The browser asked the typed address itself | Asks the server, which tests the Ollama it is configured with; no address is sent |
+| Provider key field | The typed key was kept in the browser's storage, in two places, and read by nothing | Not kept; a key kept by an earlier version is taken out on load |
+| Require Approval for High-Risk Actions, Session Timeout, Max Retries | Read by nothing, saved nowhere | Hidden, not removed; a line says approval is decided by the server's policy and nothing here can switch it off |
+| Model details, Favorites, Recent, Project default, Test + Save + Default | Handled only by a script no page loads | Hidden, not removed |
+| Clear All Data | Cleared the browser's storage; its wording suggested more | The same; it says it clears what this browser keeps and changes nothing on the server |
+
+New at the top of Settings: "What this server is running", read from
+`GET /settings` (administrators of the installation only): provider
+in use and configured, model, Ollama address, which provider keys are
+set (never a key), environment. Without an answer it says why in
+words. `frontend/js/server-settings.js` is new.
+
+Measured in a browser as an administrator of an installation with no
+registry (synthetic token, new database): six rows shown; a test of
+Ollama, with none running, said "The server could not reach ollama";
+a test of Anthropic with a made-up key said "The server could not
+reach anthropic" (before, that key was called valid); 0 page errors.
+`npm run check:console` now also signs in to Settings as a tenant's
+member at both widths: the server's configuration is refused in
+words, the refused test says so, a typed key is not in the browser's
+storage after a save, and no hidden control is shown. 48 page
+visits, 0 failures.
+
+Not changed, and still as found: the model list on the page is
+written in the page, not read from the server; the Cloud and Channel
+fields are kept in the browser and used by nothing; the Settings
+panel behind the cog button (`frontend/js/settings-panel.js`) asks
+`/api/settings` and `/api/test-llm-connection`, which are not routes,
+asks a local Ollama from the browser on every load, and writes what
+is typed into it, a provider key included, to the browser's storage
+when its save fails.
+
+Next: the Settings panel behind the cog button, which repeats the
+Settings page with requests that go nowhere. Point the cog at the
+Settings page and stop loading the panel (nothing deleted), or wire
+the panel to the server's real routes; either way no provider key is
+kept by the browser and the page asks no Ollama itself. The owner's
+answer to open question 32 decides the second half.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1631,6 +1669,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the Dashboard's four states joined the console check (M8; console check 44 visits, 0 failures) | 160 | 1719 | 0 | 2 |
 | After the first page took the shared menu, sign-in and a reworked Dashboard (M8; console check 46 visits, 0 failures) | 160 | 1727 | 0 | 2 |
 | After the Settings page took the shared look and fits a phone (M8; console check 48 visits, 0 failures) | 160 | 1727 | 0 | 2 |
+| After the Settings page was traced: the server's configuration shown, a real test, no key kept (M8) | 161 | 1743 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
