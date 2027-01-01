@@ -19,6 +19,9 @@ interface Shown { state: string; message: string; rows: Array<[string, string]> 
 interface ServerSettings {
   describe(status: number, body: unknown, hadToken?: boolean): Shown;
   testResult(status: number, body: unknown): { ok: boolean; message: string };
+  cloudResult(status: number, body: unknown, cloud: string): { state: string; message: string };
+  checkSummary(states: string[]): { state: string; title: string; message: string };
+  cloudStatus(): Promise<{ status: number; body: unknown }>;
   test(provider: string, apiKey: string, model: string): Promise<{ ok: boolean; message: string }>;
 }
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<unknown>;
@@ -108,6 +111,71 @@ describe('the provider test is the server\'s, and its answer is what is said', (
   it('an API that does not answer is not a pass', async () => {
     const settings = loadScript(async () => { throw new Error('offline'); });
     expect(await settings.test('openai', 'k', 'm')).toEqual({ ok: false, message: 'Not tested: the server did not answer.' });
+  });
+});
+
+describe('the setup wizard\'s check step says what the server answered', () => {
+  const settings = loadScript();
+  const status = (providers: Record<string, unknown>) => ({ providers: { aws: { configured: false }, azure: { configured: false }, gcp: { configured: false }, onprem: { configured: false }, ...providers }, timestamp: 't' });
+
+  it('a cloud the server has no credentials for is not called configured', () => {
+    expect(settings.cloudResult(200, status({}), 'aws')).toEqual({ state: 'failed', message: 'The server has nothing configured for AWS. Choosing it here does not connect it.' });
+    expect(settings.cloudResult(200, status({}), 'local').message).toMatch(/nothing configured for the local computer/);
+  });
+
+  it('says connected only where the server\'s check contacts the provider', () => {
+    expect(settings.cloudResult(200, status({ azure: { configured: true, connected: true } }), 'azure')).toEqual({ state: 'passed', message: 'The server connected to Azure with its own credentials.' });
+    expect(settings.cloudResult(200, status({ onprem: { configured: true, connected: true } }), 'local').state).toBe('passed');
+    // The server answers "connected" for AWS and Google Cloud after looking at the form of what is configured.
+    for (const [cloud, key] of [['aws', 'aws'], ['gcp', 'gcp']] as const) {
+      const shown = settings.cloudResult(200, status({ [key]: { configured: true, connected: true } }), cloud);
+      expect(shown.state, cloud).toBe('not-checked');
+      expect(shown.message, cloud).toMatch(/form only\. .* was not contacted\.$/);
+    }
+    expect(settings.cloudResult(200, status({ azure: { configured: true, connected: false, error: 'x' } }), 'azure')).toEqual({ state: 'failed', message: 'The server has credentials for Azure and could not connect with them.' });
+    expect(settings.cloudResult(200, status({ azure: { configured: true, connected: 'true' } }), 'azure').state).toBe('failed');
+  });
+
+  it.each([
+    [401, /^Not checked: sign in/], [403, /^Not checked: only an administrator/], [500, /^Not checked: the server did not answer/], [0, /^Not checked: the server did not answer/],
+  ])('with status %i nothing is called passed or failed', (code, message) => {
+    const shown = settings.cloudResult(code, null, 'aws');
+    expect(shown.state).toBe('not-checked');
+    expect(shown.message).toMatch(message);
+  });
+
+  it('an answer that is not the status, or a cloud the server does not know, is not checked', () => {
+    for (const body of [null, {}, { providers: 'x' }, { providers: { aws: 'yes' } }]) expect(settings.cloudResult(200, body, 'aws').state).toBe('not-checked');
+    expect(settings.cloudResult(200, status({}), 'oracle').state).toBe('not-checked');
+    expect(settings.cloudResult(200, status({}), 'constructor').state).toBe('not-checked');
+  });
+
+  it('the summary says every check passed only when every one did', () => {
+    expect(settings.checkSummary(['passed', 'passed'])).toMatchObject({ state: 'passed', title: 'Every check passed' });
+    expect(settings.checkSummary(['passed', 'failed', 'not-checked'])).toMatchObject({ state: 'failed', title: 'Checked: 1 of 3 passed, 1 failed, 1 not checked' });
+    expect(settings.checkSummary(['passed', 'not-checked'])).toMatchObject({ state: 'not-checked', title: 'Checked: 1 of 2 passed, 1 not checked' });
+    expect(settings.checkSummary(['checking'])).toMatchObject({ state: 'not-checked', title: 'Checked: 0 of 1 passed, 1 not checked' });
+    expect(settings.checkSummary([])).toMatchObject({ state: 'not-checked', title: 'Checked: 0 of 0 passed' });
+  });
+
+  it('asks the server for the cloud status, and nothing without a token', async () => {
+    const asked: string[] = [];
+    const withToken = loadScript(async (url, init) => { asked.push(`${init.method} ${url} ${init.body ?? ''}`); return { status: 200, json: async () => status({}) }; });
+    expect((await withToken.cloudStatus()).status).toBe(200);
+    expect(asked).toEqual(['GET /api/v1/cloud/status ']);
+    const without = loadScript(async () => { asked.push('asked'); return { status: 200, json: async () => ({}) }; }, '');
+    expect((await without.cloudStatus()).status).toBe(401);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('frontend/index.html: the step asks no address from the browser, guesses nothing, and writes no answer as HTML', () => {
+    const step = page.slice(page.indexOf('function runValidation()'), page.indexOf('function skipWizard()'));
+    expect(step).toContain('settings.test(wizardState.selectedProvider');
+    expect(step).toContain('settings.cloudStatus()');
+    for (const gone of ['fetch(', 'innerHTML', '.length > 10', "'Configured'"]) expect(step, gone).not.toContain(gone);
+    for (const gone of ['/api/tags', 'Validation Complete', 'API key configured', 'Connected to Ollama', 'Ollama not running (optional)', 'stored locally and never shared', 'Setup Complete!', "You're all set"]) expect(page, gone).not.toContain(gone);
+    expect(page).toContain('Nothing on the server was changed.');
+    expect(page).toContain('It is not saved, here or there.');
   });
 });
 

@@ -33,8 +33,8 @@
                 <div class="wizard-logo">
                     <i class="fas fa-shield-halved"></i>
                 </div>
-                <h1>Welcome to AEGIS-T2A</h1>
-                <p>Let's get you set up in just a few steps</p>
+                <h1>Set up this browser</h1>
+                <p>Five short steps. Your choices are kept in this browser; the server is configured by its environment and is not changed here.</p>
             </div>
 
             <!-- Progress Bar -->
@@ -45,7 +45,7 @@
                 <div class="progress-steps">
                     <div class="progress-step active" data-step="1">
                         <div class="step-circle">1</div>
-                        <span>LLM Provider</span>
+                        <span>AI provider</span>
                     </div>
                     <div class="progress-step" data-step="2">
                         <div class="step-circle">2</div>
@@ -57,11 +57,11 @@
                     </div>
                     <div class="progress-step" data-step="4">
                         <div class="step-circle">4</div>
-                        <span>Validation</span>
+                        <span>Check</span>
                     </div>
                     <div class="progress-step" data-step="5">
                         <div class="step-circle">5</div>
-                        <span>Complete</span>
+                        <span>Finish</span>
                     </div>
                 </div>
             </div>
@@ -125,7 +125,7 @@
                                     <i class="fas fa-eye"></i>
                                 </button>
                             </div>
-                            <small id="api-key-help">Your API key is stored locally and never shared</small>
+                            <small id="api-key-help">Sent to this server for the check in step 4 only. It is not saved, here or there.</small>
                         </div>
 
                         <div class="form-group" id="ollama-url-group">
@@ -134,7 +134,7 @@
                                 Ollama Server URL
                             </label>
                             <input type="text" id="ollama-url" placeholder="http://localhost:11434" value="http://localhost:11434">
-                            <small>Ollama runs locally - no API key needed</small>
+                            <small>Kept in this browser. The check in step 4 tests the Ollama the server is configured with.</small>
                         </div>
 
                         <div class="form-group" id="model-select-group">
@@ -155,7 +155,7 @@
                 <!-- Step 2: Cloud Services -->
                 <div class="wizard-step" id="wizard-step-2">
                     <h2><i class="fas fa-cloud"></i> Connect Cloud Services</h2>
-                    <p class="step-description">Connect your cloud providers for infrastructure automation (optional)</p>
+                    <p class="step-description">Choose the clouds you use (optional). The server reads cloud credentials from its own environment: anything typed below is not sent and not kept.</p>
 
                     <div class="cloud-providers">
                         <div class="cloud-provider-card" data-cloud="aws">
@@ -274,7 +274,7 @@
                 <!-- Step 3: Channels -->
                 <div class="wizard-step" id="wizard-step-3">
                     <h2><i class="fas fa-comments"></i> Communication Channels</h2>
-                    <p class="step-description">Configure how you want to interact with AEGIS-T2A</p>
+                    <p class="step-description">Choose how you want to reach AEGIS-T2A. Channels other than the web are off unless the server enables them; tokens typed below are not sent and not kept.</p>
 
                     <div class="channel-grid">
                         <div class="channel-card enabled" data-channel="web">
@@ -345,15 +345,15 @@
 
                 <!-- Step 4: Validation -->
                 <div class="wizard-step" id="wizard-step-4">
-                    <h2><i class="fas fa-check-double"></i> Validate Connections</h2>
-                    <p class="step-description">Testing your configuration</p>
+                    <h2><i class="fas fa-check-double"></i> Check with the server</h2>
+                    <p class="step-description">The server tests the AI provider and says which clouds it has credentials for. Each line is its answer.</p>
 
                     <div class="validation-container">
-                        <div class="validation-list" id="validation-list"></div>
+                        <div class="validation-list" id="validation-list" role="status"></div>
 
                         <div class="validation-actions">
                             <button class="btn btn-primary" id="run-validation-btn">
-                                <i class="fas fa-play"></i> Run Validation
+                                <i class="fas fa-play"></i> Check again
                             </button>
                         </div>
 
@@ -363,8 +363,8 @@
 
                 <!-- Step 5: Complete -->
                 <div class="wizard-step" id="wizard-step-5">
-                    <h2><i class="fas fa-rocket"></i> Setup Complete!</h2>
-                    <p class="step-description">You're all set to start using AEGIS-T2A</p>
+                    <h2><i class="fas fa-flag-checkered"></i> Choices saved in this browser</h2>
+                    <p class="step-description">Nothing on the server was changed. Settings shows what the server is running, and you can open this setup again from there.</p>
 
                     <div class="completion-content">
                         <div class="completion-icon">
@@ -395,12 +395,12 @@
                     Next <i class="fas fa-arrow-right"></i>
                 </button>
                 <button class="btn btn-success" id="wizard-finish-btn" style="display: none;">
-                    <i class="fas fa-check"></i> Get Started
+                    <i class="fas fa-check"></i> Open the console
                 </button>
             </div>
 
             <div class="wizard-skip">
-                <a href="#" id="skip-wizard-link">Skip setup and configure later</a>
+                <a href="#" id="skip-wizard-link">Skip and open the console</a>
             </div>
         </div>
     </div>
@@ -1258,121 +1258,92 @@
             }
         }
 
+        // Step 4 asks the server and says what it answered. (Until 2027-01-01 the browser asked the typed Ollama
+        // address itself, passed any key of more than ten characters, passed every chosen cloud whatever
+        // was typed, and always ended by saying the validation was complete.)
         function runValidation() {
-            console.log('[Wizard] Running validation...');
-
             var list = $('#validation-list');
-            if (!list) return;
-
-            list.innerHTML = '';
-
-            // Build validation items
-            var items = [
-                { id: 'llm', name: 'LLM Provider (' + wizardState.selectedProvider + ')' }
-            ];
-
-            // Add cloud items
-            var clouds = ['aws', 'azure', 'gcp', 'local'];
-            var cloudNames = { aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud', local: 'Local Computer' };
-            for (var i = 0; i < clouds.length; i++) {
-                var c = clouds[i];
-                var toggle = $('#' + c + '-enabled');
-                if (toggle && toggle.checked) {
-                    items.push({ id: c, name: cloudNames[c] });
-                }
-            }
-
-            // Render items
-            for (var j = 0; j < items.length; j++) {
-                var item = items[j];
-                var div = document.createElement('div');
-                div.className = 'validation-item';
-                div.id = 'validation-' + item.id;
-                div.innerHTML = '<div class="validation-icon pending"><i class="fas fa-circle"></i></div>' +
-                    '<div class="validation-content"><h4>' + item.name + '</h4><p>Waiting...</p></div>';
-                list.appendChild(div);
-            }
-
-            // Run validations
-            validateItems(items, 0);
-        }
-
-        function validateItems(items, idx) {
-            if (idx >= items.length) {
-                showValidationSummary();
-                return;
-            }
-
-            var item = items[idx];
-            var el = $('#validation-' + item.id);
-            if (!el) {
-                setTimeout(function() { validateItems(items, idx + 1); }, 100);
-                return;
-            }
-
-            var icon = el.querySelector('.validation-icon');
-            var text = el.querySelector('.validation-content p');
-
-            // Show checking state
-            icon.className = 'validation-icon checking';
-            icon.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
-            text.textContent = 'Checking...';
-
-            setTimeout(function() {
-                var success = true;
-                var msg = 'Configured';
-
-                if (item.id === 'llm') {
-                    if (wizardState.selectedProvider === 'ollama') {
-                        var ollamaUrl = $('#ollama-url');
-                        var url = ollamaUrl ? ollamaUrl.value : 'http://localhost:11434';
-
-                        // Try to connect to Ollama
-                        fetch(url + '/api/tags', { signal: AbortSignal.timeout(2000) })
-                            .then(function(r) {
-                                if (r.ok) {
-                                    icon.className = 'validation-icon success';
-                                    icon.innerHTML = '<i class="fas fa-check"></i>';
-                                    text.textContent = 'Connected to Ollama';
-                                } else {
-                                    throw new Error();
-                                }
-                                setTimeout(function() { validateItems(items, idx + 1); }, 200);
-                            })
-                            .catch(function() {
-                                icon.className = 'validation-icon warning';
-                                icon.innerHTML = '<i class="fas fa-exclamation-triangle"></i>';
-                                text.textContent = 'Ollama not running (optional)';
-                                setTimeout(function() { validateItems(items, idx + 1); }, 200);
-                            });
-                        return;
-                    } else {
-                        var apiKey = $('#llm-api-key');
-                        if (apiKey && apiKey.value && apiKey.value.length > 10) {
-                            success = true;
-                            msg = 'API key configured';
-                        } else {
-                            success = false;
-                            msg = 'API key missing';
-                        }
-                    }
-                }
-
-                icon.className = success ? 'validation-icon success' : 'validation-icon warning';
-                icon.innerHTML = success ? '<i class="fas fa-check"></i>' : '<i class="fas fa-exclamation-triangle"></i>';
-                text.textContent = msg;
-
-                setTimeout(function() { validateItems(items, idx + 1); }, 200);
-            }, 500);
-        }
-
-        function showValidationSummary() {
             var summary = $('#validation-summary');
-            if (summary) {
-                showElement(summary);
-                summary.innerHTML = '<div class="summary-icon success"><i class="fas fa-check-circle"></i></div>' +
-                    '<h3>Validation Complete</h3><p>You can proceed to finish setup</p>';
+            if (!list) return;
+            while (list.firstChild) list.removeChild(list.firstChild);
+            if (summary) { hideElement(summary); while (summary.firstChild) summary.removeChild(summary.firstChild); }
+
+            var ICONS = { checking: 'fa-spinner fa-spin', passed: 'fa-check', failed: 'fa-triangle-exclamation', 'not-checked': 'fa-minus' };
+            var WORDS = { checking: 'Checking', passed: 'Passed', failed: 'Failed', 'not-checked': 'Not checked' };
+            var states = [];
+            var row = function(name) {
+                var index = states.length;
+                states.push('checking');
+                var div = document.createElement('div');
+                var icon = document.createElement('div');
+                var glyph = document.createElement('i');
+                var content = document.createElement('div');
+                var title = document.createElement('h4');
+                var text = document.createElement('p');
+                div.className = 'validation-item';
+                content.className = 'validation-content';
+                title.textContent = name;
+                icon.appendChild(glyph);
+                content.appendChild(title);
+                content.appendChild(text);
+                div.appendChild(icon);
+                div.appendChild(content);
+                list.appendChild(div);
+                var set = function(state, message) {
+                    states[index] = state;
+                    div.setAttribute('data-state', state);
+                    icon.className = 'validation-icon ' + (state === 'passed' ? 'success' : state === 'failed' ? 'warning' : state === 'checking' ? 'checking' : 'pending');
+                    glyph.className = 'fas ' + ICONS[state];
+                    glyph.setAttribute('aria-hidden', 'true');
+                    text.textContent = WORDS[state] + (message ? ': ' + message : '\u2026');
+                };
+                set('checking', '');
+                return set;
+            };
+            var settings = typeof AegisServerSettings !== 'undefined' ? AegisServerSettings : null;
+            var waits = [];
+
+            var setLlm = row('AI provider (' + wizardState.selectedProvider + ')');
+            if (!settings) setLlm('not-checked', 'the page did not load fully.');
+            else {
+                var apiKey = $('#llm-api-key');
+                var model = $('#llm-model');
+                waits.push(settings.test(wizardState.selectedProvider, apiKey ? apiKey.value : '', model ? model.value : '').then(function(result) {
+                    var refused = result.message.indexOf('Not tested: ') === 0;
+                    setLlm(result.ok ? 'passed' : refused ? 'not-checked' : 'failed', refused ? result.message.slice(12) : result.message);
+                }));
             }
+
+            var cloudNames = { aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud', local: 'Local computer' };
+            var chosen = ['aws', 'azure', 'gcp', 'local'].filter(function(c) { var t = $('#' + c + '-enabled'); return t && t.checked; });
+            var setters = chosen.map(function(c) { return row(cloudNames[c]); });
+            if (chosen.length && !settings) setters.forEach(function(set) { set('not-checked', 'the page did not load fully.'); });
+            else if (chosen.length) {
+                waits.push(settings.cloudStatus().then(function(answer) {
+                    chosen.forEach(function(c, k) {
+                        var result = settings.cloudResult(answer.status, answer.body, c);
+                        setters[k](result.state, result.message.replace(/^Not checked: /, ''));
+                    });
+                }));
+            }
+
+            ['telegram', 'slack'].forEach(function(ch) {
+                var t = $('#' + ch + '-enabled');
+                if (t && t.checked) row(ch === 'telegram' ? 'Telegram' : 'Slack')('not-checked', 'this installation does not check channel credentials, and channels are off unless the server enables them.');
+            });
+
+            Promise.all(waits).then(function() {
+                if (!summary) return;
+                var result = settings ? settings.checkSummary(states) : { state: 'not-checked', title: 'Not checked', message: 'The page did not load fully.' };
+                var title = document.createElement('h3');
+                var text = document.createElement('p');
+                title.textContent = result.title;
+                text.textContent = result.message;
+                summary.appendChild(title);
+                summary.appendChild(text);
+                summary.setAttribute('data-state', result.state);
+                showElement(summary);
+            });
         }
 
         function skipWizard() {
@@ -1395,7 +1366,7 @@
             if (wizard) wizard.classList.add('hidden');
             if (app) app.classList.remove('hidden');
 
-            showToast('Setup skipped. Configure in Settings anytime.', 'info');
+            showToast('Setup skipped. You can open it again from Settings.', 'info');
 
             return false;
         }
@@ -1419,7 +1390,7 @@
             if (wizard) wizard.classList.add('hidden');
             if (app) app.classList.remove('hidden');
 
-            showToast('Setup complete! Welcome to AEGIS-T2A.', 'success');
+            showToast('Your choices are saved in this browser.', 'success');
         }
 
         function showWizard() {

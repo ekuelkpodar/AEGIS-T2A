@@ -91,7 +91,48 @@
     return request('POST', '/api/v1/settings/test-llm', body).then(function (r) { return testResult(r.status, r.body); });
   }
 
-  root.AegisServerSettings = { describe: describe, testResult: testResult, show: show, load: load, test: test };
+  // The third entry: whether the server's check contacts the provider. For AWS and Google Cloud it does not
+  // (src/api/routes.ts, testAWSConnection and testGCPConnection, read 2027-01-01): it looks at the form of what
+  // is configured and answers "connected". That is not reported here as a connection.
+  var CLOUDS = { aws: ['aws', 'AWS', false], azure: ['azure', 'Azure', true], gcp: ['gcp', 'Google Cloud', false], local: ['onprem', 'the local computer', true] };
+
+  /**
+   * What to say of one cloud chosen in the setup wizard, from the server's answer to GET /api/v1/cloud/status.
+   * The server reads cloud credentials from its own environment: what is typed in the wizard is not sent to it.
+   */
+  function cloudResult(status, body, cloud) {
+    var known = Object.prototype.hasOwnProperty.call(CLOUDS, cloud) ? CLOUDS[cloud] : null;
+    if (!known) return { state: 'not-checked', message: 'Not checked: the server has no check for this.' };
+    if (status === 401) return { state: 'not-checked', message: 'Not checked: sign in on the Dashboard first.' };
+    if (status === 403) return { state: 'not-checked', message: 'Not checked: only an administrator of the installation may ask.' };
+    var entry = status === 200 && body && typeof body === 'object' && body.providers && typeof body.providers === 'object' ? body.providers[known[0]] : null;
+    if (!entry || typeof entry !== 'object') return { state: 'not-checked', message: 'Not checked: the server did not answer.' };
+    if (entry.configured !== true) return { state: 'failed', message: 'The server has nothing configured for ' + known[1] + '. Choosing it here does not connect it.' };
+    if (entry.connected === true && !known[2]) return { state: 'not-checked', message: 'Not checked: the server has credentials for ' + known[1] + ', and its check looks at their form only. ' + known[1] + ' was not contacted.' };
+    if (entry.connected === true) return { state: 'passed', message: 'The server connected to ' + known[1] + ' with its own credentials.' };
+    return { state: 'failed', message: 'The server has credentials for ' + known[1] + ' and could not connect with them.' };
+  }
+
+  /** The line under the checks: how many passed, failed and were not made. "All passed" only when every one did. */
+  function checkSummary(states) {
+    var count = function (state) { return states.filter(function (s) { return s === state; }).length; };
+    var passed = count('passed');
+    var failed = count('failed');
+    var skipped = states.length - passed - failed;
+    var all = states.length > 0 && passed === states.length;
+    var parts = [passed + ' of ' + states.length + ' passed'];
+    if (failed) parts.push(failed + ' failed');
+    if (skipped) parts.push(skipped + ' not checked');
+    return {
+      state: all ? 'passed' : failed ? 'failed' : 'not-checked',
+      title: all ? 'Every check passed' : 'Checked: ' + parts.join(', '),
+      message: all ? 'Each answer above is the server\'s own.' : 'You can still finish: these choices are kept in this browser and change nothing on the server.',
+    };
+  }
+
+  function cloudStatus() { return request('GET', '/api/v1/cloud/status'); }
+
+  root.AegisServerSettings = { describe: describe, testResult: testResult, cloudResult: cloudResult, checkSummary: checkSummary, show: show, load: load, test: test, cloudStatus: cloudStatus };
 
   if (root.document && root.document.addEventListener) {
     root.document.addEventListener('DOMContentLoaded', function () {

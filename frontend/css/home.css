@@ -186,3 +186,26 @@ a.sidebar-header.logo i { color: #6366f1; font-size: 1.3rem; }
 #settings-inline-status[data-state="failed"] { color: #fecaca; }
 #page-settings .btn.btn-danger { background: #991b1b; border: 1px solid #dc2626; color: #fff; }
 #page-settings .btn.btn-danger:hover { background: #b91c1c; }
+
+/* ---- Setup wizard: the shared look, and a check step that says each state in words ---- */
+#setup-wizard.wizard-overlay { background: var(--home-bg, #0b1120); }
+#setup-wizard .wizard-container { background: var(--home-panel); border: 1px solid var(--home-line); border-radius: .75rem; box-shadow: none; }
+#setup-wizard .wizard-header h1 { font-size: 1.6rem; background: none; -webkit-text-fill-color: currentColor; color: #f8fafc; margin: .5rem 0 .4rem; }
+#setup-wizard .wizard-header p { color: var(--home-muted); font-size: .95rem; max-width: 34rem; margin: 0 auto; }
+#setup-wizard .wizard-logo { font-size: 2.2rem; margin: 0; }
+#setup-wizard .step-description, #setup-wizard small { color: var(--home-muted); overflow-wrap: anywhere; }
+#setup-wizard .validation-item { border: 1px solid var(--home-line); }
+#setup-wizard .validation-item[data-state="passed"] { border-color: rgba(52, 211, 153, .5); }
+#setup-wizard .validation-item[data-state="failed"] { border-color: rgba(251, 191, 36, .5); }
+#setup-wizard .validation-content p { color: var(--home-muted); overflow-wrap: anywhere; }
+#setup-wizard .validation-summary { border: 1px solid var(--home-line); border-radius: .5rem; padding: 1rem; margin-top: 1rem; text-align: center; }
+#setup-wizard .validation-summary h3 { margin: 0 0 .3rem; font-size: 1.05rem; }
+#setup-wizard .validation-summary p { margin: 0; color: var(--home-muted); font-size: .9rem; }
+#setup-wizard .validation-summary[data-state="passed"] { border-color: rgba(52, 211, 153, .5); }
+#setup-wizard .validation-summary[data-state="failed"] { border-color: rgba(251, 191, 36, .5); }
+#setup-wizard .btn.btn-success { background: var(--home-accent); border: 1px solid var(--home-accent); color: #fff; }
+@media (max-width: 40rem) {
+  #setup-wizard .wizard-header { padding: 1.25rem 1rem .75rem; }
+  #setup-wizard .wizard-header h1 { font-size: 1.3rem; }
+  #setup-wizard .wizard-logo { font-size: 1.6rem; }
+}

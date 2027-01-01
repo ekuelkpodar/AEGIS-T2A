@@ -90,6 +90,7 @@ async function main(): Promise<number> {
   let visits = 0;
   let dashboardVisits = 0;
   let settingsVisits = 0;
+  let wizardVisits = 0;
   const noted = new Map<string, number>();
 
   try {
@@ -246,6 +247,46 @@ async function main(): Promise<number> {
     await dashboard('with no token on a phone', null, 'signed-out', DASH, undefined, WIDTHS[1]);
     await dashboard('as an assessor on a phone', ['assessor'], 'loaded', /^1$/, undefined, WIDTHS[1]);
 
+    // The setup wizard of index.html, opened on request (#setup), at both widths as a tenant's member: each of
+    // its five steps must fit the screen; its check step must ask this server and nothing else, say in words that
+    // the server refused (a member is not an administrator of the installation), and never say every check passed.
+    for (const size of WIDTHS) {
+      visits += 1;
+      wizardVisits += 1;
+      const context = await browser.newContext({ viewport: { width: size[0], height: size[1] } });
+      const page = await context.newPage();
+      const at = `index.html#setup at ${size[0]}`;
+      page.on('pageerror', ((e: Error) => failures.push(`${at}: page error: ${e.message}`)) as never);
+      page.on('request', ((r: { url(): string; method(): string }) => { if (!r.url().startsWith(base)) failures.push(`${at}: asks ${r.method()} ${r.url().split('?')[0]} outside this origin`); }) as never);
+      try {
+        await page.addInitScript(`window.sessionStorage.setItem('aegis.apiToken', ${JSON.stringify(issueDevToken(auth, 'test', { sub: member, roles: ['admin'] }))})`);
+        await page.goto(`${base}/index.html#setup`);
+        await page.waitForFunction((id) => !document.getElementById(id)!.classList.contains('hidden'), 'setup-wizard');
+        for (let step = 1; step <= 5; step += 1) {
+          await page.waitForFunction((id) => document.getElementById(id)!.classList.contains('active'), `wizard-step-${step}`);
+          if (step === 2) await page.evaluate(`document.getElementById('aws-enabled').click()`);
+          if (step === 4) {
+            await page.waitForFunction((id) => document.getElementById(id)!.hasAttribute('data-state'), 'validation-summary');
+            const seen = await page.evaluate<{ rows: string[]; states: string[]; summary: string; state: string }>(`({
+              rows: Array.from(document.querySelectorAll('#validation-list .validation-item p')).map((e) => e.textContent),
+              states: Array.from(document.querySelectorAll('#validation-list .validation-item')).map((e) => e.getAttribute('data-state')),
+              summary: document.querySelector('#validation-summary h3').textContent,
+              state: document.getElementById('validation-summary').getAttribute('data-state') })`);
+            if (seen.rows.length !== 3 || seen.states.some((s) => s !== 'not-checked') || !seen.rows.every((r) => r.startsWith('Not checked: only an administrator'))) failures.push(`${at}: after the server refused all three checks (the provider, AWS, and the local computer, which is chosen at the start), shows ${JSON.stringify(seen.rows)}`);
+            if (seen.state !== 'not-checked' || seen.summary !== 'Checked: 0 of 3 passed, 3 not checked') failures.push(`${at}: sums three refused checks up as ${JSON.stringify(seen.summary)}`);
+          }
+          const wide = await page.evaluate<number>(`Array.from(document.querySelectorAll('#setup-wizard *')).filter((e) => e.getClientRects().length > 0 && e.getBoundingClientRect().right > window.innerWidth + 0.5).length`);
+          if (wide > 0) failures.push(`${at}: step ${step} has ${wide} elements wider than the screen`);
+          if (step < 5) await page.click('#wizard-next-btn');
+        }
+        await page.click('#wizard-finish-btn');
+        await page.waitForFunction((id) => document.getElementById(id)!.classList.contains('hidden'), 'setup-wizard');
+      } catch (error) {
+        failures.push(`${at}: ${String(error).split('\n')[0]}`);
+      }
+      await context.close();
+    }
+
     // The Settings page of index.html: each of its tabs must fit the screen at both widths. A member of a tenant
     // is not an administrator of the installation, so the server's configuration must be refused in words; a
     // provider test must say what the server answered; and a typed provider key must not be kept by the browser.
@@ -303,7 +344,7 @@ async function main(): Promise<number> {
   // origin refuses it, apart from the audit record a token may not read. Either is a failure.
   for (const [what, times] of noted) failures.push(`index.html ${what} (${times} of ${dashboardVisits} visits)`);
   for (const failure of failures) console.log(`FAIL ${failure}`);
-  console.log(`${failures.length === 0 ? 'PASSED' : 'FAILED'}: ${visits} page visits (${PAGES.length} pages, ${WIDTHS.length} widths, ${TENANTS.length} tenants; the Dashboard in ${dashboardVisits} visits and Settings in ${settingsVisits}), ${failures.length} failures.`);
+  console.log(`${failures.length === 0 ? 'PASSED' : 'FAILED'}: ${visits} page visits (${PAGES.length} pages, ${WIDTHS.length} widths, ${TENANTS.length} tenants; the Dashboard in ${dashboardVisits} visits, the setup wizard in ${wizardVisits} and Settings in ${settingsVisits}), ${failures.length} failures.`);
   return failures.length === 0 ? 0 : 1;
 }
 
