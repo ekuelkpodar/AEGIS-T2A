@@ -562,8 +562,20 @@
                 <div class="page" id="page-settings">
                     <div class="page-header">
                         <h1>Settings</h1>
-                        <p>Configure your AEGIS-T2A instance</p>
+                        <p>What this server is running, and the choices this browser keeps.</p>
                     </div>
+
+                    <!-- Filled by js/server-settings.js from the server's own answer; never a key, only whether one is set. -->
+                    <section class="server-config" aria-labelledby="server-config-title">
+                        <div class="server-config-head">
+                            <h2 id="server-config-title"><i class="fas fa-server" aria-hidden="true"></i> What this server is running</h2>
+                            <button type="button" class="btn btn-secondary" id="server-config-refresh"><i class="fas fa-rotate" aria-hidden="true"></i> Refresh</button>
+                        </div>
+                        <dl id="server-config-rows"></dl>
+                        <p id="server-config-state" role="status" data-state="not-loaded">Not shown: the server's configuration has not been read.</p>
+                    </section>
+
+                    <p class="browser-only" id="browser-only-note"><i class="fas fa-circle-info" aria-hidden="true"></i> <span>The choices below are kept in this browser only. Saving them does not change the server, which is configured by its environment. A provider key typed here is used for a test and is not saved.</span></p>
 
                     <div class="settings-tabs">
                         <button class="settings-tab active" data-settings-tab="llm">
@@ -616,16 +628,16 @@
 
                             <div class="settings-form">
                                 <div class="form-group" id="settings-api-key-group" style="display: none;">
-                                    <label><i class="fas fa-key"></i> API Key</label>
+                                    <label for="settings-api-key"><i class="fas fa-key"></i> API Key (for a test only; not saved)</label>
                                     <div class="input-with-icon">
-                                        <input type="password" id="settings-api-key" placeholder="Enter your API key">
+                                        <input type="password" id="settings-api-key" autocomplete="off" spellcheck="false" placeholder="Enter a key to test it">
                                         <button type="button" class="toggle-password" data-target="settings-api-key">
                                             <i class="fas fa-eye"></i>
                                         </button>
                                     </div>
                                 </div>
                                 <div class="form-group" id="settings-ollama-url-group">
-                                    <label><i class="fas fa-link"></i> Ollama Server URL</label>
+                                    <label for="settings-ollama-url"><i class="fas fa-link"></i> Ollama Server URL (kept in this browser; the server uses its own, shown above)</label>
                                     <input type="text" id="settings-ollama-url" value="http://localhost:11434">
                                 </div>
                                 <div class="form-group">
@@ -638,7 +650,8 @@
                                     </select>
                                 </div>
 
-                                <div class="model-details-panel" id="settings-model-details">
+                                <!-- Not connected: no script loaded by this page fills or handles the three blocks below, so they are hidden, not removed. -->
+                                <div class="model-details-panel" id="settings-model-details" hidden>
                                     <div class="model-detail">
                                         <span class="detail-label" title="Maximum context window size">Context</span>
                                         <span class="detail-value" id="settings-model-context">—</span>
@@ -653,7 +666,7 @@
                                     </div>
                                 </div>
 
-                                <div class="model-meta-row">
+                                <div class="model-meta-row" hidden>
                                     <div class="model-meta-section">
                                         <div class="meta-title">Favorites</div>
                                         <div class="model-chips" id="settings-model-favorites"></div>
@@ -664,7 +677,7 @@
                                     </div>
                                 </div>
 
-                                <div class="model-default-row">
+                                <div class="model-default-row" hidden>
                                     <label class="model-default-label">Project default</label>
                                     <div class="model-default-actions">
                                         <input type="text" id="settings-project-name" placeholder="Project name (e.g., SOC IR)">
@@ -681,16 +694,16 @@
 
                             <div class="settings-actions">
                                 <button class="btn btn-secondary" id="test-llm-btn">
-                                    <i class="fas fa-vial"></i> Test Connection
+                                    <i class="fas fa-vial"></i> Test from the server
                                 </button>
-                                <button class="btn btn-secondary" id="test-save-default-btn">
+                                <button class="btn btn-secondary" id="test-save-default-btn" hidden>
                                     <i class="fas fa-bolt"></i> Test + Save + Default
                                 </button>
                                 <button class="btn btn-primary" id="save-llm-btn">
-                                    <i class="fas fa-save"></i> Save LLM Settings
+                                    <i class="fas fa-save"></i> Save in this browser
                                 </button>
                             </div>
-                            <div class="inline-status" id="settings-inline-status"></div>
+                            <div class="inline-status" id="settings-inline-status" role="status"></div>
                         </div>
 
                         <!-- Cloud Settings Tab -->
@@ -802,7 +815,7 @@
 
                             <div class="settings-actions">
                                 <button class="btn btn-primary" id="save-cloud-btn">
-                                    <i class="fas fa-save"></i> Save Cloud Settings
+                                    <i class="fas fa-save"></i> Save in this browser
                                 </button>
                             </div>
                         </div>
@@ -870,7 +883,7 @@
 
                             <div class="settings-actions">
                                 <button class="btn btn-primary" id="save-channels-btn">
-                                    <i class="fas fa-save"></i> Save Channel Settings
+                                    <i class="fas fa-save"></i> Save in this browser
                                 </button>
                             </div>
                         </div>
@@ -890,18 +903,20 @@
                                         <button class="btn btn-secondary" id="clear-api-token-btn"><i class="fas fa-times"></i> Clear</button>
                                     </div>
                                 </div>
-                                <div class="form-group">
+                                <p class="not-connected"><i class="fas fa-circle-info" aria-hidden="true"></i> <span>This page has no control for approvals, session length or retries. Whether an action needs approval is decided by the server's policy, and nothing here can switch it off.</span></p>
+                                <!-- Not connected: nothing reads the three controls below, so they are hidden, not removed. -->
+                                <div class="form-group" hidden>
                                     <label><i class="fas fa-shield-alt"></i> Require Approval for High-Risk Actions</label>
                                     <label class="toggle-switch">
                                         <input type="checkbox" id="settings-require-approval" checked>
                                         <span class="slider"></span>
                                     </label>
                                 </div>
-                                <div class="form-group">
+                                <div class="form-group" hidden>
                                     <label><i class="fas fa-clock"></i> Session Timeout (minutes)</label>
                                     <input type="number" id="settings-session-timeout" value="60" min="5" max="480">
                                 </div>
-                                <div class="form-group">
+                                <div class="form-group" hidden>
                                     <label><i class="fas fa-redo"></i> Max Retries</label>
                                     <input type="number" id="settings-max-retries" value="3" min="0" max="10">
                                 </div>
@@ -914,7 +929,7 @@
                                         <i class="fas fa-redo"></i> Run Setup Wizard
                                     </button>
                                     <button class="btn btn-danger" id="clear-data-btn">
-                                        <i class="fas fa-trash"></i> Clear All Data
+                                        <i class="fas fa-trash"></i> Clear what this browser keeps
                                     </button>
                                 </div>
                             </div>
@@ -950,6 +965,7 @@
     <script src="js/sandbox-builder.js"></script>
     <script src="js/overview.js"></script>
     <script src="js/home.js"></script>
+    <script src="js/server-settings.js"></script>
 
     <!-- Main Wizard and App Script - Everything in one place -->
     <script>
@@ -1195,13 +1211,14 @@
                     config.channels[ch] = { enabled: chToggle ? chToggle.checked : false };
                 }
 
-                // Persist to localStorage
-                localStorage.setItem('aegis-config', JSON.stringify(config));
+                // Persist to localStorage. A provider key is never kept: it stays in this page's memory, for a test.
+                var kept = JSON.parse(JSON.stringify(config));
+                if (kept.llm) delete kept.llm.apiKey;
+                localStorage.setItem('aegis-config', JSON.stringify(kept));
 
                 // Also update AegisConfig if available
                 if (typeof AegisConfig !== 'undefined') {
                     AegisConfig.setValue('llm.provider', config.llm.provider);
-                    if (config.llm.apiKey) AegisConfig.setValue('llm.' + config.llm.provider + '.apiKey', config.llm.apiKey);
                     if (config.llm.ollamaUrl) AegisConfig.setValue('llm.ollama.baseUrl', config.llm.ollamaUrl);
                     if (config.llm.model) AegisConfig.setValue('llm.' + config.llm.provider + '.model', config.llm.model);
                 }
@@ -1216,6 +1233,16 @@
                 if (saved) {
                     wizardState.config = JSON.parse(saved);
                     wizardState.selectedProvider = wizardState.config.llm.provider || 'ollama';
+                    // A key an earlier version kept in this browser is taken out of it.
+                    if (wizardState.config.llm && wizardState.config.llm.apiKey !== undefined) {
+                        delete wizardState.config.llm.apiKey;
+                        localStorage.setItem('aegis-config', JSON.stringify(wizardState.config));
+                    }
+                }
+                if (typeof AegisConfig !== 'undefined') {
+                    ['anthropic', 'openai', 'gemini', 'openrouter'].forEach(function(p) {
+                        if (AegisConfig.getValue('llm.' + p + '.apiKey')) AegisConfig.setValue('llm.' + p + '.apiKey', '');
+                    });
                 }
             } catch (e) {
                 console.error('Error loading config:', e);
@@ -1868,9 +1895,9 @@
             if (clearDataBtn) {
                 clearDataBtn.addEventListener('click', function(e) {
                     e.preventDefault();
-                    if (confirm('Clear all data? This will remove all settings and configuration.')) {
+                    if (confirm('Clear what this browser keeps for the console? The choices saved on this page are removed. Nothing on the server is changed.')) {
                         localStorage.clear();
-                        showToast('All data cleared. Reloading...', 'success');
+                        showToast('Cleared what this browser kept. Reloading...', 'success');
                         setTimeout(function() { location.reload(); }, 1000);
                     }
                 });
@@ -1952,32 +1979,21 @@
             }
         }
 
+        // The test is made by the server, and its answer is what is shown. (Until 2026-12-31 a key of more than
+        // ten characters was called valid without being tested, and Ollama was asked from the browser.)
         function testLLMConnection() {
-            showToast('Testing connection...', 'info');
-
-            if (settingsProvider === 'ollama') {
-                var ollamaUrl = $('#settings-ollama-url');
-                var url = ollamaUrl ? ollamaUrl.value : 'http://localhost:11434';
-
-                fetch(url + '/api/tags', { signal: AbortSignal.timeout(5000) })
-                    .then(function(r) {
-                        if (r.ok) {
-                            showToast('Connected to Ollama!', 'success');
-                        } else {
-                            throw new Error('Connection failed');
-                        }
-                    })
-                    .catch(function() {
-                        showToast('Cannot connect to Ollama. Make sure it is running.', 'error');
-                    });
-            } else {
-                var apiKey = $('#settings-api-key');
-                if (apiKey && apiKey.value && apiKey.value.length > 10) {
-                    showToast('API key looks valid!', 'success');
-                } else {
-                    showToast('Please enter a valid API key', 'error');
-                }
-            }
+            var status = $('#settings-inline-status');
+            var say = function(text, state) {
+                if (status) { status.textContent = text; status.setAttribute('data-state', state); }
+            };
+            if (typeof AegisServerSettings === 'undefined') { say('Not tested: the page did not load fully.', 'failed'); return; }
+            var apiKey = $('#settings-api-key');
+            var model = $('#settings-llm-model');
+            say('Asking the server to test ' + settingsProvider + '\u2026', 'testing');
+            AegisServerSettings.test(settingsProvider, apiKey ? apiKey.value : '', model ? model.value : '').then(function(result) {
+                say(result.message, result.ok ? 'passed' : 'failed');
+                showToast(result.message, result.ok ? 'success' : 'error');
+            });
         }
 
         function saveLLMSettings() {
@@ -1994,7 +2010,7 @@
             wizardState.config.llm.model = model ? model.value : '';
 
             saveConfig();
-            showToast('LLM settings saved!', 'success');
+            showToast('Saved in this browser. The server is not changed.', 'success');
         }
 
         function saveCloudSettings() {
@@ -2005,7 +2021,7 @@
             });
 
             saveConfig();
-            showToast('Cloud settings saved!', 'success');
+            showToast('Saved in this browser. The server is not changed.', 'success');
         }
 
         function saveChannelSettings() {
@@ -2016,7 +2032,7 @@
             });
 
             saveConfig();
-            showToast('Channel settings saved!', 'success');
+            showToast('Saved in this browser. The server is not changed.', 'success');
         }
 
         function loadSettingsFromConfig() {

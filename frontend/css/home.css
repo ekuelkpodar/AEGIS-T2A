@@ -165,3 +165,24 @@ a.sidebar-header.logo i { color: #6366f1; font-size: 1.3rem; }
 #page-settings .cloud-setting-header, #page-settings .channel-setting-header { flex-wrap: wrap; gap: .5rem .75rem; }
 #page-settings .cloud-info, #page-settings .channel-info { min-width: 0; flex: 1 1 9rem; }
 #page-settings .cloud-info *, #page-settings .channel-info * { overflow-wrap: anywhere; }
+
+/* ---- Settings: what the server is running, and what is only kept in this browser ---- */
+.server-config { background: var(--home-panel); border: 1px solid var(--home-line); border-radius: .625rem; padding: 1.1rem 1.25rem; margin: 0 0 1rem; max-width: 54rem; }
+.server-config-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin: 0 0 .75rem; }
+.server-config h2 { font-size: 1rem; margin: 0; display: flex; align-items: center; gap: .5rem; }
+.server-config h2 i { color: var(--home-accent); font-size: .9rem; }
+#server-config-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .75rem 1.25rem; margin: 0; }
+#server-config-rows:empty { display: none; }
+#server-config-rows dt { color: var(--home-faint); font-size: .72rem; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
+#server-config-rows dd { margin: .1rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
+#server-config-state { margin: .75rem 0 0; color: var(--home-faint); font-size: .85rem; }
+#server-config-rows:empty + #server-config-state { margin-top: 0; }
+#server-config-state[data-state="denied"], #server-config-state[data-state="signed-out"] { color: var(--home-warn); }
+#server-config-state[data-state="unavailable"] { color: #fecaca; }
+.browser-only, .not-connected { display: flex; gap: .6rem; align-items: baseline; max-width: 54rem; margin: 0 0 1rem; padding: .7rem .9rem; background: rgba(96, 165, 250, .1); border: 1px solid rgba(96, 165, 250, .35); border-radius: .5rem; color: #dbeafe; font-size: .88rem; }
+.browser-only i, .not-connected i { color: #60a5fa; flex: none; }
+#settings-inline-status { margin: .75rem 0 0; text-align: right; font-size: .88rem; color: var(--home-muted); min-height: 1.3rem; }
+#settings-inline-status[data-state="passed"] { color: var(--home-ok); }
+#settings-inline-status[data-state="failed"] { color: #fecaca; }
+#page-settings .btn.btn-danger { background: #991b1b; border: 1px solid #dc2626; color: #fff; }
+#page-settings .btn.btn-danger:hover { background: #b91c1c; }

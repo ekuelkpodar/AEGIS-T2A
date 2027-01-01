@@ -238,8 +238,10 @@ async function main(): Promise<number> {
     await dashboard('with no token on a phone', null, 'signed-out', DASH, undefined, WIDTHS[1]);
     await dashboard('as an assessor on a phone', ['assessor'], 'loaded', /^1$/, undefined, WIDTHS[1]);
 
-    // The Settings page of index.html: each of its tabs must fit the screen at both widths. Only its fit is
-    // checked here; what its controls ask and whether the server keeps it is not (see STATUS.md).
+    // The Settings page of index.html: each of its tabs must fit the screen at both widths. A member of a tenant
+    // is not an administrator of the installation, so the server's configuration must be refused in words; a
+    // provider test must say what the server answered; and a typed provider key must not be kept by the browser.
+    const KEY = `sk-console-check-${randomUUID()}`; // not a real key; made for this run
     for (const size of WIDTHS) {
       visits += 1;
       settingsVisits += 1;
@@ -247,8 +249,24 @@ async function main(): Promise<number> {
       const page = await context.newPage();
       page.on('pageerror', ((e: Error) => failures.push(`index.html#settings at ${size[0]}: page error: ${e.message}`)) as never);
       try {
+        await page.addInitScript(`window.sessionStorage.setItem('aegis.apiToken', ${JSON.stringify(issueDevToken(auth, 'test', { sub: member, roles: ['admin'] }))})`);
         await page.goto(`${base}/index.html#settings`);
         await page.waitForFunction((id) => document.getElementById(id)!.classList.contains('active'), 'page-settings');
+        await page.waitForFunction((id) => !['loading', 'not-loaded'].includes(document.getElementById(id)!.getAttribute('data-state')!), 'server-config-state');
+        const config = await page.evaluate<{ state: string; rows: number }>(`({ state: document.getElementById('server-config-state').getAttribute('data-state'), rows: document.getElementById('server-config-rows').children.length })`);
+        if (config.state !== 'denied' || config.rows !== 0) failures.push(`index.html#settings at ${size[0]}: shows a tenant's member the server's configuration as ${config.state} with ${config.rows} rows`);
+        await page.click('[data-settings-provider="anthropic"]');
+        await page.fill('#settings-api-key', KEY);
+        await page.click('#test-llm-btn');
+        await page.waitForFunction((id) => ['passed', 'failed'].includes(document.getElementById(id)!.getAttribute('data-state')!), 'settings-inline-status');
+        const tested = await page.evaluate<string>(`document.getElementById('settings-inline-status').textContent`);
+        if (!tested.startsWith('Not tested: only an administrator')) failures.push(`index.html#settings at ${size[0]}: after a test the server refused, says ${JSON.stringify(tested)}`);
+        await page.click('#save-llm-btn');
+        const kept = await page.evaluate<string>(`JSON.stringify(Object.keys(window.localStorage).map((k) => window.localStorage.getItem(k))) + JSON.stringify(Object.keys(window.sessionStorage).filter((k) => k !== 'aegis.apiToken').map((k) => window.sessionStorage.getItem(k)))`);
+        if (kept.includes(KEY)) failures.push(`index.html#settings at ${size[0]}: keeps the typed provider key in the browser's storage`);
+        if (!kept.includes('anthropic')) failures.push(`index.html#settings at ${size[0]}: did not keep the chosen provider, so the check of the key proves nothing`);
+        const visible = await page.evaluate<string[]>(`['settings-require-approval', 'settings-session-timeout', 'settings-max-retries', 'settings-toggle-favorite', 'test-save-default-btn'].filter((id) => document.getElementById(id).getClientRects().length > 0)`);
+        for (const id of visible) failures.push(`index.html#settings at ${size[0]}: shows #${id}, which nothing reads`);
         const tabs = await page.evaluate<number>(`document.querySelectorAll('#page-settings .settings-tab').length`);
         if (tabs !== 4) failures.push(`index.html#settings at ${size[0]}: has ${tabs} tabs, not 4`);
         for (let i = 0; i < tabs; i++) {
