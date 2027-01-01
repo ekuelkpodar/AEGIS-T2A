@@ -14,7 +14,7 @@ compliance.
 
 ## Exactly one next action
 
-**M8, the setup wizard: trace its five steps, make its validation say what the server answered, and give it the shared look.**
+**M8, the server's cloud test: for AWS and Google Cloud it answers connected after looking only at the form of what is configured; make it say what it did.**
 The API reference (M8) now stands as follows. Of 112 operations, 110 say what they take; `GET
 /audit/events` and `GET /integrations/tools` say nothing on purpose
 (open question 8). A hundred and eight answers are described, each parsed from
@@ -1213,11 +1213,47 @@ question 32), and keeps its older look; the model list on the
 Settings page is written in the page; the Cloud and Channel fields
 are kept in the browser and used by nothing.
 
-Next: the setup wizard of `index.html`, now opened only on request:
-trace its five steps the same way (what each asks, of whom, what
-answers, what it keeps), make its validation step say what the
-server answered and not what the browser guessed, and give it the
-shared look.
+The setup wizard traced, step by step (M8, 2027-01-01). It opens
+only on request (`index.html#setup`, or "Run Setup Wizard" in
+Settings). Walked in a browser before the change, with AWS chosen
+and nothing typed: it showed "AWS: Configured", "Local Computer:
+Configured" and "Validation Complete", and asked
+`http://localhost:11434/api/tags` from the browser.
+
+| Step | What it did | What it does now |
+|---|---|---|
+| 1 AI provider | Said the key "is stored locally and never shared" | Says the key is sent to this server for the check in step 4 only and is not saved |
+| 2 Cloud services | Credential fields read by nothing; only the on/off choice kept in the browser | The same, and the step says what is typed is not sent and not kept: the server reads cloud credentials from its environment |
+| 3 Channels | Token fields read by nothing | The same, and the step says so, and that channels are off unless the server enables them |
+| 4 Check | The browser asked the typed Ollama address; a key of more than ten characters passed; every chosen cloud passed; it always ended complete | Asks the server: `POST /settings/test-llm` for the provider, `GET /cloud/status` for the clouds. Each line is passed, failed or not checked, in words; the summary counts them and says "Every check passed" only when every one did |
+| 5 Finish | "Setup Complete! You're all set" | "Choices saved in this browser. Nothing on the server was changed." |
+
+The wizard took the shared look and fits a phone. Measured after the
+change as an administrator of an installation with no registry and
+no cloud variables: "AI provider (ollama): Failed: The server could
+not reach ollama", "AWS: Failed: The server has nothing configured
+for AWS. Choosing it here does not connect it", summary "Checked: 0
+of 3 passed, 3 failed"; the only requests were to this server; 0
+page errors; no element wider than the screen at either width in any
+of the five steps. `npm run check:console` now walks the wizard at
+both widths as a tenant's member (50 page visits, 0 failures).
+
+Found while tracing, in the server, and not changed: `GET
+/cloud/status` and `POST /cloud/test` answer `connected: true` /
+`success: true` for AWS after looking only at the form of the key
+(it starts with AKIA or ASIA and the secret has 20 characters), with
+the message "AWS credentials format validated", and for Google Cloud
+when a project id is set, with nothing contacted. Azure and the
+on-premises tests do contact their target. The wizard therefore
+reports AWS and Google Cloud as "Not checked: ... was not contacted"
+and never as connected (open question 34).
+
+Next: make the server's own cloud test say what it did: for AWS and
+Google Cloud, where nothing is contacted, answer that the form was
+looked at and the provider was not contacted, and do not answer
+`connected: true` or `success: true` for it (the same rule already
+applied to `POST /channels/test`). This changes what two existing
+routes answer, so it is reported before it is pushed.
 
 `POST /settings/test-llm` was measured again on 2026-12-30 for its
 body: a `provider` it does not know (`nope`, `OLLAMA`, a list, an
@@ -1691,6 +1727,7 @@ Environment: Node v22.23.5, npm 10.9.9, OPA 1.23.3, Linux. Run on 2026-12-22.
 | After the Settings page took the shared look and fits a phone (M8; console check 48 visits, 0 failures) | 160 | 1727 | 0 | 2 |
 | After the Settings page was traced: the server's configuration shown, a real test, no key kept (M8) | 161 | 1743 | 0 | 2 |
 | After the cog opened the Settings page and the old panel stopped being loaded (M8; console check 48 visits, 0 failures) | 161 | 1744 | 0 | 2 |
+| After the setup wizard's check step asked the server and the wizard took the shared look (M8; console check 50 visits, 0 failures) | 161 | 1754 | 0 | 2 |
 
 The 2 skipped tests are the FIPS provider tests, which need an OpenSSL FIPS
 provider that this machine does not have. Tests that need OPA are skipped
@@ -1927,5 +1964,6 @@ change it; the governed release path does not use it.
 29. A request turned away at the door (no valid token, 401; a valid token without the role, 403) leaves no record in the audit ledger. Should a 403 for the role be recorded there, with who asked? A 401 has nobody to record, and anyone can cause one.
 30. A feature flag set through `POST /feature-flags` is kept in memory: it is lost when the app restarts and each instance of the API has its own. Should flags set this way be stored, or should the route be removed in favour of `FEATURE_FLAGS_JSON` alone?
 31. The Dashboard counts from the audit record, which only an assessor or an administrator may read, so an operator sees dashes. Should there be a count an operator may read (their own intents and workflows), and should `frontend/js/app.js` and `frontend/js/dashboard.js`, which no page loads, be deleted?
-32. (Narrowed on 2026-12-31: only the setup wizard's validation step still does this, when the wizard is opened.) `index.html` asked a local Ollama (`http://localhost:11434/api/tags`) from the operator's browser on every load, and the content security policy allows any `http://localhost:*`. Should the browser ask only this server, which asks the configured Ollama, and the policy be narrowed to the page's own origin?
+32. (Narrowed again on 2027-01-01: no page of the console asks an Ollama from the browser any more; the question about the content security policy remains.) `index.html` asked a local Ollama (`http://localhost:11434/api/tags`) from the operator's browser on every load, and the content security policy allows any `http://localhost:*`. Should the browser ask only this server, which asks the configured Ollama, and the policy be narrowed to the page's own origin?
 33. The console now opens on the Dashboard, and the setup wizard opens from Settings or `index.html#setup`. Should a first visit show the wizard again, or should the wizard go behind a default-off flag as decision D6 says?
+34. `GET /cloud/status` and `POST /cloud/test` answer connected / success for AWS and Google Cloud without contacting them (a check of form only). Should they answer that the provider was not contacted, as `POST /channels/test` does? The next action assumes yes.
